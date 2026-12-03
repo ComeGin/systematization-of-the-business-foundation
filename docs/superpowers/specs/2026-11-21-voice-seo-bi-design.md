@@ -33,7 +33,7 @@
 |---|---|
 | U1 | SFU（`livekit-server`）は AWS の EC2 に置く。エージェントと OpenSEO はオンプレに置き、エージェントは wss で外向きにつなぐ |
 | U2 | 画面は監視アプリ（`frontend/next-js`）に `/voice` を足す |
-| U3 | ノイズ対策はブラウザの WebRTC を基本にし、エージェント側で無料でできる音声強化（WebRTC の APM）を組み込む。話者分離は有償（ai-coustics・Krisp の自前のライセンス）なので、切り替えの口だけ用意する。**2026-12-03 に改訂: BVC は `livekit-plugins-dtln`（DTLN。無料・プロセス内）で組み込み、既定にする。** APM・有償の話者分離は切り替えの口として残す |
+| U3 | ノイズ対策はブラウザの WebRTC を基本にし、エージェント側で無料でできる音声強化（WebRTC の APM）を組み込む。話者分離は有償（ai-coustics・Krisp の自前のライセンス）なので、切り替えの口だけ用意する。**2026-12-03 に改訂: BVC は `livekit-plugins-dtln`（DTLN。無料・プロセス内）で組み込み、既定にする。** APM・有償の話者分離は切り替えの口として残す。TSE（Falcon）は GPU が要り、声も約 0.8 秒遅れるため見送った（ADR-33 の 7） |
 | U4 | テストは書かない・実行しない。静的検査（ruff・typecheck・cfn-lint）だけを行う |
 | U5 | 会話のモデルは OpenAI GPT-Live |
 | U6 | SFU は Auto Scaling グループに入れ、起動と停止は人が手で行う。停止はインスタンスを削除しない（warm pool の Stopped） |
