@@ -74,6 +74,41 @@ export const FIX_STEPS = {
     "sudo systemctl restart comegin-n8n（n8n と runners の版は必ずそろえる。compose が両方を作り直す）",
     "systemctl status comegin-n8n が active (running) になったことを確かめる（127.0.0.1:5679 の待ち受けは、下の「確かめ直す」で見る）",
   ],
+  // 音声 SEO BI（backend/livekit-agent/setup/index.mjs。P16 の 0〜7。2026-12-03）。音声を使わない環境なら、段階 operate に --skip livekit-agent を付ける
+  "livekit-agent.checkout": [
+    "音声のエージェントの変更が main にマージ済みであることを確かめる",
+    "承認済みの main のチェックアウトを origin/main に合わせる: git -C <作業ツリー> fetch origin && git -C <CONTROL_MAIN_CHECKOUT> checkout --detach origin/main（setup は git を動かさない）",
+    "node setup/setup.mjs --target prod --phase operate --only livekit-agent（依存と環境変数ファイルを入れ直し、restart を案内する）",
+  ],
+  "livekit-agent.sfu-stack": [
+    "cloud/samconfig.toml の parameter_overrides に LivekitSfuEnabled=true を足す（別のドメインなら LivekitHost・LivekitTurnHost も。ホスト名を変えたら prod.conf の LIVEKIT_URL も wss://<LivekitHost> に）",
+    "本番の管理者の資格情報が使える端末で node cloud/deploy.mjs（変更セットを見て y）→ 本番スタックが UPDATE_COMPLETE になったことを確かめる（cloud/README.md の 4.20）",
+  ],
+  "livekit-agent.ssm": [
+    "node setup/setup.mjs --target prod --phase operate --only livekit-agent を実行する（鍵の組が無ければ作って状態ファイルに置き、livekit-agent:ssm で止まって put-parameter の 2 行と 8 文字の指紋が出る）",
+    "本番の管理者の資格情報で、出た 2 行を実行する（値は画面に出ない）→ prod.conf に LIVEKIT_SSM_STORED=<指紋> を書く",
+    "SFU が起動中なら node cloud/livekit-sfu.mjs stop → start で SSM を読み直させる。監視アプリとエージェントは、続けて出る restart の案内に従う",
+  ],
+  "livekit-agent.openai": [
+    "OpenAI の規約・API のデータの扱いを確かめ、音声と画面のフレームが OpenAI（米国）に渡ることを了承する（ADR-33）",
+    "OpenAI で音声専用のプロジェクトを作ってキーを発行し、prod.conf に VOICE_OPENAI_API_KEY=<キー> を書く → node setup/setup.mjs --target prod --phase operate --only livekit-agent",
+  ],
+  "livekit-agent.prod-values": [
+    "node setup/setup.mjs --target prod --phase operate --only livekit-agent（鍵の組を作るか prod.conf から写し、uv sync と環境変数ファイルを書く。足りない値があれば止まって案内する）",
+  ],
+  "livekit-agent.unit": [
+    "node setup/setup.mjs --target prod --phase operate --only livekit-agent（値を入れたユニットを ~/.config/comegin/setup/comegin-livekit-agent.service に書き直す）",
+    "中身を見てから、人が自分の端末で置く: sudo install -m 644 ~/.config/comegin/setup/comegin-livekit-agent.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now comegin-livekit-agent（置き直しなら最後を sudo systemctl restart comegin-livekit-agent に。会話の無いときに）",
+  ],
+  "livekit-agent.restart": [
+    "チェックアウトを更新したなら、先に node setup/setup.mjs --target prod --phase operate --only livekit-agent（依存と環境変数ファイルをそろえる）",
+    "会話の無いときに sudo systemctl restart comegin-livekit-agent（止めるのに最長 150 秒）→ journalctl -u comegin-livekit-agent -n 50 で設定の検証の失敗が無いことを見る",
+  ],
+  "livekit-agent.health": [
+    "journalctl -u comegin-livekit-agent -n 50 --no-pager を見る（設定の検証で止まっていれば、変数名と理由が出ている）",
+    "開発のエージェント（uv run src/agent.py dev）を同じマシンで動かしていないか（ヘルスの 8081 が同じ）",
+    "直したら sudo systemctl restart comegin-livekit-agent",
+  ],
 };
 
 /** Markdown のリンクを文字だけにする（端末ではリンクにならないため） */

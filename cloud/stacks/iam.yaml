@@ -181,7 +181,7 @@ Resources:
             Action: ses:GetEmailIdentity
             Resource: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${DomainName}'
           # SES のサンドボックス解除の確認（ProductionAccessEnabled）。このアクションはリソースレベルの権限に対応しない。
-          # cfn-guard の IAM_POLICYDOCUMENT_NO_WILDCARD_RESOURCE は、この 1 件だけ意図した例外
+          # cfn-guard の IAM_POLICYDOCUMENT_NO_WILDCARD_RESOURCE は意図した例外（この主体ではほかに、下の音声 SEO BI の 2 つ）
           # （読み取りだけで、SES のアカウント全体の送信の可否・上限の情報）。
           - Sid: ReadSesAccount
             Effect: Allow
@@ -233,6 +233,23 @@ Resources:
             Resource:
               - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:comegin-${EnvName}-onprem-heartbeat'
               - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:comegin-${EnvName}-onprem-n8n-schedule-heartbeat'
+          # 音声 SEO BI の SFU（livekit-sfu.yaml。ADR-33）の状態: 希望の台数・InService か warm pool の Stopped か・
+          # 起動テンプレートの古い版のインスタンスが残っていないか（setup の livekit-agent モジュール。2026-12-03）。
+          # この 2 つはリソースレベルの権限に対応しない（Service Authorization Reference の Amazon EC2 Auto Scaling で、
+          # リソースの型が空の List）。読み取りだけ。cfn-guard の IAM_POLICYDOCUMENT_NO_WILDCARD_RESOURCE は意図した例外
+          - Sid: ReadLivekitSfuGroup
+            Effect: Allow
+            Action:
+              - autoscaling:DescribeAutoScalingGroups
+              - autoscaling:DescribeWarmPool
+            Resource: '*'
+          # SFU の API キー・シークレットの SSM パラメータ（/comegin/<env>/livekit/*）が「ある」ことだけ（describe-parameters は
+          # 名前・型・更新日時のメタデータだけを返す。値の読み取り〈ssm:GetParameter〉と復号〈kms:Decrypt〉は与えない）。
+          # DescribeParameters はリソースレベルの権限に対応しない。cfn-guard の IAM_POLICYDOCUMENT_NO_WILDCARD_RESOURCE は意図した例外
+          - Sid: DescribeLivekitParameters
+            Effect: Allow
+            Action: ssm:DescribeParameters
+            Resource: '*'
 
   # オンプレの Strapi 専用。アップロードの Put、配信用の署名付き URL の Get、削除、一覧だけ。
   # バケットの設定・ポリシー・バージョン管理の操作は与えない。ほかのバケットにも届かない。

@@ -230,12 +230,18 @@ VOICE_OPENAI_API_KEY=
 # prod.conf（段階 operate。承認済みの main のチェックアウト〈上の CONTROL_MAIN_CHECKOUT〉の backend/livekit-agent の環境変数ファイルに書く。prod.conf が正）:
 # LIVEKIT_URL・LIVEKIT_API_KEY・LIVEKIT_API_SECRET・LIVEKIT_AGENT_NAME は監視アプリ（frontend/next-js の /voice のトークンの発行）と共用のキー。
 # どちらも同じ AWS の SFU につなぎ、同じキーの組でトークンを作る・検証するので、別の名前に分けない（値がずれるとつながらない）。
-# SFU のキーとシークレットは AWS の SSM の SecureString（/comegin/prod/livekit/api-key・api-secret）にも同じ値を人が入れる（cloud/README.md の LiveKit の SFU の節）。
+# SFU のキーとシークレットは AWS の SSM の SecureString（/comegin/prod/livekit/api-key・api-secret）にも同じ値を人が入れる（cloud/README.md の 4.20）。
+# 手順の全体は setup/00-setup-overview.md の P16（--only livekit-agent が 0〜7 の順に確かめ、人の作業の手前で止まってコマンドを出す）。
 # シグナリングの URL（任意。既定 wss://rtc.comegin.com。親スタックの出力 LivekitUrl と同じ。ブラウザとエージェントが同じ URL を使う）
 LIVEKIT_URL=
-# API キー（英数字と _ -。3〜64 文字）とシークレット（32 文字以上。英数字と _ + / = -）。必須。人が作る（例: openssl rand -hex 32）
+# API キー（英数字と _ -。3〜64 文字）とシークレット（32 文字以上。英数字と _ + / = -）。任意（2026-12-03）: 空なら livekit-agent の setup が作って
+# prod の状態ファイルに置き（値は画面に出さない）、SSM へは node setup/setup.mjs --target prod --show LIVEKIT_API_KEY | … put-parameter で流し込む（案内に出る）。
+# 書いた場合はこちらが正（状態ファイルに写す）。監視アプリの setup も、ここ → 状態ファイルの順に読む
 LIVEKIT_API_KEY=
 LIVEKIT_API_SECRET=
+# 今の鍵の組を SSM に入れたことの申告（setup の案内に出る 8 文字の指紋〈SHA-256 の先頭。秘密値ではない〉をそのまま書く）。
+# 鍵の組が変わると指紋が合わなくなり、SSM に入れ直すよう案内される（FAQ_BOT_SECRETS_STORED と同じ考え方）
+LIVEKIT_SSM_STORED=
 # 呼び出すエージェントの名前（任意。既定 comegin-seo-bi。監視アプリとエージェントの両方の LIVEKIT_AGENT_NAME に効く）
 LIVEKIT_AGENT_NAME=
 # 会話の E-12 の書き先（任意。絶対パス。親の docs/audits が存在すること。既定は <上の CONTROL_WORKTREE>/docs/audits/voice。

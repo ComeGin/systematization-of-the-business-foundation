@@ -339,40 +339,63 @@ node setup/setup.mjs --target prod --phase operate     # frontend.mjs の --phas
 動く場所は 2 か所で、SFU（WebRTC の中継の `livekit-server`）は AWS の EC2、エージェントはオンプレの systemd（`comegin-livekit-agent`）で動く。エージェントから SFU へは外向きにつなぐので、AWS からオンプレへ入る線は増えない。
 前提は P13（OpenSEO の本番のプロジェクト）と P14（承認済みの main のチェックアウト・監視アプリ）。
 
-**`--phase operate` は、音声を使わない環境でもモジュール `livekit-agent` を動かし、値が無いと `livekit-agent:prod-values` で止まる。** 使わないなら `--skip livekit-agent` を付ける。
+**`--phase operate` は、音声を使わない環境でもモジュール `livekit-agent` を動かし、SFU が無いと `livekit-agent:sfu-stack` で止まる。** 使わないなら `--skip livekit-agent` を付ける。
 
-**設定スクリプトが行わず、人が行う作業は 5 つ**: SFU のスタックのデプロイ、SSM の SecureString へのキーとシークレットの登録、`prod.conf` への値の記入、systemd のユニットを `/etc` に置くこと、使うときの SFU の起動と停止。
+**手順 0〜7 は設定スクリプトに組み込んである（2026-12-03）。** `--only livekit-agent` を実行すると、次の順に確かめ、人の作業が残っていればその手前で止まってコマンドを出す。案内のとおりに済ませ、同じコマンドを実行し直す。止まる id の一覧は [`manual-steps.md`](manual-steps.md) の 0 節。
 
-**スクリプトが確かめる範囲**: `prod.conf` の値の有無と形、チェックアウトの依存、ユニットの状態、ヘルス。
+| 順 | スクリプトが確かめること | 止まる id | 人が行うこと |
+|---|---|---|---|
+| 0 | チェックアウトに `backend/livekit-agent` があり、origin/main から音声のエージェントの変更（ユニットの雛形を含む）が遅れていない | `checkout`・`checkout-stale` | main へのマージと、チェックアウトを origin/main に合わせる（git） |
+| 1 | 本番スタックに SFU がある（出力 `LivekitSfuAutoScalingGroupName`）。出力 `LivekitUrl` と `LIVEKIT_URL` が同じ | `sfu-stack`・`prod-values` | `LivekitSfuEnabled=true` で `node cloud/deploy.mjs`（ホスト名を変えたら `prod.conf` の `LIVEKIT_URL`） |
+| 2 | SFU の鍵の組（無ければ**作って状態ファイルに置く**）が SSM にあり、`prod.conf` の `LIVEKIT_SSM_STORED` が今の指紋と同じ | `ssm`・`prod-format` | 案内に出る `--show … \| aws ssm put-parameter` の 2 行と、指紋の記入 |
+| 3 | 音声専用の OpenAI のキー（`VOICE_OPENAI_API_KEY`） | `openai-key` | 規約の確認とキーの発行 |
+| 4 | `uv sync --locked --no-dev` と環境変数ファイル（**自動**） | `prod-values`・`uv` | — |
+| 5 | 値を入れたユニット（`~/.config/comegin/setup/comegin-livekit-agent.service`）を書き、置かれたものと同じで、有効・稼働中 | `unit` | `sudo install` → `daemon-reload` → `enable --now`（雛形やパスが変わったら置き直し） |
+| 6 | コード・依存・環境変数ファイルが、動いているエージェントの起動より新しくない。ヘルスが応える | `restart` | `sudo systemctl restart comegin-livekit-agent`（会話の無いときに） |
+| 7 | SFU の状態（起動中か・停止中か・起動テンプレートの古い版のインスタンスが残っていないか）と、初めての接続の確認 | `first-call` | `node cloud/livekit-sfu.mjs start` → `/voice` → `stop` |
 
-**確かめない範囲**: SFU のスタックと SSM の値の中身（SSM の値の有無だけは `livekit-sfu.mjs start` が確かめる）と、SSM と `prod.conf` の値が同じか（違うと、`/voice` でつないでもエージェントが入ってこない）。
+**AWS は読むだけ**（`describe-stacks`・`ssm describe-parameters`〈値は読まない・復号しない〉・`autoscaling describe-auto-scaling-groups`・`describe-warm-pool`）。デプロイ・SSM への書き込み・`/etc` への書き込み・SFU の起動と停止は人が行う。
+監視アプリの「設定の状況」も同じ項目（`livekit-agent.*`）を 10 分ごとに読む。主体の権限は `cloud/stacks/iam.yaml` の `StatusReaderPolicy` にある（2026-12-03 に足した。**デプロイするまで、SFU と SSM の項目は ?**）。
+
+**デプロイし直す・起動し直すタイミング**（どれも「設定の状況」と `--check` に ✗ か ! で出る）:
+
+| 変えたもの | 出る項目 | すること |
+|---|---|---|
+| SFU のテンプレート（`cloud/stacks/livekit-sfu.yaml`） | `cloud.stack-commit`（P2） | `node cloud/deploy.mjs`。その後 warm pool のインスタンスが起動テンプレートの古い版のままなら `livekit-agent.sfu` が ! を出す（作り直しは cloud 4.20 の手順 4） |
+| `/voice`（`frontend/next-js`） | `next-js-prod.build`（P14） | ビルドと `restart comegin-control` |
+| エージェント（`backend/livekit-agent`） | `livekit-agent.checkout` → 合わせると `livekit-agent.restart` | チェックアウトを origin/main に合わせ、`--only livekit-agent`（依存と環境変数ファイル）→ `restart comegin-livekit-agent` |
+| ユニットの雛形（`onprem/systemd/comegin-livekit-agent.service`） | `livekit-agent.unit` | 値を入れ直したユニットを置き直す |
+| 鍵の組 | `livekit-agent.ssm` と `next-js-prod` の注記 | SSM に入れ直して指紋を書き直す・監視アプリに写して restart・エージェントを restart |
 
 **別の環境（別の AWS アカウント・ドメイン・マシン）で作るときに変わる値**:
 
 | 値 | どこで決めるか | 既定（この環境の値） |
 |---|---|---|
 | シグナリングと TURN のホスト名 | `samconfig.toml` の `LivekitHost`・`LivekitTurnHost`（親スタックのホストゾーンの中の名前。2 つは別にする） | `rtc.comegin.com`・`rtc-turn.comegin.com` |
-| エージェントと監視アプリの接続先 | `prod.conf` の `LIVEKIT_URL`（`wss://<LivekitHost>`。スタックの出力 `LivekitUrl` と同じ） | `wss://rtc.comegin.com`。**ホスト名を変えたら必ず書く** |
-| SFU の API キーとシークレットの置き場 | SSM の `/comegin/<EnvName>/livekit/api-key`・`api-secret`（スタックの出力 `LivekitApiKeyParameterName`・`LivekitApiSecretParameterName`） | `/comegin/prod/livekit/…` |
+| エージェントと監視アプリの接続先 | `prod.conf` の `LIVEKIT_URL`（`wss://<LivekitHost>`。スタックの出力 `LivekitUrl` と違えば `sfu-stack` の項目が ✗ になり、apply は止まる） | `wss://rtc.comegin.com`。**ホスト名を変えたら必ず書く** |
+| SFU の API キーとシークレット | 空なら設定スクリプトが作って prod の状態ファイルに置く。`prod.conf` の `LIVEKIT_API_KEY`・`LIVEKIT_API_SECRET` に書けばそちらが正 | 作った値 |
+| SFU の API キーとシークレットの置き場 | SSM の `/comegin/<EnvName>/livekit/api-key`・`api-secret`（スタックの出力 `LivekitApiKeyParameterName`・`LivekitApiSecretParameterName`。設定スクリプトは出力の名前を使う） | `/comegin/prod/livekit/…` |
 | SFU の起動と停止の主体 | `node cloud/livekit-sfu.mjs <start\|stop\|status> --profile <名前>`（スタックを読み、Auto Scaling グループの希望の台数を変えられる主体） | `comegin-prod-admin`。**スタック名 `comegin-prod` とリージョン `ap-northeast-1` はスクリプトに固定**で、変えるときはスクリプトを直す |
-| ユニットの実行ユーザーとパス | `/etc/systemd/system/comegin-livekit-agent.service` の `User`・`WorkingDirectory`・`ExecStart` の uv のパス・`PATH`。雛形にはこの環境の値が書いてある | `kamegin`・`/home/kamegin/ComeGin/main-checkout/backend/livekit-agent`・`/home/kamegin/.local/bin/uv` |
+| ユニットの実行ユーザーとパス | 設定スクリプトが、実行したユーザー・`CONTROL_MAIN_CHECKOUT`・`command -v uv` から作る（雛形の `User`・`WorkingDirectory`・`PATH`・`ExecStart` の uv のパスを差し替える） | 雛形にはこの環境の値（`kamegin`・`/home/kamegin/ComeGin/main-checkout/backend/livekit-agent`・`/home/kamegin/.local/bin/uv`）が書いてある |
 | 呼び出すエージェントの名前 | `prod.conf` の `LIVEKIT_AGENT_NAME`（監視アプリとエージェントで共用） | `comegin-seo-bi` |
 | 会話の要約（E-12）の書き先 | `prod.conf` の `VOICE_AUDIT_DIR`（絶対パス） | `<CONTROL_WORKTREE>/docs/audits/voice` |
 
 ```bash
-node setup/setup.mjs --target prod --phase operate --only livekit-agent --check   # 何も変えずに確かめる
-node setup/setup.mjs --target prod --phase operate --only livekit-agent           # 依存と環境変数ファイル（止まったら案内に従い、同じコマンドを実行し直す）
+node setup/setup.mjs --target prod --phase operate --only livekit-agent --check   # 何も変えずに確かめる（0〜7 の項目が ✓ ✗ ! ? で出る）
+node setup/setup.mjs --target prod --phase operate --only livekit-agent           # 止まったら案内に従い、同じコマンドを実行し直す
 ```
 
-- [ ] **人・画面** OpenAI の規約を確かめる。音声と、聞かれたときの画面の 1 フレームが OpenAI（米国）に渡る（ADR-33 のリスク受容）。記事のアイキャッチとは**プロジェクトを分けて**音声専用の API キーを発行し、`prod.conf` の `VOICE_OPENAI_API_KEY` に書く。無ければ `OPENAI_API_KEY` で代用し、分けるよう案内が出る — onprem「常駐させる（音声 SEO BI エージェント）」
-- [ ] **人・端末** SFU のスタックを作る。`samconfig.toml` の `parameter_overrides` に `LivekitSfuEnabled=true` を足し（別のドメインなら `LivekitHost`・`LivekitTurnHost` も）、`node cloud/deploy.mjs` を実行する。作った直後は、warm pool に止まった EC2 が 1 台ある。止めている間も EBS と Elastic IP の費用がかかる — cloud 4.20
-- [ ] **人・端末** SFU の API キー（英数字と `_` `-` の 3〜64 文字）とシークレット（英数字と `_` `+` `/` `=` `-` の 32 文字以上）を作り、SSM の SecureString `/comegin/prod/livekit/api-key`・`api-secret` に入れる。CloudFormation は SecureString を作れないので人が入れる。値はコマンドの引数に書かず、`file://` の一時ファイルで渡し、すぐ消す — cloud 4.20 の手順 2
-- [ ] **人・端末** 同じ値を `prod.conf` の `LIVEKIT_API_KEY`・`LIVEKIT_API_SECRET` に書く（エディターで貼る。`cat` で画面に出さない）。ホスト名を変えたなら `LIVEKIT_URL=wss://<LivekitHost>` も書く。→ **自動**: `livekit-agent` がチェックアウトの `backend/livekit-agent/.env.local`（600）に、`next-js-prod` がチェックアウトの `frontend/next-js/.env` に写す。形（`wss://`・キーとシークレットの文字と長さ）が違えば、書く前に止まる（`livekit-agent:prod-format`）
-- [ ] **人・端末** 監視アプリに写す。`node setup/setup.mjs --target prod --phase operate --only next-js-prod` を実行し、`sudo systemctl restart comegin-control` する。`/voice` は同じ鍵の組でトークンを作る。値が無いと `/voice` は「環境変数が設定されていません」と出す — P14
-- [ ] **人・端末** エージェントのユニットを置く。`sudo install -m 644 onprem/systemd/comegin-livekit-agent.service /etc/systemd/system/` の後、`sudoedit` で `User`・`WorkingDirectory`（承認済みの main のチェックアウトの `backend/livekit-agent`）・`ExecStart` の uv のパス（`command -v uv`）・`PATH` を差し替え、`sudo systemctl daemon-reload` する。uv が無ければ先に入れる（`livekit-agent:uv`）— onprem「常駐させる（音声 SEO BI エージェント）」
-- [ ] **人・端末** `node setup/setup.mjs --target prod --phase operate --only livekit-agent` を実行する（**自動**: `uv sync --locked --no-dev` と環境変数ファイル）。`livekit-agent:unit` で止まったら `sudo systemctl enable --now comegin-livekit-agent` し、同じコマンドを実行し直す。ヘルス（`127.0.0.1:8081`）が応えれば済み。SFU が止まっている間は再接続のログが出続けるが、異常ではない。**チェックアウトを更新した後も、このコマンドを実行してから `sudo systemctl restart comegin-livekit-agent` する**（会話の無いときに）
+- [ ] **人・端末** 0. 音声のエージェントの変更を main にマージし、承認済みの main のチェックアウトを origin/main に合わせる（`git -C <チェックアウト> checkout --detach origin/main`。設定スクリプトは git を動かさない）。遅れていれば `livekit-agent:checkout-stale` で止まる。最初に `node setup/setup.mjs --target prod --phase operate --check` で、P14・P15 が済んでいることも確かめる
+- [ ] **人・画面** 3. OpenAI の規約を確かめる。音声と、聞かれたときの画面の 1 フレームが OpenAI（米国）に渡る（ADR-33 のリスク受容）。記事のアイキャッチとは**プロジェクトを分けて**音声専用の API キーを発行し、`prod.conf` の `VOICE_OPENAI_API_KEY` に書く。無ければ `livekit-agent:openai-key` で止まる。`OPENAI_API_KEY` しか無いときは代用して進み、! で分けるよう知らせる — onprem「常駐させる（音声 SEO BI エージェント）」
+- [ ] **人・端末** 1. SFU のスタックを作る。`samconfig.toml` の `parameter_overrides` に `LivekitSfuEnabled=true` を足し（別のドメインなら `LivekitHost`・`LivekitTurnHost` も）、`node cloud/deploy.mjs` を実行する。無ければ `livekit-agent:sfu-stack` で止まる。作った直後は、warm pool に止まった EC2 が 1 台ある。止めている間も EBS と Elastic IP の費用がかかる。**同じデプロイで、設定の状況の主体に SFU と SSM を読む権限が付く** — cloud 4.20
+- [ ] **人・端末** 2. SFU の鍵の組を SSM の SecureString に入れる。**自動**: `prod.conf` に `LIVEKIT_API_KEY`・`LIVEKIT_API_SECRET` が無ければ、設定スクリプトが作って状態ファイルに置く（値は画面に出さない）。`livekit-agent:ssm` で止まったら、案内に出る `node setup/setup.mjs --target prod --show LIVEKIT_API_KEY | tr -d '\n' | aws ssm put-parameter … --value file:///dev/stdin` の 2 行を本番の管理者の資格情報で実行し、案内に出る 8 文字の指紋を `prod.conf` の `LIVEKIT_SSM_STORED` に書く。CloudFormation は SecureString を作れないので人が入れる — cloud 4.20 の手順 2
+- 再実行で **自動**（4. `uv sync --locked --no-dev` とエージェントの環境変数ファイル。`prod.conf` と状態ファイルが正で、値が変わったら上書きする。形が違えば書く前に止まる〈`livekit-agent:prod-format`〉）
+- [ ] **人・端末** 4. 監視アプリに写す。`node setup/setup.mjs --target prod --phase operate --only next-js-prod` を実行し、`sudo systemctl restart comegin-control` する（`next-js-prod` も `prod.conf` → 状態ファイルの順に鍵の組を読む）。`/voice` は同じ鍵の組でトークンを作る。値が無いと `/voice` は「環境変数が設定されていません」と出す — P14
+- [ ] **人・端末** 5. エージェントのユニットを置く。**自動**: 設定スクリプトが雛形に `User`・`WorkingDirectory`・uv のパス・`PATH` を入れたものを `~/.config/comegin/setup/comegin-livekit-agent.service` に書く。`livekit-agent:unit` で止まったら、中身を見て `sudo install -m 644 ~/.config/comegin/setup/comegin-livekit-agent.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now comegin-livekit-agent` する（置き直しは `enable --now` の代わりに `restart`）。uv が無ければ先に入れる（`livekit-agent:uv`）— onprem「常駐させる（音声 SEO BI エージェント）」
+- [ ] **人・端末** 6. 起動し直す。チェックアウトや鍵の組を変えた後は `livekit-agent:restart` で止まるので、会話の無いときに `sudo systemctl restart comegin-livekit-agent` する。ヘルス（`127.0.0.1:8081`）が応えれば済み。SFU が止まっている間は再接続のログが出続けるが、異常ではない
 - [ ] 〔未検査〕**人・端末** オンプレのマシンから SFU へ外向きに出られることを確かめる。シグナリングの `443/tcp` に加えて、音声の経路（`50000-60000/udp`。出られなければ `7881/tcp` か、TURN/TLS の `rtc-turn.` の `443/tcp`）が要る。社内のファイアウォールで UDP を止めていると、接続はできても音が届かない・遅いことがある。SFU の側で開けるポートは cloud 4.20
-- [ ] **人・端末** 使うときだけ SFU を起動する。`node cloud/livekit-sfu.mjs start`（SSM の値があるかを先に確かめる。初回は証明書の取得で数分かかる）の後、監視アプリの `/voice` で接続し、接続した直後にブリーフィングが始まれば通っている。使い終わったら `node cloud/livekit-sfu.mjs stop` する（3 時間起動したままだと、SNS の `ops` に止め忘れの通知が来る）。**初回は** `stop` → `start` の後も Elastic IP と証明書がそのままで接続できることも確かめる。失敗したら SSM Session Manager で EC2 に入り、`journalctl -u comegin-livekit-boot -b` を見る — cloud 4.20 の手順 3・5・6
+- [ ] **人・端末** 7. 使うときだけ SFU を起動する。初めては `livekit-agent:first-call` で止まり、手順が出る: `node cloud/livekit-sfu.mjs start`（SSM の値があるかを先に確かめる。初回は証明書の取得で数分かかる）→ 監視アプリの `/voice` で接続し、接続した直後にブリーフィングが始まれば通っている → yes（状態ファイルに残し、次からは聞かない）。**初回は** `stop` → `start` の後も Elastic IP と証明書がそのままで接続できることも確かめる。失敗したら SSM Session Manager で EC2 に入り、`journalctl -u comegin-livekit-boot -b` を見る — cloud 4.20 の手順 3・5・6
+- [ ] **人・端末** 使い終わったら `node cloud/livekit-sfu.mjs stop` する。起動中かどうかは `livekit-agent.sfu` の項目に出る。3 時間起動したままだと、SNS の `ops` に止め忘れの通知が来る — cloud 4.20 の手順 3
 
 ### 運用開始の後: 記事の下書きから公開・配信まで（週 2 本）
 

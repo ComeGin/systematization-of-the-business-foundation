@@ -176,7 +176,7 @@ node setup/setup.mjs --target prod --phase operate --only openseo
 - **`Requires=` を付けていない**（`After=comegin-openseo` で順番だけそろえる）。SFU（AWS）や OpenSEO が止まっていても、エージェントは動き続ける。**SFU が止まっているあいだは再接続のログが出続けるが、異常ではない**（プロセスは落ちない。SFU は使うときだけ人が起動する。`cloud/README.md` の 4.20）。
 - 監視アプリ（`comegin-control`）とも互いに依存しない。
 - **別のマシンに作るとき**（2026-12-03）:
-  - ユニットの雛形の `User`・`WorkingDirectory`・`ExecStart` の uv のパス・`PATH` は、この環境の値（`kamegin`・`/home/kamegin/...`）なので、必ず差し替える。
+  - ユニットの雛形の `User`・`WorkingDirectory`・`ExecStart` の uv のパス・`PATH` は、この環境の値（`kamegin`・`/home/kamegin/...`）。設定スクリプトが、実行したユーザー・`CONTROL_MAIN_CHECKOUT`・`command -v uv` で差し替えたものを `~/.config/comegin/setup/comegin-livekit-agent.service` に書くので、それを置く（2026-12-03）。
   - 外向きの通信は wss（443/tcp）だけでは足りない。音声の経路（SFU の `50000-60000/udp`。出られなければ `7881/tcp` か、TURN/TLS〈`rtc-turn.` の 443/tcp〉）にも出られるようにする。UDP を止めていると、接続はできても音が届かない・遅いことがある。
   - 全体の順番と、人が行う作業は `setup/00-setup-overview.md` の P16。
 
@@ -184,21 +184,19 @@ node setup/setup.mjs --target prod --phase operate --only openseo
 
 ```bash
 # 前提: OpenSEO が常駐している（上の「常駐させる（OpenSEO）」。本番のプロジェクト comegin.com と GSC・GA4 が接続済み）。
-#       本番の SFU のスタックがデプロイ済みで、SSM に API キーとシークレットが入っている（cloud/README.md の 4.20）
-# 1. 雛形を /etc/systemd/system に写し、User・WorkingDirectory・ExecStart の uv のパス（command -v uv）・Environment の PATH を差し替える
-sudo install -m 644 systemd/comegin-livekit-agent.service /etc/systemd/system/
-sudoedit /etc/systemd/system/comegin-livekit-agent.service
-sudo systemctl daemon-reload
-# 2. 依存（uv sync --locked --no-dev）と環境変数のファイルを用意する（足りない値は手順を出して止まる）
+# 1. 設定スクリプトを実行する。SFU のスタック → SSM → OpenAI のキー → 依存と環境変数ファイル → ユニット → 起動し直し → 初めての接続の順に
+#    確かめ、人の作業の手前で止まってコマンドを出す（setup/00-setup-overview.md の P16）。止まったら案内のとおりにして、同じコマンドを実行し直す
 node setup/setup.mjs --target prod --phase operate --only livekit-agent
-# 3. 常駐させる
+# 2. livekit-agent:unit で止まったら、値を入れたユニット（設定スクリプトが書く。中身を見てから）を置いて常駐させる
+sudo install -m 644 ~/.config/comegin/setup/comegin-livekit-agent.service /etc/systemd/system/
+sudo systemctl daemon-reload
 sudo systemctl enable --now comegin-livekit-agent
 systemctl status comegin-livekit-agent                 # active (running) なら正しい
 journalctl -u comegin-livekit-agent -n 50 --no-pager   # SFU が止まっていれば、再接続のログが出続ける（異常ではない）
-# 4. SFU を起動して（cloud/README.md の 4.20）、監視アプリの /voice で接続する。接続した直後にブリーフィングが始まれば通っている
+# 3. もう一度 1 を実行する。初めては livekit-agent:first-call で止まり、SFU の起動 → /voice で接続 → 停止の手順が出る（接続した直後にブリーフィングが始まれば通っている）
 ```
 
-**チェックアウトを更新した後は、setup（手順 2）をもう一度実行してから `sudo systemctl restart comegin-livekit-agent` する**（依存と環境変数のファイルをそろえるため）。
+**チェックアウトを更新した後は、setup（手順 1）をもう一度実行してから `sudo systemctl restart comegin-livekit-agent` する**（依存と環境変数のファイルをそろえるため）。忘れても、コード・依存・環境変数ファイルがプロセスの起動より新しいことを `livekit-agent.restart` が検知し、`--check` と監視アプリの「設定の状況」に ✗ で出る（2026-12-03）。
 
 守ること:
 
