@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { LevelStatus } from "./LevelStatus";
 import { stepHref } from "./status-format";
 
-/** 左: 段階の地図（P1〜P15 と R1）。段階ごとに、その中で最も重い判定の印を出す。選ぶと ?step= を書き換える。 */
+/** 左: 段階の地図（P1〜P16 と R1）。段階ごとに、その中で最も重い判定の印を出す。選ぶと ?step= を書き換える。 */
 export function StepList({ steps, selectedStepId }: { steps: SetupStatusStepView[]; selectedStepId: string | null }) {
   const router = useRouter();
   const selected = steps.filter((step) => step.id === selectedStepId);

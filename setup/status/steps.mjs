@@ -1,6 +1,6 @@
 // 「設定の状況」の手順の一覧（カタログ）。
 //
-// setup/00-setup-overview.md の 3 節（P1〜P15）のチェック項目と 6 節（R1）の表の各行を、
+// setup/00-setup-overview.md の 3 節（P1〜P16）のチェック項目と 6 節（R1）の表の各行を、
 // 「どう確かめるか」と結び付けて 1 行 1 項目で持つ。人が読む正本は 00-setup-overview.md のままで、
 // ここはそれとずれないように写したもの。ずれは `node setup/status/verify-steps.mjs` が検出する
 // （00-setup-overview.md を直したらここも直し、検査を通す。setup/README.md の「設定の状況のカタログ」）。
@@ -121,6 +121,7 @@ const ON_MCP_DIST = "MCP サーバの dist";
 const ON_WEBHOOK_TEST = "本番の Webhook の試し送信（I-11・I-12）";
 const ON_SCHEDULES = "5. 定期実行を段階的に有効にする";
 const ON_IMPACT = "止まったときの影響";
+const ON_VOICE = "常駐させる（音声 SEO BI エージェント）";
 
 // 段階を進めるコマンド（setup/README.md の「本番の段階」・00-setup-overview.md の各 P の節）
 const SETUP_PROD = "node setup/setup.mjs --target prod";
@@ -136,8 +137,10 @@ export const RUN_ORDER = [
   { id: "google", command: `${SETUP_PROD} --phase google`, note: "段階 google: GA4・OpenSEO の本番のプロジェクトと接続", steps: ["P13"] },
   { id: "frontend-google", command: `${FRONTEND_PROD} --phase google`, note: "測定 ID を入れて書き直す（そのあとビルドし直す）", steps: ["P13"] },
   { id: "site-redeploy", command: null, note: "測定 ID 入りで配信し直したら、改善ループを動かす", steps: ["P13"] },
-  { id: "operate-check", command: `${SETUP_PROD} --phase operate --check`, note: "段階 operate の状態を見る", steps: ["P14", "P15"] },
-  { id: "operate", command: `${SETUP_PROD} --phase operate`, note: "段階 operate: 改善ループ（監視アプリ）の常駐と運用開始の仕上げ", steps: ["P14", "P15"] },
+  { id: "operate-check", command: `${SETUP_PROD} --phase operate --check`, note: "段階 operate の状態を見る", steps: ["P14", "P15", "P16"] },
+  { id: "operate", command: `${SETUP_PROD} --phase operate`, note: "段階 operate: 改善ループ（監視アプリ）の常駐と運用開始の仕上げ", steps: ["P14", "P15", "P16"] },
+  // 2026-12-03: 音声 SEO BI（任意）。SFU のデプロイ・SSM・ユニットの設置は人が先に行う（00-setup-overview.md の P16）
+  { id: "voice", command: `${SETUP_PROD} --phase operate --only livekit-agent`, note: "音声 SEO BI のエージェント（依存・環境変数ファイル・常駐）", steps: ["P16"] },
 ];
 
 /** 段階ごとの、進める・やり直すコマンド */
@@ -150,6 +153,7 @@ const CMD = {
   frontend: [FRONTEND_PROD],
   google: [`${SETUP_PROD} --phase google`, `${FRONTEND_PROD} --phase google`],
   operate: [`${SETUP_PROD} --phase operate --check`, `${SETUP_PROD} --phase operate`],
+  voice: [`${SETUP_PROD} --phase operate --only livekit-agent --check`, `${SETUP_PROD} --phase operate --only livekit-agent`],
   none: [],
 };
 
@@ -363,6 +367,8 @@ export const STEPS = [
     items: [
       { id: "P12.strapi-content", title: "本番の Strapi にカテゴリ 3 つと公開済みの記事が 1 本以上ある", who: "人・画面", kind: "未検査",
         overviewText: "カテゴリ 3 つ（slug は", probe: NONE, docs: cloud("4.14") },
+      { id: "P12.build-script", title: "node cloud/build-site.mjs で本番用にビルドする（承認済みの main のチェックアウト）", who: "人・端末", kind: "検査",
+        overviewText: "`node cloud/build-site.mjs` で本番用にビルドする", probe: drift("site-redeploy"), docs: cloud("4.14") },
       { id: "P12.build", title: "承認済みの main のチェックアウトの frontend/verdant-virgo でビルドする", who: "人・端末", kind: "検査",
         overviewText: "**承認済みの main のチェックアウト**（`SITE_BUILD_CHECKOUT`。空なら", probe: drift("site-redeploy"), docs: cloud("4.14") },
       { id: "P12.rebuild", title: "PR をマージするたび、チェックアウトを合わせてビルドし直す", who: "人・端末", kind: "検査",
@@ -373,6 +379,8 @@ export const STEPS = [
         overviewText: "同期の前に、`dist` に開発の接続先", probe: NONE, docs: cloud("4.14") },
       { id: "P12.deploy-principal", title: "初回だけ: 配信用の主体（許可セット ComeginProdDeploy）を作る", who: "人・端末", kind: "警告",
         overviewText: "初回だけ: 配信用の主体を作る", probe: item("cloud.deploy-principal"), docs: cloud("4.5.1") },
+      { id: "P12.deploy-script", title: "node cloud/deploy-site.mjs で配信する（取得・同期・無効化）", who: "人・端末", kind: "未検査",
+        overviewText: "`node cloud/deploy-site.mjs`（`build-site.mjs`", probe: NONE, docs: cloud("4.14") },
       { id: "P12.sync", title: "dist を S3 へ同期し、CloudFront を無効化する", who: "人・端末", kind: "未検査",
         overviewText: "スタックをデプロイした主体（`comegin-prod-admin`）でバケット名", probe: NONE, docs: cloud("4.14") },
       { id: "P12.post-checks", title: "デプロイ後の確認（訪問者向けは 200・管理画面は 302・許可リストの外は 404）", who: "人・端末", kind: "未検査",
@@ -474,6 +482,33 @@ export const STEPS = [
         overviewText: "ほかの担当者を Chatwoot の受信箱「Web サイト」のメンバーにし", probe: NONE, docs: cloud("4.17", "7.3") },
       { id: "P15.r1", title: "6 節（R1）の判断の項目", who: "判断", kind: "判断",
         overviewText: "[6 節](#6-判断が残っている項目r1)の項目", probe: NONE, docs: [] },
+    ],
+  },
+  {
+    // 2026-12-03: 音声 SEO BI（任意。ADR-33）。livekit-agent の check は items を返さないので、モジュール全体（ok・notes）で見る。
+    // SFU のスタック・SSM・外向きの通信・SFU の起動は設定スクリプトが確かめない（◇）
+    id: "P16",
+    title: "段階 operate: 音声 SEO BI（任意）",
+    commands: CMD.voice,
+    items: [
+      { id: "P16.openai-key", title: "音声専用の OpenAI の API キーを発行し、prod.conf の VOICE_OPENAI_API_KEY に書く", who: "人・画面", kind: "検査",
+        overviewText: "記事のアイキャッチとは**プロジェクトを分けて**音声専用の API キーを発行し", probe: mod("livekit-agent", "operate"), docs: onprem(ON_VOICE), stopId: "livekit-agent:prod-values" },
+      { id: "P16.sfu-stack", title: "SFU のスタックを作る（LivekitSfuEnabled=true で node cloud/deploy.mjs）", who: "人・端末", kind: "未検査",
+        overviewText: "SFU のスタックを作る。", probe: NONE, docs: cloud("4.20") },
+      { id: "P16.ssm", title: "SFU の API キーとシークレットを SSM の SecureString に入れる", who: "人・端末", kind: "未検査",
+        overviewText: "SSM の SecureString `/comegin/prod/livekit/api-key`・`api-secret` に入れる", probe: NONE, docs: cloud("4.20") },
+      { id: "P16.prod-conf", title: "同じ鍵の組を prod.conf の LIVEKIT_API_KEY・LIVEKIT_API_SECRET に書く", who: "人・端末", kind: "検査",
+        overviewText: "同じ値を `prod.conf` の `LIVEKIT_API_KEY`・`LIVEKIT_API_SECRET` に書く", probe: mod("livekit-agent", "operate"), docs: [...cloud("4.20"), ...onprem(ON_VOICE)], stopId: "livekit-agent:prod-format" },
+      { id: "P16.control", title: "監視アプリに写して restart する（/voice のトークンの発行）", who: "人・端末", kind: "検査",
+        overviewText: "監視アプリに写す。", probe: mod("next-js-prod", "operate"), docs: onprem(ON_CONTROL_SYSTEMD), stopId: "next-js-prod:restart" },
+      { id: "P16.unit", title: "エージェントの systemd のユニットを /etc に置き、User・パスを差し替える", who: "人・端末", kind: "検査",
+        overviewText: "エージェントのユニットを置く。", probe: mod("livekit-agent", "operate"), docs: onprem(ON_VOICE), stopId: "livekit-agent:unit" },
+      { id: "P16.setup", title: "livekit-agent を実行し、ユニットを有効にしてヘルスが応える", who: "人・端末", kind: "検査",
+        overviewText: "を実行する（**自動**: `uv sync --locked --no-dev` と環境変数ファイル）", probe: mod("livekit-agent", "operate"), docs: onprem(ON_VOICE), stopId: "livekit-agent:restart" },
+      { id: "P16.network", title: "オンプレから SFU へ外向きに出られる（443/tcp と音声の UDP）", who: "人・端末", kind: "未検査",
+        overviewText: "オンプレのマシンから SFU へ外向きに出られることを確かめる", probe: NONE, docs: cloud("4.20") },
+      { id: "P16.start", title: "使うときだけ SFU を起動し、/voice でつながる（使い終わったら停止）", who: "人・端末", kind: "未検査",
+        overviewText: "使うときだけ SFU を起動する。", probe: NONE, docs: cloud("4.20") },
     ],
   },
   {

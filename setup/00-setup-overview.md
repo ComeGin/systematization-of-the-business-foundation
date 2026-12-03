@@ -43,11 +43,11 @@ node setup/setup.mjs --target <dev|prod> [--phase <段階>] [--check]
 | **この文書**（`setup/`） | 全体の順番・分担・見落としやすい手順 | 最初と、迷ったとき |
 | [`setup/README.md`](README.md) | 設定スクリプトの使い方・モジュールの一覧・本番の 6 段階 | スクリプトを実行するとき |
 | [`setup/manual-steps.md`](manual-steps.md) | スクリプトが止まったときの操作の早見表（全部の id）と、開発環境・Google（GA4・OpenSEO）の操作 | スクリプトが止まったとき |
-| [`cloud/README.md`](../cloud/README.md) | AWS の構成・費用・デプロイと運用のコマンド（4.1〜4.19）、**本番のクラウドで止まったときの操作（7 節。AWS のデプロイ・admin-auth・Chatwoot・Mautic）** | 本番の AWS を触るとき |
-| [`onprem/README.md`](../onprem/README.md)・[`onprem/wireguard/README.md`](../onprem/wireguard/README.md) | オンプレの本番の Strapi・n8n・WireGuard の立ち上げ、**監視アプリ（改善ループ）の本番、本番のオンプレで止まったときの操作（本番の MCP・MCP の dist・本番の n8n）** | 本番のオンプレを上げるとき |
+| [`cloud/README.md`](../cloud/README.md) | AWS の構成・費用・デプロイと運用のコマンド（4.1〜4.20。4.20 は音声 SEO BI の SFU）、**本番のクラウドで止まったときの操作（7 節。AWS のデプロイ・admin-auth・Chatwoot・Mautic）** | 本番の AWS を触るとき |
+| [`onprem/README.md`](../onprem/README.md)・[`onprem/wireguard/README.md`](../onprem/wireguard/README.md) | オンプレの本番の Strapi・n8n・WireGuard の立ち上げ、**監視アプリ（改善ループ）の本番、OpenSEO と音声 SEO BI エージェントの常駐、本番のオンプレで止まったときの操作（本番の MCP・MCP の dist・本番の n8n）** | 本番のオンプレを上げるとき |
 | [`middleware/n8n/provision/README.md`](../middleware/n8n/provision/README.md) | n8n の資格情報・ワークフロー・Webhook の作成（本番は設定スクリプトの `n8n-prod` が呼ぶ） | n8n の取り込みの中身を知りたいとき |
 | [`docs/runbooks/01-onprem-verification.md`](../docs/runbooks/01-onprem-verification.md) | 開発環境での動作確認（Wave 4） | 開発環境を確かめるとき |
-| **状況は監視アプリの `/setup-status` で見る**（本番。`http://127.0.0.1:3200/setup-status`） | 3 節（P1〜P15）と 6 節（R1）の各項目が今どうなっているか（更新が必要なもの・根拠・人が確かめるもの）。手順の一覧は [`setup/status/steps.mjs`](status/steps.mjs)。**この文書の P1〜P15・6 節を直したら `steps.mjs` も直し、`node setup/status/verify-steps.mjs` を通す** | どこまで済んでいて、何がずれているかを知りたいとき（[`setup/README.md`](README.md) の「設定の状況のカタログ」） |
+| **状況は監視アプリの `/setup-status` で見る**（本番。`http://127.0.0.1:3200/setup-status`） | 3 節（P1〜P16）と 6 節（R1）の各項目が今どうなっているか（更新が必要なもの・根拠・人が確かめるもの）。手順の一覧は [`setup/status/steps.mjs`](status/steps.mjs)。**この文書の P1〜P16・6 節を直したら `steps.mjs` も直し、`node setup/status/verify-steps.mjs` を通す** | どこまで済んでいて、何がずれているかを知りたいとき（[`setup/README.md`](README.md) の「設定の状況のカタログ」） |
 
 ## 2. 開発環境（`--target dev`）
 
@@ -79,6 +79,7 @@ P1 env ─ P2 deploy ─ P3 images ─┬─ P4 データ層の仕上げ（cloud
                                 ├─ P8 Mautic   ─┼─ P9 本番の n8n（n8n-prod）
                                 └───────────────┴─ P10 本番の MCP ─ P11 公開サイトの値
 P12 ビルドと配信〔未検査〕 ─ P13 google ─ P14 operate: 改善ループ（next-js-prod） ─ P15 operate: 運用開始の仕上げ（cloud。警告）
+                                         └─ P16 operate: 音声 SEO BI（任意。livekit-agent。SFU の EC2 とエージェントの常駐）
 ```
 
 `P4`〜`P10` は 1 回の `node setup/setup.mjs --target prod --phase apps` の中で、止まるたびに 1 つずつ進む（モジュールの順は cloud → admin-auth → onprem → chatwoot-prod → mautic-prod → n8n-prod → mcp-prod）。`P11` は `node setup/frontend.mjs --target prod`。
@@ -332,6 +333,47 @@ node setup/setup.mjs --target prod --phase operate     # frontend.mjs の --phas
 - [ ] 〔未検査〕**人・画面** ほかの担当者を Chatwoot の受信箱「Web サイト」のメンバーにし、各自のプロフィールで「新しい会話が作成されたとき」のメール通知を有効にする（2026-11-03 の時点で、ユーザーは管理者とエージェント専用ユーザーの 2 人だけ。担当者を足したときに行う）— cloud 4.17 の 5・cloud 7.3
 - [ ] **判断** [6 節](#6-判断が残っている項目r1)の項目
 
+### P16. 段階 `operate`: 音声 SEO BI（任意。ADR-33）
+
+2026-12-03 に追加。運用者が監視アプリの `/voice` で、音声で SEO の BI と話す機能（`backend/livekit-agent`。設計は ADR-33）。**任意**の機能で、使わない環境では作らなくてよい。
+動く場所は 2 か所で、SFU（WebRTC の中継の `livekit-server`）は AWS の EC2、エージェントはオンプレの systemd（`comegin-livekit-agent`）で動く。エージェントから SFU へは外向きにつなぐので、AWS からオンプレへ入る線は増えない。
+前提は P13（OpenSEO の本番のプロジェクト）と P14（承認済みの main のチェックアウト・監視アプリ）。
+
+**`--phase operate` は、音声を使わない環境でもモジュール `livekit-agent` を動かし、値が無いと `livekit-agent:prod-values` で止まる。** 使わないなら `--skip livekit-agent` を付ける。
+
+**設定スクリプトが行わず、人が行う作業は 5 つ**: SFU のスタックのデプロイ、SSM の SecureString へのキーとシークレットの登録、`prod.conf` への値の記入、systemd のユニットを `/etc` に置くこと、使うときの SFU の起動と停止。
+
+**スクリプトが確かめる範囲**: `prod.conf` の値の有無と形、チェックアウトの依存、ユニットの状態、ヘルス。
+
+**確かめない範囲**: SFU のスタックと SSM の値の中身（SSM の値の有無だけは `livekit-sfu.mjs start` が確かめる）と、SSM と `prod.conf` の値が同じか（違うと、`/voice` でつないでもエージェントが入ってこない）。
+
+**別の環境（別の AWS アカウント・ドメイン・マシン）で作るときに変わる値**:
+
+| 値 | どこで決めるか | 既定（この環境の値） |
+|---|---|---|
+| シグナリングと TURN のホスト名 | `samconfig.toml` の `LivekitHost`・`LivekitTurnHost`（親スタックのホストゾーンの中の名前。2 つは別にする） | `rtc.comegin.com`・`rtc-turn.comegin.com` |
+| エージェントと監視アプリの接続先 | `prod.conf` の `LIVEKIT_URL`（`wss://<LivekitHost>`。スタックの出力 `LivekitUrl` と同じ） | `wss://rtc.comegin.com`。**ホスト名を変えたら必ず書く** |
+| SFU の API キーとシークレットの置き場 | SSM の `/comegin/<EnvName>/livekit/api-key`・`api-secret`（スタックの出力 `LivekitApiKeyParameterName`・`LivekitApiSecretParameterName`） | `/comegin/prod/livekit/…` |
+| SFU の起動と停止の主体 | `node cloud/livekit-sfu.mjs <start\|stop\|status> --profile <名前>`（スタックを読み、Auto Scaling グループの希望の台数を変えられる主体） | `comegin-prod-admin`。**スタック名 `comegin-prod` とリージョン `ap-northeast-1` はスクリプトに固定**で、変えるときはスクリプトを直す |
+| ユニットの実行ユーザーとパス | `/etc/systemd/system/comegin-livekit-agent.service` の `User`・`WorkingDirectory`・`ExecStart` の uv のパス・`PATH`。雛形にはこの環境の値が書いてある | `kamegin`・`/home/kamegin/ComeGin/main-checkout/backend/livekit-agent`・`/home/kamegin/.local/bin/uv` |
+| 呼び出すエージェントの名前 | `prod.conf` の `LIVEKIT_AGENT_NAME`（監視アプリとエージェントで共用） | `comegin-seo-bi` |
+| 会話の要約（E-12）の書き先 | `prod.conf` の `VOICE_AUDIT_DIR`（絶対パス） | `<CONTROL_WORKTREE>/docs/audits/voice` |
+
+```bash
+node setup/setup.mjs --target prod --phase operate --only livekit-agent --check   # 何も変えずに確かめる
+node setup/setup.mjs --target prod --phase operate --only livekit-agent           # 依存と環境変数ファイル（止まったら案内に従い、同じコマンドを実行し直す）
+```
+
+- [ ] **人・画面** OpenAI の規約を確かめる。音声と、聞かれたときの画面の 1 フレームが OpenAI（米国）に渡る（ADR-33 のリスク受容）。記事のアイキャッチとは**プロジェクトを分けて**音声専用の API キーを発行し、`prod.conf` の `VOICE_OPENAI_API_KEY` に書く。無ければ `OPENAI_API_KEY` で代用し、分けるよう案内が出る — onprem「常駐させる（音声 SEO BI エージェント）」
+- [ ] **人・端末** SFU のスタックを作る。`samconfig.toml` の `parameter_overrides` に `LivekitSfuEnabled=true` を足し（別のドメインなら `LivekitHost`・`LivekitTurnHost` も）、`node cloud/deploy.mjs` を実行する。作った直後は、warm pool に止まった EC2 が 1 台ある。止めている間も EBS と Elastic IP の費用がかかる — cloud 4.20
+- [ ] **人・端末** SFU の API キー（英数字と `_` `-` の 3〜64 文字）とシークレット（英数字と `_` `+` `/` `=` `-` の 32 文字以上）を作り、SSM の SecureString `/comegin/prod/livekit/api-key`・`api-secret` に入れる。CloudFormation は SecureString を作れないので人が入れる。値はコマンドの引数に書かず、`file://` の一時ファイルで渡し、すぐ消す — cloud 4.20 の手順 2
+- [ ] **人・端末** 同じ値を `prod.conf` の `LIVEKIT_API_KEY`・`LIVEKIT_API_SECRET` に書く（エディターで貼る。`cat` で画面に出さない）。ホスト名を変えたなら `LIVEKIT_URL=wss://<LivekitHost>` も書く。→ **自動**: `livekit-agent` がチェックアウトの `backend/livekit-agent/.env.local`（600）に、`next-js-prod` がチェックアウトの `frontend/next-js/.env` に写す。形（`wss://`・キーとシークレットの文字と長さ）が違えば、書く前に止まる（`livekit-agent:prod-format`）
+- [ ] **人・端末** 監視アプリに写す。`node setup/setup.mjs --target prod --phase operate --only next-js-prod` を実行し、`sudo systemctl restart comegin-control` する。`/voice` は同じ鍵の組でトークンを作る。値が無いと `/voice` は「環境変数が設定されていません」と出す — P14
+- [ ] **人・端末** エージェントのユニットを置く。`sudo install -m 644 onprem/systemd/comegin-livekit-agent.service /etc/systemd/system/` の後、`sudoedit` で `User`・`WorkingDirectory`（承認済みの main のチェックアウトの `backend/livekit-agent`）・`ExecStart` の uv のパス（`command -v uv`）・`PATH` を差し替え、`sudo systemctl daemon-reload` する。uv が無ければ先に入れる（`livekit-agent:uv`）— onprem「常駐させる（音声 SEO BI エージェント）」
+- [ ] **人・端末** `node setup/setup.mjs --target prod --phase operate --only livekit-agent` を実行する（**自動**: `uv sync --locked --no-dev` と環境変数ファイル）。`livekit-agent:unit` で止まったら `sudo systemctl enable --now comegin-livekit-agent` し、同じコマンドを実行し直す。ヘルス（`127.0.0.1:8081`）が応えれば済み。SFU が止まっている間は再接続のログが出続けるが、異常ではない。**チェックアウトを更新した後も、このコマンドを実行してから `sudo systemctl restart comegin-livekit-agent` する**（会話の無いときに）
+- [ ] 〔未検査〕**人・端末** オンプレのマシンから SFU へ外向きに出られることを確かめる。シグナリングの `443/tcp` に加えて、音声の経路（`50000-60000/udp`。出られなければ `7881/tcp` か、TURN/TLS の `rtc-turn.` の `443/tcp`）が要る。社内のファイアウォールで UDP を止めていると、接続はできても音が届かない・遅いことがある。SFU の側で開けるポートは cloud 4.20
+- [ ] **人・端末** 使うときだけ SFU を起動する。`node cloud/livekit-sfu.mjs start`（SSM の値があるかを先に確かめる。初回は証明書の取得で数分かかる）の後、監視アプリの `/voice` で接続し、接続した直後にブリーフィングが始まれば通っている。使い終わったら `node cloud/livekit-sfu.mjs stop` する（3 時間起動したままだと、SNS の `ops` に止め忘れの通知が来る）。**初回は** `stop` → `start` の後も Elastic IP と証明書がそのままで接続できることも確かめる。失敗したら SSM Session Manager で EC2 に入り、`journalctl -u comegin-livekit-boot -b` を見る — cloud 4.20 の手順 3・5・6
+
 ### 運用開始の後: 記事の下書きから公開・配信まで（週 2 本）
 
 設定の後の毎週の作業（キーワードの採否 → 企画の承認〈R4 の素材〉→ 火・金の下書き → アイキャッチ → 公開 → 配信）は [`10-article-publishing.md`](10-article-publishing.md)。記事を新しく作るのはキーワードの経路で、観測から始まる改善提案の経路は、提案が `content_rewrite` のときだけ記事の下書きを作る（2026-11-19）。
@@ -366,6 +408,7 @@ node setup/setup.mjs --target prod --phase operate     # frontend.mjs の --phas
 | 監視アプリの本番の設定・常駐・定期実行の有効化 | **止める・行う**（`next-js-prod`。段階 `operate`。改善の周の設定は、作業場・起点・Strapi の読み取り・配信の値の欠落は周のジョブを有効にした後に止め（誤りは常に止める）、OpenAI・Strapi の書き込み・Mautic の参照用は警告。定期実行の有効化とハートビートのアラームは警告） | アラーム `onprem-heartbeat` が ALARM のまま・E-15 の写しが 0 件・改善の提案が 1 件も出ない | P14 |
 | 設定の状況の主体（`comegin-prod-status-reader`）と、参照専用の GitHub のトークン | **止める**（`next-js-prod:status-principal`・`status-github`。キーの主体・付いているポリシーまで確かめる。トークンは fine-grained PAT で読めることまで。Read-only かは確かめられない）。有効なキーの数は警告（`cloud` の段階 `operate`） | 監視アプリの「設定の状況」が 403 で確認できない（画面が `?`）／知らせのメールが届かない／書き込みできるトークンが渡る（Read-only かは人が選ぶ。機械では確かめられない） | cloud 4.5.3・P14 |
 | 本番の設定の状況（`/setup-status`）が常に確かめること | **監視アプリが 1 時間ごとに確かめる**（`--check` の `items` とカタログ〈`setup/status/steps.mjs`〉。製品の API も 1 時間に 1 回。2026-11-04 に 10 分から改めた。すぐ見たいときは画面の「今すぐ確かめる」）。5.3 のずれ（チェックアウトが `origin/main` より遅れている・ビルドが古い・本番の n8n が JSON と違う・公開サイトの再配信が要る〈`site-redeploy`〉）も「更新が必要」で出す。記事の公開・更新・取り下げと配信のずれは `site-articles` で確かめる（本番の Strapi の公開済みの記事と、配信中の `build-info.json` の `articles` を slug で比べる。**48 時間の猶予**を過ぎたものがあるときだけ「更新が必要」。猶予中は ✓ のまま「配信待ち」と添える。Strapi の読み取りの設定が無ければ ◇、届かなければ ?）。この 2 つは監視アプリだけが確かめる（`--check` には出ない） | 人が `git fetch` や `--check` を実行しないとずれに気づけない（PR のマージ・再配信・n8n の公開し直しの忘れ） | 仕様 5.3・P12・P14 |
+| 音声 SEO BI（任意。P16）の SFU のスタック・SSM の鍵の組と `prod.conf` の一致・オンプレの外向きの通信・SFU の起動 | 一部だけ（`livekit-agent`。段階 `operate`。`prod.conf` の値の有無と形・チェックアウトの依存・ユニット・ヘルスは**止める**。SFU のスタック・SSM と `prod.conf` が同じ値か・UDP の外向きは確かめない。SSM の値の有無だけは `node cloud/livekit-sfu.mjs start` が起動の前に確かめる） | `/voice` でつないでもエージェントが入ってこない（鍵の組が違う・SFU が止まっている・`LIVEKIT_URL` がホスト名と違う）／音が届かない・遅い（UDP が出られない） | P16・cloud 4.20 |
 | 公開サイトのビルドと配信の手順そのもの（`dist` の中身・同期・無効化） | 確かめない（古さだけは上の `site-redeploy`・`site-articles` が知らせる） | `--phase google` の所有権の確認が通らない・FAQ ボットが答えない。作業ツリーでビルドした `dist` を上げると、フォームが「送信できませんでした」、チャットが「チャットを表示できませんでした」になり、sitemap と canonical が開発の ngrok を指す | cloud 4.14 |
 
 ### 導入の直後は「記録が無い」の ● がまとめて出る

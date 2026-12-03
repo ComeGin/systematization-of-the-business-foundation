@@ -1630,6 +1630,12 @@ VPC の中の Lambda 2 つ。本体（`comegin-<env>-admin-auth`。ALB のター
 - **開けるのは 80・443・7881/tcp と 3478・50000-60000/udp だけ。7880 と 22 は開けない**（入るときは SSM Session Manager）。
 - DNS（`rtc.`・`rtc-turn.` の A レコード）と Elastic IP も同じスタックで作る（`edge.yaml` と同じ流儀）。
 
+**別の環境（別のアカウント・ドメイン）に作るとき**（2026-12-03）: 全体の順番と、人が行う 5 つの作業（デプロイ・SSM・`prod.conf`・ユニットの設置・起動と停止）は `setup/00-setup-overview.md` の P16 にまとめてある。変わる値は次のとおり。
+
+- ホスト名は `LivekitHost`・`LivekitTurnHost`（親スタックのホストゾーンの中の名前。2 つは別にする）。変えたら、`prod.conf` の `LIVEKIT_URL` も `wss://<LivekitHost>` にする（既定は `wss://rtc.comegin.com` のまま）。
+- `livekit-sfu.mjs` は、スタック名 `comegin-prod` とリージョン `ap-northeast-1` が固定で、`--profile` だけを変えられる。
+- Let's Encrypt の証明書は、名前ごとに週 5 回までしか取れない。warm pool のインスタンスを作り直すたびに取り直しになるので、試すときに作り直しを繰り返さない。
+
 **人が行うこと**（Claude Code はデプロイも起動もしない）:
 
 1. **デプロイ**: `samconfig.toml` の `parameter_overrides` に `LivekitSfuEnabled=true` を足して、`node cloud/deploy.mjs`（4.2）。既定は `false`（止めている間も EBS と EIP の費用がかかるため）。**作成の直後は、warm pool に止まった EC2 が 1 台ある。**

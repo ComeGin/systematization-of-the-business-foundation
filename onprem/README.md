@@ -175,6 +175,10 @@ node setup/setup.mjs --target prod --phase operate --only openseo
 - **SFU へは外向きにつなぐ**（wss）。AWS からこのマシンへ入る線は増えない（ADR-21）。WireGuard も使わない。受けるのはヘルスの `127.0.0.1:8081` だけ。
 - **`Requires=` を付けていない**（`After=comegin-openseo` で順番だけそろえる）。SFU（AWS）や OpenSEO が止まっていても、エージェントは動き続ける。**SFU が止まっているあいだは再接続のログが出続けるが、異常ではない**（プロセスは落ちない。SFU は使うときだけ人が起動する。`cloud/README.md` の 4.20）。
 - 監視アプリ（`comegin-control`）とも互いに依存しない。
+- **別のマシンに作るとき**（2026-12-03）:
+  - ユニットの雛形の `User`・`WorkingDirectory`・`ExecStart` の uv のパス・`PATH` は、この環境の値（`kamegin`・`/home/kamegin/...`）なので、必ず差し替える。
+  - 外向きの通信は wss（443/tcp）だけでは足りない。音声の経路（SFU の `50000-60000/udp`。出られなければ `7881/tcp` か、TURN/TLS〈`rtc-turn.` の 443/tcp〉）にも出られるようにする。UDP を止めていると、接続はできても音が届かない・遅いことがある。
+  - 全体の順番と、人が行う作業は `setup/00-setup-overview.md` の P16。
 
 人が行うこと（Claude Code は `/etc` に書き込まない・起動しない）:
 
@@ -336,7 +340,7 @@ curl -s -X POST http://127.0.0.1:3200/api/auth/sign-in/social \
 
 ### 設定の状況を有効にする（/setup-status）
 
-監視アプリの「設定の状況」画面（`/setup-status`）は、設定スクリプトの読み取り専用の確認（`node setup/setup.mjs --target prod --check`）を **1 時間ごとに子プロセスで**実行して、本番の設定の手順（`setup/00-setup-overview.md` の P1〜P15・6 節）が今どうなっているかを出す。ずれ（● 更新が必要・! 警告）が新しくなったときと、残っているあいだの 1 日 1 回のまとめを、SNS `comegin-ops-alert` のメールで知らせる。**本番の監視アプリだけで有効**（開発の `next-js` モジュールは `CONTROL_SETUP_STATUS_ENABLED=false` のまま。画面は「本番の監視アプリだけで動く」と出す）。設計は `docs/superpowers/specs/2026-11-03-setup-status-design.md`。
+監視アプリの「設定の状況」画面（`/setup-status`）は、設定スクリプトの読み取り専用の確認（`node setup/setup.mjs --target prod --check`）を **1 時間ごとに子プロセスで**実行して、本番の設定の手順（`setup/00-setup-overview.md` の P1〜P16・6 節）が今どうなっているかを出す。ずれ（● 更新が必要・! 警告）が新しくなったときと、残っているあいだの 1 日 1 回のまとめを、SNS `comegin-ops-alert` のメールで知らせる。**本番の監視アプリだけで有効**（開発の `next-js` モジュールは `CONTROL_SETUP_STATUS_ENABLED=false` のまま。画面は「本番の監視アプリだけで動く」と出す）。設計は `docs/superpowers/specs/2026-11-03-setup-status-design.md`。
 
 有効にするために、人が用意するものは 2 つ。どちらも `next-js-prod` が確かめ、無いと止まる（`next-js-prod:status-principal`・`next-js-prod:status-github`）。確かめた後、チェックアウトの `.env` に `CONTROL_SETUP_STATUS_ENABLED=true` ほか（上の表）を書く。
 
