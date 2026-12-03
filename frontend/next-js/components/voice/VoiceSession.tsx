@@ -60,7 +60,7 @@ function describeStartError(error: unknown): string {
 /**
  * 音声 BI のセッション（U7。LiveKit Components React）。
  * 開始は利用者の「開始」のボタンで行う（自動では始めない）。マイクの取り込みは、エコー除去だけをブラウザで行い、
- * 雑音の抑制と音量の自動調整はエージェント側（WebRTC の APM）に任せる（U3。二重にかけない）。
+ * 雑音の抑制（既定は DTLN の BVC）と音量の自動調整はエージェント側に任せる（U3。二重にかけない）。
  */
 export function VoiceSession({ agentName }: { agentName: string }) {
   const [room] = useState(

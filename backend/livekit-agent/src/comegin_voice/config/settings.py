@@ -28,7 +28,7 @@ from pydantic import (
     field_validator,
 )
 
-AudioEnhancement = Literal["apm", "off", "ai_coustics", "krisp"]
+AudioEnhancement = Literal["dtln", "apm", "off", "ai_coustics", "krisp"]
 
 
 class Settings(BaseModel):
@@ -56,7 +56,11 @@ class Settings(BaseModel):
     max_vision_calls: int = Field(default=10, ge=1, le=100)
     # None なら E-12 を書かない（警告を 1 回出す）
     voice_audit_dir: Path | None = None
-    audio_enhancement: AudioEnhancement = "apm"
+    # 既定は DTLN（BVC。無料・プロセス内）。voice/audio_processing.py
+    audio_enhancement: AudioEnhancement = "dtln"
+    # DTLN の強さ（雑音を抜いた音と元の音の混ぜ具合。0 = 素通し、1 = 抜いた音だけ）。
+    # 話し声まで削れる（言葉の頭が欠ける・割り込みが効きにくい）なら下げ、周りの声が残るなら上げる（G-2）
+    dtln_strength: float = Field(default=0.5, ge=0.0, le=1.0)
 
     @field_validator("livekit_url")
     @classmethod
@@ -134,6 +138,7 @@ _ENV_NAMES: dict[str, str] = {
     "max_vision_calls": "MAX_VISION_CALLS",
     "voice_audit_dir": "VOICE_AUDIT_DIR",
     "audio_enhancement": "AUDIO_ENHANCEMENT",
+    "dtln_strength": "DTLN_STRENGTH",
 }
 _REQUIRED = frozenset(
     {"livekit_url", "livekit_api_key", "livekit_api_secret", "openai_api_key"}
@@ -143,6 +148,8 @@ _REQUIRED = frozenset(
 _REASONS: dict[str, str] = {
     "int_parsing": "整数ではありません",
     "int_from_float": "整数ではありません",
+    "float_parsing": "数ではありません",
+    "finite_number": "数ではありません",
     "greater_than_equal": "小さすぎます",
     "less_than_equal": "大きすぎます",
     "literal_error": "選べる値ではありません",
@@ -180,7 +187,7 @@ def _reason(error_type: str, message: str) -> str:
         # field_validator が投げた日本語の理由。pydantic が付ける接頭辞だけ外す
         return message.removeprefix("Value error, ")
     if error_type == "literal_error":
-        return "次のいずれかにします: apm, off, ai_coustics, krisp"
+        return "次のいずれかにします: dtln, apm, off, ai_coustics, krisp"
     return _REASONS.get(error_type, "形が正しくありません")
 
 

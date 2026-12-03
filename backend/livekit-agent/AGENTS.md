@@ -32,7 +32,7 @@
 
 ## 道具
 
-- パッケージは `uv`。依存を足すときは `pyproject.toml` に書いて `uv sync`。有償の話者分離は optional（`--extra ai-coustics` / `--extra krisp`）。
+- パッケージは `uv`。依存を足すときは `pyproject.toml` に書いて `uv sync`。有償の話者分離は optional（`--extra ai-coustics` / `--extra krisp`）。既定の BVC の `livekit-plugins-dtln` は必須の依存で、`exclude-newer-package` で日付を個別に決めている（`pyproject.toml`）。`livekit.plugins.dtln` は import でプラグインを登録するので、メインスレッドで読む（`voice/audio_processing.py` の先頭）。
 - 整形と検査: `uv run ruff format` と `uv run ruff check`。
 - 起動: `uv run src/agent.py dev`（開発）／ `uv run src/agent.py start`（常駐）。開発の SFU は `backend/livekit-system`。
 

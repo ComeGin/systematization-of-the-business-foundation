@@ -1749,6 +1749,16 @@ performance の判定:
    - ブラウザは `echoCancellation` だけを有効にする。
    - エージェント側で WebRTC の APM（雑音の抑制・低い音のカット）をかけ、音量の自動調整はフレームワークの機能を使う。
    - 話者分離（ai-coustics・Krisp）は有償のライセンスが要るため、切り替えの口（`AUDIO_ENHANCEMENT`）だけを用意する。
+   - **2026-12-03 に改訂（ユーザーの決定）: BVC は `livekit-plugins-dtln`（DTLN）で組み込み、既定（`AUDIO_ENHANCEMENT=dtln`）にする。**
+     - DTLN はプロセス内の ONNX Runtime で動き、音声を外へ出さない。費用もかからない。プラグインは第三者（Aloware 社）の MIT、重みは原著（breizhn/DTLN）の MIT。
+     - 雑音と、遠くの話し声・ざわめきを弱める。ただし主な話者だけを残す専用のモデル（ai-coustics の Voice Focus・Krisp VIVA）ではないので、近くではっきり話す別の人の声は残りうる。強さは `DTLN_STRENGTH`（既定 0.5）で G-2 のときに合わせる。
+     - 雑音抑制は 1 つだけにする（重ねない）。APM は代わり（`apm`）として残し、有償の話者分離の口も残す。
+     - 版は公開から 7 日の方針に従い 0.1.7（`exclude-newer-package`）。変換器の遅延が小さい 0.1.8 は 2026-12-04 以降に上げられる。
+   - **TSE（目的の話者の抽出）は 2026-12-03 に見送った（ユーザーの決定）。** 候補は Falcon（`JusperLee/Falcon`。NeurIPS 2026 の音声と映像の TSE。コード・重みとも Apache-2.0）。Picovoice の Falcon（`pvfalcon`）は録音をまとめて処理する話者分離で、リアルタイムの TSE には使えない。
+     - 入力は 16 kHz の音声と、利用者の口元の映像（25 fps・96×96 の濃淡）。カメラと口元の追跡（MediaPipe）が要る。
+     - 2 秒の窓を 0.5 秒ずつずらして毎回計算し直す作りで（状態を持ち越さない）、GPU でも声が約 0.7〜0.8 秒遅れる。
+     - オンプレの機械（Core i5-1135G7・4 コアの仮想マシン・GPU なし）で測ると、2 秒の窓 1 つに中央値 1.9 秒かかり、4 コアを使い切った。リアルタイムに約 4 倍足りない。GPU は AWS なら g4dn.xlarge（東京で約 0.71 USD/時）が最小。
+     - 考え直すときの前提（同日のユーザーの選択）: 割り込みの判定（VAD）は遅延の小さい DTLN の音で行い、GPT-Live には TSE の音を渡す。カメラが無いときは DTLN だけに戻す。
 8. **SFU の運用**（U6・D8a〜D8f）。
    - ASG は `MinSize: 0`・`MaxSize: 1`。`DesiredCapacity` はテンプレートに書かない（デプロイのたびに 0 に戻るのを避ける）。
    - warm pool は `PoolState: Stopped`。**停止はインスタンスを削除せずに止める**（EBS が残るので、TLS の証明書を取り直さない）。
@@ -1796,7 +1806,7 @@ performance の判定:
 - **（決着）OpenAI の API のデータの扱いの確認と、API キーの分け方。** 音声とフレームの保持の期間・学習への利用の有無は、**ユーザーが OpenAI の規約の一次の資料で確かめる**（Claude は確かめていない。本番で使い始める前に）。**API キーは記事のアイキャッチ（ADR-32）と分ける**: OpenAI の画面でプロジェクトを分けて発行し、setup の `VOICE_OPENAI_API_KEY` に書く（使用量を分けて見られ、片方だけを止められる）。空のときは共用の `OPENAI_API_KEY` で代用し、本番の setup が分けるよう案内する。
 - **（決着）SFU の監視。** 止め忘れは、**SFU が InService のまま 3 時間（`RunningAlarmHours`。毎正時で区切った 1 時間を丸ごと数える）続いたら SNS の `ops` に知らせる**アラームを 1 本だけ置く（`stacks/livekit-sfu.yaml` の `RunningTooLongAlarm`。ASG の `GroupInServiceInstances`。止めれば OK に戻り、それも知らせる）。起動の失敗（ライフサイクルフックの `ABANDON`）のアラームは作らない（`cloud/livekit-sfu.mjs start` が InService まで待ち、ならなければその場で失敗を出す）。TA-05 の項目 25。
 - **（決着）割り込みの設定の効き**（`resume_false_interruption`）。G-2 でログを見て確かめ、効かなければ外す（仕様の 4 節 (c)）。判断事項ではなく、確かめ方を決めたもの。
-- **（決着）話者分離の契約**（ai-coustics か Krisp。費用が要る）。**今は契約しない。** G-2 で APM（無料）だけを試し、ほかの人の声で誤って割り込まれることが多ければ考え直す。切り替えの口（`AUDIO_ENHANCEMENT`）は残す。
+- **（決着）話者分離の契約**（ai-coustics か Krisp。費用が要る）。**今は契約しない。** G-2 で APM（無料）だけを試し、ほかの人の声で誤って割り込まれることが多ければ考え直す。切り替えの口（`AUDIO_ENHANCEMENT`）は残す。**2026-12-03 に改訂: 無料の BVC として DTLN を既定にした（上の 7）。G-2 では DTLN で試し、それでも周りの声で割り込まれるなら有償の話者分離を考える。**
 - **（決着。TA-01 の 9 節から）ヘルスのポート 8081 が開発と本番で同じ。** コードは変えず、**開発で動かすときは本番のユニットを止める**（`sudo systemctl stop comegin-livekit-agent`。終わったら `start`）。
 - **（決着。TA-01 の 9 節から）モデルの提供元の扱い。** TA-01 の 8 節の例外の一覧では、Anthropic と OpenAI を「モデルの提供元」という 1 つの種類にまとめ、使い道（Claude Code のエージェント・記事のアイキャッチ・音声 SEO BI）を並べて書く。
 

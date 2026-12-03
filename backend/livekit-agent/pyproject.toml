@@ -11,6 +11,10 @@ requires-python = ">=3.10, <3.15"
 dependencies = [
     # openai: GPT-Live（GPTLiveModel）とビジョン、mcp: MCPToolset、silero: 割り込み用の VAD
     "livekit-agents[openai,mcp,silero]~=1.8.8",
+    # dtln: 既定の音声強化（BVC。AUDIO_ENHANCEMENT=dtln）。プロセス内の ONNX で動き、外へ音声を出さない。
+    # 第三者（Aloware 社。MIT）のプラグインで、モデル（breizhn/DTLN の重み。MIT）は wheel に入っている。
+    # 0.1.8（2026-11-27 公開）は変換器の遅延が小さいが、公開から 7 日たつまでは使わない（下の exclude-newer-package）
+    "livekit-plugins-dtln~=0.1.7",
     "python-dotenv",
     "pydantic>=2",
 ]
@@ -37,6 +41,9 @@ constraint-dependencies = ["yarl<1.24"]
 # 相対の期間（"7 days"）は uv 0.8.19 では読めない（年の 4 桁として解釈して失敗する）ため、日付で書く。
 # 依存を上げるときは、この日付を「その日の 7 日前」に進めてから uv lock する。
 exclude-newer = "2026-11-14T00:00:00Z"
+# パッケージごとの日付（全体の日付より新しい版が要るものだけ）。同じく「足した日の 7 日前」にする。
+# livekit-plugins-dtln は 2026-12-03 に足した（0.1.7 が入る）。0.1.8 に上げるときは 2026-12-04 以降の日付にして uv lock
+exclude-newer-package = { livekit-plugins-dtln = "2026-11-26T00:00:00Z" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

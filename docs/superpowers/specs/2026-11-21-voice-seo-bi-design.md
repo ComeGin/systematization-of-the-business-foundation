@@ -33,7 +33,7 @@
 |---|---|
 | U1 | SFU（`livekit-server`）は AWS の EC2 に置く。エージェントと OpenSEO はオンプレに置き、エージェントは wss で外向きにつなぐ |
 | U2 | 画面は監視アプリ（`frontend/next-js`）に `/voice` を足す |
-| U3 | ノイズ対策はブラウザの WebRTC を基本にし、エージェント側で無料でできる音声強化（WebRTC の APM）を組み込む。話者分離は有償（ai-coustics・Krisp の自前のライセンス）なので、切り替えの口だけ用意する |
+| U3 | ノイズ対策はブラウザの WebRTC を基本にし、エージェント側で無料でできる音声強化（WebRTC の APM）を組み込む。話者分離は有償（ai-coustics・Krisp の自前のライセンス）なので、切り替えの口だけ用意する。**2026-12-03 に改訂: BVC は `livekit-plugins-dtln`（DTLN。無料・プロセス内）で組み込み、既定にする。** APM・有償の話者分離は切り替えの口として残す。TSE（Falcon）は GPU が要り、声も約 0.8 秒遅れるため見送った（ADR-33 の 7） |
 | U4 | テストは書かない・実行しない。静的検査（ruff・typecheck・cfn-lint）だけを行う |
 | U5 | 会話のモデルは OpenAI GPT-Live |
 | U6 | SFU は Auto Scaling グループに入れ、起動と停止は人が手で行う。停止はインスタンスを削除しない（warm pool の Stopped） |
@@ -99,7 +99,7 @@
 4. `AgentSession` を始める。設定は次のとおり。
    - `GPTLiveModel(voice, responses_options={model, instructions, reasoning:{effort:"low"}, text:{verbosity:"low"}, parallel_tool_calls:true})`
    - `vad=silero`、ツールは MCPToolset と関数ツール
-   - RoomOptions: 音声の入力、テキストの入力、文字起こし、APM
+   - RoomOptions: 音声の入力、テキストの入力、文字起こし、音声強化（既定は DTLN。2026-12-03）
 5. W1: `bi/briefing.py` が並列で呼ぶ（measurement_health・organic_overview・GSC の query と page の前期比・search_opportunities）。指標を計算し、カードを送り、事実を `append_thinking` で渡す。そのうえで `generate_reply(instructions="ブリーフィングを 3 点以内で")` で話し始める。
 6. W2: 裏のモデルが MCP を呼ぶ。resolver（`openseo/toolset.py`）は次の 4 つを行う。
    - 結果を台帳に記録する。
@@ -206,7 +206,8 @@ class Settings(BaseModel):  # frozen
     gpt_live_voice: str = "marin"; backend_model: str = "gpt-5.6-luna"; vision_model: str = "gpt-5.6-luna"
     session_max_minutes: int = 30; max_tool_calls: int = 40
     voice_audit_dir: Path | None = None          # None なら E-12 を書かない（警告を 1 回出す）
-    audio_enhancement: Literal["apm", "off", "ai_coustics", "krisp"] = "apm"
+    audio_enhancement: Literal["dtln", "apm", "off", "ai_coustics", "krisp"] = "dtln"  # 2026-12-03 に dtln を追加・既定に
+    dtln_strength: float = 0.5                   # 0〜1。DTLN の強さ（抜いた音と元の音の混ぜ具合）
 def load_settings() -> Settings: ...            # 失敗時は「変数名と理由だけ」を stderr に出して SystemExit(1)
 
 # visual_output/cards.py（seo-bi）

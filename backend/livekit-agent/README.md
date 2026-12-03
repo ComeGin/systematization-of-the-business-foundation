@@ -31,7 +31,7 @@ src/comegin_voice/
   config/settings.py             環境変数の検証（失敗時は変数名と理由だけを出して exit 1）
   voice/persona.py               声のモデル（GPT-Live）の指示
   voice/session.py               AgentSession（Silero VAD・割り込み）・RoomOptions・GPTLiveModel
-  voice/audio_processing.py      音声強化（WebRTC の APM。ai-coustics・Krisp への切り替え）
+  voice/audio_processing.py      音声強化（既定は DTLN〈BVC〉。WebRTC の APM・ai-coustics・Krisp への切り替え）
   bi/                            状態・指標・ブリーフィング・裏のモデルの指示
   openseo/                       許可リスト・W1 用のクライアント・W2 用の MCPToolset
   vision/                        画面共有の最新フレームと look_at_shared_screen
@@ -106,7 +106,8 @@ GPT-Live は指示が 2 つに分かれる。声のモデルは `voice/persona.p
 | `MAX_TOOL_CALLS` | | `40` | 1 セッションで OpenSEO を呼ぶ回数の上限 |
 | `MAX_VISION_CALLS` | | `10` | 1 セッションで画面を読む（ビジョンモデルを呼ぶ）回数の上限 |
 | `VOICE_AUDIT_DIR` | | （空） | E-12 の書き先（監視アプリの作業ツリーの `docs/audits/voice` の絶対パス）。空なら書かない |
-| `AUDIO_ENHANCEMENT` | | `apm` | `apm` / `off` / `ai_coustics` / `krisp` |
+| `AUDIO_ENHANCEMENT` | | `dtln` | `dtln` / `apm` / `off` / `ai_coustics` / `krisp` |
+| `DTLN_STRENGTH` | | `0.5` | DTLN の強さ（0〜1。抜いた音と元の音の混ぜ具合）。言葉の頭が欠けるなら下げ、周りの声が残るなら上げる |
 
 ## ノイズと割り込み
 
@@ -115,8 +116,9 @@ GPT-Live は指示が 2 つに分かれる。声のモデルは `voice/persona.p
 | ターンの切れ目 | モデル | GPT-Live が全二重で自分で決める（LiveKit の turn detector は使えない・効かない） |
 | 割り込みで再生を止める | エージェント | ローカルの Silero VAD（`vad` モード、0.5 秒以上の発話）。止まるのは再生だけで、モデルは話し続けた内容も覚えている。人格の指示で「言い直さず短く確認する」にしている |
 | エコー除去 | ブラウザ | `echoCancellation: true`（再生する音が要るので、サーバー側ではできない） |
-| 雑音抑制・低い音のカット | エージェント | `AUDIO_ENHANCEMENT=apm`。WebRTC の APM を `FrameProcessor` に包み、50 ms のフレームを 10 ms ずつ処理する。音量の自動調整はフレームワークの AGC。ブラウザの `noiseSuppression`・`autoGainControl` は切る（二重にかけない） |
-| 話者分離 | エージェント | 有償。`ai_coustics`（`uv sync --extra ai-coustics`、`AI_COUSTICS_API_KEY`）か `krisp`（`uv sync --extra krisp`、`KRISP_VIVA_SDK_LICENSE_KEY`・`KRISP_VIVA_FILTER_MODEL_PATH`）。無いときは起動時に止まる |
+| BVC（雑音と周りの話し声を弱める） | エージェント | 既定の `AUDIO_ENHANCEMENT=dtln`。DTLN（`livekit-plugins-dtln`。第三者〈Aloware 社〉の MIT のプラグイン。重みは原著〈breizhn/DTLN〉の MIT）をプロセス内の ONNX Runtime で動かす。音声は外へ出ない。入力を 16 kHz に落として処理し、元の 24 kHz に戻す（遅延は 0.1.7 で数十 ms）。50 ms のフレームの処理は 1 コアで約 6 ms。**主な話者だけを残す専用のモデルではない**ので、近くではっきり話す別の人の声は残りうる。強さは `DTLN_STRENGTH`。音量の自動調整はフレームワークの AGC（DTLN の後にかかる）。ブラウザの `noiseSuppression`・`autoGainControl` は切る（二重にかけない） |
+| 雑音抑制・低い音のカット（代わり） | エージェント | `AUDIO_ENHANCEMENT=apm`。WebRTC の APM を `FrameProcessor` に包み、50 ms のフレームを 10 ms ずつ処理する。人の声は消さない |
+| 話者分離（主な話者だけを残す） | エージェント | 有償。`ai_coustics`（`uv sync --extra ai-coustics`、`AI_COUSTICS_API_KEY`）か `krisp`（`uv sync --extra krisp`、`KRISP_VIVA_SDK_LICENSE_KEY`・`KRISP_VIVA_FILTER_MODEL_PATH`）。無いときは起動時に止まる |
 
 ## 縮退
 
