@@ -7,7 +7,7 @@ export function SetupStatusHelp() {
   return (
     <HelpPanel header={<h2>設定の状況</h2>}>
       <Box variant="p">
-        本番の設定の手順（setup/00-setup-overview.md の P1〜P15 と R1）が、いま済んでいるかを一覧にしたものです。
+        本番の設定の手順（setup/00-setup-overview.md の P1〜P16 と R1）が、いま済んでいるかを一覧にしたものです。
         本番の監視アプリだけで動き、定期的に確かめた結果を出します（CONTROL_SETUP_STATUS_ENABLED=true）。
       </Box>
       <h3>画面の見かた</h3>
