@@ -81,6 +81,12 @@ export function livekitValuesOf(conf) {
   };
 }
 
+/**
+ * livekitValuesOf に渡す元。prod.conf が正で、無ければ状態ファイル（ctx.value）。鍵の組は backend/livekit-agent の setup が
+ * prod.conf に無いときに作って状態ファイルに置く（SSM に --show で流し込むため。2026-12-03）。同じ値を /voice のトークンの発行に使う
+ */
+export const livekitSourceOf = (ctx) => Object.fromEntries(LIVEKIT_KEYS.map((k) => [k, ctx.value(k)]));
+
 const digestOf = (value) => createHash("sha256").update(String(value ?? "")).digest("hex");
 
 /**
@@ -101,7 +107,7 @@ export function livekitNotes(conf, env) {
     notes.push(`! 音声 BI（/voice）の ${differs.join("・")} が、チェックアウトの環境変数ファイルで${why}（apply で写して restart する）`);
   }
   if (notes.length) return notes;
-  if (!expected.LIVEKIT_API_KEY) return ["音声 BI（/voice）は未設定（任意。使うときは prod.conf に LIVEKIT_API_KEY・LIVEKIT_API_SECRET を書く）"];
+  if (!expected.LIVEKIT_API_KEY) return ["音声 BI（/voice）は未設定（任意。使うときは --only livekit-agent が鍵の組を作る〈prod.conf に書いてもよい〉。setup/00-setup-overview.md の P16）"];
   return [`音声 BI（/voice）の SFU: ${expected.LIVEKIT_URL}・エージェント ${expected.LIVEKIT_AGENT_NAME}（prod.conf と同じ）`];
 }
 
@@ -500,10 +506,11 @@ export async function prodValues(ctx, main, file) {
   // 処理が始まるのは 4 つのどれか 1 つでもあるとき（URL や名前だけを書いても始まり、鍵の組が無いので止まる。書きかけを見逃さないための意図どおりの動き）。
   // 鍵の組（API_KEY・API_SECRET）が欠けていれば missing で止める（GROUPS の「音声 BI」の検査より先に、何が要るかを案内するため）。
   // 値の形は、SFU の comegin-livekit-boot が受け付ける形（エージェントの setup の prodValueProblems と同じ検査）。違えば書く前に止める（値は出さない）
-  const livekit = livekitValuesOf(ctx.conf);
+  const livekitSource = livekitSourceOf(ctx);
+  const livekit = livekitValuesOf(livekitSource);
   if (livekit.LIVEKIT_API_KEY !== "") {
     if (!livekit.LIVEKIT_API_KEY || !livekit.LIVEKIT_API_SECRET) {
-      missing.push(`${["LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"].filter((k) => !ctx.conf[k]).join("・")}（音声 BI。LIVEKIT_* を 1 つでも書いたら鍵の組が要る。SFU の SSM〈/comegin/prod/livekit/api-key・api-secret〉と同じ値）`);
+      missing.push(`${["LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"].filter((k) => !livekitSource[k]).join("・")}（音声 BI。LIVEKIT_* を 1 つでも書いたら鍵の組が要る。SFU の SSM〈/comegin/prod/livekit/api-key・api-secret〉と同じ値）`);
     }
     for (const problem of livekitValueProblems(livekit)) missing.push(`${problem}（音声 BI。prod.conf を直す）`);
   }
@@ -1023,7 +1030,7 @@ export async function check(ctx) {
     exposed = exposureWarning(written);
     if (exposed) notes.push(`! ${exposed}`);
     // 音声 BI（/voice）は任意の機能。notes に出すだけで ok は落とさない（開発と同じ）。鍵の値は出さない（ダイジェストで比べ、違うキーの名前だけ）
-    notes.push(...livekitNotes(ctx.conf, env));
+    notes.push(...livekitNotes(livekitSourceOf(ctx), env));
   }
   if (valueProblems.length) item("prod-values", "action", valueProblems.join("／"), "prod-values");
   else if (exposed) item("prod-values", "warn", exposed);
@@ -1170,7 +1177,7 @@ export async function apply(ctx) {
       "改善の提案を PR にしない（起票を skipped のままにする）と判断したときだけ、書かずに yes",
     ]);
   if (!env.CONTROL_N8N_EXPORT_API_KEY) ctx.log("n8n の書き出し（daily-n8n-export）は未設定（キーのスコープを人が判断してから CONTROL_N8N_EXPORT_* を prod.conf に書く）");
-  if (!env.LIVEKIT_API_KEY) ctx.log("音声 BI（/voice）は未設定（使うときは prod.conf に LIVEKIT_API_KEY・LIVEKIT_API_SECRET を書く。setup/setup.conf.example の「音声 SEO BI エージェント」）");
+  if (!env.LIVEKIT_API_KEY) ctx.log("音声 BI（/voice）は未設定（使うときは node setup/setup.mjs --target prod --phase operate --only livekit-agent が鍵の組を作り、次の実行でここに写る。setup/00-setup-overview.md の P16）");
 
   // 6. systemd
   const unit = await unitState(ctx);

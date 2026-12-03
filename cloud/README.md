@@ -1630,7 +1630,7 @@ VPC の中の Lambda 2 つ。本体（`comegin-<env>-admin-auth`。ALB のター
 - **開けるのは 80・443・7881/tcp と 3478・50000-60000/udp だけ。7880 と 22 は開けない**（入るときは SSM Session Manager）。
 - DNS（`rtc.`・`rtc-turn.` の A レコード）と Elastic IP も同じスタックで作る（`edge.yaml` と同じ流儀）。
 
-**別の環境（別のアカウント・ドメイン）に作るとき**（2026-12-03）: 全体の順番と、人が行う 5 つの作業（デプロイ・SSM・`prod.conf`・ユニットの設置・起動と停止）は `setup/00-setup-overview.md` の P16 にまとめてある。変わる値は次のとおり。
+**別の環境（別のアカウント・ドメイン）に作るとき**（2026-12-03）: 全体の順番と人が行う作業は `setup/00-setup-overview.md` の P16 にまとめてあり、設定スクリプト（`--only livekit-agent`）が 0〜7 の順に確かめて、人の作業（デプロイ・SSM への書き込み・ユニットの設置・起動と停止）の手前で止まる。変わる値は次のとおり。
 
 - ホスト名は `LivekitHost`・`LivekitTurnHost`（親スタックのホストゾーンの中の名前。2 つは別にする）。変えたら、`prod.conf` の `LIVEKIT_URL` も `wss://<LivekitHost>` にする（既定は `wss://rtc.comegin.com` のまま）。
 - `livekit-sfu.mjs` は、スタック名 `comegin-prod` とリージョン `ap-northeast-1` が固定で、`--profile` だけを変えられる。
@@ -1639,30 +1639,17 @@ VPC の中の Lambda 2 つ。本体（`comegin-<env>-admin-auth`。ALB のター
 **人が行うこと**（Claude Code はデプロイも起動もしない）:
 
 1. **デプロイ**: `samconfig.toml` の `parameter_overrides` に `LivekitSfuEnabled=true` を足して、`node cloud/deploy.mjs`（4.2）。既定は `false`（止めている間も EBS と EIP の費用がかかるため）。**作成の直後は、warm pool に止まった EC2 が 1 台ある。**
-2. **API キーとシークレットを SSM の SecureString に入れる。** CloudFormation は SecureString を作れないので、人が入れる。値は 32 文字以上で、人が作る（画面に出さない）。**値をコマンドの引数に直接書かない**（`--value "<値>"` と書くと、シェルの履歴とプロセスの一覧に残る）。
+2. **API キーとシークレットを SSM の SecureString に入れる。** CloudFormation は SecureString を作れないので、人が入れる。**値をコマンドの引数に直接書かない**（`--value "<値>"` と書くと、シェルの履歴とプロセスの一覧に残る）。
 
-   **A. 一時ファイルで渡す（推奨）**: 値は `file://` で渡し、すぐ消す。
-
-   ```bash
-   umask 077                                    # 一時ファイルを本人だけが読める権限で作る
-   KEY_FILE=$(mktemp) SECRET_FILE=$(mktemp)
-   openssl rand -base64 48 | tr -d '/+=\n' | cut -c1-40 > "$KEY_FILE"      # 例: 40 文字の英数字
-   openssl rand -base64 48 | tr -d '/+=\n' | cut -c1-40 > "$SECRET_FILE"
-   aws ssm put-parameter --region ap-northeast-1 --type SecureString --name /comegin/prod/livekit/api-key    --value "file://$KEY_FILE"
-   aws ssm put-parameter --region ap-northeast-1 --type SecureString --name /comegin/prod/livekit/api-secret --value "file://$SECRET_FILE"
-   # 監視アプリとエージェントの環境変数のファイルに同じ値を写してから（エディターで開いて貼る。cat で画面に出さない）、すぐ消す
-   rm -f "$KEY_FILE" "$SECRET_FILE"; unset KEY_FILE SECRET_FILE
-   ```
-
-   **B. `read -rs` で読んで渡す**: 履歴には残らない。**ただし `aws` が動いているあいだ、値は引数としてプロセスの一覧（`ps`）に一時的に見える**（同じマシンにほかの利用者がいるときは A にする）。
+   **設定スクリプトに任せる（2026-12-03。推奨）**: `node setup/setup.mjs --target prod --phase operate --only livekit-agent` が、`prod.conf` に `LIVEKIT_API_KEY`・`LIVEKIT_API_SECRET` が無ければ作って prod の状態ファイルに置き（値は画面に出さない）、`livekit-agent:ssm` で止まって次の形のコマンドを出す（名前はスタックの出力 `LivekitApiKeyParameterName`・`LivekitApiSecretParameterName`）。本番の管理者の資格情報で実行し、案内に出る 8 文字の指紋（秘密値ではない）を `prod.conf` の `LIVEKIT_SSM_STORED` に書く。鍵の組が変わると指紋が合わなくなり、入れ直すよう案内される。
 
    ```bash
-   read -rs LK_SECRET                            # 入力は画面に出ない（作った値を貼る）
-   aws ssm put-parameter --region ap-northeast-1 --type SecureString --name /comegin/prod/livekit/api-secret --value "$LK_SECRET"
-   unset LK_SECRET                               # api-key も同じ手順で入れる
+   node setup/setup.mjs --target prod --show LIVEKIT_API_KEY | tr -d '\n' | aws ssm put-parameter --region ap-northeast-1 --name /comegin/prod/livekit/api-key --type SecureString --overwrite --value file:///dev/stdin
+   node setup/setup.mjs --target prod --show LIVEKIT_API_SECRET | tr -d '\n' | aws ssm put-parameter --region ap-northeast-1 --name /comegin/prod/livekit/api-secret --type SecureString --overwrite --value file:///dev/stdin
    ```
 
-   **同じ値を、監視アプリとエージェントの `LIVEKIT_API_KEY`・`LIVEKIT_API_SECRET` に入れる**（`LIVEKIT_URL` は出力の `LivekitUrl`）。値を入れ直したら、監視アプリとエージェントを再起動する。
+   同じ鍵の組を、エージェント（`livekit-agent`）と監視アプリ（`next-js-prod`）の設定スクリプトがそれぞれの環境変数ファイルに写す（どちらも `prod.conf` → 状態ファイルの順に読む）。値を入れ直したら、監視アプリとエージェントを再起動し、SFU が起動中なら `stop` → `start` で SSM を読み直させる。
+   手で作って入れたいときは、値を `prod.conf` の `LIVEKIT_API_KEY`（英数字と `_` `-` の 3〜64 文字）・`LIVEKIT_API_SECRET`（32 文字以上）に書けば、そちらが正になる（上のコマンドで同じ値が流し込まれる）。
 3. **起動・停止・状態**（`--profile`〈既定 `comegin-prod-admin`〉・`--wait`〈既定 900 秒〉・`--yes`。詳しくは `--help`）:
 
    ```bash
