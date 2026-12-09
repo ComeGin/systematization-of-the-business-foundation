@@ -19,6 +19,7 @@ SaaS 販売事業の「事業経営基盤」のうち、**マーケティング�
 | 種別 | ディレクトリ | 扱い |
 |---|---|---|
 | 上流をそのまま取り込み | `backend/mautic-system`（Mautic 本体 6,831 ファイル）、`middleware/open-seo-main`（OpenSEO 1,399 ファイル） | 上流のコード。独自の追加は `dev/` 配下のスクリプトのみ。**Umami は ADR-25（2026-10-06）で廃止した**（`middleware/umami-master`・`middleware/umami` は削除済み。アクセス解析の正本は GA4、PostHog は AB テスト・例外の監視・記事のイベント・実測の Core Web Vitals）。`mautic-system/CLAUDE.md` は**上流 Mautic 付属のもので、このリポジトリの方針ではない** |
+| 上流から写して一部だけ変えたもの（shadcn のレジストリ。2026-12-10） | `frontend/next-js/components/agents-ui`（LiveKit Agents UI の Aura と、その依存のフック・シェーダー） | **上流のソースを写し、変えた所だけを同じフォルダの `README.md` の「上流との差分」の表に残す**。上流を取り込み直すときは、上流の版を取り直して表の差分だけを当て直す。監視アプリは Cloudscape で、Tailwind の preflight がぶつかるため **shadcn の CLI（`shadcn add`）は使わない**（Tailwind のクラスは `style` に置き換える）。Agents UI の部品を足すときも同じ形にし、表に行を足す |
 | 自作（MCP サーバ） | `backend/chatwoot-mcp`、`backend/mautic-mcp` | このリポジトリの主要な自作コード |
 | 自作（設定・運用のみ） | `backend/chatwoot-system`、`middleware/n8n`、`middleware/ga4`（2026-10-06。ADR-25）、`backend/livekit-system`（2026-11-21。ADR-33） | 公式イメージを動かすための compose と環境変数のテンプレートだけ。`middleware/ga4` は SaaS（GA4）の設定の記録と setup だけで、動かすものは無い（本番のプロパティだけ。開発ではタグを出さない）。`backend/livekit-system` は開発の SFU（`livekit-server` v1.13.11 の `--dev` の compose）と、本番の EC2 の `prod/livekit.yaml.template`・`prod/caddy.yaml.template`（Caddy は `livekit/caddyl4` v2.11.3。どちらもダイジェストで固定） |
 | 自作（アプリ） | `backend/strapi-system`、`frontend/verdant-virgo` | スキャフォールド + 独自の差分 |

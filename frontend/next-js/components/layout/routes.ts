@@ -34,8 +34,8 @@ const CANDIDATES: BreadcrumbGroupProps.Item = { text: "誤った書き込みの�
 const MODELS: BreadcrumbGroupProps.Item = { text: "実行モデル", href: "/models" };
 const VOICE: BreadcrumbGroupProps.Item = { text: "音声 BI", href: "/voice" };
 
-/** サイドのナビゲーションに出すモジュール。 */
-export const NAVIGATION_ITEMS = [CYCLE, SETUP_STATUS, RUNS, { text: "手動の起動", href: "/runs/new" }, JOBS, AGENTS, MODELS, CANDIDATES, VOICE] as const;
+/** サイドのナビゲーションに出すモジュール。先頭はホームの音声 BI（/ はここへ移る） */
+export const NAVIGATION_ITEMS = [VOICE, CYCLE, SETUP_STATUS, RUNS, { text: "手動の起動", href: "/runs/new" }, JOBS, AGENTS, MODELS, CANDIDATES] as const;
 
 export function resolveRoute(pathname: string): RouteMeta {
   const [module, id] = pathname.split("/").filter(Boolean).map((segment) => decodeURIComponent(segment));
