@@ -64,7 +64,8 @@ JST = ZoneInfo("Asia/Tokyo")
 # 上限の何秒前に「締めくくり」を伝えるか（D11）
 _WRAP_UP_BEFORE_SECONDS = 60.0
 
-# 開発ではプロジェクト直下の .env.local を読む（オンプレの常駐では systemd の EnvironmentFile で渡す）。
+# プロジェクト直下の .env.local を読む。開発も本番の常駐（systemd。WorkingDirectory は main のチェックアウト）も同じで、
+# 本番の値は setup の livekit-agent が prod.conf と状態ファイルから書く（人が .env.example を写さない）。
 # 既に設定されている環境変数は上書きしない。
 load_dotenv(Path(__file__).resolve().parents[1] / ".env.local", override=False)
 settings: Settings = load_settings()
@@ -196,6 +197,16 @@ def prewarm(proc: JobProcess) -> None:
     proc.userdata["vad"] = load_vad()
 
 
+def _session_load(server: AgentServer) -> float:
+    """ワーカーの負荷を、動いている会話の数で決める（上限で 1.0）。
+
+    既定の計算（livekit.agents の _DefaultLoadCalc）は /sys/fs/cgroup/cpu.stat を読む。コンテナの外では
+    これはマシン全体の CPU なので、同じマシンの VS Code・MCP・OpenSEO・監視アプリの負荷で 0.7 を超え、
+    ワーカーが「満杯」になって SFU が会話を割り当てなくなる。利用者が一人か数人の道具なので、会話の数で決める。
+    """
+    return min(len(server.active_jobs) / settings.max_sessions, 1.0)
+
+
 server = AgentServer(
     ws_url=settings.livekit_url,
     api_key=settings.livekit_api_key.get_secret_value(),
@@ -209,6 +220,12 @@ server = AgentServer(
     # （ipc/job_proc_lazy_main.py）ので、終了の要求を受けてから終了時のコールバック（usage・問いの要約・E-12）を
     # shutdown_process_timeout の範囲で動かす。systemd の TimeoutStopSec はこれより長くする（120 秒）
     drain_timeout=60,
+    # 満杯の判定は会話の数で行う（_session_load）。load が 1.0（= VOICE_MAX_SESSIONS 件）で満杯
+    load_fnc=_session_load,
+    load_threshold=1.0,
+    # 待機させるプロセス（Silero を読み込んだもの。1 つ約 350 MB）。既定は CPU の数（このマシンで 4）で、
+    # 一人で使う道具には多く、同居するサービスのメモリを圧迫する。1 つ待たせ、会話が始まったら次を用意する
+    num_idle_processes=1,
 )
 server.setup_fnc = prewarm
 

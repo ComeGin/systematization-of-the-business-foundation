@@ -54,6 +54,10 @@ class Settings(BaseModel):
     max_tool_calls: int = Field(default=40, ge=1, le=200)
     # 画面を読むツール（look_at_shared_screen）を 1 セッションで呼べる回数の上限（vision/tools.py が読む）
     max_vision_calls: int = Field(default=10, ge=1, le=100)
+    # 同時に受ける会話の数。これに達したら SFU に「満杯」と伝え、新しい会話を割り当てさせない（agent.py の
+    # _session_load）。既定の判定（マシン全体の CPU が 70% 以上で満杯）は、VS Code・MCP・OpenSEO と同居する
+    # オンプレでは常に満杯になり、会話が割り当てられない（2026-12-10）
+    max_sessions: int = Field(default=2, ge=1, le=8)
     # None なら E-12 を書かない（警告を 1 回出す）
     voice_audit_dir: Path | None = None
     # 既定は DTLN（BVC。無料・プロセス内）。voice/audio_processing.py
@@ -136,6 +140,7 @@ _ENV_NAMES: dict[str, str] = {
     "session_max_minutes": "SESSION_MAX_MINUTES",
     "max_tool_calls": "MAX_TOOL_CALLS",
     "max_vision_calls": "MAX_VISION_CALLS",
+    "max_sessions": "VOICE_MAX_SESSIONS",
     "voice_audit_dir": "VOICE_AUDIT_DIR",
     "audio_enhancement": "AUDIO_ENHANCEMENT",
     "dtln_strength": "DTLN_STRENGTH",
