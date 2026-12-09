@@ -89,6 +89,15 @@ describe("resolveRoute", () => {
       expect(resolveRoute("/miswrite-candidates/x")).toEqual(expected);
     });
 
+    it("/voice は音声 BI。説明は画面のヘッダーにあるので、ヘルプ（Tools）は出さない", () => {
+      expect(resolveRoute("/voice")).toEqual({
+        breadcrumbs: [ROOT, { text: "音声 BI", href: "/voice" }],
+        activeHref: "/voice",
+        help: null,
+        contentType: "default",
+      });
+    });
+
     it("末尾のスラッシュは無視する", () => {
       expect(resolveRoute("/runs/").help).toBe("runs-list");
       expect(resolveRoute("/jobs/daily-seo/").breadcrumbs.at(-1)).toEqual({ text: "daily-seo", href: "/jobs/daily-seo/" });
@@ -125,9 +134,20 @@ describe("resolveRoute", () => {
 
 describe("NAVIGATION_ITEMS", () => {
   describe("正常系", () => {
-    it("サイドのナビゲーションは改善ループ・設定の状況・実行記録・手動の起動・ジョブ・Agent・実行モデル・候補の順で、すべてアプリ内のパス", () => {
-      expect(NAVIGATION_ITEMS.map((item) => item.href)).toEqual(["/cycle", "/setup-status", "/runs", "/runs/new", "/jobs", "/agents", "/models", "/miswrite-candidates"]);
-      expect(NAVIGATION_ITEMS[5]!.text).toBe("Agent");
+    it("サイドのナビゲーションはホームの音声 BI を先頭に、改善ループ・設定の状況・実行記録・手動の起動・ジョブ・Agent・実行モデル・候補の順で、すべてアプリ内のパス", () => {
+      expect(NAVIGATION_ITEMS.map((item) => item.href)).toEqual([
+        "/voice",
+        "/cycle",
+        "/setup-status",
+        "/runs",
+        "/runs/new",
+        "/jobs",
+        "/agents",
+        "/models",
+        "/miswrite-candidates",
+      ]);
+      expect(NAVIGATION_ITEMS[0]!.text).toBe("音声 BI");
+      expect(NAVIGATION_ITEMS[6]!.text).toBe("Agent");
       for (const item of NAVIGATION_ITEMS) expect(item.text).not.toBe("");
     });
 

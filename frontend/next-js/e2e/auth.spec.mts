@@ -38,16 +38,19 @@ test.describe("ログイン", () => {
     test.describe("許可リストのアカウントでログイン済み", () => {
       test.use(asAdmin);
 
-      test("/ は実行記録へ移り、上のバーにログイン中のユーザーを出す", async ({ page }) => {
+      // 入口（ホーム）は音声 BI（2026-12-10）。サンドボックスは LiveKit の環境変数を渡さないことがあり、そのときは
+      // 「開始」の代わりに設定の案内（音声 BI を開始できません）が出る。どちらかが本文に出ることで確かめる
+      // （「音声 BI」の文字だけではサイドのナビゲーションとパンくずにも当たるので、h1 か案内の見出しに絞る）
+      test("/ は音声 BI へ移り、上のバーにログイン中のユーザーを出す", async ({ page }) => {
         await page.goto("/");
-        await expect(page).toHaveURL(/\/runs$/);
-        await expect(page.getByRole("heading", { level: 1, name: /実行記録/ })).toBeVisible();
+        await expect(page).toHaveURL(/\/voice$/);
+        await expect(page.getByRole("heading", { level: 1, name: "音声 BI" }).or(page.getByText("音声 BI を開始できません"))).toBeVisible();
         await expect(page.getByRole("banner").getByRole("button", { name: ADMIN_EMAIL.split("@")[0] })).toBeVisible();
       });
 
-      test("ログインの画面を開いても、ログイン済みなら / へ戻す", async ({ page }) => {
+      test("ログインの画面を開いても、ログイン済みなら / へ戻す（そこから音声 BI へ移る）", async ({ page }) => {
         await page.goto("/login");
-        await expect(page).toHaveURL(/\/runs$/);
+        await expect(page).toHaveURL(/\/voice$/);
       });
     });
 
