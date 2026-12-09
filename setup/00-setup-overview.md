@@ -348,11 +348,11 @@ node setup/setup.mjs --target prod --phase operate     # frontend.mjs の --phas
 | 0 | チェックアウトに `backend/livekit-agent` があり、origin/main から音声のエージェントの変更（ユニットの雛形を含む）が遅れていない | `checkout`・`checkout-stale` | main へのマージと、チェックアウトを origin/main に合わせる（git） |
 | 1 | 本番スタックに SFU がある（出力 `LivekitSfuAutoScalingGroupName`）。出力 `LivekitUrl` と `LIVEKIT_URL` が同じ | `sfu-stack`・`prod-values` | `LivekitSfuEnabled=true` で `node cloud/deploy.mjs`（ホスト名を変えたら `prod.conf` の `LIVEKIT_URL`） |
 | 2 | SFU の鍵の組（無ければ**作って状態ファイルに置く**）が SSM にあり、`prod.conf` の `LIVEKIT_SSM_STORED` が今の指紋と同じ | `ssm`・`prod-format` | 案内に出る `--show … \| aws ssm put-parameter` の 2 行と、指紋の記入 |
-| 3 | 音声専用の OpenAI のキー（`VOICE_OPENAI_API_KEY`） | `openai-key` | 規約の確認とキーの発行 |
+| 3 | 音声専用の OpenAI のキー（`VOICE_OPENAI_API_KEY`）。アイキャッチのキーで代用していれば「!」 | `openai-key`・`openai-shared`（yes で共用のまま進む） | 規約の確認とキーの発行 |
 | 4 | `uv sync --locked --no-dev` と環境変数ファイル（**自動**） | `prod-values`・`uv` | — |
 | 5 | 値を入れたユニット（`~/.config/comegin/setup/comegin-livekit-agent.service`）を書き、置かれたものと同じで、有効・稼働中 | `unit` | `sudo install` → `daemon-reload` → `enable --now`（雛形やパスが変わったら置き直し） |
 | 6 | コード・依存・環境変数ファイルが、動いているエージェントの起動より新しくない。ヘルスが応える | `restart` | `sudo systemctl restart comegin-livekit-agent`（会話の無いときに） |
-| 7 | SFU の状態（起動中か・停止中か・起動テンプレートの古い版のインスタンスが残っていないか）と、初めての接続の確認 | `first-call` | `node cloud/livekit-sfu.mjs start` → `/voice` → `stop` |
+| 7 | SFU の状態（起動中か・停止中か・起動テンプレートの古い版のインスタンスが残っていないか）と、初めての接続の確認 | `sfu-stale`（yes で古い版のまま進む）・`first-call` | `node cloud/livekit-sfu.mjs start` → `/voice` → `stop` |
 
 **AWS は読むだけ**（`describe-stacks`・`ssm describe-parameters`〈値は読まない・復号しない〉・`autoscaling describe-auto-scaling-groups`・`describe-warm-pool`）。デプロイ・SSM への書き込み・`/etc` への書き込み・SFU の起動と停止は人が行う。
 監視アプリの「設定の状況」も同じ項目（`livekit-agent.*`）を 10 分ごとに読む。主体の権限は `cloud/stacks/iam.yaml` の `StatusReaderPolicy` にある（2026-12-03 に足した。**デプロイするまで、SFU と SSM の項目は ?**）。

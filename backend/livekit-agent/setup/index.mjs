@@ -373,10 +373,10 @@ async function checkProd(ctx) {
   try {
     const drift = await checkoutDrift(ctx, main);
     if (drift.kind === "changed") item("checkout", "action", `チェックアウトが origin/main より古く、音声のエージェントの変更 ${describeChanges(drift.entries)} が入っていない（git は人が動かす）`, "checkout-stale");
-    else if (drift.kind === "outside-main") item("checkout", "warn", "チェックアウトの HEAD が origin/main の履歴に無い（git fetch していないだけなら、作業ツリーで fetch すると消える）");
+    else if (drift.kind === "outside-main") item("checkout", "warn", "チェックアウトの HEAD が origin/main の履歴に無い（git fetch していないだけなら、作業ツリーで fetch すると消える）", "checkout-unverified");
     else item("checkout", "ok", "音声のエージェントは origin/main と同じ");
   } catch (e) {
-    item("checkout", "unknown", `origin/main と比べられない（${String(e.message).split("\n")[0]}）`);
+    item("checkout", "unknown", `origin/main と比べられない（${String(e.message).split("\n")[0]}）`, "checkout-unverified");
   }
 
   // 1〜2. SFU のスタックと SSM（AWS は読むだけ）
@@ -404,7 +404,7 @@ async function checkProd(ctx) {
     try {
       const s = await sfuState(ctx, out.asg);
       if (!s) item("sfu", "action", `ASG ${out.asg} が見つからない（スタックの出力と実体が食い違っている）`, "sfu-stack");
-      else if (s.stale.length) item("sfu", "warn", `${describeSfu(s)}。${staleSfuText(s)}`);
+      else if (s.stale.length) item("sfu", "warn", `${describeSfu(s)}。${staleSfuText(s)}`, "sfu-stale");
       else item("sfu", "ok", describeSfu(s));
     } catch (e) {
       awsFailed("sfu", e);
@@ -414,7 +414,7 @@ async function checkProd(ctx) {
   // 3. OpenAI のキー
   const openai = voiceOpenAiKey(ctx);
   if (!openai.key) item("openai", "action", "prod.conf に VOICE_OPENAI_API_KEY が無い（規約を確かめ、音声専用のキーを発行する）", "openai-key");
-  else if (openai.shared) item("openai", "warn", "記事のアイキャッチの OPENAI_API_KEY で代用している（ADR-33 の決定どおり、音声専用のキーを VOICE_OPENAI_API_KEY に分ける）");
+  else if (openai.shared) item("openai", "warn", "記事のアイキャッチの OPENAI_API_KEY で代用している（ADR-33 の決定どおり、音声専用のキーを VOICE_OPENAI_API_KEY に分ける）", "openai-shared");
   else item("openai", "ok", "VOICE_OPENAI_API_KEY がある（アイキャッチとは別のキー）");
 
   // 4. 環境変数ファイル（動いているエージェントが読む値）と、次の apply で書く値
@@ -459,7 +459,7 @@ async function checkProd(ctx) {
   // 7. 初めての接続の確認
   const firstCall = ctx.state.get(FIRST_CALL_KEY);
   if (firstCall) item("first-call", "ok", `確かめた: ${firstCall}`);
-  else item("first-call", "warn", `まだ一度も確かめていない（apply の最後に「${SFU_COMMAND} start → /voice → stop」の手順が出る）`);
+  else item("first-call", "warn", `まだ一度も確かめていない（apply の最後に「${SFU_COMMAND} start → /voice → stop」の手順が出る）`, "first-call");
 
   notes.push(`SFU の起動・停止は人が ${SFU_COMMAND} start|stop で行う（このモジュールは状態を読むだけ）。手順の全体は ${OVERVIEW}`);
   const ok = !items.some((i) => i.level === "action");
@@ -549,12 +549,25 @@ async function applyProd(ctx) {
   ];
   if (!existsSync(join(main, DIR, "pyproject.toml"))) ctx.manual("checkout-stale", `チェックアウト（${main}）に ${DIR} が無い`, alignSteps);
   let drift = null;
+  let driftError = null;
   try {
     drift = await checkoutDrift(ctx, main);
   } catch (e) {
-    ctx.warn(`チェックアウトを origin/main と比べられない（${String(e.message).split("\n")[0]}）。比べずに進む`);
+    driftError = String(e.message).split("\n")[0];
   }
   if (drift?.kind === "changed") ctx.manual("checkout-stale", `チェックアウトが origin/main より古い（音声のエージェントの変更 ${describeChanges(drift.entries)}）`, alignSteps);
+  // 「!」は人が確かめて yes で進む（setup/lib/core.mjs。yes は覚えないので、直らない限り毎回聞く）
+  if (driftError || drift?.kind === "outside-main") {
+    await ctx.confirm(
+      "checkout-unverified",
+      driftError ? `チェックアウトを origin/main と比べられない（${driftError}）` : "チェックアウトの HEAD が origin/main の履歴に無い（承認済みの main かどうか分からない）",
+      [
+        `git -C ${ctx.WORKTREE} fetch origin を実行してから、同じコマンドを実行し直す（fetch していないだけなら、これで消える）`,
+        `消えなければ git -C ${main} log -1 で HEAD を見て、承認済みの main でなければ origin/main に合わせる（git -C ${main} checkout --detach origin/main）`,
+        "承認済みの main だと確かめたなら yes（比べずに進む）",
+      ],
+    );
+  }
 
   // 1. SFU のスタック（デプロイは人）
   const out = await sfuOutputs(ctx);
@@ -591,7 +604,12 @@ async function applyProd(ctx) {
   // 3. OpenAI のキー
   const openai = voiceOpenAiKey(ctx);
   if (!openai.key) ctx.manual("openai-key", "音声専用の OpenAI の API キー（prod.conf の VOICE_OPENAI_API_KEY）が無い", openAiKeySteps);
-  if (openai.shared) ctx.warn("OpenAI のキーを監視アプリのアイキャッチと共用している（prod.conf に VOICE_OPENAI_API_KEY が無い）。分けると決めた（ADR-33）ので、音声専用のキーを発行して VOICE_OPENAI_API_KEY に書く");
+  if (openai.shared) {
+    await ctx.confirm("openai-shared", "OpenAI のキーを記事のアイキャッチと共用している（prod.conf に VOICE_OPENAI_API_KEY が無い。分けると決めた〈ADR-33〉）", [
+      ...openAiKeySteps,
+      "まだ発行できず、当面アイキャッチのキーで代用すると決めたなら yes（共用のまま進む。直すまで毎回聞く）",
+    ]);
+  }
 
   // 4. 依存（本番は dev の依存を入れない）と環境変数ファイル（prod.conf と状態ファイルが正。値が変わったら上書きする。値は表示しない）
   await uvSync(ctx, ["--no-dev"]);
@@ -633,7 +651,10 @@ async function applyProd(ctx) {
       ]);
     }
   } else {
-    ctx.warn("systemctl が無いので、systemd のユニットを確かめない（onprem/README.md の音声 SEO BI の節）");
+    await ctx.confirm("unit", "systemctl が無いので、常駐（systemd のユニット）を確かめられない", [
+      "本番はオンプレの systemd で常駐させる（onprem/README.md の「常駐させる（音声 SEO BI エージェント）」）。このマシンが本番のマシンか確かめる",
+      `systemd の無いマシンで別の方法で常駐させていて、ヘルス（${HEALTH_URL}）だけを確かめればよいなら yes`,
+    ]);
   }
   if (!(await ctx.waitForHttp(HEALTH_URL, { timeoutMs: 30_000 }))) {
     throw new Error(`エージェントのヘルス（${HEALTH_URL}）が応えない。journalctl -u ${UNIT} を見る（設定の検証で止まっていれば、変数名と理由が出ている）`);
@@ -644,7 +665,13 @@ async function applyProd(ctx) {
   const s = await sfuState(ctx, out.asg);
   if (s) {
     ctx.log(`SFU: ${describeSfu(s)}`);
-    if (s.stale.length) ctx.warn(staleSfuText(s));
+    if (s.stale.length) {
+      await ctx.confirm("sfu-stale", "SFU のインスタンスが、起動テンプレートの古い版のまま", [
+        staleSfuText(s),
+        `作り直す: ${SFU_COMMAND} stop の後、cloud/README.md の 4.20 の手順 4 のとおり warm pool の古いインスタンスを終了する（Auto Scaling が新しい版で作り直す）→ 同じコマンドを実行し直す`,
+        "古い版のままでよい（変えたのが SFU に効かない設定だけ）と確かめたなら yes",
+      ]);
+    }
   }
   if (!ctx.state.get(FIRST_CALL_KEY)) {
     await ctx.confirm("first-call", "まだ一度も /voice で SFU につないでいない（起動 → 接続 → 停止を一度確かめる）", firstCallSteps());

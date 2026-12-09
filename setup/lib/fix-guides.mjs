@@ -92,6 +92,12 @@ export const FIX_STEPS = {
   "livekit-agent.openai": [
     "OpenAI の規約・API のデータの扱いを確かめ、音声と画面のフレームが OpenAI（米国）に渡ることを了承する（ADR-33）",
     "OpenAI で音声専用のプロジェクトを作ってキーを発行し、prod.conf に VOICE_OPENAI_API_KEY=<キー> を書く → node setup/setup.mjs --target prod --phase operate --only livekit-agent",
+    "当面アイキャッチのキーで代用すると決めたなら、apply の livekit-agent:openai-shared で yes（直すまで毎回聞かれる）",
+  ],
+  "livekit-agent.sfu": [
+    "使っていないときに node cloud/livekit-sfu.mjs stop（warm pool の Stopped に戻す）",
+    "cloud/README.md の 4.20 の手順 4 のとおり、warm pool の古い版のインスタンスを終了する（Auto Scaling が新しい起動テンプレートで作り直す。証明書は取り直しになる）",
+    "古い版のままでよい（SFU に効かない設定だけを変えた）なら、apply の livekit-agent:sfu-stale で yes",
   ],
   "livekit-agent.prod-values": [
     "node setup/setup.mjs --target prod --phase operate --only livekit-agent（鍵の組を作るか prod.conf から写し、uv sync と環境変数ファイルを書く。足りない値があれば止まって案内する）",

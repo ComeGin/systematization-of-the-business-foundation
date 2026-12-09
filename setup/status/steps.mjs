@@ -523,7 +523,7 @@ export const STEPS = [
       { id: "P16.start", title: "SFU を起動し、/voice でつながることを一度確かめる", who: "人・端末", kind: "検査",
         overviewText: "7. 使うときだけ SFU を起動する。", probe: item("livekit-agent.first-call"), docs: cloud("4.20"), stopId: "livekit-agent:first-call" },
       { id: "P16.stop", title: "使い終わったら SFU を停止する（起動テンプレートの古い版のインスタンスが残っていない）", who: "人・端末", kind: "検査",
-        overviewText: "使い終わったら `node cloud/livekit-sfu.mjs stop` する。", probe: item("livekit-agent.sfu"), docs: cloud("4.20") },
+        overviewText: "使い終わったら `node cloud/livekit-sfu.mjs stop` する。", probe: item("livekit-agent.sfu"), docs: cloud("4.20"), stopId: "livekit-agent:sfu-stale" },
     ],
   },
   {

@@ -105,6 +105,7 @@ GPT-Live は指示が 2 つに分かれる。声のモデルは `voice/persona.p
 | `SESSION_MAX_MINUTES` | | `30` | 1 セッションの上限（分） |
 | `MAX_TOOL_CALLS` | | `40` | 1 セッションで OpenSEO を呼ぶ回数の上限 |
 | `MAX_VISION_CALLS` | | `10` | 1 セッションで画面を読む（ビジョンモデルを呼ぶ）回数の上限 |
+| `VOICE_MAX_SESSIONS` | | `2` | 同時に受ける会話の数（1〜8）。達したら SFU に「満杯」と伝える。LiveKit Agents の既定はマシン全体の CPU が 70% 以上で満杯にするが、オンプレは VS Code・MCP などと同居するため会話の数で決める（`src/agent.py` の `_session_load`） |
 | `VOICE_AUDIT_DIR` | | （空） | E-12 の書き先（監視アプリの作業ツリーの `docs/audits/voice` の絶対パス）。空なら書かない |
 | `AUDIO_ENHANCEMENT` | | `dtln` | `dtln` / `apm` / `off` / `ai_coustics` / `krisp` |
 | `DTLN_STRENGTH` | | `0.5` | DTLN の強さ（0〜1。抜いた音と元の音の混ぜ具合）。言葉の頭が欠けるなら下げ、周りの声が残るなら上げる |
