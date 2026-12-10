@@ -367,6 +367,24 @@ node setup/setup.mjs --target prod --phase operate     # frontend.mjs の --phas
 | エージェント（`backend/livekit-agent`） | `livekit-agent.checkout` → 合わせると `livekit-agent.restart` | チェックアウトを origin/main に合わせ、`--only livekit-agent`（依存と環境変数ファイル）→ `restart comegin-livekit-agent` |
 | ユニットの雛形（`onprem/systemd/comegin-livekit-agent.service`） | `livekit-agent.unit` | 値を入れ直したユニットを置き直す |
 | 鍵の組 | `livekit-agent.ssm` と `next-js-prod` の注記 | SSM に入れ直して指紋を書き直す・監視アプリに写して restart・エージェントを restart |
+| 添付の置き場（`cloud/stacks/voice-attachments.yaml`）・`DOCLING_MCP_COMMAND`・ffmpeg | `livekit-agent.attachments`・`next-js-prod.voice-attachments`（!） | `node cloud/deploy.mjs` → `--phase operate`（出力 `VoiceAttachmentBucketName` を両方に写す）→ 両方を restart |
+
+**SFU の作り直しと証明書**（2026-12-10。cloud 4.20 の手順 4 の補足）:
+
+- SFU は **warm pool**（止めたインスタンスを消さずに待たせておく置き場）で動く。`node cloud/livekit-sfu.mjs stop` はインスタンスを止めて warm pool に戻すだけ、`start` は止めたものを開始するだけ。ディスク（EBS）が残るので、TLS の証明書（Caddy。`/opt/livekit/caddy_data`）も起動のたびに取り直さない。
+- **起動テンプレート**（AMI・インスタンスタイプ・UserData〈docker・livekit-server と Caddy の版・systemd のユニットの導入〉）は、インスタンスを**作るとき**にだけ使う。デプロイで変えても、warm pool に止めてあるインスタンスは古い版で作られたままで、`start` しても効かない（UserData も最初の起動で 1 回動くだけ）。食い違いは `livekit-agent.sfu` の ! で出る。
+- 効かせるには、**止めた状態で** warm pool のインスタンスを終了する。Auto Scaling が新しい版で warm pool に作り直す（最大 1 台まで用意する設定）。動いている（InService）ときに終了すると、会話が切れ、代わりがすぐ起動して稼働の費用がかかる。手順:
+  1. `node cloud/livekit-sfu.mjs stop`
+  2. `aws autoscaling describe-warm-pool --auto-scaling-group-name comegin-prod-livekit-sfu --region ap-northeast-1 --profile comegin-prod-admin --query 'Instances[].[InstanceId,LifecycleState,LaunchTemplate.Version]'`
+  3. `aws ec2 terminate-instances --instance-ids <i-…> --region ap-northeast-1 --profile comegin-prod-admin`
+  4. `node cloud/livekit-sfu.mjs status` で、新しいインスタンスが `Warmed:Stopped` になるのを待つ
+  5. 使うときに `node cloud/livekit-sfu.mjs start`（初回は証明書の取得で数分）
+- SSM の鍵の組の変更は、起動のたびに `comegin-livekit-boot` が読むので、作り直さず `stop` → `start` で足りる。Elastic IP も起動のたびに付け直すので、作り直しても DNS は変わらない。
+- **証明書は取り直しになる**: 証明書はインスタンスのディスクにあり、終了すると消える。次の `start` で Caddy が Let's Encrypt から `rtc.comegin.com`・`rtc-turn.comegin.com` の組を取り直す。Let's Encrypt は**同じ名前の組で 7 日間に 5 枚まで**で、超えると数日 `wss://` でつなげない（`/voice` が使えない）。作り直しは変更をまとめて 1 回にし、試行錯誤で繰り返さない。起動の処理が 600 秒で終わらずライフサイクルフックが ABANDON になったとき（自動の作り直し）も 1 枚使う。
+
+**SFU が止まっているあいだのエージェント**（2026-12-10）: エージェントは再接続を試し続ける（`src/agent.py` の `max_retry`。間隔は最大 10 秒）。以前は LiveKit Agents の既定の 16 回（約 10 分）で諦め、worker が終了コード 0 で終わっていた。ユニットは `Restart=on-failure` なので起動し直されず、`livekit-agent.unit` が ✗（止まっている）になる。この変更が入る前のチェックアウトで止まっていたら、`sudo systemctl start comegin-livekit-agent`。
+
+**添付の docling MCP の起動コマンドは絶対パスで書く**（2026-12-10。`prod.conf` の `DOCLING_MCP_COMMAND`。例と理由は `setup/setup.conf.example`）: ユニットの PATH は「uv の場所:/usr/local/bin:/usr/bin:/bin」だけ。エージェントはシェルを通さずに起動するので、`~` や `$HOME` は展開されず、相対パスはユニットの作業ディレクトリが基準になる。venv の `bin/python` と `launcher.py` を絶対パスで書く（リンク先の python 本体を書くと venv が効かず、docling が見つからない）。ffmpeg は setup が `command -v ffmpeg` の絶対パスを `FFMPEG_PATH` に写す。
 
 **別の環境（別の AWS アカウント・ドメイン・マシン）で作るときに変わる値**:
 
