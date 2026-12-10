@@ -19,6 +19,10 @@ import type {
   ManualRunAccepted,
   ManualRunRequest,
   LiveKitModelSelection,
+  VoiceAttachmentCompleteRequest,
+  VoiceAttachmentReady,
+  VoiceAttachmentUpload,
+  VoiceAttachmentUploadRequest,
   ModelSettingTarget,
   ModelSettingsView,
   RunObservations,
@@ -38,7 +42,8 @@ import { StageRunner } from "./cycle/stage-runner.js";
 import { Engine } from "./engine.js";
 import { ModelService, resolveLiveKitSelection, scopeOf } from "./models/service.js";
 import { ControlPlaneInputError } from "./errors.js";
-import { createCloudWatchClient, putHeartbeat } from "./integrations/aws.js";
+import { createCloudWatchClient, createS3Client, putHeartbeat } from "./integrations/aws.js";
+import { VoiceAttachmentService } from "./voice-attachments/service.js";
 import { RunLogCopier } from "./integrations/runlog.js";
 import { logLine } from "./log.js";
 import { Scheduler, nextRunAt } from "./scheduler.js";
@@ -105,6 +110,18 @@ class ControlPlaneImpl implements ControlPlane {
     this.stageRunner = new StageRunner(this.ctx, this.engine);
     this.cycleService = new CycleService(this.ctx, this.stageRunner);
     this.modelService = new ModelService(config, this.ctx.models);
+    const voice = config.voiceAttachments;
+    this.voiceAttachments = voice ? new VoiceAttachmentService(createS3Client(voice), { bucket: voice.bucket, prefix: voice.prefix }) : null;
+  }
+
+  /** 音声 BI の添付（置き場が無ければ null） */
+  private readonly voiceAttachments: VoiceAttachmentService | null;
+
+  private requireVoiceAttachments(): VoiceAttachmentService {
+    if (!this.voiceAttachments) {
+      throw new ControlPlaneInputError("添付の置き場（VOICE_ATTACHMENT_BUCKET・AWS_REGION）が設定されていないため、添付を送れません");
+    }
+    return this.voiceAttachments;
   }
 
   private async loadSchedules(fresh = false): Promise<LoadedSchedules> {
@@ -332,6 +349,21 @@ class ControlPlaneImpl implements ControlPlane {
 
   async getLiveKitModelSelection(): Promise<LiveKitModelSelection> {
     return resolveLiveKitSelection(this.ctx.models);
+  }
+
+  async createVoiceAttachmentUpload(request: VoiceAttachmentUploadRequest): Promise<VoiceAttachmentUpload> {
+    const upload = await this.requireVoiceAttachments().createUpload(request);
+    // ファイル名はログに出さない（個人情報が入りうる）。大きさと送り方だけ
+    logLine("INFO", "voice", `添付の送信を始めた（${upload.mode}・${request.size} バイト）`);
+    return upload;
+  }
+
+  async completeVoiceAttachmentUpload(request: VoiceAttachmentCompleteRequest): Promise<VoiceAttachmentReady> {
+    return this.requireVoiceAttachments().completeUpload(request);
+  }
+
+  async abortVoiceAttachmentUpload(key: string, uploadId: string | null): Promise<void> {
+    await this.requireVoiceAttachments().abortUpload(key, uploadId);
   }
 }
 

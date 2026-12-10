@@ -9,11 +9,14 @@ import { CONTROL_TIMEOUT_SEC } from "../constants/timeouts.js";
 
 type AwsConfig = NonNullable<ControlPlaneConfig["aws"]>;
 
-function credentials(aws: AwsConfig) {
+/** 資格情報の決め方（プロファイルがあれば ini、無ければ既定の連鎖）。音声 BI の添付（voiceAttachments）も同じ形で使う */
+type AwsAccess = Pick<AwsConfig, "region" | "profile">;
+
+function credentials(aws: AwsAccess) {
   return aws.profile ? fromIni({ profile: aws.profile }) : undefined;
 }
 
-export function createS3Client(aws: AwsConfig): S3Client {
+export function createS3Client(aws: AwsAccess): S3Client {
   return new S3Client({ region: aws.region, credentials: credentials(aws) });
 }
 

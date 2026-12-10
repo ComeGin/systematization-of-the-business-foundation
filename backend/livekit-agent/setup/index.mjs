@@ -33,6 +33,10 @@
 //   7. SFU の状態（起動中か・warm pool の Stopped か・起動テンプレートの古い版のインスタンスが残っていないか）を読み、
 //      初めてのときは「起動 → /voice でつながる → 停止」の手順を出して yes を待つ（yes を状態ファイルに残し、次からは聞かない）。
 //      SFU の起動と停止は人が node cloud/livekit-sfu.mjs start|stop で行う。SFU が止まっていても、エージェントは接続を再試行し続けるだけで、異常ではない。
+//   8. チャット欄の添付（2026-12-10。任意の機能。4 の環境変数ファイルと一緒に書き、確認は 4 の後に行う）: 添付の置き場のバケットを本番スタックの出力
+//      VoiceAttachmentBucketName から VOICE_ATTACHMENT_BUCKET に写す（prod.conf ではなく出力が正。エージェントは届いた URL をこのバケットと突き合わせる）。
+//      ffmpeg は command -v の絶対パスを FFMPEG_PATH に写す（ユニットの PATH に依存しない）。出力が無い・prod.conf に DOCLING_MCP_COMMAND が無い
+//      ・ffmpeg か ffprobe が無いときは、手順を出して yes を待つ（直すまで毎回聞く）。check は warn（「!」）で出す
 //   AWS は読むだけ（cloudformation describe-stacks・ssm describe-parameters〈値は読まない・復号しない〉・autoscaling describe-auto-scaling-groups・describe-warm-pool）。
 //   設定の状況（監視アプリ）の主体には、この読み取りを cloud/stacks/iam.yaml の StatusReaderPolicy で与えている。
 import { createHash } from "node:crypto";
@@ -74,6 +78,7 @@ const ITEM_TITLES = {
   restart: "変更（コード・依存・環境変数ファイル）の後にエージェントを起動し直している",
   health: "エージェントのヘルス（127.0.0.1:8081）が応える",
   "first-call": "/voice で SFU につながることを一度確かめた",
+  attachments: "チャット欄の添付を読む準備（置き場のバケット・docling MCP・ffmpeg）がそろっている",
 };
 
 /**
@@ -123,8 +128,55 @@ function prodValues(ctx) {
     // 監視アプリと共用のキー（setup/setup.conf.example の「音声 SEO BI エージェント」）。空なら .env.example の既定 comegin-seo-bi のまま
     LIVEKIT_AGENT_NAME: ctx.conf.LIVEKIT_AGENT_NAME || undefined,
     VOICE_AUDIT_DIR: ctx.conf.VOICE_AUDIT_DIR || (worktree ? join(worktree, "docs/audits/voice") : undefined),
+    // チャット欄の添付を docling MCP で Markdown にするコマンド（任意。2026-12-10。setup/setup.conf.example）
+    DOCLING_MCP_COMMAND: ctx.conf.DOCLING_MCP_COMMAND || undefined,
+    // 添付を読むバケット（VOICE_ATTACHMENT_BUCKET）は本番スタックの出力が正で、check・apply が sfuOutputs の結果から入れる。
+    // 動画の切り出しの ffmpeg（FFMPEG_PATH）は attachmentTools が絶対パスにして入れる
   };
 }
+
+/**
+ * 8. チャット欄の添付を読む道具（2026-12-10）。systemd のユニットの PATH は uv の場所と /usr/local/bin・/usr/bin・/bin だけなので、
+ * ffmpeg は絶対パスにして FFMPEG_PATH で渡し、docling MCP の起動コマンドも絶対パスで書いてもらう。
+ * 戻り値: { ffmpeg: 絶対パス | null, problems: 「!」で出す文 }（パスは出すが、秘密値は扱わない）
+ */
+async function attachmentTools(ctx) {
+  const problems = [];
+  let ffmpeg = ctx.conf.FFMPEG_PATH || null;
+  if (!ffmpeg) {
+    try {
+      const found = (await ctx.run("sh", ["-c", "command -v ffmpeg"], { timeoutMs: 10_000 })).trim();
+      ffmpeg = found.startsWith("/") ? found : null;
+    } catch {
+      ffmpeg = null;
+    }
+  }
+  if (!ffmpeg) problems.push("ffmpeg が無い（動画の画面の切り出しと大きい画像の縮小ができない）");
+  else if (!ffmpeg.startsWith("/")) problems.push("prod.conf の FFMPEG_PATH が絶対パスでない（systemd のユニットの PATH では見つからないことがある）");
+  else if (!existsSync(ffmpeg)) problems.push(`FFMPEG_PATH の ${ffmpeg} が無い`);
+  else if (!existsSync(join(dirname(ffmpeg), "ffprobe"))) problems.push(`ffmpeg と同じディレクトリ（${dirname(ffmpeg)}）に ffprobe が無い（動画の長さを測れない）`);
+  const command = ctx.conf.DOCLING_MCP_COMMAND;
+  if (!command) problems.push("prod.conf に DOCLING_MCP_COMMAND が無い（Office〈docx・xlsx・pptx〉・HTML・音声・動画・32 MB を超える PDF の添付は「読めない」と答える）");
+  else {
+    const words = command.trim().split(/\s+/);
+    if (!words[0].startsWith("/")) problems.push("DOCLING_MCP_COMMAND の先頭が絶対パスでない（systemd のユニットの PATH では見つからないことがある。venv の python などを絶対パスで書く）");
+    const absent = words.filter((w) => w.startsWith("/") && !existsSync(w));
+    if (absent.length) problems.push(`DOCLING_MCP_COMMAND のファイルが無い: ${absent.join("・")}`);
+  }
+  return { ffmpeg: ffmpeg?.startsWith("/") && existsSync(ffmpeg) ? ffmpeg : null, problems };
+}
+
+/** 8. 添付の準備が足りないときの手順（apply の livekit-agent:attachments。yes で進む） */
+const attachmentSteps = [
+  "置き場: 本番の管理者の資格情報が使える端末で node cloud/deploy.mjs（VoiceAttachmentStack と ControlPlane のポリシーの変更を含む。変更セットを見て y。cloud/README.md の 4.20 の「チャット欄の添付の一時置き場」）。出力 VoiceAttachmentBucketName は、このモジュールと監視アプリ（next-js-prod）が自動で写す",
+  "docling MCP: 本番のマシンに docling-mcp を入れ、起動コマンドを絶対パスで prod.conf に書く（DOCLING_MCP_COMMAND=<venv>/bin/python <dir>/launcher.py --transport stdio。setup/setup.conf.example）。変換はこのマシンの中で動き、モデルは初回にダウンロードされる",
+  "ffmpeg: sudo apt install ffmpeg（ffprobe も入る）。別の場所に置いたなら prod.conf に FFMPEG_PATH=<絶対パス>（同じディレクトリに ffprobe が要る）",
+  "同じコマンドを実行し直す（環境変数ファイルに写り、restart を案内される）",
+  "添付（またはその一部の種類）をまだ使わないと判断したなら yes（直すまで毎回聞く）",
+];
+
+/** 置き場の出力が無いときの文（check と apply で同じ） */
+const NO_ATTACHMENT_BUCKET = "本番スタックに添付の置き場が無い（出力 VoiceAttachmentBucketName が無い。VoiceAttachmentStack を含む版をまだデプロイしていない。それまでエージェントは添付をすべて断る）";
 
 /**
  * 本番の値の形を確かめる（値は返さない。キーの名前と理由だけ）。空のキーは missingKeys が扱うので、ここでは見ない。
@@ -164,6 +216,8 @@ async function sfuOutputs(ctx) {
     url: outputOf(main, "LivekitUrl"),
     keyParam: outputOf(main, "LivekitApiKeyParameterName"),
     secretParam: outputOf(main, "LivekitApiSecretParameterName"),
+    // チャット欄の添付の置き場（2026-12-10。cloud/stacks/voice-attachments.yaml。SFU の有無に関わらず作る）
+    attachmentBucket: outputOf(main, "VoiceAttachmentBucketName"),
   };
 }
 
@@ -342,12 +396,16 @@ export async function check(ctx) {
   const hasEnv = existsSync(envPath(ctx));
   const missing = hasEnv ? missingKeys(ctx) : REQUIRED;
   const venv = existsSync(join(appDir(ctx), ".venv"));
+  // チャット欄の添付（任意。開発では ok を落とさず、状態だけを出す）
+  const env = hasEnv ? ctx.readEnvFile(envPath(ctx)) : {};
+  const attachmentNote = `チャット欄の添付: 置き場 ${env.VOICE_ATTACHMENT_BUCKET ? "あり" : "なし（VOICE_ATTACHMENT_BUCKET が空なので添付を断る。dev.conf に cloud の出力 VoiceAttachmentBucketName を書いて apply）"}・docling MCP ${env.DOCLING_MCP_COMMAND ? "あり" : "なし（Office・音声・動画は読めない。dev.conf の DOCLING_MCP_COMMAND）"}`;
   return {
     ok: sfu && hasEnv && missing.length === 0 && venv,
     notes: [
       `開発の SFU（${SFU_URL}）: ${sfu ? "応答あり" : "応答なし（apply で cd backend/livekit-system && docker compose up -d）"}`,
       `環境変数ファイル（${DIR}/${ENV_FILE}）: ${!hasEnv ? "まだ（apply で .env.example から作る）" : missing.length ? `空のキー ${missing.join(", ")}` : "必須のキーが入っている"}`,
       `.venv: ${venv ? "ある" : "まだ（apply で uv sync --locked）"}`,
+      attachmentNote,
     ],
   };
 }
@@ -391,6 +449,8 @@ async function checkProd(ctx) {
   } catch (e) {
     awsFailed("sfu-stack", e);
   }
+  // 添付の置き場は本番スタックの出力が正（エージェントは届いた URL のホストを、このバケットと突き合わせる）
+  if (out?.attachmentBucket) values.VOICE_ATTACHMENT_BUCKET = out.attachmentBucket;
   if (out?.asg) {
     try {
       const missing = await missingParameters(ctx, [out.keyParam, out.secretParam].filter(Boolean));
@@ -416,6 +476,10 @@ async function checkProd(ctx) {
   if (!openai.key) item("openai", "action", "prod.conf に VOICE_OPENAI_API_KEY が無い（規約を確かめ、音声専用のキーを発行する）", "openai-key");
   else if (openai.shared) item("openai", "warn", "記事のアイキャッチの OPENAI_API_KEY で代用している（ADR-33 の決定どおり、音声専用のキーを VOICE_OPENAI_API_KEY に分ける）", "openai-shared");
   else item("openai", "ok", "VOICE_OPENAI_API_KEY がある（アイキャッチとは別のキー）");
+
+  // 8 の道具（ffmpeg の絶対パスは環境変数ファイルにも書くので、4 の比較より前に決める）
+  const tools = await attachmentTools(ctx);
+  if (tools.ffmpeg) values.FFMPEG_PATH = tools.ffmpeg;
 
   // 4. 環境変数ファイル（動いているエージェントが読む値）と、次の apply で書く値
   const env = existsSync(envPath(ctx)) ? ctx.readEnvFile(envPath(ctx)) : null;
@@ -461,6 +525,12 @@ async function checkProd(ctx) {
   if (firstCall) item("first-call", "ok", `確かめた: ${firstCall}`);
   else item("first-call", "warn", `まだ一度も確かめていない（apply の最後に「${SFU_COMMAND} start → /voice → stop」の手順が出る）`, "first-call");
 
+  // 8. チャット欄の添付（任意の機能なので止めない。「!」で知らせる）
+  const attachmentProblems = [...(out?.stack && !out.attachmentBucket ? [NO_ATTACHMENT_BUCKET] : []), ...tools.problems];
+  if (attachmentProblems.length) item("attachments", "warn", attachmentProblems.join("／"), "attachments");
+  else if (!out) item("attachments", "unknown", "AWS を読めないので、添付の置き場（スタックの出力）を確かめていない");
+  else item("attachments", "ok", `置き場 ${out.attachmentBucket}・docling MCP・ffmpeg（${tools.ffmpeg}）がそろっている`);
+
   notes.push(`SFU の起動・停止は人が ${SFU_COMMAND} start|stop で行う（このモジュールは状態を読むだけ）。手順の全体は ${OVERVIEW}`);
   const ok = !items.some((i) => i.level === "action");
   return settleAwsUnavailable({ ok, notes, items }, awsDown);
@@ -501,6 +571,8 @@ export async function apply(ctx) {
 
   // 3. 環境変数ファイル（空のキーだけ書く。人が入れた値は変えない）
   const values = { ...DEV_KEYS, VOICE_AUDIT_DIR: join(ctx.WORKTREE, "docs/audits/voice") };
+  if (ctx.conf.DOCLING_MCP_COMMAND) values.DOCLING_MCP_COMMAND = ctx.conf.DOCLING_MCP_COMMAND;
+  if (ctx.conf.VOICE_ATTACHMENT_BUCKET) values.VOICE_ATTACHMENT_BUCKET = ctx.conf.VOICE_ATTACHMENT_BUCKET;
   const voiceKey = voiceOpenAiKey(ctx).key;
   if (voiceKey) values.OPENAI_API_KEY = voiceKey;
   const changed = ctx.writeEnvFile(envPath(ctx), values, { template: join(dir, ".env.example") });
@@ -615,6 +687,9 @@ async function applyProd(ctx) {
   await uvSync(ctx, ["--no-dev"]);
   ctx.log("チェックアウトで uv sync --locked --no-dev: 済み");
   const values = prodValues(ctx);
+  if (out.attachmentBucket) values.VOICE_ATTACHMENT_BUCKET = out.attachmentBucket;
+  const tools = await attachmentTools(ctx);
+  if (tools.ffmpeg) values.FFMPEG_PATH = tools.ffmpeg;
   const changed = ctx.writeEnvFile(envPath(ctx), values, { template: join(appDir(ctx), ".env.example"), onlyIfEmpty: false });
   ctx.log(changed.length ? `チェックアウトの環境変数ファイルに書いた: ${changed.join(", ")}` : "チェックアウトの環境変数ファイルは prod.conf・状態ファイルと同じ");
   const missing = missingKeys(ctx);
@@ -624,6 +699,12 @@ async function applyProd(ctx) {
       "同じコマンドを実行し直す",
     ]);
   }
+
+  // 8. チャット欄の添付（任意の機能。足りなければ手順を見せて yes で進む。直すまで毎回聞く）。
+  // 環境変数ファイルを書いた後・restart の案内の前に置く（写した値が restart の案内に載るように）
+  const attachmentProblems = [...(out.attachmentBucket ? [] : [NO_ATTACHMENT_BUCKET]), ...tools.problems];
+  if (attachmentProblems.length) await ctx.confirm("attachments", `チャット欄の添付を読む準備が足りない: ${attachmentProblems.join("／")}`, attachmentSteps);
+  else ctx.log(`チャット欄の添付: 置き場 ${out.attachmentBucket}・docling MCP・ffmpeg（${tools.ffmpeg}）がそろっている`);
 
   // 5. 常駐（値を入れたユニットを書くまで。/etc に置くのは人）
   const unit = await unitState(ctx);

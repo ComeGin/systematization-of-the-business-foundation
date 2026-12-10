@@ -353,6 +353,7 @@ node setup/setup.mjs --target prod --phase operate     # frontend.mjs の --phas
 | 5 | 値を入れたユニット（`~/.config/comegin/setup/comegin-livekit-agent.service`）を書き、置かれたものと同じで、有効・稼働中 | `unit` | `sudo install` → `daemon-reload` → `enable --now`（雛形やパスが変わったら置き直し） |
 | 6 | コード・依存・環境変数ファイルが、動いているエージェントの起動より新しくない。ヘルスが応える | `restart` | `sudo systemctl restart comegin-livekit-agent`（会話の無いときに） |
 | 7 | SFU の状態（起動中か・停止中か・起動テンプレートの古い版のインスタンスが残っていないか）と、初めての接続の確認 | `sfu-stale`（yes で古い版のまま進む）・`first-call` | `node cloud/livekit-sfu.mjs start` → `/voice` → `stop` |
+| 8 | チャット欄の添付（2026-12-10。任意）: 本番スタックの出力 `VoiceAttachmentBucketName` を `VOICE_ATTACHMENT_BUCKET` に、`command -v ffmpeg` の絶対パスを `FFMPEG_PATH` に**自動**で写す。出力が無い・`prod.conf` に `DOCLING_MCP_COMMAND`（絶対パス）が無い・ffmpeg か ffprobe が無ければ「!」。監視アプリの側（`next-js-prod:voice-attachments`）も同じ出力を写す | `attachments`（yes で進む。直すまで毎回聞く） | `node cloud/deploy.mjs`（`VoiceAttachmentStack`）・docling-mcp と ffmpeg を入れる・`prod.conf` に `DOCLING_MCP_COMMAND` |
 
 **AWS は読むだけ**（`describe-stacks`・`ssm describe-parameters`〈値は読まない・復号しない〉・`autoscaling describe-auto-scaling-groups`・`describe-warm-pool`）。デプロイ・SSM への書き込み・`/etc` への書き込み・SFU の起動と停止は人が行う。
 監視アプリの「設定の状況」も同じ項目（`livekit-agent.*`）を 10 分ごとに読む。主体の権限は `cloud/stacks/iam.yaml` の `StatusReaderPolicy` にある（2026-12-03 に足した。**デプロイするまで、SFU と SSM の項目は ?**）。

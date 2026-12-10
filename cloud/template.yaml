@@ -567,6 +567,11 @@ Parameters:
     AllowedPattern: ^$|^ami-[0-9a-f]{8,17}$
     ConstraintDescription: AMI の ID（ami-...）か、空。
     Description: SFU の AMI の ID。空でなければ LivekitSfuAmiSsmId より優先する（新しい AMI で起動テンプレートの版が変わるのを避ける）。
+  # 音声 SEO BI のチャット欄の添付の一時置き場（stacks/voice-attachments.yaml。2026-12-10）。空のバケットは費用がかからないので常に作る
+  VoiceAttachmentAllowedOrigins:
+    Type: CommaDelimitedList
+    Default: 'http://127.0.0.1:3200,http://localhost:3200,https://comegin-next-js-dev.ngrok.app'
+    Description: 添付のバケットに PUT を許すオリジン（監視アプリを開く URL。BETTER_AUTH_URL と同じ）。
 
 # Fargate の CPU とメモリの組み合わせの検査（変更セットを作る前に止める。タスク定義の登録で失敗させない）。
 # 出典: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-tasks-services.html（Task CPU and memory。Linux）。
@@ -1105,6 +1110,8 @@ Resources:
         OpsAlertTopicArn: !GetAtt ObservabilityStack.Outputs.OpsAlertTopicArn
         LeadAlertTopicArn: !GetAtt ObservabilityStack.Outputs.LeadAlertTopicArn
         DomainName: !Ref DomainName
+        VoiceAttachmentBucketArn: !GetAtt VoiceAttachmentStack.Outputs.VoiceAttachmentBucketArn
+        VoiceAttachmentKeyPrefix: !GetAtt VoiceAttachmentStack.Outputs.AttachmentKeyPrefix
 
   # ---- オンプレとの WireGuard（ADR-21）。EC2 1 台。SG は network.yaml、経路は private サブネットの経路表。
   WireguardStack:
@@ -1126,6 +1133,15 @@ Resources:
         InstanceType: !Ref WireguardInstanceType
         AmiSsmId: !Ref WireguardAmiSsmId
         FixedAmiId: !Ref WireguardFixedAmiId
+
+  # ---- 音声 SEO BI のチャット欄の添付（2026-12-10）。ブラウザが署名付き URL で直接置き、エージェントが署名付き URL で読む。1 日で消す
+  VoiceAttachmentStack:
+    Type: AWS::Serverless::Application
+    Properties:
+      Location: stacks/voice-attachments.yaml
+      Parameters:
+        EnvName: !Ref EnvName
+        AllowedOrigins: !Join [',', !Ref VoiceAttachmentAllowedOrigins]
 
   # ---- LiveKit の SFU（音声 SEO BI。D8）。EC2 の ASG（0〜1 台）と warm pool（Stopped）。SG は network.yaml。既定では作らない。
   LivekitSfuStack:
@@ -1353,6 +1369,9 @@ Outputs:
     Value: !GetAtt FaqBotService.Outputs.FunctionUrl
 
   # 監視アプリの設定（frontend/next-js の .env）に人が写す値。
+  VoiceAttachmentBucketName:
+    Description: 監視アプリの VOICE_ATTACHMENT_BUCKET（音声 BI のチャット欄の添付。2026-12-10）
+    Value: !GetAtt VoiceAttachmentStack.Outputs.VoiceAttachmentBucketName
   RunLogBucketName:
     Description: 監視アプリの RUNLOG_BUCKET
     Value: !GetAtt RunLogArchiveStack.Outputs.RunLogBucketName

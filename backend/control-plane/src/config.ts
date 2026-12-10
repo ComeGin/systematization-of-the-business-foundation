@@ -53,6 +53,9 @@ const RawSchema = z.object({
   AWS_REGION: optionalString,
   AWS_PROFILE: optionalString,
   RUNLOG_BUCKET: optionalString,
+  // 音声 BI のチャット欄の添付の一時置き場（cloud/stacks/voice-attachments.yaml。2026-12-10）。AWS_REGION・AWS_PROFILE を共用する
+  VOICE_ATTACHMENT_BUCKET: optionalString,
+  VOICE_ATTACHMENT_PREFIX: optionalString,
   HEARTBEAT_NAMESPACE: optionalString,
   // 誤った書き込みの突き合わせ（参照専用トークン）
   MISWRITE_CHATWOOT_BASE_URL: z.preprocess(emptyToUndefined, z.url().optional()),
@@ -119,6 +122,8 @@ export interface ControlPlaneConfig {
   siteUrl: string | null;
   github: { token: string; repository: string; baseBranch: string; issueNumber: number; reviewer: string } | null;
   aws: { region: string; profile: string | null; runlogBucket: string; heartbeatNamespace: string } | null;
+  /** 音声 BI の添付の置き場。VOICE_ATTACHMENT_BUCKET と AWS_REGION があるときだけ非 null（無ければ画面の添付は使えない） */
+  voiceAttachments: { region: string; profile: string | null; bucket: string; prefix: string } | null;
   miswrite: { baseUrl: string; accountId: number; apiToken: string; agentUserId: number } | null;
   /** 本番の n8n の Public API（読み取り）。どちらかが未設定なら null（n8n-export は skipped）。キーはエージェントに渡さない */
   n8nExport: { baseUrl: string; apiKey: string } | null;
@@ -263,6 +268,12 @@ const Schema = RawSchema.transform((env, ctx): ControlPlaneConfig => {
     addIssue("RUNLOG_BUCKET", "AWS_PROFILE が設定されているため必須です");
   }
 
+  if (env.VOICE_ATTACHMENT_BUCKET !== undefined && env.AWS_REGION === undefined) {
+    addIssue("AWS_REGION", "VOICE_ATTACHMENT_BUCKET が設定されているため必須です");
+  }
+  const voicePrefix = env.VOICE_ATTACHMENT_PREFIX ?? "attachments/";
+  if (!/^[a-z0-9][a-z0-9-]*\/$/.test(voicePrefix)) addIssue("VOICE_ATTACHMENT_PREFIX", "英小文字・数字・- で、/ で終わる形にしてください");
+
   const strapiOk = groupIssues("Strapi", env, ["CONTROL_STRAPI_URL", "CONTROL_STRAPI_READ_TOKEN"], addIssue);
   // 書き込みトークンだけが設定されていて読み取りが無いのは設定漏れ
   if (env.CONTROL_STRAPI_WRITE_TOKEN !== undefined && !strapiOk) {
@@ -317,6 +328,10 @@ const Schema = RawSchema.transform((env, ctx): ControlPlaneConfig => {
           heartbeatNamespace: env.HEARTBEAT_NAMESPACE ?? "ComeGin/Onprem",
         }
       : null,
+    voiceAttachments:
+      env.VOICE_ATTACHMENT_BUCKET !== undefined && env.AWS_REGION !== undefined
+        ? { region: env.AWS_REGION, profile: env.AWS_PROFILE ?? null, bucket: env.VOICE_ATTACHMENT_BUCKET, prefix: voicePrefix }
+        : null,
     miswrite: miswriteOk
       ? {
           baseUrl: env.MISWRITE_CHATWOOT_BASE_URL!.replace(/\/+$/, ""),

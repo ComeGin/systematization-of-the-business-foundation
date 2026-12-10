@@ -64,6 +64,14 @@ export function createFakePlane() {
     getModelSettings: vi.fn<ControlPlane["getModelSettings"]>(async () => EMPTY_MODEL_SETTINGS),
     setModelSetting: vi.fn<ControlPlane["setModelSetting"]>(async () => EMPTY_MODEL_SETTINGS),
     getLiveKitModelSelection: vi.fn<ControlPlane["getLiveKitModelSelection"]>(async () => ({})),
+    createVoiceAttachmentUpload: vi.fn<ControlPlane["createVoiceAttachmentUpload"]>(async () => ({ mode: "single", key: "attachments/x", url: "https://example.invalid/put" })),
+    completeVoiceAttachmentUpload: vi.fn<ControlPlane["completeVoiceAttachmentUpload"]>(async () => ({
+      key: "attachments/x",
+      size: 1,
+      downloadUrl: "https://example.invalid/get",
+      expiresAt: "2026-12-10T00:00:00.000Z",
+    })),
+    abortVoiceAttachmentUpload: vi.fn<ControlPlane["abortVoiceAttachmentUpload"]>(async () => undefined),
   } satisfies ControlPlane;
 }
 

@@ -478,6 +478,8 @@ export async function prodValues(ctx, main, file) {
     AWS_SHARED_CREDENTIALS_FILE: file,
     RUNLOG_BUCKET: bucket,
     HEARTBEAT_NAMESPACE: "ComeGin/Onprem",
+    // 音声 BI のチャット欄の添付の一時置き場（2026-12-10。cloud/stacks/voice-attachments.yaml）。スタックを上げる前は出力が無いので書かない（添付だけ使えない）
+    VOICE_ATTACHMENT_BUCKET: outputOf(stack, "VoiceAttachmentBucketName") || undefined,
     // 設定の状況（/setup-status）。ファイルの中身は書かない（場所だけ）。リンクの根は開く URL と同じ
     CONTROL_SETUP_STATUS_ENABLED: "true",
     CONTROL_STATUS_AWS_CREDENTIALS_FILE: statusCredentialsOf(ctx),
@@ -867,6 +869,9 @@ async function operateWarnings(ctx, main) {
 
 // 監視アプリの「設定の状況」が読む項目（key は next-js-prod.<名前>。すべて P14。stopId は apply が今そこで止まる id）
 const STEP = "P14";
+/** 添付の置き場の出力が無いときの文（check と apply で同じ） */
+const NO_VOICE_ATTACHMENT_BUCKET = "音声 BI のチャット欄の添付の置き場が無い（本番スタックの出力 VoiceAttachmentBucketName が無い。VoiceAttachmentStack を含む版をまだデプロイしていない）";
+
 const ITEM_TITLES = {
   checkout: "チェックアウトが origin/main と同じコミット",
   build: "control-plane と監視アプリのビルドが origin/main に追いつき、依存が lockfile と同じ",
@@ -880,6 +885,7 @@ const ITEM_TITLES = {
   openai: "OpenAI の API キー（任意。無いとアイキャッチ画像は作られない）",
   "mautic-reader": "Mautic の参照専用の API 認証情報（任意。無いとキャンペーンの中身と送信の確認が出ない）",
   "prod-values": "チェックアウトの環境変数ファイルが本番の値",
+  "voice-attachments": "音声 BI のチャット欄の添付の置き場（スタックの出力 VoiceAttachmentBucketName が .env にある）",
   systemd: "systemd のユニット comegin-control（チェックアウトで常駐）",
   respond: "監視アプリが 127.0.0.1:3200 で応答する",
   "heartbeat-alarm": "ハートビートのアラーム",
@@ -1036,6 +1042,17 @@ export async function check(ctx) {
   else if (exposed) item("prod-values", "warn", exposed);
   else item("prod-values", "ok", `チェックアウトの .env は本番の値（BETTER_AUTH_URL: ${writtenUrl}）`);
 
+  // 音声 BI のチャット欄の添付の置き場（2026-12-10。任意の機能）。出力が無ければ「!」、出力があるのに .env と違えば apply で写す
+  {
+    const { stack: s, error } = cycleStack ? { stack: cycleStack, error: null } : await readStackSafe(ctx);
+    const bucket = s ? outputOf(s, "VoiceAttachmentBucketName") : undefined;
+    const written = existsSync(envPath) ? ctx.readEnvFile(envPath).VOICE_ATTACHMENT_BUCKET : undefined;
+    if (!s) item("voice-attachments", "unknown", `スタックを読めないので、添付の置き場を確かめていない（${error}）`);
+    else if (!bucket) item("voice-attachments", "warn", NO_VOICE_ATTACHMENT_BUCKET, "voice-attachments");
+    else if (written !== bucket) item("voice-attachments", "action", `チェックアウトの .env の VOICE_ATTACHMENT_BUCKET がスタックの出力 VoiceAttachmentBucketName と違う（${written ? "別の値" : "空"}。apply で写して restart する）`, "prod-values");
+    else item("voice-attachments", "ok", `添付の置き場: ${bucket}`);
+  }
+
   const unit = await unitState(ctx);
   let unitProblem;
   let unitStop = "systemd";
@@ -1164,6 +1181,14 @@ export async function apply(ctx) {
   // prod.conf と状態が正本。開発の値が写されていても上書きする（BETTER_AUTH_SECRET は触らない）
   const changed = ctx.writeEnvFile(envPath, values, { template: join(dir, ".env.example"), onlyIfEmpty: false });
   ctx.log(`${envPath} を本番の値にした（600。今回書いたキー: ${changed.join("・") || "なし"}）`);
+  // 音声 BI のチャット欄の添付（2026-12-10。任意の機能。直すまで毎回聞く）
+  if (!values.VOICE_ATTACHMENT_BUCKET)
+    await ctx.confirm("voice-attachments", `${NO_VOICE_ATTACHMENT_BUCKET}。/voice で添付すると「置き場が無い」と断られる`, [
+      "本番の管理者の資格情報が使える端末で node cloud/deploy.mjs（VoiceAttachmentStack と ControlPlane のポリシーの変更〈VoiceAttachmentPresign〉を含む。変更セットを見て y。cloud/README.md の 4.20 の「チャット欄の添付の一時置き場」）",
+      "バケットの CORS（VoiceAttachmentAllowedOrigins）に、ブラウザで開く URL（BETTER_AUTH_URL）があることを確かめる（既定は http://127.0.0.1:3200・http://localhost:3200・開発の ngrok）",
+      "同じコマンドを実行し直す（.env に VOICE_ATTACHMENT_BUCKET が写り、restart を案内される）。エージェントの側も node setup/setup.mjs --target prod --phase operate --only livekit-agent で同じ値が写る",
+      "添付をまだ使わないと判断したなら yes（直すまで毎回聞く）",
+    ]);
   const env = ctx.readEnvFile(envPath);
   if (!env.GITHUB_TOKEN)
     await ctx.confirm("i13-github", "GITHUB_TOKEN などが無い。I-13 の起票（daily-i13-file）は skipped になる（改善の提案が PR にならない。n8n の書き出しも skipped、改修案のマージも確かめられない）", [

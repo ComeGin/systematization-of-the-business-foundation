@@ -247,6 +247,14 @@ LIVEKIT_AGENT_NAME=
 # 会話の E-12 の書き先（任意。絶対パス。親の docs/audits が存在すること。既定は <上の CONTROL_WORKTREE>/docs/audits/voice。
 # 監視アプリが E-12 を読む作業場にする。CONTROL_WORKTREE が無いなら必須）
 VOICE_AUDIT_DIR=
+# チャット欄の添付のうち Office・音声・動画・大きい PDF を Markdown にする docling MCP の起動コマンド（任意。stdio。2026-12-10）。
+# 例: /home/<user>/.local/share/docling-mcp/bin/python /home/<user>/.local/share/docling-mcp/launcher.py --transport stdio
+# 空なら、その種類の添付は「読めない」と答える（画像・32 MB までの PDF・文字のファイルは読める）。
+# 本番は常駐（systemd）の PATH が狭いので、python と launcher.py を絶対パスで書く。空・絶対パスでない・ファイルが無いと、operate で「!」が出る
+DOCLING_MCP_COMMAND=
+# 添付を読むバケット（dev.conf にだけ書く。cloud のスタックの出力 VoiceAttachmentBucketName。エージェントはこのバケットの URL だけを読む）。
+# 開発では監視アプリとエージェントの両方に写す。本番（prod）は next-js-prod と livekit-agent がスタックの出力から写すので書かない。空ならエージェントは添付を受け付けない
+VOICE_ATTACHMENT_BUCKET=
 
 # ---- 本番の n8n（prod.conf にだけ書く。--target prod の n8n-prod モジュール。onprem/README.md の「本番の n8n」） ----
 # オーナー・公開 API のキー・MCP のトークン（N8N_PROD_TOKEN）はモジュールが作って prod の状態に置く（書かなくてよい）。

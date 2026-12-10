@@ -58,12 +58,21 @@ Parameters:
   LeadAlertTopicArn:
     Type: String
     Description: lead トピックの ARN（observability.yaml）
+  VoiceAttachmentBucketArn:
+    Type: String
+    Description: 音声 BI の添付の一時置き場の ARN（voice-attachments.yaml。2026-12-10）
+  VoiceAttachmentKeyPrefix:
+    Type: String
+    Default: attachments/
+    Description: 添付のキーの接頭辞。voice-attachments.yaml の値と一致させる。
 
 Resources:
   # 監視アプリのサーバー側だけが使う。Claude Code の実行環境に渡さない（TA-04 の 1 節）。
   # 与えるのは「写しへの追記」と「生存信号を送る」だけ。
   # 与えない: s3:DeleteObject / s3:DeleteObjectVersion / バケットの設定変更 / 読み取り、
   #   cloudwatch:PutMetricAlarm / DisableAlarmActions / DeleteAlarms（アラームを止められない）、sns:*。
+  #   例外（2026-12-10）: 音声 BI の添付の一時置き場（voice-attachments.yaml）にだけ、置く・中断する・読むを許す。
+  #   監視アプリは自分では読まず、署名付き URL（ブラウザの PUT・エージェントの GET）を作るために使う。削除は渡さない（1 日で S3 が消す）。
   ControlPlanePolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -94,6 +103,14 @@ Resources:
             Condition:
               StringEquals:
                 'cloudwatch:namespace': !Ref HeartbeatNamespace
+          # 署名付き URL の元になる権限（2026-12-10）。PutObject はマルチパートの作成・部品・完了も含む
+          - Sid: VoiceAttachmentPresign
+            Effect: Allow
+            Action:
+              - s3:PutObject
+              - s3:AbortMultipartUpload
+              - s3:GetObject
+            Resource: !Sub '${VoiceAttachmentBucketArn}/${VoiceAttachmentKeyPrefix}*'
 
   # 配信を実行する人間が使う。Claude Code の実行環境に置かない（ADR-15）。
   # バケットポリシーの変更権限やディストリビューションの設定変更権限は渡さない。

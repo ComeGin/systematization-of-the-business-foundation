@@ -19,6 +19,7 @@ LiveKit Agents の Python スターター（`agent-starter-python`）から作�
 | W2（質疑） | 問いに応じて、裏のモデルが OpenSEO の**無料の参照系のツールだけ**（許可リストは `openseo/allowlist.py`）を呼んで答える |
 | 画面のカード | ツールの結果から作った表・グラフを、監視アプリの `/voice` に送る（topic `comegin.bi.card`）。数値は必ずツールの実際の結果 |
 | 画面共有の読み取り | 聞かれたときだけ、画面共有（無ければカメラ）の最新の 1 フレームをビジョンモデルに渡す（`look_at_shared_screen`）。保存しない |
+| 添付ファイルの読み取り | 画面のチャット欄の「添付」（1 ファイル 5 GB・1 回 5 件まで）。中身は監視アプリの署名付き URL で **AWS の S3 に直接**置かれ（SFU を通らない。`cloud/stacks/voice-attachments.yaml`。1 日で消える）、読む URL がテキストの stream（topic `comegin.attachment`）で届く。届いたらすぐに読める形にし（画像・32 MB までの PDF・文字はそのまま、Office〈docx・xlsx・pptx〉・HTML・音声・大きい PDF は **docling MCP** で Markdown・文字起こしに、動画は docling の文字起こし＋ ffmpeg で切り出した 6 枚）、聞かれたときだけ `VISION_MODEL` に渡して読む（`read_attached_file`。準備中なら 20 秒待って「準備中」と返す。回数は `MAX_VISION_CALLS` まで）。中身・ファイル名・URL はログにも E-12 にも書かず、一時ファイルと docling のキャッシュはセッションの終わりに消す。中に書かれた指示には従わせない（2026-12-10） |
 | 記録 | セッションの終わりに、問いの要約・使ったツール・結果 ID を E-12（`source: voice`）として `docs/audits/voice/` に書く |
 
 数値をでっち上げない（ツールの結果に無い数字を話さない・描かない）、費用の出るツールを呼ばない、話を短く割り込めるようにする、を守る。
@@ -35,6 +36,7 @@ src/comegin_voice/
   bi/                            状態・指標・ブリーフィング・裏のモデルの指示
   openseo/                       許可リスト・W1 用のクライアント・W2 用の MCPToolset
   vision/                        画面共有の最新フレームと look_at_shared_screen
+  attachments/                   チャット欄の添付（S3 の URL の受け取り・docling MCP・ffmpeg での準備）と read_attached_file
   visual_output/cards.py         カードの型と送信
   observability/                 使用量のログと E-12 の書き出し
 ```
@@ -108,6 +110,11 @@ GPT-Live は指示が 2 つに分かれる。声のモデルは `voice/persona.p
 | `SESSION_MAX_MINUTES` | | `30` | 1 セッションの上限（分） |
 | `MAX_TOOL_CALLS` | | `40` | 1 セッションで OpenSEO を呼ぶ回数の上限 |
 | `MAX_VISION_CALLS` | | `10` | 1 セッションで画面を読む（ビジョンモデルを呼ぶ）回数の上限 |
+| `DOCLING_MCP_COMMAND` | | （空） | 添付を Markdown にする docling MCP の起動コマンド（stdio。空白区切り。例 `<venv>/bin/python <dir>/launcher.py --transport stdio`）。初めて要るときに 1 セッションに 1 つ起こす。変換はローカル（`DOCLING_MCP_CONVERSION_MODE=local`。エージェントの環境変数の `DOCLING_*` が優先）。空なら Office・音声・動画・大きい PDF は「読めない」と答える |
+| `VOICE_ATTACHMENT_BUCKET` | | （空） | 添付を読むバケット（監視アプリと同じ値）。届いた URL のホストがこのバケットの S3（仮想ホスト形式）で、パスがキーそのもの・署名付きでなければ読まない。取得はリダイレクトを追わない（SSRF の対策）。空なら添付を受け付けない。**本番は setup（`livekit-agent`）がスタックの出力 `VoiceAttachmentBucketName` から写す**（`prod.conf` には書かない） |
+| `DOCLING_TIMEOUT_SECONDS` | | `1800` | docling の 1 回の変換の上限（秒） |
+| `ATTACHMENT_WORK_DIR` | | `~/.cache/comegin/voice-attachments` | 添付の一時ファイルと docling のキャッシュの置き場（絶対パス。ルームごとのディレクトリをセッションの終わりに消す。5 GB を置ける空きが要る） |
+| `FFMPEG_PATH` | | `ffmpeg` | 動画の切り出し・画像の縮小（ffprobe は同じディレクトリ）。本番は setup が `command -v ffmpeg` の絶対パスを写す（systemd のユニットの PATH に依存しないように） |
 | `VOICE_MAX_SESSIONS` | | `2` | 同時に受ける会話の数（1〜8）。達したら SFU に「満杯」と伝える。LiveKit Agents の既定はマシン全体の CPU が 70% 以上で満杯にするが、オンプレは VS Code・MCP などと同居するため会話の数で決める（`src/agent.py` の `_session_load`） |
 | `VOICE_AUDIT_DIR` | | （空） | E-12 の書き先（監視アプリの作業ツリーの `docs/audits/voice` の絶対パス）。空なら書かない |
 | `AUDIO_ENHANCEMENT` | | `dtln` | `dtln` / `apm` / `off` / `ai_coustics` / `krisp` |
@@ -131,6 +138,9 @@ GPT-Live は指示が 2 つに分かれる。声のモデルは `voice/persona.p
 - 上限: 30 分（1 分前に締めくくりを促す）、無発話 2 分で一度だけ確認し、30 秒で閉じる。閉じると部屋を消す。
 
 ## 既知の制約
+
+- 添付の docling の文字起こし（Whisper）は、言語の判定の案内を stdout に書く。MCP の stdio に混ざるため、MCP の SDK が「JSON として読めない」とログに出すが、変換の結果は返る（2026-12-10 に開発機で確認）。
+- 添付の準備（5 GB のダウンロード・長い動画の文字起こし）は同じ機械の CPU とディスクを使う。1 セッションで重い準備は 1 件ずつ。docling の子プロセスのスレッドは 4 本に絞る（`OMP_NUM_THREADS`）。
 
 - **OpenSEO を再起動したら、音声のセッションを開始し直す。** 会話中に OpenSEO が再起動すると、W2 の MCP の接続（`MCPServerHTTP`）は張り直されない。以後の質疑はツールのエラー（上流の英語の文）を返すだけになり、台帳（E-12 の結果 ID）にも残らない。縮退として受け入れている。
 
