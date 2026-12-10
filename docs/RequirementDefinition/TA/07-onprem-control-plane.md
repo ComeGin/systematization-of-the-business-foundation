@@ -193,7 +193,7 @@ flowchart LR
 | ヘルス | `127.0.0.1:8081`（TA-01 の 5 節） |
 | つなぐ先 | SFU（本番は AWS の EC2。**wss で外向き**。TA-01 の経路 27）、OpenSEO（`127.0.0.1:3001/mcp`。参照のみ）、OpenAI（経路 28） |
 | 起動のされ方 | SFU の dispatch（`agent_name="comegin-seo-bi"`）。**監視アプリの定期実行からは起動しない**。運用者が `/voice` で接続したときだけルームに入る |
-| 環境変数 | ファイルは `backend/livekit-agent/.env.local`（`src/agent.py` が読む。600。setup のモジュール `livekit-agent` が作る）。変数は `LIVEKIT_URL`・`LIVEKIT_API_KEY`・`LIVEKIT_API_SECRET`・`OPENAI_API_KEY`・`OPENSEO_MCP_URL`（既定 `http://127.0.0.1:3001/mcp`）・`OPENSEO_PROJECT_DOMAIN`（既定 `comegin.com`）・`GPT_LIVE_VOICE`・`BACKEND_MODEL`・`VISION_MODEL`・`SESSION_MAX_MINUTES`・`VOICE_AUDIT_DIR`・`AUDIO_ENHANCEMENT`（既定 `dtln`）・`DTLN_STRENGTH`（既定 `0.5`）。雛形は `backend/livekit-agent/.env.example` |
+| 環境変数 | ファイルは `backend/livekit-agent/.env.local`（`src/agent.py` が読む。600。setup のモジュール `livekit-agent` が作る）。変数は `LIVEKIT_URL`・`LIVEKIT_API_KEY`・`LIVEKIT_API_SECRET`・`OPENAI_API_KEY`・`OPENSEO_MCP_URL`（既定 `http://127.0.0.1:3001/mcp`）・`OPENSEO_PROJECT_DOMAIN`（既定 `comegin.com`）・`GPT_LIVE_VOICE`・`GPT_LIVE_MODEL`（既定 `gpt-live-1`）・`BACKEND_MODEL`・`VISION_MODEL`（モデルの 3 つは監視アプリの「実行モデル」の画面の選択がセッションごとに優先する。2026-12-10）・`SESSION_MAX_MINUTES`・`VOICE_AUDIT_DIR`・`AUDIO_ENHANCEMENT`（既定 `dtln`）・`DTLN_STRENGTH`（既定 `0.5`）。雛形は `backend/livekit-agent/.env.example` |
 | 記録 | セッションの終わりに `E-12`（`source: voice`）を `VOICE_AUDIT_DIR`（監視アプリの作業場の `docs/audits/voice/`）に書く。音声と映像は残さない。**`E-15`（実行記録）には残らない**（監視アプリが起動したエージェントではないため） |
 
 - **`Requires=` を付けない理由。** SFU が止まっていても、OpenSEO が止まっていても、エージェントのプロセスは動き続けてよい。SFU が止まっているあいだは再接続を試み続ける（**ログは出るが異常ではない**。TA-05 の項目 25）。OpenSEO が止まっていれば、接続した運用者に「取得できない」と 1 回だけ伝える。

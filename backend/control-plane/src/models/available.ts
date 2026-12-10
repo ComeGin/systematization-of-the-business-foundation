@@ -1,7 +1,10 @@
 // 選べる実行モデルの一覧（2026-11-12）。Anthropic の Models API と OpenAI の models.list から読む。
 // - 画面を開くたびに外へ出ないよう、プロセス内で 10 分だけ覚える（失敗は覚えない。次に開いたときにもう一度読む）
 // - API キーとエラーの本文は画面にもログにも出さない（401 の本文にキーの一部が入りうる）。HTTP ステータスと分類だけ
-// - OpenAI は画像のモデル（gpt-image・dall-e）だけに絞る（使うのはアイキャッチ画像だけ。チャットのモデルを選ばせない）
+// - OpenAI は一覧を 1 回だけ読んで覚え、用途ごとに id の形で絞る（2026-12-10）:
+//     image … アイキャッチ画像（gpt-image・dall-e）
+//     live  … 音声 BI の GPT-Live の声のモデル（gpt-live）
+//     text  … 音声 BI の裏の Responses と、画面・カメラの読み取り（gpt-・o 系の文章のモデル。音声・画像・埋め込みなどの専用のモデルは除く）
 // 出典: Anthropic「List Models」GET /v1/models（x-api-key・anthropic-version: 2023-06-01。data[].id・display_name・created_at、
 //       has_more と last_id で次のページ。limit は 1〜1000）、OpenAI「List models」GET /v1/models（data[].id・created）
 import OpenAI from "openai";
@@ -13,6 +16,30 @@ const ANTHROPIC_MODELS_URL = "https://api.anthropic.com/v1/models";
 const ANTHROPIC_VERSION = "2023-06-01";
 /** 画像の生成に使えるモデルの id の形（OpenAI。2026-11 時点で gpt-image 系。旧い dall-e も残す） */
 const OPENAI_IMAGE_MODEL = /^(gpt-image|chatgpt-image|dall-e)/;
+/** GPT-Live の声のモデルの id の形（2026-12 時点で gpt-live-1。LiveKit の openai プラグインの DEFAULT_MODEL） */
+const OPENAI_LIVE_MODEL = /^gpt-live/;
+/** 文章のモデルの id の形（Responses で使い、画像の入力を読めるもの） */
+const OPENAI_TEXT_MODEL = /^(gpt-|chatgpt-|o\d)/;
+/** 文章のモデルの形でも、文章の応答には使わない専用のモデル（音声・画像・埋め込み・検閲・旧い補完） */
+const OPENAI_NOT_TEXT_MODEL = /(image|audio|realtime|live|tts|transcribe|whisper|embedding|moderation|search|dall-e|davinci|babbage|instruct|sora)/;
+
+/** OpenAI の用途（一覧の絞り方） */
+export type OpenAiModelUse = "image" | "live" | "text";
+
+const OPENAI_FILTERS: Record<OpenAiModelUse, { accept: (id: string) => boolean; empty: string }> = {
+  image: {
+    accept: (id) => OPENAI_IMAGE_MODEL.test(id),
+    empty: "OpenAI の models.list に画像のモデルが無かった（キーのプロジェクトで画像のモデルが許可されているかを確かめる）",
+  },
+  live: {
+    accept: (id) => OPENAI_LIVE_MODEL.test(id),
+    empty: "OpenAI の models.list に GPT-Live のモデルが無かった（キーのプロジェクトで GPT-Live が許可されているかを確かめる）",
+  },
+  text: {
+    accept: (id) => OPENAI_TEXT_MODEL.test(id) && !OPENAI_NOT_TEXT_MODEL.test(id),
+    empty: "OpenAI の models.list に文章のモデルが無かった",
+  },
+};
 
 type Provider = "anthropic" | "openai";
 const cache = new Map<Provider, { at: number; value: AvailableModels }>();
@@ -66,28 +93,50 @@ export async function listAnthropicModels(apiKey: string | null): Promise<Availa
   return remember("anthropic", { ok: true, reason: null, models });
 }
 
-/** OpenAI の、今の API キーで使える画像のモデル（新しい順） */
-export async function listOpenAiImageModels(apiKey: string | null): Promise<AvailableModels> {
-  if (!apiKey) return unavailable("OPENAI_API_KEY が無い");
+/** 読みに行っている途中の OpenAI の一覧（画面を開いたときに用途ごとの 3 本が重なっても、外へは 1 回だけ出る） */
+let openAiInFlight: Promise<AvailableModels> | null = null;
+
+/** OpenAI の、今の API キーで使えるモデルのすべて（新しい順。用途で絞る前の一覧を覚える） */
+async function listOpenAiAll(apiKey: string): Promise<AvailableModels> {
   const hit = cached("openai");
   if (hit) return hit;
+  openAiInFlight ??= fetchOpenAiAll(apiKey).finally(() => {
+    openAiInFlight = null;
+  });
+  return openAiInFlight;
+}
+
+async function fetchOpenAiAll(apiKey: string): Promise<AvailableModels> {
   const client = new OpenAI({ apiKey, maxRetries: 0, timeout: TIMEOUT_MS });
   const found: { id: string; created: number }[] = [];
   try {
-    for await (const model of client.models.list()) {
-      if (OPENAI_IMAGE_MODEL.test(model.id)) found.push({ id: model.id, created: model.created });
-    }
+    for await (const model of client.models.list()) found.push({ id: model.id, created: model.created });
   } catch (error) {
     if (error instanceof OpenAI.APIError && error.status) return unavailable(`OpenAI の models.list が HTTP ${error.status} を返した`);
     return unavailable("OpenAI の models.list に接続できなかった");
   }
-  if (found.length === 0) return unavailable("OpenAI の models.list に画像のモデルが無かった（キーのプロジェクトで画像のモデルが許可されているかを確かめる）");
+  if (found.length === 0) return unavailable("OpenAI の models.list が 1 件も返さなかった");
   found.sort((a, b) => b.created - a.created || a.id.localeCompare(b.id));
   return remember("openai", {
     ok: true,
     reason: null,
     models: found.map((m) => ({ id: m.id, displayName: m.id, createdAt: new Date(m.created * 1000).toISOString() })),
   });
+}
+
+/** OpenAI の、今の API キーで使えるモデルのうち、用途に合うもの（新しい順） */
+export async function listOpenAiModels(apiKey: string | null, use: OpenAiModelUse): Promise<AvailableModels> {
+  if (!apiKey) return unavailable("OPENAI_API_KEY が無い");
+  const all = await listOpenAiAll(apiKey);
+  if (!all.ok) return all;
+  const filter = OPENAI_FILTERS[use];
+  const models = all.models.filter((m) => filter.accept(m.id));
+  return models.length === 0 ? unavailable(filter.empty) : { ok: true, reason: null, models };
+}
+
+/** OpenAI の、今の API キーで使える画像のモデル（新しい順） */
+export function listOpenAiImageModels(apiKey: string | null): Promise<AvailableModels> {
+  return listOpenAiModels(apiKey, "image");
 }
 
 /** テスト・キーの入れ替えのあとに、覚えた一覧を捨てる */

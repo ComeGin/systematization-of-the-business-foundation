@@ -18,6 +18,7 @@ import type {
   ListRunsQuery,
   ManualRunAccepted,
   ManualRunRequest,
+  LiveKitModelSelection,
   ModelSettingTarget,
   ModelSettingsView,
   RunObservations,
@@ -35,7 +36,7 @@ import { type LoadedSchedules } from "./definitions/schedules.js";
 import { CycleService, STAGES, stageJobs } from "./cycle/service.js";
 import { StageRunner } from "./cycle/stage-runner.js";
 import { Engine } from "./engine.js";
-import { ModelService } from "./models/service.js";
+import { ModelService, resolveLiveKitSelection, scopeOf } from "./models/service.js";
 import { ControlPlaneInputError } from "./errors.js";
 import { createCloudWatchClient, putHeartbeat } from "./integrations/aws.js";
 import { RunLogCopier } from "./integrations/runlog.js";
@@ -325,9 +326,12 @@ class ControlPlaneImpl implements ControlPlane {
 
   async setModelSetting(target: ModelSettingTarget, model: string | null, actor: string): Promise<ModelSettingsView> {
     const view = await this.modelService.set(target, model, actor);
-    const scope = target.provider === "openai" ? "openai:image" : target.agent === null ? "anthropic:default" : `anthropic:agent:${target.agent}`;
-    logLine("INFO", "models", `実行モデルを ${model === null ? "既定に戻した" : `${model} にした`}（${scope}）`);
+    logLine("INFO", "models", `実行モデルを ${model === null ? "既定に戻した" : `${model} にした`}（${scopeOf(target)}）`);
     return view;
+  }
+
+  async getLiveKitModelSelection(): Promise<LiveKitModelSelection> {
+    return resolveLiveKitSelection(this.ctx.models);
   }
 }
 

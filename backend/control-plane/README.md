@@ -94,6 +94,7 @@ src/constants/        failure.ts（9 値と判定順）・retry.ts・timeouts.ts
 |---|---|
 | エージェント（Anthropic。`src/runner/agent.ts`） | Agent ごとの選択（`anthropic:agent:<名前>`）→ 全体の既定（`anthropic:default`）→ 定義の `model`（承認済み main の `.claude/agents`）→ Agent SDK の既定 |
 | アイキャッチ画像（OpenAI。builtin `article-cover`） | 画面の選択（`openai:image`）→ `CONTROL_OPENAI_IMAGE_MODEL` → 既定 `gpt-image-2.5-sunburst` |
+| 音声 BI のエージェント（LiveKit。2026-12-10） | 画面の選択（`livekit:live`・`livekit:backend`・`livekit:vision`）→ エージェントの環境変数（`GPT_LIVE_MODEL`・`BACKEND_MODEL`・`VISION_MODEL`）→ エージェントの既定（`gpt-live-1`・`gpt-5.6-luna`）。画面の選択は監視アプリがトークンの dispatch の metadata に入れ（`getLiveKitModelSelection`）、エージェントがセッションごとに当てる。一覧は OpenAI の models.list を `gpt-live`（声）と文章のモデル（裏の推論・画面の読み取り）に絞る |
 
 - **画面の選択は、承認済み main の定義より優先する**（ユーザーの決定。ADR-18 の例外。変更の履歴で追えるようにする）。
 - 選べるのは、各社の API の一覧にあるものだけ（`src/models/available.ts`。Anthropic の Models API `GET /v1/models`、OpenAI の `models.list` のうち `gpt-image`・`chatgpt-image`・`dall-e` で始まるもの）。Anthropic は SDK のエイリアス（`opus`・`sonnet`・`haiku`）も選べる。一覧はプロセス内で 10 分覚える。**一覧を読めないときは変えさせない**（打ち間違いのモデル名で、夜の定期実行がすべて失敗するのを防ぐ）。

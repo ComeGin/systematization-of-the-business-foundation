@@ -22,6 +22,11 @@ const EMPTY_MODEL_SETTINGS: ModelSettingsView = {
     available: { ok: false, reason: "テスト", models: [] },
     image: { override: null, fallback: null, effective: null, source: "fallback" },
   },
+  livekit: {
+    configured: false,
+    available: { live: { ok: false, reason: "テスト", models: [] }, text: { ok: false, reason: "テスト", models: [] } },
+    uses: [],
+  },
   history: [],
 };
 
@@ -58,6 +63,7 @@ export function createFakePlane() {
     runCycleStage: vi.fn<ControlPlane["runCycleStage"]>(async () => ({ accepted: true, reason: null })),
     getModelSettings: vi.fn<ControlPlane["getModelSettings"]>(async () => EMPTY_MODEL_SETTINGS),
     setModelSetting: vi.fn<ControlPlane["setModelSetting"]>(async () => EMPTY_MODEL_SETTINGS),
+    getLiveKitModelSelection: vi.fn<ControlPlane["getLiveKitModelSelection"]>(async () => ({})),
   } satisfies ControlPlane;
 }
 

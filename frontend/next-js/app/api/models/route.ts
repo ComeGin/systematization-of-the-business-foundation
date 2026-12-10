@@ -10,6 +10,8 @@ const MODEL = z.string().min(1).max(128).nullable();
 const SetModelBody = z.discriminatedUnion("provider", [
   z.object({ provider: z.literal("anthropic"), agent: z.string().regex(AGENT_NAME).nullable(), model: MODEL }),
   z.object({ provider: z.literal("openai"), use: z.literal("image"), model: MODEL }),
+  // 音声 BI のエージェント（LiveKit。2026-12-10）。live は GPT-Live、backend は裏の Responses、vision は画面・カメラの読み取り
+  z.object({ provider: z.literal("livekit"), use: z.enum(["live", "backend", "vision"]), model: MODEL }),
 ]);
 
 /** 実行モデルの選択と、選べる一覧（各社の API から。control-plane が 10 分覚える） */
@@ -22,8 +24,7 @@ export async function POST(request: NextRequest) {
   return withControlPlaneActor(request, async (plane, actor) => {
     const body = SetModelBody.safeParse(await request.json().catch(() => null));
     if (!body.success) return Response.json({ error: "invalid body" }, { status: 400 });
-    const { model, ...rest } = body.data;
-    const target = rest.provider === "anthropic" ? { provider: "anthropic" as const, agent: rest.agent } : { provider: "openai" as const, use: "image" as const };
+    const { model, ...target } = body.data;
     return Response.json(await plane.setModelSetting(target, model, actor));
   });
 }

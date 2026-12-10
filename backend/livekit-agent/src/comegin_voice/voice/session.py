@@ -91,6 +91,7 @@ def build_live_model(
         backend_instructions: 裏の Responses のモデルの指示（``bi/analyst.py`` が作る）。
     """
     return openai.realtime.GPTLiveModel(
+        model=settings.gpt_live_model,
         voice=settings.gpt_live_voice,
         responses_options={
             "model": settings.backend_model,

@@ -2,16 +2,18 @@
 // 決まり方:
 //   Anthropic（エージェント）: エージェントごとの選択 → 全体の既定 → 定義の model（承認済み main の frontmatter）→ SDK の既定
 //   OpenAI（アイキャッチ画像）: 画面の選択 → 環境変数 CONTROL_OPENAI_IMAGE_MODEL（無ければ既定。config.ts）
+//   LiveKit（音声 BI のエージェント。2026-12-10）: 画面の選択 → エージェントの環境変数（GPT_LIVE_MODEL・BACKEND_MODEL・VISION_MODEL）
+//     → エージェントの既定。画面の選択はトークンの dispatch の metadata でセッションごとに渡す（app/api/livekit/token）
 // 画面の選択は承認済み main の定義より優先する（ユーザーの決定。ADR-18 の例外として、誰が・いつ・何から何へを履歴に残す）。
 // 選べるのは各社の API の一覧にあるものだけ（Anthropic は SDK のエイリアスも）。一覧を読めないときは変えさせない
 // （打ち間違いのモデル名を入れると、夜の定期実行がすべて失敗するため）。
 import type { ControlPlaneConfig } from "../config.js";
-import type { ModelChoice, ModelSettingScope, ModelSettingTarget, ModelSettingsView } from "../contract.js";
+import type { LiveKitModelSelection, LiveKitModelUse, ModelChoice, ModelSettingScope, ModelSettingTarget, ModelSettingsView } from "../contract.js";
 import { listAgentDefinitions } from "../definitions/agent-catalog.js";
 import { AGENT_NAME_PATTERN } from "../definitions/agent-def.js";
 import { ControlPlaneInputError } from "../errors.js";
 import type { ModelSettingsStore } from "../store/models.js";
-import { listAnthropicModels, listOpenAiImageModels } from "./available.js";
+import { listAnthropicModels, listOpenAiImageModels, listOpenAiModels } from "./available.js";
 
 /** Agent SDK（Claude Code）のエイリアス。SDK の版が決める最新のモデルを指す */
 export const ANTHROPIC_ALIASES = ["opus", "sonnet", "haiku"] as const;
@@ -21,6 +23,34 @@ const ACTOR_MAX_LENGTH = 200;
 export const DEFAULT_SCOPE: ModelSettingScope = "anthropic:default";
 export const IMAGE_SCOPE: ModelSettingScope = "openai:image";
 export const agentScope = (agent: string): ModelSettingScope => `anthropic:agent:${agent}`;
+export const livekitScope = (use: LiveKitModelUse): ModelSettingScope => `livekit:${use}`;
+
+/**
+ * 音声 BI のエージェントの用途。list は選べる一覧（available.ts の絞り方）。agentEnv・agentDefault は、画面で選んでいないときに
+ * エージェントが使う値の出どころ（backend/livekit-agent の config/settings.py と同じにする。監視アプリからは実際の値を読めない）
+ */
+export const LIVEKIT_USES: readonly { use: LiveKitModelUse; list: "live" | "text"; agentEnv: string; agentDefault: string }[] = [
+  { use: "live", list: "live", agentEnv: "GPT_LIVE_MODEL", agentDefault: "gpt-live-1" },
+  { use: "backend", list: "text", agentEnv: "BACKEND_MODEL", agentDefault: "gpt-5.6-luna" },
+  { use: "vision", list: "text", agentEnv: "VISION_MODEL", agentDefault: "gpt-5.6-luna" },
+];
+
+/** 変える対象から scope を決める（ログと保存で同じ形にする） */
+export function scopeOf(target: ModelSettingTarget): ModelSettingScope {
+  if (target.provider === "openai") return IMAGE_SCOPE;
+  if (target.provider === "livekit") return livekitScope(target.use);
+  return target.agent === null ? DEFAULT_SCOPE : agentScope(target.agent);
+}
+
+/** 次の音声 BI のセッションに渡すモデル（画面で選んだ用途だけ） */
+export function resolveLiveKitSelection(store: ModelSettingsStore): LiveKitModelSelection {
+  const selection: LiveKitModelSelection = {};
+  for (const { use } of LIVEKIT_USES) {
+    const model = store.get(livekitScope(use));
+    if (model) selection[use] = model;
+  }
+  return selection;
+}
 
 /** エージェントの次の実行で使うモデルと、その出所 */
 export function resolveAgentModel(
@@ -49,9 +79,12 @@ export class ModelService {
   ) {}
 
   async getView(): Promise<ModelSettingsView> {
-    const [anthropicModels, openaiModels, { definitions }] = await Promise.all([
+    const openaiKey = this.config.openai?.apiKey ?? null;
+    const [anthropicModels, openaiModels, liveModels, textModels, { definitions }] = await Promise.all([
       listAnthropicModels(this.config.anthropic?.apiKey ?? null),
-      listOpenAiImageModels(this.config.openai?.apiKey ?? null),
+      listOpenAiImageModels(openaiKey),
+      listOpenAiModels(openaiKey, "live"),
+      listOpenAiModels(openaiKey, "text"),
       listAgentDefinitions(this.config.mainCheckout),
     ]);
     const choices = new Map<ModelSettingScope, ModelChoice>(
@@ -86,6 +119,14 @@ export class ModelService {
           source: imageOverride ? "screen" : "fallback",
         },
       },
+      livekit: {
+        configured: this.config.openai !== null,
+        available: { live: liveModels, text: textModels },
+        uses: LIVEKIT_USES.map(({ use, agentEnv, agentDefault }) => {
+          const override = choices.get(livekitScope(use)) ?? null;
+          return { use, override, agentEnv, agentDefault, effective: override?.model ?? null, source: override ? ("screen" as const) : ("agent" as const) };
+        }),
+      },
       history: this.store.history(),
     };
   }
@@ -115,6 +156,19 @@ export class ModelService {
           const available = await listAnthropicModels(this.config.anthropic.apiKey);
           if (!available.ok) throw new ControlPlaneInputError(`選べるモデルの一覧を読めないので変えられない（${available.reason}）`);
           if (!available.models.some((m) => m.id === value)) throw new ControlPlaneInputError(`Anthropic の一覧に無いモデル: ${value}`);
+        }
+      }
+    } else if (target.provider === "livekit") {
+      const entry = LIVEKIT_USES.find((candidate) => candidate.use === target.use);
+      if (!entry) throw new ControlPlaneInputError("音声 BI のモデルの用途が不正");
+      scope = livekitScope(entry.use);
+      if (value !== null) {
+        // 一覧は監視アプリのキーで読む（エージェントは自分のキーで呼ぶ。同じプロジェクトのキーにしておく）
+        if (!this.config.openai) throw new ControlPlaneInputError("OPENAI_API_KEY が無いので選べない（OpenAI の一覧を読めない）");
+        const available = await listOpenAiModels(this.config.openai.apiKey, entry.list);
+        if (!available.ok) throw new ControlPlaneInputError(`選べるモデルの一覧を読めないので変えられない（${available.reason}）`);
+        if (!available.models.some((m) => m.id === value)) {
+          throw new ControlPlaneInputError(`OpenAI の${entry.list === "live" ? " GPT-Live の" : "文章の"}モデルの一覧に無い: ${value}`);
         }
       }
     } else {

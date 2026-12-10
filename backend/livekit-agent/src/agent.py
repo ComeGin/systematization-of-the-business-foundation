@@ -40,6 +40,7 @@ from livekit.plugins.openai.realtime import GPTLiveSession
 from comegin_voice.bi.analyst import build_backend_instructions
 from comegin_voice.bi.briefing import BriefingResult, run_briefing
 from comegin_voice.bi.state import BiSessionState
+from comegin_voice.config.job_models import apply_job_models
 from comegin_voice.config.settings import Settings, load_settings
 from comegin_voice.observability.audit import write_voice_audit
 from comegin_voice.observability.questions import UtteranceBuffer, summarize_questions
@@ -278,10 +279,14 @@ def _watch_limits(ctx: JobContext, session: AgentSession) -> None:
 @server.rtc_session(agent_name=settings.agent_name)
 async def seo_bi_session(ctx: JobContext) -> None:
     await ctx.connect()
+    # 監視アプリの画面で選んだモデルを、このセッションだけ当てる（dispatch の metadata。config/job_models.py）
+    session_settings, applied_models = apply_job_models(settings, ctx.job.metadata)
 
     state = BiSessionState.create()
     ctx.log_context_fields = {"room": ctx.room.name, "session_id": state.session_id}
-    client = OpenSeoClient(settings.openseo_mcp_url)
+    if applied_models:
+        logger.info("画面で選んだモデルで始めます", extra={"models": applied_models})
+    client = OpenSeoClient(session_settings.openseo_mcp_url)
     sink = RoomCardSink(ctx.room)
     frames = LatestFrameBuffer(ctx.room)
 
@@ -289,7 +294,7 @@ async def seo_bi_session(ctx: JobContext) -> None:
     degraded_outcome: str | None = None
     try:
         state.project_id = await client.resolve_project_id(
-            settings.openseo_project_domain
+            session_settings.openseo_project_domain
         )
     except OpenSeoError as exc:
         degraded_outcome = exc.outcome
@@ -298,18 +303,18 @@ async def seo_bi_session(ctx: JobContext) -> None:
             extra={"outcome": exc.outcome},
         )
 
-    tools: list[llm.Tool | llm.Toolset] = [build_vision_tool(frames, settings)]
+    tools: list[llm.Tool | llm.Toolset] = [build_vision_tool(frames, session_settings)]
     if state.project_id is not None:
         backend_instructions = build_backend_instructions(
             project_id=state.project_id, today=today_jst()
         )
-        tools.insert(0, build_openseo_toolset(settings, state, sink))
+        tools.insert(0, build_openseo_toolset(session_settings, state, sink))
     else:
         backend_instructions = _DEGRADED_BACKEND_INSTRUCTIONS
 
     agent = SeoBiAgent(
         live_model=build_live_model(
-            settings, backend_instructions=backend_instructions
+            session_settings, backend_instructions=backend_instructions
         ),
         tools=tools,
         state=state,
@@ -317,7 +322,7 @@ async def seo_bi_session(ctx: JobContext) -> None:
         sink=sink,
         degraded_outcome=degraded_outcome,
     )
-    session = build_session(settings, vad=ctx.proc.userdata.get("vad"))
+    session = build_session(session_settings, vad=ctx.proc.userdata.get("vad"))
     # 利用者の確定した発話をメモリだけに溜める（E-12 の「問い」の要約の材料。ログ・ファイルには出さない）
     utterances = UtteranceBuffer()
     utterances.attach(session)
@@ -327,14 +332,14 @@ async def seo_bi_session(ctx: JobContext) -> None:
         # 先に W1 を止める。止まるまでは state.results が増えうるので、E-12 はその後に書く
         await agent.stop_briefing()
         # 発話をそのまま E-12 に書かない。話題の短い句に要約して入れる（失敗したら空のまま）
-        state.questions = await summarize_questions(utterances.items, settings)
+        state.questions = await summarize_questions(utterances.items, session_settings)
         # 問いの数をログに出すため、要約の後に呼ぶ
         log_usage(session, state)
         try:
             await asyncio.to_thread(
                 write_voice_audit,
                 state,
-                settings,
+                session_settings,
                 outcome_hint=degraded_outcome,
                 briefing=agent.briefing,
             )
@@ -349,7 +354,7 @@ async def seo_bi_session(ctx: JobContext) -> None:
     ctx.add_shutdown_callback(on_shutdown)
 
     await session.start(
-        agent=agent, room=ctx.room, room_options=build_room_options(settings)
+        agent=agent, room=ctx.room, room_options=build_room_options(session_settings)
     )
     _watch_limits(ctx, session)
 

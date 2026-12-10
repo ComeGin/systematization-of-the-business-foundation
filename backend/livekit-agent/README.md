@@ -101,7 +101,10 @@ GPT-Live は指示が 2 つに分かれる。声のモデルは `voice/persona.p
 | `OPENSEO_MCP_URL` | | `http://127.0.0.1:3001/mcp` | ループバックだけを指定できる |
 | `OPENSEO_PROJECT_DOMAIN` | | `comegin.com` | OpenSEO のプロジェクトを選ぶドメイン（0 件・複数件なら縮退） |
 | `GPT_LIVE_VOICE` | | `marin` | 声 |
+| `GPT_LIVE_MODEL` | | `gpt-live-1` | 声の会話のモデル（GPT-Live） |
 | `BACKEND_MODEL` / `VISION_MODEL` | | `gpt-5.6-luna` | 裏の Responses のモデル／画面の読み取りのモデル |
+
+モデルの 3 つ（`GPT_LIVE_MODEL`・`BACKEND_MODEL`・`VISION_MODEL`）は、監視アプリの「実行モデル」の画面（`/models` の「LiveKit」の欄）で選ぶと、**次に開始したセッションから画面の値が優先**される（2026-12-10）。監視アプリはトークンの dispatch の metadata に `{"models":{"live","backend","vision"}}` を入れ、エージェントは `ctx.job.metadata` を読んで、そのセッションだけ設定の写しを差し替える（`src/comegin_voice/config/job_models.py`。再起動は要らない）。形が合わない値は使わず、その用途だけ環境変数・既定のまま動く。
 | `SESSION_MAX_MINUTES` | | `30` | 1 セッションの上限（分） |
 | `MAX_TOOL_CALLS` | | `40` | 1 セッションで OpenSEO を呼ぶ回数の上限 |
 | `MAX_VISION_CALLS` | | `10` | 1 セッションで画面を読む（ビジョンモデルを呼ぶ）回数の上限 |

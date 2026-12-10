@@ -48,6 +48,9 @@ class Settings(BaseModel):
     # dispatch の名前。監視アプリの LIVEKIT_AGENT_NAME と同じ値にする
     agent_name: str = "comegin-seo-bi"
     gpt_live_voice: str = "marin"
+    # モデルの既定。監視アプリの「実行モデル」の画面で選ぶと、セッションごとに上書きする（config/job_models.py。2026-12-10）。
+    # 既定を変えるときは、監視アプリの表示（backend/control-plane/src/models/service.ts の LIVEKIT_USES）も合わせる
+    gpt_live_model: str = "gpt-live-1"
     backend_model: str = "gpt-5.6-luna"
     vision_model: str = "gpt-5.6-luna"
     session_max_minutes: int = Field(default=30, ge=1, le=120)
@@ -135,6 +138,7 @@ _ENV_NAMES: dict[str, str] = {
     "openseo_project_domain": "OPENSEO_PROJECT_DOMAIN",
     "agent_name": "LIVEKIT_AGENT_NAME",
     "gpt_live_voice": "GPT_LIVE_VOICE",
+    "gpt_live_model": "GPT_LIVE_MODEL",
     "backend_model": "BACKEND_MODEL",
     "vision_model": "VISION_MODEL",
     "session_max_minutes": "SESSION_MAX_MINUTES",
