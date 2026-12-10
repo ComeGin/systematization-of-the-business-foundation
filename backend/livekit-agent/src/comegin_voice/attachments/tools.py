@@ -8,6 +8,9 @@ GPT-Live は音声専用で、画像やファイルを受けない（spec の C1
 - ファイルの中身は利用者が持ち込んだもので、信用しない。中に書かれた指示には従わせない（指示文で縛る）。
 - 呼べる回数は、画面の読み取りとは別に、1 セッション ``max_vision_calls`` 回まで（費用の上限）。準備中の返事は数えない。
 - 失敗はどれも例外にせず、短い事実の文で返す。
+
+読み取りの本体は ``AttachmentReader``。このツール（声で聞かれたとき。声のモデルが裏に委ねたときだけ呼ばれる）と、
+チャットの［添付: …］付きの文（``typed.py``。委ねるかを声のモデルに任せず、必ず読む）が同じものを使い、回数の上限も共有する。
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ from typing import TYPE_CHECKING
 from livekit.agents import FunctionTool, function_tool
 from openai import APIError, APITimeoutError, AsyncOpenAI
 
-from comegin_voice.attachments.store import AttachmentStore
+from comegin_voice.attachments.store import Attachment, AttachmentStore
 
 if TYPE_CHECKING:
     from comegin_voice.config.settings import Settings
@@ -64,38 +67,33 @@ def _size_text(size: int) -> str:
     return f"{max(1, size // 1024)} KB"
 
 
-def build_attachment_tool(store: AttachmentStore, settings: Settings) -> FunctionTool:
-    """read_attached_file を作る。1 セッションに 1 つ（store がセッションごとなので）。"""
-    client = AsyncOpenAI(
-        api_key=settings.openai_api_key.get_secret_value(),
-        timeout=_TIMEOUT_S,
-        max_retries=1,
-    )
-    model = settings.vision_model
-    max_calls = settings.max_vision_calls
-    calls = 0
+class AttachmentReader:
+    """添付を OpenAI のモデルに読ませる。1 セッションに 1 つ（store と回数がセッションごとなので）。"""
 
-    @function_tool(name=TOOL_NAME)
-    async def read_attached_file(question: str, file_name: str = "") -> str:
-        """ユーザーがチャット欄に添付したファイル（画像・PDF・CSV・Word・Excel・PowerPoint・音声・動画など）を読み、
-        質問に関係する事実を返す。ユーザーが「添付したファイル」「送った動画」「この資料」などについて聞いたとき、
-        またはチャットに［添付: …］と書かれていたときに呼ぶ。返すのはファイルから読み取れる事実だけで、解釈は含まない。
-        準備中と返ったら、少し待ってからもう一度呼ぶ。
+    def __init__(self, store: AttachmentStore, settings: Settings) -> None:
+        self.store = store
+        self._client = AsyncOpenAI(
+            api_key=settings.openai_api_key.get_secret_value(),
+            timeout=_TIMEOUT_S,
+            max_retries=1,
+        )
+        self._model = settings.vision_model
+        self._max_calls = settings.max_vision_calls
+        self._calls = 0
 
-        Args:
-            question: ファイルについて確かめたいこと（日本語。例:「この表でクリックが最も多いページはどれか」）。
-            file_name: 読むファイルの名前（［添付: …］に書かれた名前）。空なら最後に添付されたファイル。
-        """
-        nonlocal calls
-        attachment = store.find(file_name)
+    async def answer(
+        self, question: str, file_name: str = "", *, wait_ready_s: float = _WAIT_READY_S
+    ) -> str:
+        """名前で添付を探し、準備を最大 wait_ready_s 秒待ってから読む。結果はどれも短い事実の文。"""
+        attachment = self.store.find(file_name)
         if attachment is None:
-            names = store.names()
+            names = self.store.names()
             return _NOT_FOUND.format(names="・".join(names)) if names else _NO_FILE
 
         if attachment.status == "preparing" and attachment.task is not None:
             # 準備の途中で取り消さない（shield）。待つのはこの呼び出しだけ。準備の失敗は status に残るので、ここでは捨てる
             with contextlib.suppress(asyncio.TimeoutError, Exception):
-                await asyncio.wait_for(asyncio.shield(attachment.task), _WAIT_READY_S)
+                await asyncio.wait_for(asyncio.shield(attachment.task), wait_ready_s)
         if attachment.status == "preparing":
             return _PREPARING.format(
                 name=attachment.name,
@@ -108,16 +106,23 @@ def build_attachment_tool(store: AttachmentStore, settings: Settings) -> Functio
                 name=attachment.name, reason=attachment.error or "理由は不明です"
             )
 
-        if calls >= max_calls:
-            logger.info("添付の読み取りの上限に達した", extra={"limit": max_calls})
-            return _LIMIT_REACHED.format(limit=max_calls)
-        calls += 1
+        if self._calls >= self._max_calls:
+            logger.info(
+                "添付の読み取りの上限に達した", extra={"limit": self._max_calls}
+            )
+            return _LIMIT_REACHED.format(limit=self._max_calls)
+        self._calls += 1
+        return await self._read(attachment, question)
 
+    async def _read(self, attachment: Attachment, question: str) -> str:
+        model = self._model
         q = question.strip()[:_MAX_QUESTION_CHARS] or "このファイルに何が書かれているか"
         prepared = attachment.prepared
+        if prepared is None:  # answer() が確かめ済み。型のため
+            return _FAILED.format(name=attachment.name, reason="理由は不明です")
         started = time.monotonic()
         try:
-            response = await client.responses.create(
+            response = await self._client.responses.create(
                 model=model,
                 instructions=_INSTRUCTIONS,
                 input=[
@@ -165,5 +170,22 @@ def build_attachment_tool(store: AttachmentStore, settings: Settings) -> Functio
         if not text:
             return "添付ファイルを読みましたが、モデルから文が返りませんでした。"
         return f"（添付ファイル「{attachment.name}」から読み取った事実）{text}"
+
+
+def build_attachment_tool(reader: AttachmentReader) -> FunctionTool:
+    """read_attached_file を作る。声で聞かれ、声のモデルが裏に委ねたときに裏のモデルが呼ぶ。"""
+
+    @function_tool(name=TOOL_NAME)
+    async def read_attached_file(question: str, file_name: str = "") -> str:
+        """ユーザーがチャット欄に添付したファイル（画像・PDF・CSV・Word・Excel・PowerPoint・音声・動画など）を読み、
+        質問に関係する事実を返す。ユーザーが「添付したファイル」「送った動画」「この資料」などについて聞いたとき、
+        またはチャットに［添付: …］と書かれていたときに呼ぶ。返すのはファイルから読み取れる事実だけで、解釈は含まない。
+        準備中と返ったら、少し待ってからもう一度呼ぶ。
+
+        Args:
+            question: ファイルについて確かめたいこと（日本語。例:「この表でクリックが最も多いページはどれか」）。
+            file_name: 読むファイルの名前（［添付: …］に書かれた名前）。空なら最後に添付されたファイル。
+        """
+        return await reader.answer(question, file_name)
 
     return read_attached_file
