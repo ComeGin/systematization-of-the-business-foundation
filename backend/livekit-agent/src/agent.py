@@ -222,6 +222,10 @@ server = AgentServer(
     api_secret=settings.livekit_api_secret.get_secret_value(),
     # ヘルスの HTTP は 127.0.0.1 だけで受ける（ポートは start で 8081。dev では空いているポート）
     host="127.0.0.1",
+    # SFU（AWS の EC2）は人が使うときだけ起動するので、止まっている間も再接続を試し続ける（間隔は最大 10 秒）。
+    # 既定の 16 回（約 10 分）で諦めると worker が終了コード 0 で終わり、ユニットの Restart=on-failure が効かず
+    # 常駐が止まったままになる（2026-12-10 に本番で確認）
+    max_retry=1_000_000_000,
     # 終了時のコールバック（問いの要約〈最大 15 秒〉→ E-12 の書き出し）が既定の 10 秒で打ち切られないようにする
     shutdown_process_timeout=30.0,
     # 止めるとき（SIGTERM）は、会話が自然に終わるのを最大 60 秒だけ待つ（既定は 3600 秒）。過ぎたら cli が

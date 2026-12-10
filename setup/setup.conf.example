@@ -231,7 +231,15 @@ VOICE_OPENAI_API_KEY=
 # LIVEKIT_URL・LIVEKIT_API_KEY・LIVEKIT_API_SECRET・LIVEKIT_AGENT_NAME は監視アプリ（frontend/next-js の /voice のトークンの発行）と共用のキー。
 # どちらも同じ AWS の SFU につなぎ、同じキーの組でトークンを作る・検証するので、別の名前に分けない（値がずれるとつながらない）。
 # SFU のキーとシークレットは AWS の SSM の SecureString（/comegin/prod/livekit/api-key・api-secret）にも同じ値を人が入れる（cloud/README.md の 4.20）。
-# 手順の全体は setup/00-setup-overview.md の P16（--only livekit-agent が 0〜7 の順に確かめ、人の作業の手前で止まってコマンドを出す）。
+# 手順の全体は setup/00-setup-overview.md の P16（--only livekit-agent が 0〜8 の順に確かめ、人の作業の手前で止まってコマンドを出す）。
+# SFU の作り直し（2026-12-10。cloud/README.md の 4.20 の手順 4）: SFU は warm pool で「消さずに止める」作りで、stop はインスタンスを止めるだけ、
+#   start は止めたものを開始するだけ。起動テンプレート（livekit-server・Caddy の版・UserData・インスタンスタイプ・AMI）を変えても、
+#   止めてあるインスタンスは古い版で作られたままなので効かない（setup が livekit-agent:sfu-stale の「!」で知らせる）。効かせるには、
+#   stop した状態で warm pool のインスタンスを終了する（aws ec2 terminate-instances。Auto Scaling が新しい版で warm pool に作り直す）→ start。
+#   動いているときに終了すると会話が切れ、代わりがすぐ起動して課金される。SSM の鍵の組の変更は起動のたびに読むので、作り直さず stop → start で足りる。
+#   証明書（Caddy。/opt/livekit/caddy_data）はインスタンスのディスクにあり、終了すると消えて、次の start で Let's Encrypt から取り直す（数分）。
+#   Let's Encrypt は同じ名前の組（rtc.comegin.com と rtc-turn.comegin.com）で 7 日間に 5 枚まで。超えると数日 wss でつなげない。
+#   作り直しは変更をまとめて 1 回にし、試行錯誤で繰り返さない（起動の処理が 600 秒で終わらず自動で作り直されたときも 1 枚使う）
 # シグナリングの URL（任意。既定 wss://rtc.comegin.com。親スタックの出力 LivekitUrl と同じ。ブラウザとエージェントが同じ URL を使う）
 LIVEKIT_URL=
 # API キー（英数字と _ -。3〜64 文字）とシークレット（32 文字以上。英数字と _ + / = -）。任意（2026-12-03）: 空なら livekit-agent の setup が作って
@@ -250,7 +258,15 @@ VOICE_AUDIT_DIR=
 # チャット欄の添付のうち Office・音声・動画・大きい PDF を Markdown にする docling MCP の起動コマンド（任意。stdio。2026-12-10）。
 # 例: /home/<user>/.local/share/docling-mcp/bin/python /home/<user>/.local/share/docling-mcp/launcher.py --transport stdio
 # 空なら、その種類の添付は「読めない」と答える（画像・32 MB までの PDF・文字のファイルは読める）。
-# 本番は常駐（systemd）の PATH が狭いので、python と launcher.py を絶対パスで書く。空・絶対パスでない・ファイルが無いと、operate で「!」が出る
+# 本番は常駐（systemd）の PATH が狭いので、python と launcher.py を絶対パスで書く。空・絶対パスでない・ファイルが無いと、operate で「!」が出る。
+# 絶対パスが要る理由（2026-12-10）:
+#   - ユニットの PATH は「uv の場所:/usr/local/bin:/usr/bin:/bin」だけ。python とだけ書くとシステムの python が選ばれ、docling が無くて起動に失敗する
+#   - エージェントはシェルを通さずに起動する（空白で区切るだけ）ので、~ や $HOME は展開されない。相対パスはユニットの作業ディレクトリ
+#     （チェックアウトの backend/livekit-agent）が基準になる
+#   - venv の bin/python から起動すること（その venv の site-packages〈docling〉が読まれる）。リンク先の python 本体を書くと venv が効かない
+#   - パスに空白を含めない（setup の確認が空白で区切って、/ で始まる語のファイルがあるかを見る）
+#   - launcher.py が読む調整（DOCLING_FRAME_INTERVAL_SECONDS・DOCLING_ENABLE_DIARIZATION など）は、エージェントの環境変数ファイルに書けば子プロセスに渡る
+#     （DOCLING_ で始まる変数だけを渡す）
 DOCLING_MCP_COMMAND=
 # 添付を読むバケット（dev.conf にだけ書く。cloud のスタックの出力 VoiceAttachmentBucketName。エージェントはこのバケットの URL だけを読む）。
 # 開発では監視アプリとエージェントの両方に写す。本番（prod）は next-js-prod と livekit-agent がスタックの出力から写すので書かない。空ならエージェントは添付を受け付けない
