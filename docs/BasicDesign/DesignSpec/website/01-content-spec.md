@@ -1474,6 +1474,15 @@ ComeGin
 - メタ情報: 「公開日 YYYY年M月D日」「更新日 YYYY年M月D日」「著者 亀谷 銀大」（**2026-10-01 に U8 として確定**。個人名を出す）
 - アイキャッチ枠: 「画像（準備中）」（16:9、本文幅いっぱい）
 
+#### 8-3b 記事の要点（`CONTENT`。2026-12-10 に追加）
+
+- 置き場: 記事ヘッダー（8-3）とアイキャッチの間。部品は `src/modules/blog` の `ArticleSummary`
+- 見出し（h2）: 「この記事の要点」（`site-content/blog.ts` の `blogArticle.summaryLabel`）
+- 本文: Strapi の要約欄（`article.description`。80 字まで）をそのまま出す。**meta description・`BlogPosting` の `description` と同じ文**にする（検索結果の説明文と着地の最初の 1 画面の要約を食い違わせない。構造化データの値を画面に見える内容にする）
+- 見た目: `surface-subtle` の面に、左の 4px の線（`role/border-brand`。目次の「いまここ」と同じ色）。動きは付けない（読むもの。B〈calm〉の対象外）
+- 要約欄が空の記事では出さない（空の見出しを作らない）
+- 理由（2026-12-10。GSC で記事の表示回数は増えたがクリックが 0 だった件の対策 5）: 着地した読者が最初の 1 画面で「自分の問いに答える記事か」を判断できるようにする。設計は `docs/superpowers/specs/2026-12-10-search-ctr-and-indexing-design.md`
+
 #### 8-4 目次（`NAV`）
 
 - 部品: Desktop はリンクのリスト（本文の右に固定表示）、Mobile は `Accordion`（見出し「目次」、閉じた状態）

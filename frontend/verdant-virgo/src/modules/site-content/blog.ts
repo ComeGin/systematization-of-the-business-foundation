@@ -86,6 +86,8 @@ export const blogArticle = {
 
   // 8-3 記事ヘッダーのメタ情報。「公開日 YYYY年M月D日」「更新日 …」「著者 亀谷 銀大」の形で値の前に置く
   meta: { published: "公開日", updated: "更新日", author: "著者" },
+  // 8-3b 記事の要点（2026-12-10 に追加）。記事ヘッダーとアイキャッチの間に、Strapi の要約欄（article.description）を出す見出し
+  summaryLabel: "この記事の要点",
   // アイキャッチが無いときの枠（16:9、本文幅いっぱい）
   imagePlaceholder: "画像（準備中）",
 

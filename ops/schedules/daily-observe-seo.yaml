@@ -12,6 +12,7 @@ prompt: |
   取得の範囲（変えない）:
   - 期間: 今日の 3 日前を endDate、そこから 35 日前を startDate とする（GSC の確定は 2〜3 日遅れる）
   - dimensions は ["page"]、dataState は "final"、rowLimit は 1000。hasMore が真なら startRow を進めて続きを取る
+  - 続けて、同じ期間で dimensions を ["query","page"] にしてもう 1 回取り、指名・演算子・一般と順位の帯の件数だけを metrics に足す（定義の gsc の手順 5。語句は書かない。2026-12-10）
   - URL 検査（INDEX-status）は行わない
 
   lighthouse・serp・site_audit は処理しない（別の定期実行が担う）。
@@ -19,7 +20,7 @@ timeout_sec: 900
 max_turns: 40
 # 監視アプリに出す説明（2026-11-06。docs/superpowers/specs/2026-11-06-job-agent-info-design.md の 4 節）
 overview: |
-  Agent seo-auditor を起動し、OpenSEO 経由で Google Search Console の実績（ページごと。今日の 3 日前までの 35 日分）を読み、E-12（source: gsc）に正規化する。URL 検査・Lighthouse・順位・サイト監査は扱わない（別のジョブが担う）。提案はしない（daily-propose が行う）。
+  Agent seo-auditor を起動し、OpenSEO 経由で Google Search Console の実績（ページごと。今日の 3 日前までの 35 日分）を読み、E-12（source: gsc）に正規化する。2026-12-10 から、語句 × ページの行を指名・演算子・一般と順位の帯（10 位以内・11〜20 位・21 位以下）に分けた件数も足す（語句そのものは書かない）。URL 検査・Lighthouse・順位・サイト監査は扱わない（別のジョブが担う）。提案はしない（daily-propose が行う）。
 stage: observe
 io:
   reads:

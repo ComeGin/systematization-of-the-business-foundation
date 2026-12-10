@@ -165,6 +165,11 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 | `QC-a11y-incomplete`（同上） | axe が判定できず、人の判断が要るもの（`incomplete`）の件数。**合格・不合格には数えない** | 同上 | 同上 | 同上 | 未配線 |
 | `ERR-rate` | 期間内の例外発生件数 | PostHog（Error Tracking。**本番用のプロジェクト**。ADR-16） | `backend/strapi-system/src/middlewares/posthog-error.ts` 経由の例外 | 日次 | **実装済み**（Strapi のサーバ側のみ） |
 | `GSC-impressions` / `GSC-clicks` / `GSC-ctr` / `GSC-position` | 検索結果の表示回数 / クリック数 / クリック率 / 平均掲載順位（ページ単位） | Google Search Console | **OpenSEO の `get_search_console_performance`**（3 日前までの確定分） | 日次（対象期間を 3 日ずらす） | 未着手 |
+| `GSC-brand-impressions` / `GSC-brand-clicks`（2026-12-10 に追加） | 指名検索（下の注記の「指名の判定」に当たる検索語句）の表示回数 / クリック数 | 同上 | `get_search_console_performance` を `dimensions: ["query","page"]` で取り、`agent/seo-auditor` が語句を分類して**件数だけ**を書く（語句そのものは書かない） | 日次 | 未配線 |
+| `GSC-operator-impressions`（同上） | 検索演算子（`intitle:` `inurl:` `site:` など）を含む検索語句の表示回数。**人の検索ではない収集目的の検索が多く、改善の対象にしない**ため分けて数える | 同上 | 同上 | 日次 | 未配線 |
+| `GSC-nonbrand-impressions` / `GSC-nonbrand-clicks` / `GSC-nonbrand-position`（同上） | 指名でも演算子でもない検索語句（**一般検索**）の表示回数 / クリック数 / 表示回数で重み付けした平均掲載順位 | 同上 | 同上 | 日次 | 未配線 |
+| `GSC-nonbrand-top10-impressions` / `GSC-nonbrand-top10-clicks` / `GSC-nonbrand-top10-ctr`（同上） | 一般検索のうち、**行（語句 × ページ）の平均掲載順位が 10 位以内**のものの表示回数 / クリック数 / クリック率。**CTR を判断に使えるのはこの帯だけ** | 同上 | 同上 | 日次 | 未配線 |
+| `GSC-nonbrand-p2-impressions` / `GSC-nonbrand-p3plus-impressions`（同上） | 一般検索のうち、行の平均掲載順位が 11〜20 位（2 ページ目）/ 21 位以下のものの表示回数。**この帯のクリック率は順位の問題で、説明文の問題ではない** | 同上 | 同上 | 日次 | 未配線 |
 | `SERP-position` | 採用キーワードの計測時点の順位（モバイル） | DataForSEO（OpenSEO のランク追跡） | OpenSEO の `get_rank_tracker`（保存済みの結果を読むだけ。**費用は計測時に発生する**） | 週次 | 未配線 |
 | `INDEX-status` | 公開ページのうちインデックス登録済みのものの割合 | Google Search Console（URL 検査） | OpenSEO の `inspect_urls`（1 回 10 URL まで） | 週次 | 未着手 |
 | `SITE-issues` | サイト監査で見つかった問題の件数（重大度別） | OpenSEO のクローラ（自サイト） | OpenSEO の `get_audit_issues`（監査の実行は人間） | 週次 | 未着手 |
@@ -175,6 +180,11 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 
 - **`GSC-position` と `SERP-position` は同じ「順位」でも定義が違う。** 前者は期間中に実際に表示されたときの平均、後者は計測した瞬間の 1 回の検索結果である。**KPI ツリーの `平均検索順位` の正本は `GSC-position`** とし、`SERP-position` は**まだ表示されていない狙いのキーワード**の進捗を見る補助に限る（GSC は表示されたクエリしか返さないため）。
 - **`QC-a11y-*` と `LH-a11y` は互いの代わりにならない**（2026-10-18。ADR-27）。`LH-a11y` は 3 ページの合成監査のスコア（0.9 が目標値）で、axe のルールの一部しか見ない。`QC-a11y-*` は全ページ・全状態の axe の違反の件数で、JIS X 8341-3 の AA の対応度の表明（`/accessibility/`。一部準拠）を守るための観測である。**どちらも機械で判定できる基準しか見ない**（手動とスクリーンリーダーの試験は `docs/BasicDesign/DesignSpec/website/04-accessibility-spec.md` の §4）。計画の「`A11Y-*` 指標」は、`quality-checker` が `E-12` に書くキーと同じ `QC-a11y-*` の名前で持つ（2 つの名前を持たない）
+- **GSC の指標は「指名」「演算子」「一般」と順位の帯に分けて読む（2026-12-10 に追加）。** 2026-09〜12 の実データでは、表示回数 246 のうち指名が 138（クリック 14）、法的表記の 2 ページへの演算子付きの収集目的の検索が混ざり、ブログ 6 本（一般検索。平均 19〜25 位）は表示 117・クリック 1 だった。サイト全体の `GSC-ctr` はこの 3 つを混ぜた値で、**指名の高い CTR が一般検索の 0 を隠し、2 ページ目の表示の増加は CTR を下げる**。改善の判断に全体の `GSC-ctr` を使わない
+  - **指名の判定**: 検索語句（大文字・小文字を区別しない）に `comegin`・`カメギン`・`かめぎん`・`亀谷` のどれかを含む。語の追加は `R1` が決め、この行と `.claude/agents/seo-auditor.md` の両方を直す
+  - **演算子の判定**: 検索語句に `intitle:`・`inurl:`・`site:`・`filetype:`・`allintitle:`・`allinurl:` のどれかを含む
+  - **順位の帯**: 行（語句 × ページ）ごとの `position` で分ける（ページの平均ではない）。10 位以内 `top10`、11〜20 位 `p2`、21 位以上 `p3plus`
+  - **表示回数の下限**: 説明文・タイトルの書き換え（CTR を上げる提案）の根拠にできるのは、対象ページの `GSC-nonbrand-top10-impressions` が**期間（35 日）で 50 以上**のときだけ。2026-12-10 にユーザーの指示（対策 1）で、下の 6 節の未決事項を決めた
 - **`LH-seo` と `SITE-issues` と `INDEX-status` は互いの代わりにならない。** `LH-seo` は 1 ページの合成監査、`SITE-issues` はサイト全体の構造監査、`INDEX-status` は Google が実際にどう扱ったかである。
 - **`CWV-*` は実測（フィールド）、`LH-performance` は合成（ラボ）であり、互いの代わりにならない。** `CWV-*` は **PostHog の `$web_vitals` を同意した訪問者だけから集めた標本**で（2026-10-06。ユーザーの決定。旧版は Umami の `get_performance`）、同意率と端末の偏りを持つ。p75 は Core Web Vitals の評価の慣例に合わせた（PostHog の Web 分析の画面も LCP を p75 で出す。https://posthog.com/docs/web-analytics/dashboard）。**プロパティ名は `$web_vitals_LCP_value` / `$web_vitals_INP_value` / `$web_vitals_CLS_value`**（posthog-js の `packages/browser/src/extensions/web-vitals/index.ts` が `` `$web_vitals_${metric.name}_value` `` の形で送る。同リポジトリのテスト `web-vitals.test.ts` にも `$web_vitals_LCP_value` がある。`.claude/agents/analytics-reporter.md` の集計もこの名前を使う。PostHog の docs〈https://posthog.com/docs/web-analytics/web-vitals〉にはイベント名 `$web_vitals` だけが載り、プロパティ名は載っていない）。**値の単位（LCP・INP はミリ秒）は実データで確かめる。** 日付は JST でそろえる（`toDate(toTimeZone(timestamp, 'Asia/Tokyo'))`）。
 - **`VISITOR-count` は廃止した**（2026-10-06。ADR-25。定期実行の定義〈`ops/schedules/daily-observe-analytics.yaml`〉にあった）。GA4 のユーザー数はチャネル別の行を足すと重複し、OpenSEO のツールに全体のユーザー数を返すものが無い。
@@ -309,7 +319,7 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 - CVR の分母を「全セッション」にするか「対象ページ群のセッション」にするか。全体 CVR は前者、ページ別 CVR は後者になるが、CTA 別 CVR をどちらの分母で出すかは BA の KPI ツリーの形（CTA 別の目標値を全体に対して置くのか、ページ群に対して置くのか）が確定していないため決められない。
 - `CVR-assist`（Chatwoot 経由）を上位 KPI に昇格させるかどうか。Web 接客（`CAP-12`）の貢献をリード数に含めるかは事業側の判断であり、DA では決められない。現状は補助指標に留める。
 - **（2026-09-18 に解決）Google Search Console の指標（`GSC-*`）の取得手段。** OpenSEO の OAuth 連携で取り、OpenSEO の MCP で読むと決めた（AA-05 の ADR-06・ADR-09）。残るのは人間の作業（ドメインプロパティの登録、OAuth クライアントの発行、接続）だけである。
-- `SERP-position` と `GSC-position` のどちらを `E-13` の `expectation.metric` に使うか。4.3 で KPI の正本は `GSC-position` としたが、表示回数が少ないうちは GSC の平均掲載順位が大きく揺れる。**表示回数の下限（たとえば 50 以上）を判定の条件に含めるか**を、実データが溜まってから決める。判断者 `R3`。
+- `SERP-position` と `GSC-position` のどちらを `E-13` の `expectation.metric` に使うか。4.3 で KPI の正本は `GSC-position` としたが、表示回数が少ないうちは GSC の平均掲載順位が大きく揺れる。**表示回数の下限（たとえば 50 以上）を判定の条件に含めるか**を、実データが溜まってから決める。判断者 `R3`。**（2026-12-10 に一部を解決）** CTR を上げる提案の根拠は `GSC-nonbrand-top10-impressions` が 35 日で 50 以上のページに限ると決めた（4.3 の注記）。順位を上げる提案の `expectation.metric` は `GSC-nonbrand-position` を使う。`SERP-position` の扱いは未決のまま。
 - **既存の PostHog のプロジェクトを開発用と本番用のどちらにするか**（ADR-16）。今の Strapi（開発環境）のイベントが入っているプロジェクトを開発用として残し、本番用を新しく作るのか、その逆にするのかを決めていない。今のプロジェクトを本番用にすると、試験用の記事イベントが本番の `CONTENT-throughput` の履歴に残る。PostHog 側の Self-driving（AA-03 の 7.2）がどちらのプロジェクトで動くかも同時に決まる。判断者 `R1` `R3`。
 - **`CONTENT-throughput` を公開の時点で数えるか、配信の時点で数えるか**（ADR-17。4.3 の注記）。公開と配信が別の人間の操作に分かれたため、公開したが配信していない記事が `公開記事数` に入る。配信の時点で数えるなら、配信の記録（監視アプリの「承認して配信」の記録か、`E-13` の `applied_at`）を別に数える必要がある。公開の確認の頻度（DA-04 の 5 節）が高ければ差は小さい。判断者 `R2` `R3`。
 - **誤った書き込みの突き合わせの取得範囲**（ADR-17。5.1）。エージェント専用ユーザーの送信を横断して引く手段が `chatwoot-mcp` に無いため、会話を順に読む。直近の期間と最大ページ数を定期実行の定義に固定する必要があるが、値が決まっていない。範囲の外に落ちた送信は突き合わせから漏れる。`chatwoot_list_reporting_events` で送信者別に取れるかも確かめていない。判断者 `R1`。
