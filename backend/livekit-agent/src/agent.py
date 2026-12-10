@@ -37,6 +37,13 @@ from livekit.agents import (
 )
 from livekit.plugins.openai.realtime import GPTLiveSession
 
+from comegin_voice.attachments import (
+    AttachmentStore,
+    DoclingClient,
+    Preparer,
+    build_attachment_tool,
+    default_work_dir,
+)
 from comegin_voice.bi.analyst import build_backend_instructions
 from comegin_voice.bi.briefing import BriefingResult, run_briefing
 from comegin_voice.bi.state import BiSessionState
@@ -77,6 +84,7 @@ _DEGRADED_BACKEND_INSTRUCTIONS = """\
 いまは OpenSEO（Search Console と GA4 の中継）のプロジェクトを決められず、検索やアクセス解析の数値を取得できません。
 - 検索・アクセス解析の数値を問われたら、取得できない状態であることだけを短く返します。数値を推測して返してはいけません。
 - 共有された画面やカメラの内容を問われたら、画面を読むツールを使い、見えた事実だけを返します。
+- チャットに添付されたファイルの内容を問われたら（チャットに［添付: …］とあるときも）、添付を読むツールを使い、読めた事実だけを返します。準備中と返ったら、少し後でもう一度聞いてもらいます。
 - 返す文は、声のモデルがそのまま読み上げられる短い日本語にします。
 """
 
@@ -289,6 +297,29 @@ async def seo_bi_session(ctx: JobContext) -> None:
     client = OpenSeoClient(session_settings.openseo_mcp_url)
     sink = RoomCardSink(ctx.room)
     frames = LatestFrameBuffer(ctx.room)
+    # チャット欄の添付（attachments/）。中身は S3 に置かれ、URL がテキストの stream で届く。
+    # Office・音声・動画・大きい PDF は docling MCP（初めて要るときに起こす）で Markdown にする
+    work_dir = (
+        session_settings.attachment_work_dir or default_work_dir()
+    ) / ctx.room.name
+    docling = (
+        DoclingClient(
+            session_settings.docling_mcp_command,
+            work_dir=work_dir,
+            timeout_s=session_settings.docling_timeout_seconds,
+        )
+        if session_settings.docling_mcp_command
+        else None
+    )
+    work_dir.mkdir(parents=True, exist_ok=True)
+    attachments = AttachmentStore(
+        ctx.room,
+        Preparer(
+            work_dir=work_dir, docling=docling, ffmpeg=session_settings.ffmpeg_path
+        ),
+        work_dir,
+        session_settings.attachment_bucket,
+    )
 
     # プロジェクトを決める。決められないときは縮退する（W1 を出さず、OpenSEO のツールを渡さない）
     degraded_outcome: str | None = None
@@ -303,7 +334,10 @@ async def seo_bi_session(ctx: JobContext) -> None:
             extra={"outcome": exc.outcome},
         )
 
-    tools: list[llm.Tool | llm.Toolset] = [build_vision_tool(frames, session_settings)]
+    tools: list[llm.Tool | llm.Toolset] = [
+        build_vision_tool(frames, session_settings),
+        build_attachment_tool(attachments, session_settings),
+    ]
     if state.project_id is not None:
         backend_instructions = build_backend_instructions(
             project_id=state.project_id, today=today_jst()
@@ -345,7 +379,11 @@ async def seo_bi_session(ctx: JobContext) -> None:
             )
         except Exception:
             logger.exception("E-12 を書けませんでした")
-        for closer in (client.aclose, frames.aclose):
+        # 添付の準備を止めてから docling の子プロセスを止める（順番を逆にすると変換待ちが失敗として残る）
+        closers = [client.aclose, frames.aclose, attachments.aclose]
+        if docling is not None:
+            closers.append(docling.aclose)
+        for closer in closers:
             try:
                 await closer()
             except Exception:

@@ -68,6 +68,28 @@ class Settings(BaseModel):
     # DTLN の強さ（雑音を抜いた音と元の音の混ぜ具合。0 = 素通し、1 = 抜いた音だけ）。
     # 話し声まで削れる（言葉の頭が欠ける・割り込みが効きにくい）なら下げ、周りの声が残るなら上げる（G-2）
     dtln_strength: float = Field(default=0.5, ge=0.0, le=1.0)
+    # チャット欄の添付（attachments/。2026-12-10）。Office・音声・動画・大きい PDF は docling MCP で Markdown にしてから読む。
+    # docling MCP を起動するコマンド（stdio。空白で区切る。例: <venv>/bin/python <dir>/launcher.py --transport stdio）。
+    # None なら docling を使う添付は「読めない」と返す（画像・小さい PDF・文字は読める）
+    docling_mcp_command: str | None = None
+    # docling の 1 回の変換の時間の上限（長い動画の文字起こしは数十分かかる）
+    docling_timeout_seconds: int = Field(default=1800, ge=60, le=7200)
+    # 添付を一時的に置くディレクトリ（docling の子プロセスが同じパスを読む。セッションの終わりに消す）。None なら ~/.cache/comegin/voice-attachments
+    attachment_work_dir: Path | None = None
+    # 動画から数枚の画像を切り出す・大きい画像を縮める ffmpeg（ffprobe は同じディレクトリのものを使う）
+    ffmpeg_path: str = "ffmpeg"
+    # 添付を読むバケット（監視アプリの VOICE_ATTACHMENT_BUCKET と同じ。スタックの出力 VoiceAttachmentBucketName）。
+    # 届いた URL のホストがこのバケットでなければ読まない（SSRF の対策）。None なら添付を受け付けない
+    attachment_bucket: str | None = Field(
+        default=None, pattern=r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+    )
+
+    @field_validator("attachment_work_dir")
+    @classmethod
+    def _check_attachment_work_dir(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_absolute():
+            raise ValueError("絶対パスにします")
+        return value
 
     @field_validator("livekit_url")
     @classmethod
@@ -148,6 +170,11 @@ _ENV_NAMES: dict[str, str] = {
     "voice_audit_dir": "VOICE_AUDIT_DIR",
     "audio_enhancement": "AUDIO_ENHANCEMENT",
     "dtln_strength": "DTLN_STRENGTH",
+    "docling_mcp_command": "DOCLING_MCP_COMMAND",
+    "docling_timeout_seconds": "DOCLING_TIMEOUT_SECONDS",
+    "attachment_work_dir": "ATTACHMENT_WORK_DIR",
+    "ffmpeg_path": "FFMPEG_PATH",
+    "attachment_bucket": "VOICE_ATTACHMENT_BUCKET",
 }
 _REQUIRED = frozenset(
     {"livekit_url", "livekit_api_key", "livekit_api_secret", "openai_api_key"}

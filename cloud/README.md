@@ -1669,6 +1669,14 @@ VPC の中の Lambda 2 つ。本体（`comegin-<env>-admin-auth`。ALB のター
 - **SFU が止まっているあいだ、オンプレのエージェントは再接続のログを出し続ける。これは異常ではない**（プロセスは落ちない。TA-05 の項目 25）。監視アプリの `/voice` は「SFU が停止中（`node cloud/livekit-sfu.mjs start`）」と表示する。
 - **1 台なので Redis は持たない。** 複数台にするときは ElastiCache を使う（開発の 6379 は Chatwoot と衝突する）。
 
+**チャット欄の添付の一時置き場（`stacks/voice-attachments.yaml`。2026-12-10）**: `/voice` のチャット欄の添付（1 ファイル 5 GiB まで）を置く S3 のバケット `comegin-<env>-voice-attachments-<アカウント ID>`。SFU の有無に関わらず常に作る（空なら費用はかからない）。
+
+- 流れ: 画面 →（監視アプリが作る PUT の署名付き URL。64 MiB を超えたらマルチパート）→ S3 → 監視アプリが GET の署名付き URL（6 時間）を作る → LiveKit のテキストの stream でオンプレのエージェントへ → エージェントが HTTPS で読む。**中身は SFU も監視アプリのサーバーも通らない**。エージェントは AWS の資格情報を持たない。
+- 権限: 監視アプリの主体（`ControlPlane` ポリシー）に `attachments/*` の `PutObject`・`AbortMultipartUpload`・`GetObject` だけを足した（`VoiceAttachmentPresign`）。削除は渡さない。
+- 保持: ライフサイクルで 1 日で消す。途中で止まったマルチパートも 1 日で片付ける。バージョニングは付けない（消したはずの添付を古い版に残さない）。
+- CORS: ブラウザの PUT を `VoiceAttachmentAllowedOrigins`（既定 `http://127.0.0.1:3200`・`http://localhost:3200`・開発の ngrok）にだけ許す。監視アプリを開く URL（`BETTER_AUTH_URL`）を変えたら、ここにも足してデプロイし直す。`ETag` を見せる（マルチパートの完了に要る）。
+- デプロイ後: 出力 `VoiceAttachmentBucketName` を監視アプリの `VOICE_ATTACHMENT_BUCKET` に入れる（本番は `next-js-prod` の setup が写す）。
+
 ## 5. TODO 一覧
 
 設計書の「未決定事項」のうち、インフラで決まるもの、実機で確かめるもの、他のメンバーの作業待ちのもの。`(未検証)` は一度も実機で動かしていないという意味。

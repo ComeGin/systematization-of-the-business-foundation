@@ -535,6 +535,35 @@ export type ModelSettingTarget =
  */
 export type LiveKitModelSelection = Partial<Record<LiveKitModelUse, string>>;
 
+/** 音声 BI のチャット欄の添付を送り始める（2026-12-10）。room は app/api/livekit/token が作った voice-<uuid> */
+export interface VoiceAttachmentUploadRequest {
+  room: string;
+  /** ファイル名（拡張子で種類を決める。キーには入れない） */
+  name: string;
+  /** バイト数（5 GiB まで） */
+  size: number;
+}
+
+/** 送り方。64 MiB までは 1 回の PUT、超えたらマルチパート（partSize ごとに partUrls の順に PUT し、応答の ETag を集める） */
+export type VoiceAttachmentUpload =
+  | { mode: "single"; key: string; url: string }
+  | { mode: "multipart"; key: string; uploadId: string; partSize: number; partUrls: string[] };
+
+export interface VoiceAttachmentCompleteRequest {
+  key: string;
+  /** マルチパートの ID（1 回の PUT なら null） */
+  uploadId: string | null;
+  parts: { partNumber: number; etag: string }[];
+}
+
+/** 置き終えた添付。downloadUrl はエージェントが読む GET の署名付き URL（expiresAt まで） */
+export interface VoiceAttachmentReady {
+  key: string;
+  size: number;
+  downloadUrl: string;
+  expiresAt: string;
+}
+
 /** 選べるモデルの一覧（各社の API から読む。ok=false のときは reason に理由〈キーの値やエラーの本文は含めない〉） */
 export interface AvailableModels {
   ok: boolean;
@@ -668,6 +697,15 @@ export interface ControlPlane {
   setModelSetting(target: ModelSettingTarget, model: string | null, actor: string): Promise<ModelSettingsView>;
   /** 次の音声 BI のセッションに渡すモデル（画面で選んだ用途だけ。外へは出ない。トークンの発行のたびに読む） */
   getLiveKitModelSelection(): Promise<LiveKitModelSelection>;
+  /**
+   * 音声 BI の添付を送り始める（署名付き URL を返す。2026-12-10）。置き場（VOICE_ATTACHMENT_BUCKET）が無いとき・
+   * 種類や大きさが受け付けられないときは ControlPlaneInputError。ブラウザは返った URL に直接 PUT する
+   */
+  createVoiceAttachmentUpload(request: VoiceAttachmentUploadRequest): Promise<VoiceAttachmentUpload>;
+  /** 送り終えた添付を確かめ、エージェントが読む GET の署名付き URL を返す */
+  completeVoiceAttachmentUpload(request: VoiceAttachmentCompleteRequest): Promise<VoiceAttachmentReady>;
+  /** 送るのをやめる（マルチパートの途中の部品を消す） */
+  abortVoiceAttachmentUpload(key: string, uploadId: string | null): Promise<void>;
 }
 
 /**

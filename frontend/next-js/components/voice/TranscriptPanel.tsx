@@ -1,16 +1,12 @@
 "use client";
 
 import Box from "@cloudscape-design/components/box";
-import Button from "@cloudscape-design/components/button";
 import Container from "@cloudscape-design/components/container";
 import Header from "@cloudscape-design/components/header";
-import Input from "@cloudscape-design/components/input";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import { type ReceivedMessage, useSessionMessages } from "@livekit/components-react";
-import { useEffect, useRef, useState } from "react";
-
-/** 1 回に送れる文字数（エージェントの指示を長文で上書きされないように） */
-const MAX_CHAT_CHARS = 500;
+import { useEffect, useRef } from "react";
+import { ChatComposer } from "./chat/ChatComposer";
 
 /** 文字起こしの確定の印（LiveKit の text stream の属性） */
 const TRANSCRIPTION_FINAL = "lk.transcription_final";
@@ -48,11 +44,10 @@ function speakerOf(message: ReceivedMessage): { label: string; mine: boolean } {
 /**
  * 文字起こし（ユーザーとエージェントの両方）と、チャット欄（topic lk.chat）。
  * チャットはエージェントの既定のテキスト入力に届き、GPT-Live には commentary として渡る（spec の 4 節 (b)）。
+ * 入力欄（Shift+Enter の改行・ファイルの添付）は chat/ChatComposer.tsx。
  */
 export function TranscriptPanel({ disabled }: { disabled: boolean }) {
   const { messages, send, isSending } = useSessionMessages();
-  const [draft, setDraft] = useState("");
-  const [sendError, setSendError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   // 新しい発話が届いたら、いちばん下まで送る
@@ -62,18 +57,6 @@ export function TranscriptPanel({ disabled }: { disabled: boolean }) {
 
   // 読み上げは、エージェントの確定した発話の最後の 1 件だけ（途中経過を一文字ずつ読ませない。自分の発話は読み返さない）
   const lastFinal = [...messages].reverse().find((message) => isFinal(message) && !speakerOf(message).mine);
-
-  async function submit() {
-    const text = draft.trim().slice(0, MAX_CHAT_CHARS);
-    if (!text || disabled) return;
-    setSendError(null);
-    try {
-      await send(text);
-      setDraft("");
-    } catch {
-      setSendError("送れませんでした。接続を確かめて、もう一度送ってください。");
-    }
-  }
 
   return (
     <Container header={<Header variant="h2">会話</Header>} fitHeight>
@@ -91,7 +74,7 @@ export function TranscriptPanel({ disabled }: { disabled: boolean }) {
                     <Box variant="small" color="text-body-secondary">
                       {speaker.label}
                     </Box>
-                    <Box>{message.message}</Box>
+                    <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{message.message}</div>
                   </div>
                 );
               })}
@@ -102,28 +85,7 @@ export function TranscriptPanel({ disabled }: { disabled: boolean }) {
         <div style={VISUALLY_HIDDEN} aria-live="polite" aria-atomic="true">
           {lastFinal ? `${speakerOf(lastFinal).label}: ${lastFinal.message}` : ""}
         </div>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <SpaceBetween size="xs" direction="horizontal" alignItems="center">
-            <div style={{ minWidth: 260 }}>
-              <Input
-                value={draft}
-                onChange={({ detail }) => setDraft(detail.value.slice(0, MAX_CHAT_CHARS))}
-                placeholder={disabled ? "接続すると送れます" : "文字で質問する（例: 先月と比べてクリックが落ちたページは？）"}
-                disabled={disabled}
-                ariaLabel="チャットの入力"
-              />
-            </div>
-            <Button formAction="submit" disabled={disabled || !draft.trim()} loading={isSending}>
-              送る
-            </Button>
-          </SpaceBetween>
-        </form>
-        {sendError ? <Box color="text-status-error">{sendError}</Box> : null}
+        <ChatComposer disabled={disabled} send={send} isSending={isSending} />
       </SpaceBetween>
     </Container>
   );

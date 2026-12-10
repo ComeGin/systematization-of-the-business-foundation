@@ -115,6 +115,16 @@ export const FIX_STEPS = {
     "開発のエージェント（uv run src/agent.py dev）を同じマシンで動かしていないか（ヘルスの 8081 が同じ）",
     "直したら sudo systemctl restart comegin-livekit-agent",
   ],
+  // チャット欄の添付（2026-12-10。任意の機能。apply は livekit-agent:attachments・next-js-prod:voice-attachments で yes を待つ）
+  "livekit-agent.attachments": [
+    "置き場が無いなら、本番の管理者の資格情報が使える端末で node cloud/deploy.mjs（VoiceAttachmentStack を含む版。cloud/README.md の 4.20 の「チャット欄の添付の一時置き場」）。出力 VoiceAttachmentBucketName は setup が写す（prod.conf に書かない）",
+    "docling MCP を入れ、prod.conf に DOCLING_MCP_COMMAND=<絶対パスの python> <絶対パスの launcher.py> --transport stdio を書く（setup/setup.conf.example）。ffmpeg が無ければ sudo apt install ffmpeg",
+    "node setup/setup.mjs --target prod --phase operate --only livekit-agent（環境変数ファイルに写し、restart を案内する）",
+  ],
+  "next-js-prod.voice-attachments": [
+    "本番の管理者の資格情報が使える端末で node cloud/deploy.mjs（VoiceAttachmentStack と ControlPlane のポリシーの変更を含む。cloud/README.md の 4.20 の「チャット欄の添付の一時置き場」）",
+    "node setup/setup.mjs --target prod --phase operate（監視アプリとエージェントの両方に VOICE_ATTACHMENT_BUCKET が写り、restart を案内される）",
+  ],
 };
 
 /** Markdown のリンクを文字だけにする（端末ではリンクにならないため） */

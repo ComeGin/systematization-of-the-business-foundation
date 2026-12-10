@@ -98,6 +98,8 @@ export function LiveKitModelsSection({ livekit, busy, onChange }: Props) {
                       disabled={!ready || !list.ok || busy !== null}
                       statusType={busy === key ? "loading" : "finished"}
                       filteringType="auto"
+                      // 表（Table）のセルの中では、開いた一覧がセルと表のスクロール枠に切られて見えづらい。画面全体の上に重ねて出す
+                      expandToViewport
                       ariaLabel={`${LIVEKIT_USE_LABEL[row.use]} のモデル`}
                       onChange={({ detail }) =>
                         onChange(key, `音声 BI の${LIVEKIT_USE_LABEL[row.use]}のモデル`, { provider: "livekit", use: row.use }, detail.selectedOption.value ?? UNSET)
