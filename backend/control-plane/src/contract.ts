@@ -512,13 +512,28 @@ export interface CycleView {
 // ---- 実行モデルの選択（2026-11-12。監視アプリの「実行モデル」の画面） ----
 
 /**
- * 選ぶ単位。"anthropic:default" は全体の既定、"anthropic:agent:<名前>" はエージェントごとの上書き、
- * "openai:image" はアイキャッチ画像（builtin article-cover）。
+ * 音声 BI のエージェント（backend/livekit-agent。LiveKit Agents）が使う OpenAI のモデルの用途（2026-12-10）。
+ * live は声で話す GPT-Live、backend は裏の Responses（OpenSEO のツールを呼ぶ・問いの要約）、vision は画面共有・カメラの 1 枚を読む
  */
-export type ModelSettingScope = "anthropic:default" | `anthropic:agent:${string}` | "openai:image";
+export type LiveKitModelUse = "live" | "backend" | "vision";
+
+/**
+ * 選ぶ単位。"anthropic:default" は全体の既定、"anthropic:agent:<名前>" はエージェントごとの上書き、
+ * "openai:image" はアイキャッチ画像（builtin article-cover）、"livekit:<用途>" は音声 BI のエージェントのモデル。
+ */
+export type ModelSettingScope = "anthropic:default" | `anthropic:agent:${string}` | "openai:image" | `livekit:${LiveKitModelUse}`;
 
 /** 変える対象（API の入力）。agent が null なら Anthropic の全体の既定 */
-export type ModelSettingTarget = { provider: "anthropic"; agent: string | null } | { provider: "openai"; use: "image" };
+export type ModelSettingTarget =
+  | { provider: "anthropic"; agent: string | null }
+  | { provider: "openai"; use: "image" }
+  | { provider: "livekit"; use: LiveKitModelUse };
+
+/**
+ * 次の音声 BI のセッションでエージェントに渡すモデル（画面で選んだ用途だけ）。トークンの dispatch の metadata に入れ、
+ * エージェントはそのセッションだけ設定を差し替える。入っていない用途は、エージェントの設定（環境変数・既定）のまま
+ */
+export type LiveKitModelSelection = Partial<Record<LiveKitModelUse, string>>;
 
 /** 選べるモデルの一覧（各社の API から読む。ok=false のときは reason に理由〈キーの値やエラーの本文は含めない〉） */
 export interface AvailableModels {
@@ -574,6 +589,26 @@ export interface ModelSettingsView {
       effective: string | null;
       source: "screen" | "fallback";
     };
+  };
+  /**
+   * 音声 BI のエージェント（2026-12-10）。モデルは OpenAI の一覧から選ぶ（監視アプリの OPENAI_API_KEY で一覧を読む。
+   * エージェントは自分のキーで呼ぶ）。選んだ値は次に「開始」したセッションから効く（エージェントの再起動は要らない）
+   */
+  livekit: {
+    /** 一覧を読む OPENAI_API_KEY が監視アプリにあるか */
+    configured: boolean;
+    /** live は GPT-Live の声のモデル、text は Responses・画像の読み取りに使える文章のモデル */
+    available: { live: AvailableModels; text: AvailableModels };
+    uses: {
+      use: LiveKitModelUse;
+      override: ModelChoice | null;
+      /** 画面で選んでいないときにエージェントが使う値の出どころ（環境変数の名前と、それも無いときの既定） */
+      agentEnv: string;
+      agentDefault: string;
+      /** 画面で選んだ値（選んでいなければ null。エージェントの環境変数・既定を使う） */
+      effective: string | null;
+      source: "screen" | "agent";
+    }[];
   };
   /** 変更の履歴（新しい順。最大 50 件） */
   history: ModelSettingChange[];
@@ -631,6 +666,8 @@ export interface ControlPlane {
    * actor は選んだ人（メール）。変更は履歴に残る
    */
   setModelSetting(target: ModelSettingTarget, model: string | null, actor: string): Promise<ModelSettingsView>;
+  /** 次の音声 BI のセッションに渡すモデル（画面で選んだ用途だけ。外へは出ない。トークンの発行のたびに読む） */
+  getLiveKitModelSelection(): Promise<LiveKitModelSelection>;
 }
 
 /**

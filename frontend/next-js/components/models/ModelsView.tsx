@@ -9,18 +9,17 @@ import ExpandableSection from "@cloudscape-design/components/expandable-section"
 import FormField from "@cloudscape-design/components/form-field";
 import Header from "@cloudscape-design/components/header";
 import Link from "@cloudscape-design/components/link";
-import Select, { type SelectProps } from "@cloudscape-design/components/select";
+import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Table from "@cloudscape-design/components/table";
-import type { AvailableModels, ModelChoice, ModelSettingTarget, ModelSettingsView } from "control-plane";
+import type { ModelSettingTarget, ModelSettingsView } from "control-plane";
 import { useState } from "react";
 import { formatTime, useFollow } from "@/components/common/navigation";
 import { InfoLink } from "@/components/layout/tools-context";
+import { LIVEKIT_USE_LABEL, LiveKitModelsSection } from "./livekit/LiveKitModelsSection";
+import { AvailabilityAlert, choiceText, findOption, modelOptions, saveModel, UNSET } from "./model-select";
 
 type AgentRow = ModelSettingsView["anthropic"]["agents"][number];
-
-/** 選択を外す（定義・全体の既定・環境変数に従う）ときの Select の値 */
-const UNSET = "__unset__";
 
 const SOURCE_LABEL: Record<AgentRow["source"], string> = {
   agent: "この Agent の選択",
@@ -32,68 +31,12 @@ const SOURCE_LABEL: Record<AgentRow["source"], string> = {
 const SCOPE_LABEL = (scope: string): string => {
   if (scope === "anthropic:default") return "Anthropic・全体の既定";
   if (scope === "openai:image") return "OpenAI・アイキャッチ画像";
+  if (scope.startsWith("livekit:")) {
+    const use = scope.slice("livekit:".length);
+    return `音声 BI・${LIVEKIT_USE_LABEL[use as keyof typeof LIVEKIT_USE_LABEL] ?? use}`;
+  }
   return `Anthropic・${scope.replace(/^anthropic:agent:/, "")}`;
 };
-
-/** 一覧（とエイリアス）から Select の選択肢を作る。今の値が一覧に無ければ（読めない・終了したモデル）先頭に残す */
-function modelOptions(available: AvailableModels, aliases: string[], current: string | null, unsetLabel: string): SelectProps.Options {
-  const listed = new Set([...aliases, ...available.models.map((m) => m.id)]);
-  const options: SelectProps.Options = [{ value: UNSET, label: unsetLabel }];
-  const extra: SelectProps.Option[] = current && !listed.has(current) ? [{ value: current, label: current, description: "一覧に無い（今の値）", disabled: true }] : [];
-  return [
-    ...options,
-    ...extra,
-    ...(aliases.length ? [{ label: "エイリアス（SDK の版が決める最新）", options: aliases.map((alias) => ({ value: alias, label: alias })) }] : []),
-    ...(available.models.length
-      ? [
-          {
-            label: "モデル（API の一覧）",
-            options: available.models.map((m) => ({
-              value: m.id,
-              label: m.displayName === m.id ? m.id : `${m.displayName}`,
-              description: m.displayName === m.id ? undefined : m.id,
-              tags: m.createdAt ? [m.createdAt.slice(0, 10)] : undefined,
-            })),
-          },
-        ]
-      : []),
-  ];
-}
-
-function findOption(options: SelectProps.Options, value: string | null): SelectProps.Option | null {
-  const wanted = value ?? UNSET;
-  for (const entry of options) {
-    if ("options" in entry && entry.options) {
-      const hit = entry.options.find((option) => option.value === wanted);
-      if (hit) return hit;
-    } else if ((entry as SelectProps.Option).value === wanted) {
-      return entry as SelectProps.Option;
-    }
-  }
-  return null;
-}
-
-function choiceText(choice: ModelChoice | null): string {
-  return choice ? `${choice.actor}・${formatTime(choice.updatedAt, "minute")}` : "";
-}
-
-async function saveModel(target: ModelSettingTarget, model: string | null): Promise<{ ok: true; view: ModelSettingsView } | { ok: false; error: string }> {
-  const body = target.provider === "anthropic" ? { provider: "anthropic", agent: target.agent, model } : { provider: "openai", use: "image", model };
-  try {
-    const response = await fetch("/api/models", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const json = (await response.json().catch(() => null)) as (ModelSettingsView & { error?: string }) | null;
-    if (!response.ok || !json) return { ok: false, error: json?.error ?? `失敗しました（${response.status}）` };
-    return { ok: true, view: json };
-  } catch {
-    return { ok: false, error: "サーバーに接続できませんでした" };
-  }
-}
-
-function AvailabilityAlert({ provider, configured, available, keyName }: { provider: string; configured: boolean; available: AvailableModels; keyName: string }) {
-  if (!configured) return <Alert type="warning">{keyName} が無いので、{provider} のモデルは選べません（設定スクリプトの prod.conf に書いて起動し直す）。</Alert>;
-  if (!available.ok) return <Alert type="warning" header="選べるモデルの一覧を読めない">{available.reason}。一覧を読めるまで、モデルは変えられません（今の値はそのまま使われます）。</Alert>;
-  return null;
-}
 
 /**
  * 実行モデル（2026-11-12）。Anthropic は全体の既定と Agent ごとの上書き、OpenAI はアイキャッチ画像のモデル。
@@ -121,7 +64,8 @@ export function ModelsView({ initial }: { initial: ModelSettingsView }) {
       return;
     }
     setView(result.view);
-    setNotice(`${label} を ${model ?? "選ばない（既定に従う）"} にしました。次の実行から使われます。`);
+    const when = target.provider === "livekit" ? "次に「開始」した音声 BI のセッションから使われます（今の会話は変わりません）" : "次の実行から使われます";
+    setNotice(`${label} を ${model ?? "選ばない（既定に従う）"} にしました。${when}。`);
   }
 
   const defaultOptions = modelOptions(anthropic.available, anthropic.aliases, anthropic.default?.model ?? null, "選ばない（各 Agent の定義の model を使う）");
@@ -137,7 +81,7 @@ export function ModelsView({ initial }: { initial: ModelSettingsView }) {
   return (
     <ContentLayout
       header={
-        <Header variant="h1" info={<InfoLink />} description="エージェント（Anthropic）とアイキャッチ画像（OpenAI）で使うモデルを選びます。選ぶとすぐ保存され、次の実行から使われます。">
+        <Header variant="h1" info={<InfoLink />} description="エージェント（Anthropic）・アイキャッチ画像（OpenAI）・音声 BI のエージェント（LiveKit。OpenAI）で使うモデルを選びます。選ぶとすぐ保存され、次の実行（音声 BI は次のセッション）から使われます。">
           実行モデル
         </Header>
       }
@@ -259,6 +203,8 @@ export function ModelsView({ initial }: { initial: ModelSettingsView }) {
             </Box>
           </SpaceBetween>
         </Container>
+
+        <LiveKitModelsSection livekit={view.livekit} busy={busy} onChange={(key, label, target, value) => void change(key, label, target, value)} />
 
         <ExpandableSection variant="container" headerText={`変更の履歴（${view.history.length}）`}>
           <Table

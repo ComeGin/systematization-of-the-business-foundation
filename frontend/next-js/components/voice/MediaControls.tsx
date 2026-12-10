@@ -6,6 +6,7 @@ import SpaceBetween from "@cloudscape-design/components/space-between";
 import { ControlBar } from "@livekit/components-react";
 import { Track } from "livekit-client";
 import { useState } from "react";
+import { CameraPreview } from "./CameraPreview";
 
 const SOURCE_LABEL: Partial<Record<Track.Source, string>> = {
   [Track.Source.Microphone]: "マイク",
@@ -14,7 +15,7 @@ const SOURCE_LABEL: Partial<Record<Track.Source, string>> = {
 };
 
 /**
- * マイク・カメラ・画面共有のボタン（ControlBar）。退室は画面上部の「終了」で行うので、ここには出さない。
+ * マイク・カメラ・画面共有のボタン（ControlBar）と、カメラを入れている間の自分の映像（CameraPreview）。退室は画面上部の「終了」で行うので、ここには出さない。
  * マイクの取り込みの設定（エコー除去だけを有効）は Room の audioCaptureDefaults（VoiceSession.tsx）で決めている。
  */
 export function MediaControls({ disabled }: { disabled: boolean }) {
@@ -34,6 +35,7 @@ export function MediaControls({ disabled }: { disabled: boolean }) {
           onDeviceError={({ source }) => setDeviceError(`${SOURCE_LABEL[source] ?? source}を開始できませんでした（ブラウザの許可を確かめてください）。`)}
         />
       </div>
+      <CameraPreview />
       <Box variant="small">左から マイク・カメラ・画面共有。画面について聞くときは、画面共有を始めてから「この画面の〜は？」のように聞いてください。</Box>
       {deviceError ? (
         <Alert type="warning" dismissible onDismiss={() => setDeviceError(null)}>
