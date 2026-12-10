@@ -12,14 +12,21 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from livekit.agents import AgentSession, TurnHandlingOptions, room_io
+from livekit.agents import NOT_GIVEN, AgentSession, TurnHandlingOptions, room_io
 from livekit.agents import vad as lk_vad
 from livekit.plugins import openai, silero
 
 from comegin_voice.voice.audio_processing import build_noise_cancellation
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from comegin_voice.config.settings import Settings
+
+    #: 文字の入力を受ける関数（ライブラリの TextInputCallback と同じ形。room_io からは公開されていない）
+    TextInputHandler = Callable[
+        [AgentSession, room_io.TextInputEvent], Awaitable[None] | None
+    ]
 
 # 割り込みと判定する発話の最短の長さ（秒）。相づちで再生を止めないための値（D7）
 MIN_INTERRUPTION_SECONDS = 0.5
@@ -60,11 +67,14 @@ def build_session(settings: Settings, *, vad: lk_vad.VAD | None = None) -> Agent
     )
 
 
-def build_room_options(settings: Settings) -> room_io.RoomOptions:
+def build_room_options(
+    settings: Settings, *, text_input_cb: TextInputHandler | None = None
+) -> room_io.RoomOptions:
     """部屋の入出力の設定。
 
     - 音声の入力: 音声強化（``AUDIO_ENHANCEMENT``）と AGC。``off`` のときは AGC も切る（聞き比べのため）。
-    - テキストの入力: 既定のまま（画面のチャット欄。``lk.chat``。spec の 4 節 (b)・D6）。
+    - テキストの入力: 画面のチャット欄（``lk.chat``。spec の 4 節 (b)・D6）。``text_input_cb`` を渡すとそれで受ける
+      （添付の印のある文を必ず読むため。``attachments/typed.py``）。無ければ既定のまま。
     - 映像の入力: 使わない。GPT-Live は映像を受けない（spec の C1）。画面共有は
       ``vision/frames.py`` の ``LatestFrameBuffer`` が自分で購読する。
     - 文字起こしの出力: 既定のまま（画面の文字起こし）。
@@ -72,6 +82,9 @@ def build_room_options(settings: Settings) -> room_io.RoomOptions:
     """
     enhanced = settings.audio_enhancement != "off"
     return room_io.RoomOptions(
+        text_input=room_io.TextInputOptions(text_input_cb=text_input_cb)
+        if text_input_cb is not None
+        else NOT_GIVEN,
         audio_input=room_io.AudioInputOptions(
             noise_cancellation=build_noise_cancellation(settings),
             auto_gain_control=enhanced,

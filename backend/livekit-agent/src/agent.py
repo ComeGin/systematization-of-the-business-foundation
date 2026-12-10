@@ -9,7 +9,7 @@
 5. ``resolve_project_id``（0 件・複数件・OpenSEO に届かないときは縮退する）
 6. ``SeoBiAgent``（声の指示・GPT-Live・ツール）を作る
 7. ``session.start``
-8. ``on_enter`` で ``run_briefing`` → ``append_thinking(facts)`` → ``generate_reply``
+8. ``on_enter`` であいさつと頼み方（キーワード）を案内する。W1 は「ブリーフィング」で起動する（``bi/briefing_tool.py``）
 9. 終了時のコールバックで ``log_usage``・``write_voice_audit``・``aclose``
 
 起動: ``uv run src/agent.py dev``（開発）／ ``uv run src/agent.py start``（オンプレの常駐。systemd）。
@@ -35,17 +35,19 @@ from livekit.agents import (
     cli,
     llm,
 )
-from livekit.plugins.openai.realtime import GPTLiveSession
 
 from comegin_voice.attachments import (
+    AttachmentReader,
     AttachmentStore,
     DoclingClient,
     Preparer,
+    TypedAttachmentHandler,
     build_attachment_tool,
     default_work_dir,
 )
 from comegin_voice.bi.analyst import build_backend_instructions
-from comegin_voice.bi.briefing import BriefingResult, run_briefing
+from comegin_voice.bi.briefing_tool import BriefingRunner, build_briefing_tool
+from comegin_voice.bi.briefing_typed import TypedBriefingHandler
 from comegin_voice.bi.state import BiSessionState
 from comegin_voice.config.job_models import apply_job_models
 from comegin_voice.config.settings import Settings, load_settings
@@ -56,8 +58,12 @@ from comegin_voice.openseo.client import OpenSeoClient, OpenSeoError
 from comegin_voice.openseo.toolset import build_openseo_toolset
 from comegin_voice.vision.frames import LatestFrameBuffer
 from comegin_voice.vision.tools import build_vision_tool
-from comegin_voice.visual_output.cards import CardSink, RoomCardSink
-from comegin_voice.voice.persona import VOICE_INSTRUCTIONS
+from comegin_voice.visual_output.cards import RoomCardSink
+from comegin_voice.voice.persona import (
+    DEGRADED_GREETING_INSTRUCTIONS,
+    GREETING_INSTRUCTIONS,
+    VOICE_INSTRUCTIONS,
+)
 from comegin_voice.voice.session import (
     AWAY_GRACE_SECONDS,
     build_live_model,
@@ -65,6 +71,7 @@ from comegin_voice.voice.session import (
     build_session,
     load_vad,
 )
+from comegin_voice.voice.text_input import TextInputRouter, TypedHandler
 
 logger = logging.getLogger("comegin_voice.agent")
 
@@ -96,7 +103,9 @@ def today_jst() -> date:
 class SeoBiAgent(Agent):
     """音声の SEO BI の担当者（1 体だけ。GPT-Live はハンドオフで新しいセッションになるため。D1・C2）。
 
-    接続した直後に W1（ブリーフィング）を行い、その後は W2（質疑）として裏のモデルがツールを呼ぶ。
+    接続した直後は、あいさつと頼み方（キーワード）の案内だけをする。W1（ブリーフィング）は「ブリーフィング」と
+    言われたときに裏のモデルが run_briefing を呼んで行い（bi/briefing_tool.py）、それ以外の問いは W2（質疑）として
+    裏のモデルがツールを呼ぶ（2026-12-10。以前は接続した直後に W1 を自動で話していた）。
     """
 
     def __init__(
@@ -104,90 +113,15 @@ class SeoBiAgent(Agent):
         *,
         live_model: llm.DuplexModel,
         tools: list[llm.Tool | llm.Toolset],
-        state: BiSessionState,
-        client: OpenSeoClient,
-        sink: CardSink,
-        degraded_outcome: str | None,
+        degraded: bool,
     ) -> None:
         super().__init__(instructions=VOICE_INSTRUCTIONS, llm=live_model, tools=tools)
-        self._state = state
-        self._client = client
-        self._sink = sink
-        self._degraded_outcome = degraded_outcome
-        self.briefing: BriefingResult | None = None
-        self._briefing_task: asyncio.Task[BriefingResult | None] | None = None
+        self._degraded = degraded
 
     async def on_enter(self) -> None:
-        if self._degraded_outcome is not None:
-            await self._say(
-                "あいさつをし、いまは検索とアクセス解析の数値を取得できない状態であることを一度だけ短く伝えます。"
-                "数値は言いません。共有した画面の内容についてなら答えられると伝えます。"
-            )
-            return
-
-        # ブリーフィングの集計（並列で OpenSEO を呼ぶ）と、待ってもらう一言を同時に進める。
-        # タスクは自分で持ち、on_enter が取り消されたら止める（会話の終了後に OpenSEO を呼び続けないため）
-        self._briefing_task = asyncio.create_task(self._run_briefing())
-        try:
-            await self._say(
-                "短くあいさつし、最新の検索とアクセス解析の数値を確認しているので少し待ってほしいと一言だけ伝えます。"
-            )
-            result = await self._briefing_task
-            self.briefing = result
-            await self._present_briefing(result)
-        finally:
-            if not self._briefing_task.done():
-                self._briefing_task.cancel()
-
-    async def stop_briefing(self) -> None:
-        """W1 のタスクを止めて、止まるまで待つ（終了時のコールバックの先頭で呼ぶ）。"""
-        task = self._briefing_task
-        if task is None:
-            return
-        if not task.done():
-            task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
-
-    async def _present_briefing(self, result: BriefingResult | None) -> None:
-        if result is not None and result.facts:
-            try:
-                # 黙って知っておく事実（500 トークンまで）。数値には結果 ID が付いている
-                duplex = self.duplex_session
-                if not isinstance(duplex, GPTLiveSession):
-                    raise TypeError("GPT-Live のセッションではありません")
-                duplex.append_thinking(result.facts)
-            except Exception:
-                logger.warning("ブリーフィングの事実を渡せませんでした", exc_info=True)
-                result = None
-                self.briefing = None  # 渡せなかった事実は E-12 に「伝えた」と書かない
-
-        if result is None or result.outcome == "failed":
-            await self._say(
-                "数値の取得に失敗したことを一度だけ短く伝えます。数値は言いません。"
-                "知りたいことを聞いてもらえれば、改めて調べると伝えます。"
-            )
-            return
-        partial = (
-            "一部の数値は取得できなかったので、取れたものだけで話し、取れなかったことも一言添えます。"
-            if result.outcome == "partial"
-            else ""
-        )
         await self._say(
-            "届いている事実をもとに、ブリーフィングを 3 点以内で話します。計測に問題があればそれを最初に伝えます。"
-            "各点は事実、解釈、次の一手の順にし、最後に何を詳しく見たいかを一つだけ尋ねます。"
-            + partial
+            DEGRADED_GREETING_INSTRUCTIONS if self._degraded else GREETING_INSTRUCTIONS
         )
-
-    async def _run_briefing(self) -> BriefingResult | None:
-        try:
-            return await run_briefing(
-                self._client, self._state, self._sink, today=today_jst()
-            )
-        except Exception:
-            # run_briefing は失敗を outcome で返す約束。それでも漏れた例外は、ここで縮退に変える
-            logger.exception("ブリーフィングで想定外の失敗がありました")
-            return None
 
     async def _say(self, instructions: str) -> None:
         """モデルに一言を促す。GPT-Live は 10 秒で話し始めなければ断ったとみなす（エラーにしない）。"""
@@ -338,15 +272,32 @@ async def seo_bi_session(ctx: JobContext) -> None:
             extra={"outcome": exc.outcome},
         )
 
+    # 読み取りの本体はツールと「添付の印のある文」で共有する（回数の上限も 1 つ）。
+    # 印のある文は、裏に委ねるかを声のモデルに任せず必ず読む（attachments/typed.py。2026-12-10 の本番で読まれなかったため）
+    attachment_reader = AttachmentReader(attachments, session_settings)
+    typed_attachments = TypedAttachmentHandler(
+        attachment_reader, wait_ready_s=session_settings.docling_timeout_seconds
+    )
+
+    # W1（ブリーフィング）は言葉で起動する（「ブリーフィング」→ 裏のモデルが run_briefing を呼ぶ）
+    briefing = BriefingRunner(client, state, sink, today=today_jst)
+    typed_briefing = TypedBriefingHandler(briefing)
+    # チャット欄の文字の入力: 添付の印・ブリーフィングの頼みはコードが受け、ほかは既定の処理（voice/text_input.py）
+    typed_handlers: list[TypedHandler] = [typed_attachments.handle]
+
     tools: list[llm.Tool | llm.Toolset] = [
         build_vision_tool(frames, session_settings),
-        build_attachment_tool(attachments, session_settings),
+        build_attachment_tool(attachment_reader),
     ]
     if state.project_id is not None:
         backend_instructions = build_backend_instructions(
             project_id=state.project_id, today=today_jst()
         )
-        tools.insert(0, build_openseo_toolset(session_settings, state, sink))
+        tools[:0] = [
+            build_openseo_toolset(session_settings, state, sink),
+            build_briefing_tool(briefing),
+        ]
+        typed_handlers.append(typed_briefing.handle)
     else:
         backend_instructions = _DEGRADED_BACKEND_INSTRUCTIONS
 
@@ -355,10 +306,7 @@ async def seo_bi_session(ctx: JobContext) -> None:
             session_settings, backend_instructions=backend_instructions
         ),
         tools=tools,
-        state=state,
-        client=client,
-        sink=sink,
-        degraded_outcome=degraded_outcome,
+        degraded=degraded_outcome is not None,
     )
     session = build_session(session_settings, vad=ctx.proc.userdata.get("vad"))
     # 利用者の確定した発話をメモリだけに溜める（E-12 の「問い」の要約の材料。ログ・ファイルには出さない）
@@ -368,7 +316,7 @@ async def seo_bi_session(ctx: JobContext) -> None:
     async def on_shutdown(reason: str) -> None:
         logger.info("セッションを終えます", extra={"reason": reason})
         # 先に W1 を止める。止まるまでは state.results が増えうるので、E-12 はその後に書く
-        await agent.stop_briefing()
+        await briefing.stop()
         # 発話をそのまま E-12 に書かない。話題の短い句に要約して入れる（失敗したら空のまま）
         state.questions = await summarize_questions(utterances.items, session_settings)
         # 問いの数をログに出すため、要約の後に呼ぶ
@@ -379,12 +327,18 @@ async def seo_bi_session(ctx: JobContext) -> None:
                 state,
                 session_settings,
                 outcome_hint=degraded_outcome,
-                briefing=agent.briefing,
+                briefing=briefing.result,
             )
         except Exception:
             logger.exception("E-12 を書けませんでした")
         # 添付の準備を止めてから docling の子プロセスを止める（順番を逆にすると変換待ちが失敗として残る）
-        closers = [client.aclose, frames.aclose, attachments.aclose]
+        closers = [
+            client.aclose,
+            frames.aclose,
+            typed_attachments.aclose,
+            typed_briefing.aclose,
+            attachments.aclose,
+        ]
         if docling is not None:
             closers.append(docling.aclose)
         for closer in closers:
@@ -396,7 +350,12 @@ async def seo_bi_session(ctx: JobContext) -> None:
     ctx.add_shutdown_callback(on_shutdown)
 
     await session.start(
-        agent=agent, room=ctx.room, room_options=build_room_options(session_settings)
+        agent=agent,
+        room=ctx.room,
+        room_options=build_room_options(
+            session_settings,
+            text_input_cb=TextInputRouter(typed_handlers).on_text_input,
+        ),
     )
     _watch_limits(ctx, session)
 

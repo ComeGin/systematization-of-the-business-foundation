@@ -2,7 +2,7 @@
 
 画面のチャット欄の添付は AWS の S3 に直接置かれ（1 ファイル 5 GiB まで）、読むための署名付き URL が
 テキストの stream（topic ``comegin.attachment``）で届く。届いたらすぐに読める形にし（``prepare.py``）、
-聞かれたときに関数ツールが OpenAI のモデルへ渡す。GPT-Live は音声専用なので、画面の読み取り（``vision/``）と同じ形にする。
+チャットに［添付: …］付きの文が届いたとき（``typed.py``）と、声で聞かれたとき（関数ツール）に OpenAI のモデルへ渡す。GPT-Live は音声専用なので、画面の読み取り（``vision/``）と同じ形にする。
 
 | ファイル | 役割 |
 |---|---|
@@ -12,7 +12,8 @@
 | ``media.py`` | ffmpeg で画像を縮める・動画から数枚を切り出す |
 | ``prepare.py`` | 種類ごとの読み方 |
 | ``store.py`` | 知らせの受け取り・準備の開始・セッションの間だけ持つ |
-| ``tools.py`` | 関数ツール read_attached_file |
+| ``tools.py`` | 読み取りの本体（``AttachmentReader``）と関数ツール read_attached_file |
+| ``typed.py`` | チャットの［添付: …］付きの文を受けたら、声のモデルに任せず必ず読んで伝えさせる |
 """
 
 from __future__ import annotations
@@ -26,14 +27,17 @@ from comegin_voice.attachments.store import (
     Attachment,
     AttachmentStore,
 )
-from comegin_voice.attachments.tools import build_attachment_tool
+from comegin_voice.attachments.tools import AttachmentReader, build_attachment_tool
+from comegin_voice.attachments.typed import TypedAttachmentHandler
 
 __all__ = [
     "ATTACHMENT_TOPIC",
     "Attachment",
+    "AttachmentReader",
     "AttachmentStore",
     "DoclingClient",
     "Preparer",
+    "TypedAttachmentHandler",
     "build_attachment_tool",
     "default_work_dir",
 ]

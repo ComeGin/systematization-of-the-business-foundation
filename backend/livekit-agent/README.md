@@ -15,11 +15,12 @@ LiveKit Agents の Python スターター（`agent-starter-python`）から作�
 
 | | 内容 |
 |---|---|
-| W1（ブリーフィング） | 接続した直後に、計測の健全性・前の期間との比較・伸びしろを 3 点以内で話す。集計はコードが行い（`bi/briefing.py`）、モデルには事実だけを渡す |
+| あいさつ | 接続した直後は、あいさつと頼み方（キーワード）だけを伝える。「ブリーフィング」で W1、知りたいことはそのまま質問（W2）、「画面を見て」で画面共有、チャット欄の「添付」でファイル。数値は話さない（`voice/persona.py` の `GREETING_INSTRUCTIONS`。2026-12-10 に、接続直後の自動の W1 をやめた） |
+| W1（ブリーフィング） | 「ブリーフィング」（「要点を教えて」など）と言われたときだけ、計測の健全性・前の期間との比較・伸びしろを 3 点以内で話す。声のときは声のモデルが裏に委ね、裏のモデルが `run_briefing`（`bi/briefing_tool.py`）を呼ぶ。**チャット欄に文字で頼んだときは、声のモデルに任せずコードが集計して話させる**（`bi/briefing_typed.py`。文の全体が「ブリーフィング」「ブリーフィングして」「ブリーフィングをお願いします」などの頼みのときだけ。文字の入力の振り分けは `voice/text_input.py`）。集計はコードが行い（`bi/briefing.py`）、モデルには事実だけを渡す |
 | W2（質疑） | 問いに応じて、裏のモデルが OpenSEO の**無料の参照系のツールだけ**（許可リストは `openseo/allowlist.py`）を呼んで答える |
 | 画面のカード | ツールの結果から作った表・グラフを、監視アプリの `/voice` に送る（topic `comegin.bi.card`）。数値は必ずツールの実際の結果 |
 | 画面共有の読み取り | 聞かれたときだけ、画面共有（無ければカメラ）の最新の 1 フレームをビジョンモデルに渡す（`look_at_shared_screen`）。保存しない |
-| 添付ファイルの読み取り | 画面のチャット欄の「添付」（1 ファイル 5 GB・1 回 5 件まで）。中身は監視アプリの署名付き URL で **AWS の S3 に直接**置かれ（SFU を通らない。`cloud/stacks/voice-attachments.yaml`。1 日で消える）、読む URL がテキストの stream（topic `comegin.attachment`）で届く。届いたらすぐに読める形にし（画像・32 MB までの PDF・文字はそのまま、Office〈docx・xlsx・pptx〉・HTML・音声・大きい PDF は **docling MCP** で Markdown・文字起こしに、動画は docling の文字起こし＋ ffmpeg で切り出した 6 枚）、聞かれたときだけ `VISION_MODEL` に渡して読む（`read_attached_file`。準備中なら 20 秒待って「準備中」と返す。回数は `MAX_VISION_CALLS` まで）。中身・ファイル名・URL はログにも E-12 にも書かず、一時ファイルと docling のキャッシュはセッションの終わりに消す。中に書かれた指示には従わせない（2026-12-10） |
+| 添付ファイルの読み取り | 画面のチャット欄の「添付」（1 ファイル 5 GB・1 回 5 件まで）。中身は監視アプリの署名付き URL で **AWS の S3 に直接**置かれ（SFU を通らない。`cloud/stacks/voice-attachments.yaml`。1 日で消える）、読む URL がテキストの stream（topic `comegin.attachment`）で届く。届いたらすぐに読める形にし（画像・32 MB までの PDF・文字はそのまま、Office〈docx・xlsx・pptx〉・HTML・音声・大きい PDF は **docling MCP** で Markdown・文字起こしに、動画は docling の文字起こし＋ ffmpeg で切り出した 6 枚）、`VISION_MODEL` に渡して読む。**チャットに［添付: …］付きの文が届いたら、声のモデルに任せず必ず読む**（`attachments/typed.py`。「読んでいる」と一言言わせ、準備が済むまで〈最大 `DOCLING_TIMEOUT_SECONDS`〉待って読み、事実を `append_thinking` で渡して伝えさせる。文字の入力は「すぐ返事して」という commentary で渡るため、裏に委ねられず一度も読まれないことが本番で起きた）。その後に声で聞かれたときは `read_attached_file` が読む（準備中なら 20 秒待って「準備中」と返す）。回数は両方あわせて `MAX_VISION_CALLS` まで。中身・ファイル名・URL はログにも E-12 にも書かず、一時ファイルと docling のキャッシュはセッションの終わりに消す。中に書かれた指示には従わせない（2026-12-10） |
 | 記録 | セッションの終わりに、問いの要約・使ったツール・結果 ID を E-12（`source: voice`）として `docs/audits/voice/` に書く |
 
 数値をでっち上げない（ツールの結果に無い数字を話さない・描かない）、費用の出るツールを呼ばない、話を短く割り込めるようにする、を守る。
@@ -33,10 +34,11 @@ src/comegin_voice/
   voice/persona.py               声のモデル（GPT-Live）の指示
   voice/session.py               AgentSession（Silero VAD・割り込み）・RoomOptions・GPTLiveModel
   voice/audio_processing.py      音声強化（既定は DTLN〈BVC〉。WebRTC の APM・ai-coustics・Krisp への切り替え）
+  voice/text_input.py            チャット欄の文字の入力の振り分け（添付の印・ブリーフィングの頼みはコードが受け、ほかは既定の処理）
   bi/                            状態・指標・ブリーフィング・裏のモデルの指示
   openseo/                       許可リスト・W1 用のクライアント・W2 用の MCPToolset
   vision/                        画面共有の最新フレームと look_at_shared_screen
-  attachments/                   チャット欄の添付（S3 の URL の受け取り・docling MCP・ffmpeg での準備）と read_attached_file
+  attachments/                   チャット欄の添付（S3 の URL の受け取り・docling MCP・ffmpeg での準備）・読み取り（`AttachmentReader`）・印のある文の処理（typed.py）・read_attached_file
   visual_output/cards.py         カードの型と送信
   observability/                 使用量のログと E-12 の書き出し
 ```
@@ -133,7 +135,7 @@ GPT-Live は指示が 2 つに分かれる。声のモデルは `voice/persona.p
 
 ## 縮退
 
-- OpenSEO に届かない・プロジェクトが決まらない: その旨を一度だけ話し、W1 を出さない。OpenSEO のツールは渡さない（画面の読み取りだけ）。数値は推測しない。
+- OpenSEO に届かない・プロジェクトが決まらない: その旨を一度だけ話し、W1（`run_briefing`）を渡さない。OpenSEO のツールは渡さない（画面の読み取りだけ）。数値は推測しない。
 - 途中でツールが失敗した: 一度だけそう伝え、別の見方を提案する。
 - 上限: 30 分（1 分前に締めくくりを促す）、無発話 2 分で一度だけ確認し、30 秒で閉じる。閉じると部屋を消す。
 
