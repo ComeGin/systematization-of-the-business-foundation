@@ -1,0 +1,42 @@
+/*
+ * ページ移動の見た目（設計書 §6.1・§6.5。2026-12-17 の Task 4）。Router の <script> が <html> に付ける印で切り替える。
+ *   data-nav="walk|swap|quiet|instant|still" … この移動の演出（lib/plan.ts）。--nav-ms はその長さ
+ *   data-nav-out … 前のページの中身（BaseLayout の data-page-content。告知帯・パンくず・main・フッター）を溶かしている間
+ * 歩く（walk）: 中身を溶かすと、後ろの 3D の層（画面に固定。stage/layout.ts の lifted）が見え、カメラが行き先の場所まで歩く。
+ * 入れ替えの後は View Transitions のルートの重ね合わせ（global.css）で新しいページが出る。
+ * 静止画の段階（still）: 中身を溶かし、入れ替えの後に行き先の冒頭の静止画を 1.06 倍から 1 倍へ寄せながら浮かべる（三次元を読まない端末の「歩いた感じ」）。
+ * 中身を溶かす部分は Task 7 で章の面（data-veil）に付け替える。
+ */
+[data-page-content] {
+  transition: opacity var(--motion-duration-small) var(--motion-ease-standard);
+}
+html[data-nav-out] [data-page-content] {
+  opacity: 0;
+}
+/* 移っている間は、溶けかけの中身を押させない（二重の移動を防ぐ） */
+html[data-nav-out] body {
+  pointer-events: none;
+}
+
+/* 歩く・静かに溶ける移動の、入れ替えの後の重ね合わせは短く（歩きの時間の中で中身を溶かし終えているので、待たせない） */
+html[data-nav="walk"]::view-transition-group(root),
+html[data-nav="quiet"]::view-transition-group(root),
+html[data-nav="still"]::view-transition-group(root) {
+  animation-duration: var(--motion-duration-small);
+}
+
+/* 静止画の段階: 行き先の冒頭の静止画を寄せながら浮かべる（約 300ms。溶かす約 180ms と合わせて NAV_MS.still の 480ms） */
+@keyframes nav-still-in {
+  from {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+html[data-nav="still"] [data-place] [data-atelier-still],
+html[data-nav="still"] [data-place] .atelier__poster {
+  animation: nav-still-in 300ms var(--motion-ease-standard) both;
+}

@@ -9,8 +9,8 @@
  * 価格の枠には data-tilt-lift を付ける（A のページの Tilt3d が、ポインターで傾いたとき手前へ浮かせる目印。単体では何も変わらない）。
  * 「詳しく見る」はカードごとに同じ文字なので、detailTarget（区切りを含めた対象名。site-content/a11y.ts で作る）を sr-only で後ろに足し、
  * 「詳しく見る：環境構築」と読ませる（2.4.4。見える文字で始まるので 2.5.3 も満たす）。区切りの文字は部品に持たせない（H-16・H-31）。
- * ページ移動の形のつながり: カードに data-morph-source、見出しに data-morph="title" を付ける。「詳しく見る」で詳細へ移る直前に、
- * page-transition が押したカードの見出しにだけ view-transition-name を付け、詳細の h1 へ形をつなぐ（単体では何も変わらない）。
+ * ページ移動の形のつながりの印: カードに data-morph-source、見出しに data-morph="title" を付ける（単体では何も変わらない）。
+ * 2026-12-16 の ClientRouter への移行（page-transition の Task 3）で、この印を読む処理は無くなった。形のつながりを残すかは Task 5 で決める。
  */
 import { ArrowRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';

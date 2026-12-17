@@ -14,7 +14,9 @@ export type PageKey =
   | "blog"
   | "contact"
   | "contactThanks"
-  | "accessibility";
+  | "accessibility"
+  | "cases"
+  | "notFound";
 
 /** 置き物（spec §5.2） */
 export type PropId =

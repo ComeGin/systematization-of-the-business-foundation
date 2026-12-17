@@ -79,8 +79,6 @@ export interface HeroHeadingProps {
   /** 改行位置の指定がある見出し（BreakableHeading）。渡すと行ごとに順に焦点が合う */
   heading?: BreakableHeading;
   id?: string;
-  /** ページ移動の形のつながりの名前（page-transition の VT）。h1 に静的に付ける */
-  viewTransitionName?: string;
   class?: string;
 }
 

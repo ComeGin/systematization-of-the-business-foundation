@@ -55,7 +55,7 @@ const { heading, items } = Astro.props;
       }
     </ul>
   </div>
-  <script is:inline>
+  <script is:inline data-astro-rerun>
     // 一覧の画像に、訪問の時間帯の 1 枚だけを入れる（ポスターと同じ作り）
     (function () {
       var phase = document.documentElement.getAttribute('data-atelier-phase') || 'day';

@@ -11,6 +11,9 @@ const zipUrl = await resolveSourceZipUrl();
 <div id="source-dl-config" data-zip-url={zipUrl} hidden></div>
 
 <script>
+  // document への委譲なので、文書ごとに 1 回だけ付ける（ページ移動〈page-transition の Router〉で実行し直さない）。
+  // zip の URL を持つ #source-dl-config は全ページで同じ値なので、最初に読んだ値をそのまま使う。
+  // source_dl の CTA は data-astro-reload を持ち（site-content の ctaDataAttributes）、Router はこのリンクを扱わない
   import { installSourceDlRedirect } from '../lib/redirect';
 
   const zipUrl = document.getElementById('source-dl-config')?.dataset.zipUrl;

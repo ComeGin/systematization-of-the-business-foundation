@@ -1,4 +1,5 @@
 // A（vivid）のページの Aceternity 風の動きの検査（計画書 2026-10-19-aceternity-motion の Task 3〜6 が足していく）。
+// 2026-12-16: <html data-motion-zone> の値は story になった（A・B をまとめた。motion の lib/zone.ts）。この spec は区分の値を見ず、A のルートの部品を見る。
 // 2026-10-29: Task 3 のヒーローの背景（HeroBackdrop）とロゴの動き（MotionSymbol）は、ヒーロー第 2 版（アトリエ）でどのページでも使わなくなり、部品ごと消した（検査も消した）。
 // 部品の約束（共通）:
 //   - 指（タッチ）は押している間だけ応える（Tilt3d・GlowGrid・Pin3d・マーキーの停止。motion/lib/touch-press.ts の data-touch-press）

@@ -20,6 +20,8 @@ export interface Rail {
   nextStop(t: number): number;
   /** 今の t より手前の止まる所。無ければ 0 */
   prevStop(t: number): number;
+  /** 点 p にいちばん近い右の道（lane 0）の位置 t と、そこまでの距離（m）。ページ移動の歩く道（camera-path.ts）が使う */
+  nearest(p: Vec3): { t: number; distance: number };
 }
 
 const EPS = 1e-6;
@@ -88,8 +90,8 @@ export function createRail(
   };
   const laneGap = (t: number) => len(sub(at(t, 1).position, at(t, 0).position));
 
-  // 点から折れ線への最短距離の位置（弧長）
-  const nearestT = (p: Vec3) => {
+  // 点から折れ線への最短距離の位置（弧長の割合 t）と距離
+  const nearest = (p: Vec3) => {
     let best = { dist: Infinity, s: 0 };
     for (let i = 0; i < points.length - 1; i++) {
       const a = points[i];
@@ -106,11 +108,11 @@ export function createRail(
       const dist = len(sub(p, q));
       if (dist < best.dist) best = { dist, s: starts[i] + Math.sqrt(l2) * k };
     }
-    return best.s / total;
+    return { t: best.s / total, distance: best.dist };
   };
 
   const sorted = stops
-    .map((s) => ({ id: s.id, t: nearestT(s.point) }))
+    .map((s) => ({ id: s.id, t: nearest(s.point).t }))
     .sort((a, b) => a.t - b.t);
 
   return {
@@ -122,5 +124,6 @@ export function createRail(
     nextStop: (t) => sorted.find((s) => s.t > clamp01(t) + EPS)?.t ?? 1,
     prevStop: (t) =>
       [...sorted].reverse().find((s) => s.t < clamp01(t) - EPS)?.t ?? 0,
+    nearest,
   };
 }

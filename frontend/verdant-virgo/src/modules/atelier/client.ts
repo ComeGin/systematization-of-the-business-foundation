@@ -14,7 +14,7 @@ export {
   type PhaseLight,
 } from "./lib/sky";
 export { MOTIONS, pickMotion } from "./lib/motions";
-export { VT_MAX_AGE_MS, VT_STORAGE_KEY, afterFlight, readVt, writeVt, type AtelierVt } from "./lib/transition";
+export { afterFlight } from "./lib/transition";
 export { decideQuality, type Quality } from "./lib/quality";
 export { readGlbJson, type GlbJson } from "./lib/glb";
 export {
@@ -32,3 +32,12 @@ export type {
   Phase,
   MotionName,
 } from "./lib/types";
+export {
+  getStage,
+  type StageController,
+  type StageStatus,
+  type StageStats,
+} from "./stage/stage-controller";
+export { liftStage } from "./stage/layout";
+export { isPaused as isAtelierPaused } from "./stage/browser-env";
+export { planCameraPath, pathLength, type CamPose } from "./lib/camera-path";

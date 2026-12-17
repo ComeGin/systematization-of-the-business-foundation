@@ -1,22 +1,22 @@
 // 動きの区分（motionZone）の検査。BaseLayout が <html data-motion-zone> に区分を出すこと。
-//   A（vivid）＝ トップ・サービスの一覧と詳細 4 本 / B（calm）＝ ほか（既定）/ C（none）＝ 規約・ポリシー
-// 後のタスクの部品（アバター・形のつながり・光の縁）はこの値を見て出す・出さないを決める。
+//   story ＝ 既定（以前の A〈vivid〉と B〈calm〉。2026-12-16 にまとめた。motion の lib/zone.ts）/ quiet ＝ 規約・ポリシー（以前の C〈none〉）
+// quiet のページも、ページ移動の Router（ClientRouter）の JS は読む（設計書 §6.5）。ヘッダーのナビ（React）は水和しない。
 import { expect, test } from "../support/fixtures";
 import { open } from "./axe";
 import { NOT_FOUND_ROUTE } from "./routes";
 
-const ZONES: [string, "vivid" | "calm" | "none"][] = [
-  ["/", "vivid"],
-  ["/services/", "vivid"],
-  ["/services/environment-setup/", "vivid"],
-  ["/services/development/", "vivid"],
-  ["/services/consulting/", "vivid"],
-  ["/services/partnership/", "vivid"],
-  ["/pricing/", "calm"],
-  ["/blog/", "calm"],
-  [NOT_FOUND_ROUTE, "calm"],
-  ["/legal/privacy/", "none"],
-  ["/legal/tokushoho/", "none"],
+const ZONES: [string, "story" | "quiet"][] = [
+  ["/", "story"],
+  ["/services/", "story"],
+  ["/services/environment-setup/", "story"],
+  ["/services/development/", "story"],
+  ["/services/consulting/", "story"],
+  ["/services/partnership/", "story"],
+  ["/pricing/", "story"],
+  ["/blog/", "story"],
+  [NOT_FOUND_ROUTE, "story"],
+  ["/legal/privacy/", "quiet"],
+  ["/legal/tokushoho/", "quiet"],
 ];
 
 test.describe("motionZone", () => {
@@ -28,7 +28,7 @@ test.describe("motionZone", () => {
       });
     }
 
-    // R20: C のページのヘッダーは静的な <nav> だけ（MotionNav〈GooeyNav〉を水和しない）。
+    // R20: quiet のページのヘッダーは静的な <nav> だけ（MotionNav〈GooeyNav〉を水和しない）。
     // Desktop（md 以上かつ hover あり）は、ほかのページなら GooeyNav が水和する条件なので、ここで確かめる
     for (const route of ["/legal/privacy/", "/legal/tokushoho/"]) {
       test(`${route} のヘッダーは静的な nav だけで、React の island も chunk も読まない`, async ({

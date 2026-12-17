@@ -1,0 +1,102 @@
+// ページごとに 3D の層をつなぐ（設計書 §5・§6.3・§6.5。2026-12-17 の Task 4）。AtelierStage.astro の <script> が文書ごとに 1 回だけ呼ぶ。
+// - 冒頭の場所（AtelierPlace・トップのヒーロー。[data-place]）があれば、その枠（[data-stage-frame]）へ canvas を移し、ensure する。
+//   最初の文書（直接の来訪・リロード）では、読み込みが終わって手が空いてから ensure する（three・glb は重い。以前の島と同じ）。
+//   ページを移った後は、すぐ ensure する（規約から移ったときは、ここで初めて three を読み、歩かずに行き先へ置く。設計書 §6.5）。
+// - 枠が画面の外に出たら覆う（setVeiled(true)。描かない）、戻ったら外す（設計書 §5）。
+// - 場所の無いページ（規約・ポリシー）は覆ったまま。3D がまだ無ければ読み込まない（検索から規約に直接来た人に three を読ませない）。
+import { onPage } from "@/modules/page-transition/lib/lifecycle";
+import { whenIdle } from "./idle";
+import { restStage } from "./layout";
+import { getStage, type Place } from "./stage-controller";
+
+let bound = false;
+/** Router が移動を行ったか（最初の文書のときだけ手が空くのを待つ） */
+let navigated = false;
+
+const placeOnPage = () => {
+  const el = document.querySelector<HTMLElement>("main [data-place]");
+  const place = el?.dataset.place as Place | undefined;
+  if (!el || !place) return null;
+  return {
+    el,
+    place,
+    frame: el.querySelector<HTMLElement>("[data-stage-frame]") ?? el,
+  };
+};
+
+/**
+ * 移動が終わらなかったとき（page-load が来ない。Router の取り戻し）に、層を今のページに戻す。
+ * 歩いていれば打ち切って今のページの場所に置き（jump）、枠に戻し、枠が画面に見えていれば覆いを外す。
+ */
+export function settleStageOnPage() {
+  const stage = getStage();
+  const found = placeOnPage();
+  restStage(found?.frame ?? null);
+  if (!found) {
+    stage.setVeiled(true);
+    return;
+  }
+  stage.jump(found.place);
+  const rect = found.frame.getBoundingClientRect();
+  const visible =
+    rect.bottom > 0 &&
+    rect.top < window.innerHeight &&
+    rect.width > 0 &&
+    rect.height > 0;
+  stage.setVeiled(!visible);
+}
+
+export function bindStagePages() {
+  if (bound) return;
+  bound = true;
+  const stage = getStage();
+
+  // 入れ替えの直後に、canvas を行き先の枠へ移す（page-load を待つと、行き先の画面に一瞬 3D が出ない）
+  document.addEventListener("astro:after-swap", () => {
+    navigated = true;
+    restStage(placeOnPage()?.frame ?? null);
+  });
+
+  // タブが裏から戻ったら、止まっていた描画の繰り返しを起こす（裏の間は層が描かない）
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") stage.wake();
+  });
+
+  onPage(() => {
+    const found = placeOnPage();
+    restStage(found?.frame ?? null);
+    if (!found) {
+      stage.setVeiled(true);
+      return;
+    }
+    let cancelIdle: (() => void) | null = null;
+    const ensure = () => {
+      if (navigated) void stage.ensure(found.place);
+      else cancelIdle ??= whenIdle(() => void stage.ensure(found.place));
+    };
+    if (typeof IntersectionObserver === "undefined") {
+      stage.setVeiled(false);
+      ensure();
+      return () => cancelIdle?.();
+    }
+    const io = new IntersectionObserver((entries) => {
+      const visible = entries.some((e) => e.isIntersecting);
+      // 歩いている途中は覆わない（Router が外した覆いを、前のページの枠の判定で戻さない）
+      if (!stage.walking) stage.setVeiled(!visible);
+      if (visible) ensure();
+    });
+    io.observe(found.frame);
+    return () => {
+      io.disconnect();
+      cancelIdle?.();
+    };
+  });
+
+  // 開発のときだけ、e2e（e2e/flows/walk.spec.ts）が場所と資源の数を読む口
+  if (import.meta.env.DEV) {
+    (window as Window & { __atelierDebug?: unknown }).__atelierDebug = {
+      place: () => getStage().place,
+      stats: () => getStage().stats(),
+    };
+  }
+}

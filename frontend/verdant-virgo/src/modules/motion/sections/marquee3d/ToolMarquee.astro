@@ -85,7 +85,7 @@ const lanes = Array.from({ length: LANES }, (_, lane) => {
 
 {/* 前のページで止めていたら、水和（client:idle）を待たず最初の描画から止める。キーは MotionPauseFor の storageKey と同じ。
     sessionStorage が使えないときは何もしない（MotionPause が水和の後に同じ判断をする） */}
-<script is:inline>
+<script is:inline data-astro-rerun>
   try {
     if (sessionStorage.getItem('motion:marquee') === 'paused') {
       document.getElementById('tool-marquee')?.setAttribute('data-motion-paused', 'true');
@@ -213,8 +213,12 @@ const lanes = Array.from({ length: LANES }, (_, lane) => {
 <script>
   // 指（タッチ・ペン）で流れを押している間だけ止める（根に data-touch-press。止める CSS は上）。reduced-motion では付けない。
   // 離したらすぐ流れに戻す（holdMs 0。押している間だけ読めればよい）
+  // ページ移動（page-transition の Router）で要素が入れ替わるので、ページごとに付けて、入れ替えの前に外す
+  import { onPage } from '@/modules/page-transition/client';
   import { watchTouchPress } from '../../lib/touch-press';
 
-  const marquee = document.getElementById('tool-marquee');
-  if (marquee) watchTouchPress(marquee, { holdMs: 0 });
+  onPage(() => {
+    const marquee = document.getElementById('tool-marquee');
+    return marquee ? watchTouchPress(marquee, { holdMs: 0 }) : undefined;
+  });
 </script>

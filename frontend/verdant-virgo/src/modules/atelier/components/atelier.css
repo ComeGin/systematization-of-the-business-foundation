@@ -509,17 +509,6 @@
   }
 }
 
-/* Tips から下層ページへ（spec §9 の 3）。トップのアトリエの枠が、移り先の冒頭の静止画の枠へ大きさを変えてつながる。
-   名前（vt-atelier）は遷移の間だけ、移る側（AtelierIsland の pageswap）と移り先（AtelierStill の inline script）が付ける。
-   reduced-motion では global.css の規則で動かない */
-::view-transition-old(vt-atelier),
-::view-transition-new(vt-atelier) {
-  animation-duration: var(--motion-duration-large);
-  animation-timing-function: var(--motion-ease-emphasized);
-  height: 100%;
-  overflow: clip;
-  object-fit: cover;
-}
 /* Mobile: 置き物の名前のボタンを、3D の枠の下端に横に並べる（横にスクロール。一時停止のボタンの左まで） */
 .atelier-points--list {
   /* 右端は「動きを止める」（右下の一時停止のボタン。「再開する」に替わると幅が少し伸びる）の手前で終える。帯の中の余白で避けると、
@@ -530,7 +519,11 @@
   overflow-x: auto;
   padding: 8px 12px 12px;
   /* 右へ続きがあることを、右端をふわっと消して示す */
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 calc(100% - 20px),
+    transparent
+  );
   mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
   pointer-events: auto;
   scrollbar-width: none;
@@ -557,4 +550,88 @@
   opacity: 1;
   padding: 0;
   background: none;
+}
+
+/* 3D の層（AtelierStage。全ページで 1 つ。2026-12-17 の Task 4）。置き場所は stage/layout.ts が data-stage-at で伝える。
+   frame … 冒頭の枠（[data-stage-frame]）の中に敷く（ポスター・静止画の上、操作の部品の下）。ページと一緒にスクロールする
+   lifted … 歩く間。画面に固定し、ページの中身（data-page-content）の後ろに置く（中身が溶けると見える。ヘッダーは上に残る）
+   hidden … 枠の無いページ（規約・ポリシー）。3D が live でない間（読み込み中・静止画・失敗）も出さない */
+.atelier-stage {
+  display: none;
+  pointer-events: none;
+}
+html[data-stage="live"] .atelier-stage[data-stage-at="frame"] {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+html[data-stage="live"] .atelier-stage[data-stage-at="lifted"] {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+}
+
+/* 冒頭の場所（AtelierPlace。設計書 §5）。3D が live の間は枠が透けて後ろの canvas を見せ、それ以外（読み込み中・静止画の段階・JS なし）は静止画を出す。
+   見た目の作り込み（章の面・明るさの段階）は第 3〜6 段階で行う。この段階は「場所の画面に置き換える」だけ */
+.atelier-place {
+  position: relative;
+  isolation: isolate;
+}
+.atelier-place__frame {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--atelier-veil);
+}
+.atelier-place--full .atelier-place__frame {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+.atelier-place--full {
+  display: flex;
+  align-items: flex-end;
+  min-height: max(560px, calc(100svh - 6.25rem));
+}
+.atelier-place--band .atelier-place__frame {
+  height: 40svh;
+  min-height: 240px;
+}
+html[data-stage="live"] .atelier-place__frame [data-atelier-still] {
+  opacity: 0;
+}
+.atelier-place__frame [data-atelier-still] {
+  position: absolute;
+  inset: 0;
+  transition: opacity var(--motion-duration-medium) var(--motion-ease-standard);
+}
+/* 全面の場所の文字は、左下の板に重ねる（トップのヒーローの 1280px 以上と同じ覆い。白い絵の上でも白い文字が 4.5:1。1.4.3） */
+.atelier-place__copy {
+  /* 幅は site-container に任せる（ここで width を書くと、層の外の指定が勝ってページの幅の列から外れる） */
+  position: relative;
+  z-index: 1;
+  padding-top: 6rem;
+  padding-bottom: 2.5rem;
+}
+.atelier-place__board {
+  max-width: 44rem;
+  padding: 1.5rem 1.5rem 1.75rem;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--atelier-veil) 88%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+@media (min-width: 768px) {
+  .atelier-place__copy {
+    padding-bottom: 4rem;
+  }
+  .atelier-place__board {
+    padding: 2rem 2.25rem 2.25rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .atelier-place__frame [data-atelier-still] {
+    transition: none;
+  }
 }

@@ -95,7 +95,7 @@ const serviceCards = SERVICE_ORDER.map((slug) => ({ card: SERVICE_CARDS[slug], .
 const { announcement, hero, philosophy, problems, promises, experience, loop, tools, services, cases, sourceDl, faq, banner } = TOP;
 ---
 
-<BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} sourceDlOnPage motionZone="vivid">
+<BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} sourceDlOnPage>
   <JsonLd slot="head" data={jsonLd} />
   {/* 1-1 告知バナー */}
   <AnnouncementBanner slot="announcement" badge={announcement.badge} text={announcement.desktopBody} shortText={announcement.mobileBody}>

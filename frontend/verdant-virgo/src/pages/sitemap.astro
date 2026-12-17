@@ -4,6 +4,7 @@
 // ページは組み立てだけ。文言とリンクの一覧は site-content/sitemap.ts（フッターのリンクから作る）。
 // D/M: Desktop は 2 列 ×2 段、Mobile は 1 列。Mobile のリンクは 1 行 48px 以上（フッターと同じ）。
 // 動き（B〈calm〉）: 4 つのまとまり（節）が、画面に入るとき下から静かに上がる（motion の Reveal）。同じ段の節は遅れを付けて、左から右へ順に。
+import { AtelierPlace } from '@/modules/atelier';
 import { BaseLayout } from '@/modules/layout';
 import { Reveal } from '@/modules/motion';
 import { SEO } from '@/modules/site-content/seo';
@@ -16,6 +17,8 @@ const breadcrumb = sitemapPage.breadcrumb.slice(1).map((crumb) => ({ ...crumb })
 ---
 
 <BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} breadcrumb={breadcrumb} breadcrumbTone="surface">
+  {/* 2026-12-17: 冒頭を 3D の場所の帯（AtelierPlace の band。高さ 4 割ほど）に置き換えた（設計書 §5。見た目の作り込みは第 3〜6 段階）。live でない間は同じ場所の静止画（サイトマップはトップの場所。page-transition の classifyPath） */}
+  <AtelierPlace place="top" size="band" />
   <div class="site-container flex flex-col gap-12 pt-12 pb-16 md:pb-24">
     <div class="flex flex-col gap-3">
       <h1 class="type-h1 text-text-heading">{h1}</h1>

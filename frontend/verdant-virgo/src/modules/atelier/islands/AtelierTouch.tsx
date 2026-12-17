@@ -1,4 +1,4 @@
-// トップのアトリエの「押せる置き物」と Tips（spec §6.3・§8）。AtelierIsland の中だけで使う（立体が動いている間だけ。動かないときは AtelierList）。
+// トップのアトリエの「押せる置き物」と Tips（spec §6.3・§8）。AtelierHeroControls の中だけで使う（立体が動いている間だけ。動かないときは AtelierList）。
 // - 移り先を持つ置き物 8 つと、移り先を持つ額（jis・掲載許可の出た他社）に、canvas の上へ本物の <button> を重ねる（canvas は aria-hidden）。
 //   位置は毎フレーム scene.projectAnchors()。点どうしを 34px 以上離す（layoutMarkers。2.5.8）。
 //   画面の外・カメラの後ろの置き物のボタンは隠す（一人称では、後ろの置き物を画面の中央へ寄せると、どこを指すのか分からない）。

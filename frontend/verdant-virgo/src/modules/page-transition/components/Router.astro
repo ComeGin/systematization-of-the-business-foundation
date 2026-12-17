@@ -1,0 +1,196 @@
+---
+/**
+ * ページ移動の Router（設計書 §6.5・§6.7。2026-12-16）。BaseLayout の head に置く（全ページ。規約・ポリシーも置く）。
+ *
+ * - Astro の ClientRouter（fallback="swap"）。同じオリジンのリンクを押すと、文書を読み直さずに head と body を入れ替える。
+ *   View Transitions の無いブラウザは動かさずに入れ替えるだけ（fallback="swap"）。
+ * - ページではないリンク（ページ内の #、download、data-astro-reload、外部、target が _self 以外、mailto・tel）は ClientRouter が扱わない。
+ *   ソースの無料 DL の CTA（site-content の ctaDataAttributes）と記事のファイル（blog の ArticleBlocks）には data-astro-reload を付ける。
+ * - 入れ替えは <html> の属性を行き先のものに丸ごと替える（swapRootAttributes）。そのため訪問の中で続く値
+ *   （時間帯 data-atelier-phase・3D の状態 data-stage・ヘッダーの地 data-header-tone）を astro:before-swap で控え、行き先へ持ち越す。
+ * - 移ったあと、フォーカスを行き先の main h1（無ければ #main）へ移す（読み上げの位置を本文の頭にそろえる）。
+ *   ページ名の読み上げは ClientRouter の route announcer（aria-live）に任せる。
+ * - 計測のページビューはここで送らない（GA4 の「ブラウザの履歴の変更」・PostHog の history_change が pushState を数える。1 回の移動で 1 回）。
+ * - 部品のスクリプトのページごとの作り直し・片付けは lib/lifecycle.ts の onPage を使う（README の表）。
+ * - 移動の演出（2026-12-17 の Task 4。設計書 §6）: astro:before-preparation で lib/plan.ts の planNavigation が演出を決める。
+ *   walk … 中身を溶かし、3D の層（atelier の getStage）を画面に固定して、行き先の場所まで歩かせる。次のページの取得（event.loader）と
+ *           歩きを Promise.all で待つ（歩きは durationMs + 500ms で必ず終わる）
+ *   swap … 同じ場所どうし（ブログ記事どうし）。中身を溶かして入れ替えるだけ（3D はそのまま）
+ *   quiet … 規約・ポリシーとの行き来。3D を覆って（setVeiled）から溶かす
+ *   still … 3D が静止画の段階（WebGL なし・遅い端末・保存データ・一時停止・読み込み中）。中身を溶かし、行き先の静止画を寄せながら浮かべる（router.css）
+ *   instant … reduced-motion。溶かさずに入れ替える
+ *   見た目は router.css（<html> の data-nav・data-nav-out）。
+ */
+import { ClientRouter } from 'astro:transitions';
+import './router.css';
+---
+
+<ClientRouter fallback="swap" />
+
+<script>
+  import { getStage, liftStage, isAtelierPaused, visitPhase } from '@/modules/atelier/client';
+  import { settleStageOnPage } from '@/modules/atelier/stage/bind';
+  import { classifyPath, planNavigation, type NavMode } from '@/modules/page-transition/client';
+
+  /** 入れ替えをまたいで <html> に残す属性 */
+  const KEPT = ['data-atelier-phase', 'data-stage', 'data-header-tone'] as const;
+  type Kept = Partial<Record<(typeof KEPT)[number], string>>;
+
+  let kept: Kept = {};
+  /** Router が移動を行ったか（最初の読み込みではフォーカスを動かさない） */
+  let navigated = false;
+
+  const sessionStore = () => {
+    try {
+      return window.sessionStorage;
+    } catch {
+      return null;
+    }
+  };
+
+  /** 時間帯は訪問の中で固定（atelier の sky.ts）。控えた値が無ければ sessionStorage の atelier:phase（PHASE_STORAGE_KEY）から決める（visitPhase） */
+  const phaseFor = (saved: string | undefined) => saved ?? visitPhase(sessionStore(), new Date());
+
+  const apply = (root: HTMLElement) => {
+    root.setAttribute('data-atelier-phase', phaseFor(kept['data-atelier-phase']));
+    for (const name of KEPT) {
+      if (name === 'data-atelier-phase') continue;
+      const value = kept[name];
+      if (value === undefined) root.removeAttribute(name);
+      else root.setAttribute(name, value);
+    }
+  };
+
+  document.addEventListener('astro:before-swap', (event) => {
+    const root = document.documentElement;
+    kept = {};
+    for (const name of KEPT) {
+      const value = root.getAttribute(name);
+      if (value !== null) kept[name] = value;
+    }
+    navigated = true;
+    // 行き先の文書にも付けておく（入れ替えで <html> の属性が丸ごと替わる時点から、同じ値のまま描く）
+    apply(event.newDocument.documentElement);
+  });
+
+  document.addEventListener('astro:after-swap', () => {
+    apply(document.documentElement);
+  });
+
+  // ---- 移動の演出（設計書 §6。router.css） ----
+  /** 中身を溶かす時間（ms）。歩く・静止画は前半、入れ替え・静かな移動は短く */
+  const OUT_MS: Record<NavMode, number> = { walk: 200, swap: 120, quiet: 160, still: 180, instant: 0 };
+  const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+  let navMode: NavMode | null = null;
+  /** 移動の番号（取り戻すのは、新しい移動が始まっていないときだけ） */
+  let navSeq = 0;
+  /** 途中の移動の番号（page-load・取り戻しで 0）。済んだ移動の signal が後から abort されても（次の移動の始まり）戻さない */
+  let inFlight = 0;
+
+  /**
+   * 移動が終わらなかったときに、今のページを見える・押せる状態に戻す（page-load が来ない経路。2026-12-17 の修正ラウンド 1）
+   * - 取得の後に preventDefault された（HTML でない資源。Astro は location.href に落ち、ダウンロードならページは離れない）
+   * - 途中で同じページの # への「戻る」に中断された（Astro は前の移動を abort するだけで、page-load を送らない）
+   * - 落ちた先から bfcache で戻った（凍ったときの data-nav-out のまま戻る）
+   * 溶かす印を外し、固定した 3D の層を今のページの枠へ戻し、歩きかけたカメラを今のページの場所に置く。
+   */
+  const recover = () => {
+    const root = document.documentElement;
+    navMode = null;
+    inFlight = 0;
+    root.removeAttribute('data-nav-out');
+    root.removeAttribute('data-nav');
+    settleStageOnPage();
+  };
+
+  /** 3D の層の段階（planNavigation の stage）。一時停止は静止画の段階として扱う（止めた人を歩かせない） */
+  const stageKind = (): 'live' | 'still' | 'none' => {
+    const status = getStage().status;
+    if (status === 'live') return isAtelierPaused() ? 'still' : 'live';
+    if (status === 'idle' || status === 'loading') return 'none';
+    return 'still';
+  };
+
+  document.addEventListener('astro:before-preparation', (event) => {
+    const root = document.documentElement;
+    const stage = getStage();
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const to = classifyPath(event.to.pathname);
+    const distance = to.kind === 'place' ? stage.distanceTo(to.place) : null;
+    const plan = planNavigation(event.from.pathname, event.to.pathname, { reducedMotion, stage: stageKind() }, distance);
+    // 行き先が場所でない（見つからないページ）ときは歩かない
+    const mode: NavMode = plan.mode === 'walk' && to.kind !== 'place' ? 'swap' : plan.mode;
+    navMode = mode;
+    root.setAttribute('data-nav', mode);
+    root.style.setProperty('--nav-ms', `${plan.durationMs}ms`);
+    const seq = ++navSeq;
+    inFlight = seq;
+    // 中断（abort）は、新しい移動の before-preparation より先に同じ流れで起きる。次の番まで待ってから、新しい移動が無ければ戻す
+    event.signal.addEventListener(
+      'abort',
+      () => {
+        window.setTimeout(() => {
+          if (seq === navSeq && inFlight === seq) recover();
+        }, 0);
+      },
+      { once: true },
+    );
+    if (mode === 'instant') return;
+    root.setAttribute('data-nav-out', '');
+    const load = event.loader;
+    /** 取得の後に移動が取りやめられた（HTML でない・行き先が Astro でない）なら、Astro が location.href に落ちる前に戻す */
+    const settle = () => {
+      if (event.defaultPrevented && !event.signal.aborted && inFlight === seq) recover();
+    };
+    if (mode === 'walk' && to.kind === 'place') {
+      // 画面に固定してから歩き出す（中身が溶けると見える）。取得と歩きの遅いほうを待つ
+      stage.setVeiled(false);
+      liftStage();
+      const walking = stage.walkTo(to.place, plan.durationMs);
+      event.loader = async () => {
+        await Promise.all([load(), walking]);
+        settle();
+      };
+      return;
+    }
+    if (mode === 'quiet') stage.setVeiled(true);
+    event.loader = async () => {
+      await Promise.all([load(), wait(OUT_MS[mode])]);
+      settle();
+    };
+  });
+
+  document.addEventListener('astro:before-swap', (event) => {
+    // 行き先の文書には溶かす印を付けない（新しい中身は見えたまま入る）。演出の種類だけ持ち越す（静止画の段階の浮かび上がり）
+    if (navMode && navMode !== 'instant') event.newDocument.documentElement.setAttribute('data-nav', navMode);
+  });
+
+  document.addEventListener('astro:page-load', () => {
+    const root = document.documentElement;
+    inFlight = 0;
+    root.removeAttribute('data-nav-out');
+    if (!navMode) return;
+    navMode = null;
+    // 浮かび上がり（約 300ms）と、ルートの重ね合わせが終わってから印を外す
+    window.setTimeout(() => {
+      if (!navMode) root.removeAttribute('data-nav');
+    }, 400);
+  });
+
+  // bfcache から戻った文書は、凍ったときの印のまま戻る（落ちた先から「戻る」）
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    navSeq++;
+    recover();
+  });
+
+  document.addEventListener('astro:page-load', () => {
+    if (!navigated) return;
+    const heading = document.querySelector<HTMLElement>('main h1');
+    const target = heading ?? document.getElementById('main');
+    if (!target) return;
+    if (heading && !heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+    // 戻る・進むのスクロールの位置と、行き先の #（ページ内の位置）を崩さない
+    target.focus({ preventScroll: true });
+  });
+</script>

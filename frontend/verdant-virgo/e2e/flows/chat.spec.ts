@@ -141,6 +141,58 @@ test.describe("チャット（FAQ ボット）", () => {
     });
   });
 
+  test.describe("正常系（ページ移動）", () => {
+    // ClientRouter で移っても、ウィジェット（Chatwoot が <body> に足す要素）を作り直さない（2026-12-17 の Task 4。
+    // chat の ChatLoader が astro:before-swap で行き先の <body> に同じ要素を持ち越す）。iframe が作り直されると会話の画面が消える
+    test("chat survives navigation（ウィジェットを開いたまま 2 回移っても、iframe は同じ要素で src も変わらない）", async ({
+      page,
+      cleanup,
+    }) => {
+      // 会話は作らない（受付の時間外〈Chatwoot の留守中〉でも、ウィジェットを開くところまでは同じ）。開いた iframe だけを見る
+      await page.goto("/");
+      await grantConsent(page, cleanup);
+      cleanup.add("Chatwoot の会話とコンタクト（開いただけで作られたとき）", async () => {
+        const jwt = (await page.context().cookies()).find((c) => c.name === "cw_conversation")?.value;
+        if (!jwt) return;
+        const id = await widgetConversationId(devValue("CHATWOOT_WEBSITE_TOKEN"), jwt);
+        await page.close();
+        if (id) await deleteChatwootConversation(id);
+      });
+      await page.getByRole("button", { name: CHAT_WIDGET_NAMES.launcher }).click();
+      const frame = page.locator(`iframe[title="${CHAT_WIDGET_NAMES.frame}"]`);
+      await expect(frame).toBeVisible({ timeout: 60_000 });
+      const src = await frame.getAttribute("src");
+      expect(src).toBeTruthy();
+      // 移る前の要素を window に握っておく（入れ替えの後に同じ要素かを比べる）
+      // 読み込み直し（load）の回数も数える。<body> から外れて付け直されると、同じ要素のままでも中身が読み込み直される
+      await frame.evaluate((el) => {
+        const w = window as unknown as { __chatFrame: Element; __chatLoads: number };
+        w.__chatFrame = el;
+        w.__chatLoads = 0;
+        el.addEventListener("load", () => w.__chatLoads++);
+      });
+
+      for (const path of ["/pricing/", "/about/"]) {
+        await page.locator(`header a[href="${path}"]`).first().click();
+        await expect(page).toHaveURL(new RegExp(`${path}$`));
+        await expect(page.locator("main h1")).toBeVisible();
+        const same = await page.evaluate(
+          (title) => {
+            const now = document.querySelector(`iframe[title="${title}"]`);
+            const w = window as unknown as { __chatFrame: Element; __chatLoads: number };
+            return { same: now !== null && now === w.__chatFrame, src: now?.getAttribute("src") ?? null, loads: w.__chatLoads };
+          },
+          CHAT_WIDGET_NAMES.frame,
+        );
+        expect(same.same).toBe(true);
+        expect(same.src).toBe(src);
+        expect(same.loads).toBe(0);
+      }
+      // 開いたまま（会話の画面が残っている）
+      await expect(frame).toBeVisible();
+    });
+  });
+
   test.describe("異常系", () => {
     test("入力: FAQ に当たらない質問は、担当者への引き継ぎを案内し、faq-unmatched を付けて open にする", async ({
       page,

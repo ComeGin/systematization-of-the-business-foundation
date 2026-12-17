@@ -1,0 +1,42 @@
+---
+/**
+ * AtelierStage（アトリエの 3D の層。全ページで 1 つ。設計書 §5・§6。2026-12-17 の Task 4）。BaseLayout の body に置く（規約・ポリシーにも置く）。
+ *
+ * - #atelier-stage は transition:persist="atelier-stage"（ClientRouter で移っても同じ要素・同じ canvas・同じ WebGL の文脈のまま）、
+ *   transition:animate="none"、aria-hidden（飾り。意味は各ページの h1・本文が持つ）。
+ * - canvas は最初の HTML には無い。3D を出すと決めたときに stage-controller が作る（WebGL が無い・reduced-motion・規約に直接来た人には作らない）。
+ * - 置き場所は stage/layout.ts が決める（止まっている間は冒頭の枠の中、歩く間は画面に固定）。data-stage-at で見た目を切り替える。
+ * - 読み込む素材（glb・空・アバター・額の文字）は #atelier-stage-config の JSON で渡す（ページごとに同じ内容）。
+ * - ページごとのつなぎ（冒頭の場所の ensure・画面の外では描かない・開発のときの __atelierDebug）は stage/bind.ts。
+ */
+import { AVATAR_FIGURE_ASSETS } from '@/modules/avatar';
+import { ATELIER } from '@/modules/site-content/atelier';
+import { CASES } from '@/modules/site-content/cases';
+import { wallFrameArts } from '../lib/frames';
+import glbUrl from '../assets/atelier.glb?url';
+import mobileGlbUrl from '../assets/atelier-mobile.glb?url';
+import morningSky from '../assets/sky/morning.webp?url';
+import daySky from '../assets/sky/day.webp?url';
+import duskSky from '../assets/sky/dusk.webp?url';
+import type { StageConfig } from '../stage/browser-env';
+import './atelier.css';
+
+const config: StageConfig = {
+  glbUrl,
+  mobileGlbUrl,
+  skyUrls: { morning: morningSky, day: daySky, dusk: duskSky },
+  avatar: AVATAR_FIGURE_ASSETS,
+  frames: wallFrameArts(CASES, ATELIER.frames),
+};
+// <script> の中で </script> にならないよう < を逃がす
+const json = JSON.stringify(config).replace(/</g, '\\u003c');
+---
+
+<div id="atelier-stage" class="atelier-stage" data-stage-at="hidden" transition:persist="atelier-stage" transition:animate="none" aria-hidden="true"></div>
+<script type="application/json" id="atelier-stage-config" set:html={json} />
+
+<script>
+  import { bindStagePages } from '../stage/bind';
+
+  bindStagePages();
+</script>

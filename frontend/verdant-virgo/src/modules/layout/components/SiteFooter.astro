@@ -6,7 +6,7 @@
  * 列の見出しは h2（見た目は UI/Label のまま）。各列の nav は aria-labelledby でその見出しを名前にする。
  * 地は role/surface（白）なのでロゴはフルカラー版（GL §4.5）。リンクは role/text-link ＋ 下線。
  * 「Cookie 設定」はページ遷移しない <button data-consent-open>（consent モジュールが拾ってバナーを再表示する）。
- * id="site-footer" は page-transition が使う（詳細から一覧へ戻るとき、本文を読み終えるまで最初の描画を待たせる rel=expect の目印）。
+ * id="site-footer" は以前 page-transition の rel=expect の目印だった（2026-12-16 の ClientRouter への移行で使わなくなった。id は残す）。
  */
 import { NewTabNotice } from '@/modules/a11y';
 import { Logo } from '@/modules/brand';

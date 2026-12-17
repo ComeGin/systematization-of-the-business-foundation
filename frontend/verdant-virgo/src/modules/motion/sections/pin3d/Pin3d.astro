@@ -128,7 +128,12 @@ const { class: className } = Astro.props;
 
 <script>
   // 指（タッチ・ペン）で押している間だけ data-touch-press を付ける（見た目の変化は上の CSS）。reduced-motion では付けない
+  // ページ移動（page-transition の Router）で要素が入れ替わるので、ページごとに付けて、入れ替えの前に外す
+  import { onPage } from '@/modules/page-transition/client';
   import { watchTouchPress } from '../../lib/touch-press';
 
-  document.querySelectorAll<HTMLElement>('[data-pin3d]').forEach((pin) => watchTouchPress(pin));
+  onPage(() => {
+    const disposers = Array.from(document.querySelectorAll<HTMLElement>('[data-pin3d]'), (pin) => watchTouchPress(pin));
+    return () => disposers.forEach((dispose) => dispose());
+  });
 </script>

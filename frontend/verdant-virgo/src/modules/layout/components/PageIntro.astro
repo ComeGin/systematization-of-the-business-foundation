@@ -11,14 +11,15 @@
  * 背景（2026-10-29 から atelier の AtelierStill〈アトリエの静止画〉。以前は第 1 版の模型の静止画・motion の HeroBackdrop）は slot="backdrop" に置く。外枠は relative isolate overflow-hidden で、slot は DOM の最後（一時停止のボタンが CTA の後になる）。
  * パンくずの帯（白）と地が接しないよう、上に余白を取る（breadcrumbTone="surface" と一緒に使う）。
  * 本文（slot="body"）の文字色は呼び出し側が渡す（text-on-hero-muted）。
- * titleViewTransitionName を渡すと h1 に静的に view-transition-name を付ける（サービス詳細・お問い合わせ。前のページのカード・CTA から形をつなぐ。page-transition の VT）。
+ *
+ * tone="place"（2026-12-17。atelier の AtelierPlace の全面の場所の中）: 地・余白・外枠を持たず、AtelierPlace の覆いの板の中に h1・本文・CTA を並べる。
+ * 文字の色は dark と同じ（h1 は white・本文は on-hero-muted）。slot="media"・slot="backdrop" は使わない（絵は 3D の場所が担う）。
  */
 import type { LucideIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { HeadingLines, type BreakableHeading } from '@/modules/marketing-ui';
 import { HeroHeading } from '@/modules/motion';
-import { vtStyle, type VtName } from '@/modules/page-transition';
 
 interface Props {
   /** h1。改行位置の指定がある見出しは BreakableHeading で渡す。slot="title" を使うときは省く */
@@ -31,13 +32,12 @@ interface Props {
   /** h1 の id（フォームなどの aria-labelledby の先にするとき。/contact） */
   titleId?: string;
   /** 地。subtle（既定。role/surface-subtle）か dark（A のヒーロー。navy。背景は slot="backdrop"） */
-  tone?: 'subtle' | 'dark';
-  /** h1 に静的に付ける view-transition-name（page-transition の VT） */
-  titleViewTransitionName?: VtName;
+  tone?: 'subtle' | 'dark' | 'place';
 }
 
-const { title, body, badge, badgeIcon: BadgeIcon, titleId, tone = 'subtle', titleViewTransitionName } = Astro.props;
-const dark = tone === 'dark';
+const { title, body, badge, badgeIcon: BadgeIcon, titleId, tone = 'subtle' } = Astro.props;
+const place = tone === 'place';
+const dark = tone === 'dark' || place;
 const hasTitleSlot = Astro.slots.has('title');
 if (!title && !hasTitleSlot) {
   throw new Error('PageIntro: title か slot="title" のどちらかを渡してください。');
@@ -45,6 +45,25 @@ if (!title && !hasTitleSlot) {
 const hasMedia = Astro.slots.has('media');
 ---
 
+{
+  place ? (
+    <div class="flex w-full min-w-0 flex-col items-start gap-3 md:gap-4">
+      {
+        badge && (
+          <Badge variant="secondary">
+            {BadgeIcon && <BadgeIcon aria-hidden="true" data-icon="inline-start" />}
+            {badge}
+          </Badge>
+        )
+      }
+      <HeroHeading level="h1" id={titleId} heading={typeof title === 'object' ? title : undefined} class="type-h1 text-text-inverse">
+        {hasTitleSlot ? <slot name="title" /> : typeof title === 'string' ? title : null}
+      </HeroHeading>
+      {body && <p class="type-body-lg phrase max-w-[720px] text-text-on-hero-muted">{body}</p>}
+      <slot name="body" />
+      <slot name="actions" />
+    </div>
+  ) : (
 <section
   data-surface={dark ? 'dark' : undefined}
   class={cn(
@@ -69,13 +88,12 @@ const hasMedia = Astro.slots.has('media');
             level="h1"
             id={titleId}
             heading={typeof title === 'object' ? title : undefined}
-            viewTransitionName={titleViewTransitionName}
             class="type-h1 text-text-inverse"
           >
             {hasTitleSlot ? <slot name="title" /> : typeof title === 'string' ? title : null}
           </HeroHeading>
         ) : (
-          <h1 id={titleId} style={titleViewTransitionName ? vtStyle(titleViewTransitionName) : undefined} class="type-h1 text-text-heading">
+          <h1 id={titleId} class="type-h1 text-text-heading">
             {hasTitleSlot ? <slot name="title" /> : typeof title === 'string' ? title : title && <HeadingLines heading={title} />}
           </h1>
         )
@@ -94,3 +112,5 @@ const hasMedia = Astro.slots.has('media');
   </div>
   <slot name="backdrop" />
 </section>
+  )
+}

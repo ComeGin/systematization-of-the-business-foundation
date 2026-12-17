@@ -1,33 +1,31 @@
-// アトリエの island（three で描いた canvas・歩く操作・MotionPause）。AtelierHero からだけ使う。
-// ポスター（.astro が最初の HTML に出す <picture>）を先に見せ、three で描けたら canvas に替える（spec §6.1・§9 の 1）。
-// perf: three・glb は重いので、(1) WebGL が使えて reduced-motion でなく、(2) 画面に入り、一時停止でなく、(3) 遅い端末と判定されておらず、
-//       (4) ページの読み込みが終わって手が空いてから読む。最初の 3 秒のフレーム時間で解像度を決め、遅ければポスターに戻す（decideQuality）。
-//       判定は sessionStorage の atelier:quality に残し、次のページでは測り直さない。768px 未満は Mobile の glb（テクスチャが半分）を読む。
+// トップのヒーローの操作（歩く・置き物の Tips・アバターの名札・MotionPause）。AtelierHero からだけ使う。
+// 2026-12-17（Task 4）: 3D のシーンは全ページで 1 つの層（stage/stage-controller.ts の getStage()）が持つ。ここはシーンを作らず・捨てず、
+//   層が live になったら借りて、トップでの操作だけを足す（以前の AtelierIsland.tsx。読み込み・端末の速さの判定・描画の繰り返しは層へ移した）。
+//   ほかへ移って外れるとき、カメラを入口（cam_top）に戻さない（層がこの位置から行き先へ歩く）。
+// ポスター（.astro が最初の HTML に出す <picture>）を先に見せ、層が描けたら canvas に替わる（spec §6.1・§9 の 1）。
 // 歩く（spec §6.2）: 道のレール（glb の rail_NN）の上を、加減速しながら進む（lib/walk.ts）。進む合図は
 //   マウス … canvas の空いた所（文字・ボタン・置き物の上でない所）にカーソルがある間。カーソルの左右で視線がわずかに振れる
 //   スマートフォン … 空いた所を 300ms 以上、ほぼ動かさずに押している間（縦のスワイプはページのスクロール。touch-action: pan-y）
 //   キーボード … 「前へ進む」（次の止まる所まで）・「入口に戻る」のボタンと、ヒーローの中にフォーカスがある間の ↑・↓
 //   ホイールは使わない（ページのスクロールを乗っ取らない）。進んだ位置は sessionStorage の atelier:pos に残す。
 // a11y: 5 秒を超えて自動で動く（星・アバターの待機）ので MotionPause（storageKey motion:atelier）を付ける（2.2.2）。
-//       止めている間も歩く操作はでき、歩いている間だけ描く（spec §6.5）。画面外・タブ非表示の間は rAF を止める。canvas は飾りなので aria-hidden。
+//       止めている間も歩く操作はでき、歩いている間だけ描く（spec §6.5）。画面外・タブ非表示の間は層が描かない。canvas は飾りなので aria-hidden。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MotionPause, useReducedMotion } from "@/modules/a11y/client";
-import {
-  canUseWebGL,
-  loadThree,
-  runWhenVisible,
-} from "@/modules/motion/client";
-import type { AvatarFigureOptions } from "@/modules/avatar/lib/figure";
-import { drawFrameArt, type FrameArt } from "../lib/frame-art";
-import { decideQuality, type Quality } from "../lib/quality";
+import { canUseWebGL, runWhenVisible } from "@/modules/motion/client";
+import { softwareRendering } from "../lib/gpu";
+import type { Quality } from "../lib/quality";
 import type { AtelierScene } from "../lib/scene";
 import { pickMotion } from "../lib/motions";
 import type { MotionName, Phase } from "../lib/types";
 import { createWalker, type Walker } from "../lib/walk";
 import { pageKeyForPath } from "../lib/pages";
 import { STILL_VIEWS } from "../lib/pages";
-import { afterFlight, writeVt } from "../lib/transition";
+import { navigate } from "astro:transitions/client";
+import { afterFlight } from "../lib/transition";
 import { DURATION } from "@/modules/motion/lib/tokens";
+import { getStage, type StageStatus } from "../stage/stage-controller";
+import { readPos, readQuality, writePos } from "../stage/browser-env";
 import AtelierTouch, { type AtelierTouchCopy } from "./AtelierTouch";
 
 export interface AtelierWalkCopy {
@@ -39,25 +37,20 @@ export interface AtelierWalkCopy {
 
 interface Props {
   page: "top";
-  glbUrl: string;
-  mobileGlbUrl: string;
-  skyUrls: Partial<Record<Phase, string>>;
   pauseLabel: string;
   resumeLabel: string;
   /** 一時停止のボタンの対象名（MOTION_PAUSE_TARGETS.atelier） */
   pauseTarget: string;
   walk: AtelierWalkCopy;
-    /** 中央の前方に立たせる代表のアバター（spec §6.4）と、名札（site-content/atelier.ts の avatarName） */
-    avatar?: AvatarFigureOptions;
+  /** 代表のアバターの名札（site-content/atelier.ts の avatarName）。アバターそのものは層が立たせる（spec §6.4） */
   avatarName?: string;
   /** 押せる置き物・額と Tips（spec §6.3・§8） */
   touch?: AtelierTouchCopy;
-  /** 展示の壁の額 frame_00〜06 に描く文字（null は無地の額。spec §8） */
-  frames?: readonly (FrameArt | null)[];
+  /** 展示の壁の額の数（e2e が data-atelier-frames で読む。額の文字は層が描く） */
+  frameCount?: number;
 }
 
 const PAUSE_KEY = "motion:atelier";
-const QUALITY_KEY = "atelier:quality";
 /**
  * 一度でもカメラが動いたか（歩く・Tips から移る前の移動）。動いたら、そのセッションの間は文字の板を隠す（2026-10-30 ユーザーの指示）。
  * AtelierHero の inline script が最初の描画の前に読み、根に data-atelier-moved を付ける（読み込み直しで板が一瞬出ない）
@@ -73,12 +66,6 @@ function markMoved(root: HTMLElement | null) {
     // 残せなくても、このページの間は隠す
   }
 }
-const POS_KEY = "atelier:pos";
-/** page-transition の VT.atelier と同じ名前（island から page-transition を読まないよう、値だけを持つ） */
-const VT_NAME = "vt-atelier";
-/** 解像度を決めるために測る時間（ms）。最初の 2 フレームはシェーダーの準備を含むので数えない */
-const MEASURE_MS = 3000;
-const MOBILE_QUERY = "(max-width: 767px)";
 const PHASES: readonly Phase[] = ["morning", "day", "dusk", "night"];
 /** 歩く速さ（レールの割合／秒。端から端まで約 15 秒）と加減速の時間（作り手の判断。spec §13） */
 const WALK = { maxSpeed: 0.07, accelSec: 0.6, decelSec: 0.8 } as const;
@@ -93,72 +80,11 @@ const FLIGHT_GRACE_MS = 400;
 const UI_SELECTOR =
   "a, button, input, select, textarea, label, [data-atelier-ui], .atelier-hero__copy";
 
-function readQuality(): Quality | null {
-  try {
-    const raw = window.sessionStorage.getItem(QUALITY_KEY);
-    if (!raw) return null;
-    const value = JSON.parse(raw) as Partial<Quality>;
-    return typeof value.live === "boolean" && typeof value.dpr === "number"
-      ? { live: value.live, dpr: value.dpr }
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeQuality(q: Quality) {
-  try {
-    window.sessionStorage.setItem(QUALITY_KEY, JSON.stringify(q));
-  } catch {
-    // 残せなくても、このページでは判定どおりに動く
-  }
-}
-
-function readPos(): number {
-  try {
-    const value = Number(window.sessionStorage.getItem(POS_KEY));
-    return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function writePos(t: number) {
-  try {
-    window.sessionStorage.setItem(POS_KEY, t.toFixed(4));
-  } catch {
-    // 残せなくても歩ける（戻ってきたときに入口から描くだけ）
-  }
-}
-
 /** head の inline script が付けた時間帯（無ければ昼。JS なしと同じ） */
 function currentPhase(): Phase {
   const value = document.documentElement.dataset.atelierPhase as
     Phase | undefined;
   return value && PHASES.includes(value) ? value : "day";
-}
-
-/** 手が空くのを待つ（読み込みが終わっていれば idle、終わっていなければ load の後の idle）。戻り値で取り消す */
-function whenIdle(run: () => void): () => void {
-  const idle = window as Window & {
-    requestIdleCallback?: Window["requestIdleCallback"];
-    cancelIdleCallback?: Window["cancelIdleCallback"];
-  };
-  let cancelled = false;
-  let id: number | undefined;
-  const fire = () => {
-    if (cancelled) return;
-    if (idle.requestIdleCallback)
-      id = idle.requestIdleCallback(run, { timeout: 4000 });
-    else id = window.setTimeout(run, 200);
-  };
-  if (document.readyState === "complete") fire();
-  else window.addEventListener("load", fire, { once: true });
-  return () => {
-    cancelled = true;
-    window.removeEventListener("load", fire);
-    if (id !== undefined) (idle.cancelIdleCallback ?? window.clearTimeout)(id);
-  };
 }
 
 /** 進む合図。いちばん強いものが勝つ（キー ＞ ボタンの行き先 ＞ 長押し・カーソル） */
@@ -177,23 +103,19 @@ interface Intent {
 /** 道を替えるのにかかる時間（秒）。横へなめらかに移る */
 const LANE_SWITCH_SEC = 0.9;
 
-export default function AtelierIsland({
-  glbUrl,
-  mobileGlbUrl,
-  skyUrls,
+export default function AtelierHeroControls({
   pauseLabel,
   resumeLabel,
   pauseTarget,
-    walk,
-    avatar,
+  walk,
   avatarName,
   touch,
-  frames,
-}: Props) {const reduced = useReducedMotion();
+  frameCount,
+}: Props) {
+  const reduced = useReducedMotion();
   const rootRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<AtelierScene | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [visible, setVisible] = useState(false);
   const [webgl, setWebgl] = useState(false);
   const [userPaused, setUserPaused] = useState(false);
@@ -203,7 +125,6 @@ export default function AtelierIsland({
   const [ready, setReady] = useState(false);
   /** 入口から離れたか（「入口に戻る」を出す） */
   const [away, setAway] = useState(false);
-    const startedRef = useRef(false);
   /** アバターが立った（名札のボタンを出す） */
   const [avatarUp, setAvatarUp] = useState(false);
   const avatarButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -234,25 +155,14 @@ export default function AtelierIsland({
   /** 今の道（0〜1。右の道 0 から左の道 1 へ、なめらかに移る） */
   const laneRef = useRef(0);
   const pausedRef = useRef(false);
-  const visibleRef = useRef(false);
-  const loopRef = useRef({
-    raf: 0,
-    running: false,
-    measuring: false,
-    measured: 0,
-    samples: [] as number[],
-    savedAt: 0,
-  });
   // 毎フレームの合図（押せるものの位置。Task 6）
   const frameHooks = useRef(new Set<(dtMs: number) => void>());
   // 一時停止のボタンは、前のページで止めていたとき、水和の後に「止める」→「再開する」へ文字が替わる（MotionPause が sessionStorage を読む）。
   // 右寄せのボタンの幅が変わってずれ（CLS）にならないよう、替わり終わる 2 フレーム後まで見えなくしておく（第 1 版の教訓）
   const [pauseSettled, setPauseSettled] = useState(false);
   const disposedRef = useRef(false);
-  const cancelRef = useRef<(() => void) | null>(null);
 
   pausedRef.current = userPaused;
-  visibleRef.current = visible;
 
   useEffect(() => {
     setWebgl(canUseWebGL());
@@ -271,92 +181,64 @@ export default function AtelierIsland({
     return el ? runWhenVisible(el, setVisible) : undefined;
   }, []);
 
-  const live = !reduced && webgl && !failed && quality?.live !== false;
+  // 層（stage-controller の ensure）と同じ決め方: 保存した判定があればそれに従い、無ければ GPU の無い端末（ソフトウェア描画）は動かさない
+  const live =
+    !reduced &&
+    webgl &&
+    !failed &&
+    (quality ? quality.live : !softwareRendering());
   const host = () =>
     rootRef.current?.closest<HTMLElement>('[data-motion="atelier"]') ?? null;
 
-  // 読み込みは 1 回だけ。画面に入り、一時停止でなく、手が空いてから。取り消しは unmount のときだけ
+  // 3D の層の状態（idle・loading・live・still・failed）。層は全ページで 1 つ（getStage）。ここはシーンを作らない
+  const [stageStatus, setStageStatus] = useState<StageStatus>("idle");
   useEffect(() => {
-    if (!live || !stateKnown || !visible || userPaused || startedRef.current)
-      return;
-    startedRef.current = true;
-    cancelRef.current = whenIdle(() => {
-      Promise.all([loadThree(), import("../lib/scene")])
-        .then(async ([three, { createAtelierScene }]) => {
-          const box = boxRef.current;
-          if (!box || disposedRef.current) return;
-          const canvas = document.createElement("canvas");
-          canvas.setAttribute("aria-hidden", "true");
-          canvas.className = "atelier__canvas";
-          box.appendChild(canvas);
-          canvasRef.current = canvas;
-          const mobile = window.matchMedia(MOBILE_QUERY).matches;
-          const scene = await createAtelierScene(three, canvas, {
-            glbUrl: mobile ? mobileGlbUrl : glbUrl,
-            skyUrls,
-            phase: currentPhase(),
-                        camera: "walk",
-            avatar,
-            // 額の文字は site-content が正本。描く書体はサイトの和文（書き出しの道具も同じ関数）
-            frameTextures: (frames ?? []).map((art) => (art ? drawFrameArt(art, getComputedStyle(document.body).fontFamily) : null)),
-          });
-          if (disposedRef.current) {
-            scene.dispose();
-            return;
-          }
-          sceneRef.current = scene;
-          const walker = createWalker({ ...WALK, start: readPos() });
-          walkerRef.current = walker;
-          scene.setWalk(walker.t, 0);
-                    const root = host();
-          if (root) {
-            root.dataset.atelierT = walker.t.toFixed(3);
-            root.dataset.atelierFrames = String(frames?.length ?? 0);
-          }
-          setAway(walker.t > 0.005);
-          const q =
-            readQuality() ??
-            decideQuality([], {
-              mobile,
-              deviceDpr: window.devicePixelRatio || 1,
-            });
-          scene.resize(box.clientWidth, box.clientHeight, q.dpr);
-          scene.render(0);
-                    loopRef.current.measuring = readQuality() === null;
-          scene.avatarReady.then((up) => {
-            if (!up || disposedRef.current) return;
-            setAvatarUp(true);
-            host()?.setAttribute("data-atelier-avatar", "ready");
-          });
-          // 組み立てた直後の 1 枚が描かれてからポスターと入れ替える
-          requestAnimationFrame(() =>
-            requestAnimationFrame(() => setReady(true)),
-          );
-        })
-        .catch((error: unknown) => {
-          // 読み込みに失敗したらポスターのまま。原因を追えるようにコンソールには出す
-          console.error("[atelier] 3D の読み込みに失敗しました", error);
-          setFailed(true);
-        });
-    });
-  }, [
-    live,
-    stateKnown,
-    visible,
-    userPaused,
-    glbUrl,
-    mobileGlbUrl,
-    skyUrls,
-    avatar,
-  ]);
+    const stage = getStage();
+    setStageStatus(stage.status);
+    return stage.subscribe(setStageStatus);
+  }, []);
 
+  // 層が live になったら借りる。歩く人（walker）はトップに入るたびに作り、保存した位置から始める
+  useEffect(() => {
+    if (stageStatus !== "live" || sceneRef.current) return;
+    const stage = getStage();
+    const scene = stage.scene();
+    if (!scene) return;
+    sceneRef.current = scene;
+    const walker = createWalker({ ...WALK, start: readPos() });
+    walkerRef.current = walker;
+    if (!stage.walking) scene.setWalk(walker.t, 0);
+    const root = host();
+    if (root) {
+      root.dataset.atelierT = walker.t.toFixed(3);
+      root.dataset.atelierFrames = String(frameCount ?? 0);
+    }
+    setAway(walker.t > 0.005);
+    stage.renderOnce();
+    scene.avatarReady.then((up) => {
+      if (!up || disposedRef.current) return;
+      setAvatarUp(true);
+      host()?.setAttribute("data-atelier-avatar", "ready");
+    });
+    // 層の 1 枚が描かれてからポスターと入れ替える
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (!disposedRef.current) setReady(true);
+      }),
+    );
+  }, [stageStatus]);
+
+  // 層が静止画に戻った（遅い端末の判定・読み込みの失敗）。一時停止で still のまま始まったときは、再開でやり直せるよう failed にしない
+  useEffect(() => {
+    if (stageStatus === "failed" || (stageStatus === "still" && sceneRef.current))
+      setFailed(true);
+  }, [stageStatus]);
+
+  // 外れるとき（ほかへ移った）: 位置を残すだけ。シーンは捨てず、カメラも入口に戻さない（層がこの位置から次の場所へ歩く）
   useEffect(
     () => () => {
       disposedRef.current = true;
-      cancelRef.current?.();
-      cancelAnimationFrame(loopRef.current.raf);
       if (walkerRef.current) writePos(walkerRef.current.t);
-      sceneRef.current?.dispose();
       sceneRef.current = null;
     },
     [],
@@ -410,123 +292,76 @@ export default function AtelierIsland({
   const playAvatarRef = useRef(playAvatar);
   playAvatarRef.current = playAvatar;
 
-  // 描画の繰り返し。動いている間と、一時停止でも歩いている間だけ回す。最初の MEASURE_MS で端末の速さを測る（判定済みなら測らない）
-  const startLoop = useCallback(() => {
+  // 毎フレームの合図（層の描画の繰り返しの中で呼ばれる）。true を返す間は層が描き続ける。
+  // 動いている間と、一時停止でも歩いている間だけ続ける。層が別の場所へ歩いている間は何もしない（層の歩くカメラを上書きしない）
+  const tickRef = useRef<(dt: number) => boolean>(() => false);
+  tickRef.current = (dt: number) => {
     const scene = sceneRef.current;
     const walker = walkerRef.current;
-    const state = loopRef.current;
-    if (
-      !scene ||
-      !walker ||
-      state.running ||
-      !visibleRef.current ||
-      disposedRef.current
-    )
-      return;
-    state.running = true;
-    let last = performance.now();
-    const tick = (now: number) => {
-      const dt = now - last;
-      last = now;
-            // 行き先に合わせる（jumpTo）のは currentIntent の中なので、その前の位置と比べる
-      const before = walker.t;
-      const intent = currentIntent(walker);
-      walker.step(dt / 1000, intent);
-      // 視線はゆっくり寄せる（カーソルの急な動きで景色を振らない）
-      lookRef.current +=
-        (intentRef.current.look - lookRef.current) * Math.min(1, dt / 400);
-      // 道を替える（2 本が大きく離れている所〈アバターのそば〉では替えない。過ぎてから替える）
-      const laneGoal = intentRef.current.lane;
-      if (laneRef.current !== laneGoal && scene.rail.canSwitch(walker.t)) {
-        const step = Math.min(1, dt / 1000 / LANE_SWITCH_SEC);
-        laneRef.current =
-          laneGoal > laneRef.current
-            ? Math.min(laneGoal, laneRef.current + step)
-            : Math.max(laneGoal, laneRef.current - step);
-      }
-      scene.setWalk(walker.t, lookRef.current, laneRef.current);
-      const root = host();
-      if (root) {
-        if (walker.t !== before) root.dataset.atelierT = walker.t.toFixed(3);
-        root.dataset.atelierLane = laneRef.current.toFixed(2);
-        if (walker.speed !== 0) {
-          root.setAttribute(
-            "data-atelier-walking",
-            walker.speed > 0 ? "forward" : "back",
-          );
-          markMoved(root);
-        } else root.removeAttribute("data-atelier-walking");
-      }
-      if (walker.t > 0.005 !== before > 0.005) setAway(walker.t > 0.005);
-      if (now - state.savedAt > SAVE_EVERY_MS && walker.t !== before) {
-        state.savedAt = now;
-        writePos(walker.t);
-      }
-            for (const fn of frameHooks.current) fn(dt);
-      scene.render(dt);
-      placeAvatarButton();
-      if (
-        state.measuring &&
-        state.measured < MEASURE_MS &&
-        !pausedRef.current
-      ) {
-        state.measured += dt;
-        state.samples.push(dt);
-        if (state.measured >= MEASURE_MS) {
-          state.measuring = false;
-          const mobile = window.matchMedia(MOBILE_QUERY).matches;
-          const q = decideQuality(state.samples.slice(2), {
-            mobile,
-            deviceDpr: window.devicePixelRatio || 1,
-          });
-          writeQuality(q);
-          if (!q.live) {
-            state.running = false;
-            setFailed(true);
-            return;
-          }
-          const box = boxRef.current;
-          if (box) scene.resize(box.clientWidth, box.clientHeight, q.dpr);
-        }
-      }
-      // 一時停止の間は、歩いていなければ止める（星・待機の動きを止める）。画面外・タブ非表示でも止める
-            const idle =
-        pausedRef.current && intent === 0 && walker.speed === 0 && !scene.avatar?.playing && !host()?.hasAttribute("data-atelier-flying") &&
-        (laneRef.current === intentRef.current.lane || !scene.rail.canSwitch(walker.t));
-      if (idle || !visibleRef.current || disposedRef.current) {
-        state.running = false;
-        if (walker.t !== before || idle) writePos(walker.t);
-        return;
-      }
-      state.raf = requestAnimationFrame(tick);
-    };
-    state.raf = requestAnimationFrame(tick);
-  }, []);
+    const stage = getStage();
+    if (!scene || !walker || disposedRef.current || stage.walking || stage.place !== "top") return false;
+    // 行き先に合わせる（jumpTo）のは currentIntent の中なので、その前の位置と比べる
+    const before = walker.t;
+    const intent = currentIntent(walker);
+    walker.step(dt / 1000, intent);
+    // 視線はゆっくり寄せる（カーソルの急な動きで景色を振らない）
+    lookRef.current += (intentRef.current.look - lookRef.current) * Math.min(1, dt / 400);
+    // 道を替える（2 本が大きく離れている所〈アバターのそば〉では替えない。過ぎてから替える）
+    const laneGoal = intentRef.current.lane;
+    if (laneRef.current !== laneGoal && scene.rail.canSwitch(walker.t)) {
+      const step = Math.min(1, dt / 1000 / LANE_SWITCH_SEC);
+      laneRef.current =
+        laneGoal > laneRef.current ? Math.min(laneGoal, laneRef.current + step) : Math.max(laneGoal, laneRef.current - step);
+    }
+    // Tips の「見る」で飛んでいる間は、歩く位置でカメラを上書きしない
+    const root = host();
+    const flying = !!root?.hasAttribute("data-atelier-flying");
+    if (!flying) scene.setWalk(walker.t, lookRef.current, laneRef.current);
+    if (root) {
+      if (walker.t !== before) root.dataset.atelierT = walker.t.toFixed(3);
+      root.dataset.atelierLane = laneRef.current.toFixed(2);
+      if (walker.speed !== 0) {
+        root.setAttribute("data-atelier-walking", walker.speed > 0 ? "forward" : "back");
+        markMoved(root);
+      } else root.removeAttribute("data-atelier-walking");
+    }
+    if (walker.t > 0.005 !== before > 0.005) setAway(walker.t > 0.005);
+    const now = performance.now();
+    if (now - savedAtRef.current > SAVE_EVERY_MS && walker.t !== before) {
+      savedAtRef.current = now;
+      writePos(walker.t);
+    }
+    for (const fn of frameHooks.current) fn(dt);
+    placeAvatarButton();
+    // 一時停止の間は、歩いていなければ止める（星・待機の動きを止める）
+    const idle =
+      pausedRef.current && intent === 0 && walker.speed === 0 && !scene.avatar?.playing && !flying &&
+      (laneRef.current === intentRef.current.lane || !scene.rail.canSwitch(walker.t));
+    if (idle && walker.t !== before) writePos(walker.t);
+    return !idle;
+  };
+  const savedAtRef = useRef(0);
+  /** 止まっている描画の繰り返しを起こす（層の wake。以前の startLoop と同じ名前で呼ぶ） */
+  const startLoop = useCallback(() => getStage().wake(), []);
+
+  // 借りている間だけ、層の毎フレームに合図を足す
+  useEffect(() => {
+    if (!ready || failed) return undefined;
+    const off = getStage().onFrame((dt) => tickRef.current(dt));
+    getStage().wake();
+    return off;
+  }, [ready, failed]);
 
   // 動かしてよい間は回す。止めたとき・画面外では tick が自分で止まる
   useEffect(() => {
     if (live && ready && visible && !userPaused) startLoop();
   }, [live, ready, visible, userPaused, startLoop]);
 
-  // 大きさの変化（Desktop ⇔ Mobile をまたぐ変化を含む）
+  // 大きさの変化: canvas の大きさは層（stage/layout.ts）が合わせる。ここは名札の位置だけ
   useEffect(() => {
     const box = boxRef.current;
     if (!box || !ready) return undefined;
-    const observer = new ResizeObserver(() => {
-      const scene = sceneRef.current;
-      if (!scene) return;
-      const mobile = window.matchMedia(MOBILE_QUERY).matches;
-      scene.resize(
-        box.clientWidth,
-        box.clientHeight,
-        readQuality()?.dpr ??
-          decideQuality([], { mobile, deviceDpr: window.devicePixelRatio || 1 })
-            .dpr,
-      );
-      // 止まっている間は毎フレームの合図が来ないので、ここで 1 枚描き直す（第 1 版の最終レビュー I-5）
-            if (!loopRef.current.running) scene.render(0);
-      placeAvatarButton();
-    });
+    const observer = new ResizeObserver(() => placeAvatarButton());
     observer.observe(box);
     return () => observer.disconnect();
   }, [ready]);
@@ -690,13 +525,16 @@ export default function AtelierIsland({
     };
   }, [ready, failed, startLoop]);
 
-    // Tips の「見る」（spec §9 の 3）: カメラが移り先の静止画と同じ位置・角度へ動き（DURATION.large・emphasized）、着いたら移る。
-  // 移る直前に受け渡し（atelier:vt）を残し、pageswap で根に vt-atelier を付ける（遷移の間だけ。第 1 版の教訓: 付けっぱなしは
-  // 重なりの層を作り、押せる部品が文字の下に回った）。reduced-motion・一時停止・カメラの移動中は、カメラを動かさずにすぐ移る（Review Focus 5）
+  // Tips の「見る」（spec §9 の 3）: カメラが移り先の静止画と同じ位置・角度へ動き（DURATION.large・emphasized）、着いたら移る。
+  // 移るのは page-transition の Router（ClientRouter）の navigate（リンクを押したときと同じ移動。pushState は 1 回）。
+  // 以前の行き先の静止画への形のつながり（atelier:vt・vt-atelier）は 2026-12-16 にやめた（ClientRouter への移行。Task 3）。
+  // reduced-motion・一時停止・カメラの移動中は、カメラを動かさずにすぐ移る（既定のリンクの動き。Router が扱う。Review Focus 5）
   useEffect(() => {
     const root = host();
     if (!root || !ready || failed) return undefined;
     let flying = false;
+    // 後始末の後（ほかへ移って island が外れた後）に飛行の待ちが解けても、Tips の行き先へ引き戻さない（2026-12-17 のレビューの指摘 3）
+    let alive = true;
     const onClick = (event: MouseEvent) => {
       const link = (event.target as Element | null)?.closest<HTMLAnchorElement>("a[data-atelier-tip-link]");
       if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -704,7 +542,6 @@ export default function AtelierIsland({
       const to = pageKeyForPath(url.pathname);
       const scene = sceneRef.current;
       if (!to || to === "top" || !scene) return;
-      writeVt(window.sessionStorage, { from: "top", to, phase: currentPhase(), at: Date.now() });
       if (reduced || pausedRef.current || flying) return; // 既定の移動に任せる
       event.preventDefault();
       flying = true;
@@ -716,19 +553,12 @@ export default function AtelierIsland({
       // 飛んでいる間に描画が止まっても（遅い端末の判定・失敗）、飛ぶ時間に余裕を足した上限で必ず移る（最終レビュー I-2）
       afterFlight(scene.flyTo(STILL_VIEWS[to].camera, DURATION.large), DURATION.large + FLIGHT_GRACE_MS)
         .then(() => {
-          // 着いた瞬間の受け渡しの時刻（行き先は 2 秒以内のものだけを使う）
-          writeVt(window.sessionStorage, { from: "top", to, phase: currentPhase(), at: Date.now() });
-          location.href = url.href;
+          if (alive && root.isConnected) void navigate(url.href);
         });
       startLoop();
     };
-    const onSwap = (event: Event) => {
-      const swap = event as Event & { viewTransition?: unknown };
-      if (swap.viewTransition && (root.hasAttribute("data-atelier-flying") || readPendingVt())) root.style.viewTransitionName = VT_NAME;
-    };
-    // bfcache から戻ったとき: 名前を外し、カメラを歩く位置へ戻す（同じ t から描く。Review Focus 4）
+    // bfcache から戻ったとき: カメラを歩く位置へ戻す（同じ t から描く。Review Focus 4）
     const onShow = (event: PageTransitionEvent) => {
-      root.style.viewTransitionName = "";
       root.removeAttribute("data-atelier-flying");
       flying = false;
       if (event.persisted) {
@@ -737,19 +567,11 @@ export default function AtelierIsland({
         sceneRef.current?.render(0);
       }
     };
-    const readPendingVt = () => {
-      try {
-        return !!window.sessionStorage.getItem("atelier:vt");
-      } catch {
-        return false;
-      }
-    };
     root.addEventListener("click", onClick);
-    window.addEventListener("pageswap", onSwap);
     window.addEventListener("pageshow", onShow);
     return () => {
+      alive = false;
       root.removeEventListener("click", onClick);
-      window.removeEventListener("pageswap", onSwap);
       window.removeEventListener("pageshow", onShow);
     };
   }, [ready, failed, reduced, startLoop]);
@@ -810,15 +632,10 @@ export default function AtelierIsland({
     startLoop();
   };
 
-  // 遅い端末・失敗: canvas を外し、三次元の資源を返す（ポスターのまま）
+  // 遅い端末・失敗: 層が canvas を外し、三次元の資源を返した（ポスターのまま）。ここは借りるのをやめるだけ
   useEffect(() => {
     if (!failed) return;
-    cancelAnimationFrame(loopRef.current.raf);
-    loopRef.current.running = false;
-    sceneRef.current?.dispose();
     sceneRef.current = null;
-    canvasRef.current?.remove();
-    canvasRef.current = null;
     setReady(false);
   }, [failed]);
 
@@ -921,7 +738,11 @@ export default function AtelierIsland({
             storageKey={PAUSE_KEY}
             tone="dark"
             target={pauseTarget}
-            onToggle={setUserPaused}
+            onToggle={(paused: boolean) => {
+              setUserPaused(paused);
+              // 止めたまま来たページで再開したら、層に 3D を用意し直させる（一時停止の間は three を読まない）
+              if (!paused) void getStage().ensure("top");
+            }}
           />
         </div>
       )}

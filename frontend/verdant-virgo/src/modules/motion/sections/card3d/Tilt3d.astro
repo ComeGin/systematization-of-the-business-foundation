@@ -127,51 +127,68 @@ const { maxDeg = 8, class: className } = Astro.props;
 <script>
   // perf: ポインターを聞くのはカードごとの pointermove（と指の pointerdown）だけ。傾きは rAF 1 回にまとめて書き、動かしていないときは何も回らない。
   // a11y: reduced-motion では何もしない（CSS 側も同じ条件）。マウスは hover のある細かいポインターのときだけ、指は押している間だけ（lib/touch-press.ts）。
+  import { onPage } from '@/modules/page-transition/client';
   import { tiltFromPointer } from '../../lib/pointer-vars';
   import { watchTouchPress } from '../../lib/touch-press';
 
   const pointerOk = () =>
     matchMedia('(hover: hover) and (pointer: fine)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  document.querySelectorAll<HTMLElement>('[data-tilt3d]').forEach((card) => {
-    card.setAttribute('data-tilt-ready', '');
-    const maxDeg = Number(card.dataset.tiltMax) || 8;
-    let frame = 0;
-    let pending: { x: number; y: number } | null = null;
+  // ページ移動（page-transition の Router）で要素が入れ替わるので、ページごとに付けて、入れ替えの前に外す（rAF・指の監視も止める）
+  onPage(() => {
+    const disposers: (() => void)[] = [];
+    document.querySelectorAll<HTMLElement>('[data-tilt3d]').forEach((card) => {
+      card.setAttribute('data-tilt-ready', '');
+      const maxDeg = Number(card.dataset.tiltMax) || 8;
+      let frame = 0;
+      let pending: { x: number; y: number } | null = null;
 
-    const queue = (x: number, y: number) => {
-      pending = { x, y };
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        if (!pending) return;
-        const { x: px, y: py } = pending;
+      const queue = (x: number, y: number) => {
+        pending = { x, y };
+        if (frame) return;
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          if (!pending) return;
+          const { x: px, y: py } = pending;
+          pending = null;
+          const tilt = tiltFromPointer(card.getBoundingClientRect(), px, py, maxDeg);
+          card.style.setProperty('--tilt-x', `${tilt.rotateX}deg`);
+          card.style.setProperty('--tilt-y', `${tilt.rotateY}deg`);
+        });
+      };
+      const reset = () => {
         pending = null;
-        const tilt = tiltFromPointer(card.getBoundingClientRect(), px, py, maxDeg);
-        card.style.setProperty('--tilt-x', `${tilt.rotateX}deg`);
-        card.style.setProperty('--tilt-y', `${tilt.rotateY}deg`);
-      });
-    };
-    const reset = () => {
-      pending = null;
-      if (frame) cancelAnimationFrame(frame);
-      frame = 0;
-      card.style.removeProperty('--tilt-x');
-      card.style.removeProperty('--tilt-y');
-    };
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+        card.style.removeProperty('--tilt-x');
+        card.style.removeProperty('--tilt-y');
+      };
 
-    card.addEventListener(
-      'pointermove',
-      (event) => {
-        if (event.pointerType !== 'mouse' || !pointerOk()) return;
-        queue(event.clientX, event.clientY);
-      },
-      { passive: true },
-    );
-    card.addEventListener('pointerleave', (event) => {
-      if (event.pointerType === 'mouse') reset();
+      const ac = new AbortController();
+      card.addEventListener(
+        'pointermove',
+        (event) => {
+          if (event.pointerType !== 'mouse' || !pointerOk()) return;
+          queue(event.clientX, event.clientY);
+        },
+        { passive: true, signal: ac.signal },
+      );
+      card.addEventListener(
+        'pointerleave',
+        (event) => {
+          if (event.pointerType === 'mouse') reset();
+        },
+        { signal: ac.signal },
+      );
+      // 指（タッチ・ペン）: 押している間だけ、押した側へ傾く
+      const stopPress = watchTouchPress(card, { onMove: queue, onRelease: reset });
+      disposers.push(() => {
+        ac.abort();
+        stopPress();
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+      });
     });
-    // 指（タッチ・ペン）: 押している間だけ、押した側へ傾く
-    watchTouchPress(card, { onMove: queue, onRelease: reset });
+    return () => disposers.forEach((dispose) => dispose());
   });
 </script>

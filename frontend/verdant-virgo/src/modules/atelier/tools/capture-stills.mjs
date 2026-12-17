@@ -1,6 +1,6 @@
 // アトリエのポスターと下層ページの静止画を書き出す（pnpm atelier:stills）。計画 Task 3 の Step 6。spec §7・§9 の 1・§10。
 //   PageKey × 時間帯（朝・昼・夕方・夜）ごとに <key>-<phase>.webp と、押せるものの位置 <key>-<phase>.anchors.json（画像に対する %）
-//     トップ・サービス一覧・サービス詳細 4 本（A） … 1600×900（16:9。背景に全面で敷く）と、Mobile 用の縦長 780×1040（-mobile）
+//     トップ・サービス一覧・サービス詳細 4 本・実績・404（A） … 1600×900（16:9。背景に全面で敷く）と、Mobile 用の縦長 780×1040（-mobile）
 //     会社概要・料金・ブログ一覧・お問い合わせ・送信完了（B） … 960×720（4:3 の媒体の枠）
 //     アクセシビリティ … 1440×810（h1 の上の 16:9）
 //   トップは、歩くカメラの出発点（walk・t=0）で撮る（ポスターから立体へ替わる瞬間に構図がずれないように）。ほかは glb の cam_<key>。
@@ -23,6 +23,9 @@ const A_KEYS = [
   "service:development",
   "service:consulting",
   "service:partnership",
+  // 2026-12-17: 実績・404 も冒頭が全面の 3D の場所になる（物語の作り直し 設計書 §5）ので、A の組（16:9 と縦長）で撮る
+  "cases",
+  "notFound",
 ];
 const B_KEYS = ["about", "pricing", "blog", "contact", "contactThanks"];
 /** 予算（spec §10）。超えたら品質を下げて書き直す */

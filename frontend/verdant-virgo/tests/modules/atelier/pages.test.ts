@@ -20,18 +20,21 @@ const ALL: PageKey[] = [
   "contact",
   "contactThanks",
   "accessibility",
+  "cases",
+  "notFound",
 ];
 
 describe("STILL_VIEWS", () => {
   describe("正常系", () => {
-    it("12 のページすべてに STILL_VIEWS がある。camera は cam_ ＋ PageKey の : を _ に変えたもの", () => {
+    it("14 のページすべてに STILL_VIEWS がある。camera は cam_ ＋ PageKey の : を _ に変えたもの", () => {
       expect(Object.keys(STILL_VIEWS).sort()).toEqual([...ALL].sort());
       for (const key of ALL) {
         expect(STILL_VIEWS[key].camera).toBe(`cam_${key.replace(":", "_")}`);
       }
     });
 
-    it("mobile が true なのは top・services とサービス詳細 4 本", () => {
+    // 2026-12-17: 実績・404 も A の組（縦長の -mobile を撮る）にした（物語の作り直し Task 2）
+    it("mobile が true なのは top・services・サービス詳細 4 本・cases・notFound", () => {
       const mobile = ALL.filter((k) => STILL_VIEWS[k].mobile).sort();
       expect(mobile).toEqual(
         [
@@ -41,6 +44,8 @@ describe("STILL_VIEWS", () => {
           "service:development",
           "service:consulting",
           "service:partnership",
+          "cases",
+          "notFound",
         ].sort(),
       );
     });
@@ -56,7 +61,7 @@ describe("STILL_VIEWS", () => {
 
 describe("pageKeyForPath", () => {
   describe("正常系", () => {
-    it("pageKeyForPath は末尾の / の有無を問わず 12 のページを返し、/accessibility も返す", () => {
+    it("pageKeyForPath は末尾の / の有無を問わず 13 のページを返し、/accessibility・/cases も返す", () => {
       const paths: Record<string, PageKey> = {
         "/": "top",
         "/services/": "services",
@@ -70,11 +75,13 @@ describe("pageKeyForPath", () => {
         "/contact/": "contact",
         "/contact/thanks/": "contactThanks",
         "/accessibility": "accessibility",
+        "/cases": "cases",
       };
       for (const [path, key] of Object.entries(paths)) {
         expect(pageKeyForPath(path)).toBe(key);
       }
       expect(pageKeyForPath("/accessibility/")).toBe("accessibility");
+      expect(pageKeyForPath("/cases/")).toBe("cases");
     });
   });
 

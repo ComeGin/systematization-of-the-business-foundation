@@ -13,6 +13,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { track } from "@/modules/analytics/client";
 import { LOADING_LABEL } from "@/modules/site-content/a11y";
 import { loadCalNamespace } from "../lib/calcom";
+import { listenCal } from "../lib/subscriptions";
 import { BOOKING_TEXT } from "../lib/messages";
 
 const READY_TIMEOUT_MS = 15_000;
@@ -69,24 +70,25 @@ export default function BookingFrame({ frameTitle }: BookingFrameProps) {
       hideEventTypeDetails: false,
       ...(brand ? { cssVarsPerTheme: { light: { "cal-brand": brand } } } : {}),
     });
-    // linkFailed 以外の通知（linkReady・bookerReady・内部の __iframeReady など）が 1 つでも来たら、枠は動いていると見なす。
-    // linkReady だけを待つと、名前の変更などで来なかったときに、動いている予約枠を代わりの案内で消してしまうため
-    cal("on", {
-      action: "*",
-      callback: (event: CustomEvent<{ type?: string }>) => {
+    // Cal の購読（cal("on")）は外せないので、文書ごとに 1 回だけにし、通知はいまの予約枠へ渡す（lib/subscriptions.ts）。
+    // ClientRouter のもとでは、完了画面へ 2 回目に移ると同じ文書の中でマウントし直す（2026-12-17 のレビューの指摘 2）
+    const stopListening = listenCal(cal, {
+      // linkFailed 以外の通知（linkReady・bookerReady・内部の __iframeReady など）が 1 つでも来たら、枠は動いていると見なす。
+      // linkReady だけを待つと、名前の変更などで来なかったときに、動いている予約枠を代わりの案内で消してしまうため
+      onAny: (event) => {
         if (event.detail?.type === "linkFailed") return fail();
         if (settled) return;
         settled = true;
         window.clearTimeout(timer);
         setState("ready");
       },
+      // 予約の完了。氏名・メールアドレス・日時は受け取っても送らない（§6.2）
+      onBooked: () => track("booking_scheduled", bookingProperties()),
     });
-    // 予約の完了。氏名・メールアドレス・日時は受け取っても送らない（§6.2）
-    cal("on", {
-      action: "bookingSuccessfulV2",
-      callback: () => track("booking_scheduled", bookingProperties()),
-    });
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      stopListening();
+    };
   }, [frameId]);
 
   // 差し込まれた iframe の title を見出しの文字にそろえる（差し込み・作り直し・属性の書き戻しのたびに付け直す）

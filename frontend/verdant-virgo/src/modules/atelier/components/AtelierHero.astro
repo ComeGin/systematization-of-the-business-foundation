@@ -3,7 +3,8 @@
  * AtelierHero（トップの 1-3 ヒーロー。一人称で歩く「デザイナーのアトリエ」。spec §6）。2026-10-29。
  *
  * - 画面いっぱい（100svh。最小 560px）。canvas は背面、文字（slot="copy"：タグライン・h1・本文）と CTA（slot="actions"）は左下の板に重ねる。
- * - 最初の HTML にポスター（スタート地点を three で撮った静止画）を出し、動かせるときは island が canvas に替える。
+ * - 最初の HTML にポスター（スタート地点を three で撮った静止画）を出し、3D の層（AtelierStage。全ページで 1 つ）が live になると canvas に替わる。
+ *   section は data-place="top"（冒頭の場所。stage/bind.ts が ensure する）、根は data-stage-frame（canvas を置く枠）。操作は AtelierHeroControls（2026-12-17）。
  *   ポスターは訪問の時間帯（<html data-atelier-phase>。BaseLayout の head の inline script が付ける）の 1 枚だけを読む:
  *   <img> には src を書かず、4 つの時間帯の URL を data-src-<phase> に持たせ、直後の inline script がその時間帯の分だけ src に入れる。
  *   JS が無いときは <noscript> の昼のポスター。
@@ -12,20 +13,14 @@
  *   Tips の画像＝移り先の冒頭の静止画（stillSet）。他社の額は掲載許可の出た件だけ（wallFrames・publishedCases。spec §8）。
  * 文言（MOTION_PAUSE・MOTION_PAUSE_TARGETS・ATELIER）は site-content から渡す（既定値を持たない。H-16）。
  */
-import { AVATAR_FIGURE_ASSETS } from '@/modules/avatar';
 import type { AtelierTipCopy, AtelierFrameCopy } from '@/modules/site-content/atelier';
 import type { CaseStudy } from '@/modules/site-content/cases';
-import AtelierIsland, { type AtelierWalkCopy } from '../islands/AtelierIsland';
+import AtelierHeroControls, { type AtelierWalkCopy } from '../islands/AtelierHeroControls';
 import type { AtelierTouchItem } from '../islands/AtelierTouch';
 import AtelierList from './AtelierList.astro';
 import { wallFrames } from '../lib/frames';
 import { PROPS } from '../lib/props';
 import type { FrameArt } from '../lib/frame-art';
-import glbUrl from '../assets/atelier.glb?url';
-import mobileGlbUrl from '../assets/atelier-mobile.glb?url';
-import morningSky from '../assets/sky/morning.webp?url';
-import daySky from '../assets/sky/day.webp?url';
-import duskSky from '../assets/sky/dusk.webp?url';
 import { stillSet } from '../lib/stills';
 import type { Phase } from '../lib/types';
 import './atelier.css';
@@ -52,7 +47,6 @@ interface Props {
 const { pauseLabel, resumeLabel, pauseTarget, walk, avatarName, tips } = Astro.props;
 const stills = stillSet('top');
 const phases = Object.keys(stills) as Phase[];
-const skyUrls = { morning: morningSky, day: daySky, dusk: duskSky };
 const imgData = Object.fromEntries(phases.map((p) => [`data-src-${p}`, stills[p].desktop]));
 const sourceData = Object.fromEntries(phases.map((p) => [`data-srcset-${p}`, stills[p].mobile ?? stills[p].desktop]));
 const desktopOf = (page: Parameters<typeof stillSet>[0]) =>
@@ -86,14 +80,15 @@ const frameItems: AtelierTouchItem[] = slots.flatMap((f, i) => {
 const touch = { close: tips.close, groupLabel: tips.listHeading, items: [...propItems, ...frameItems] };
 ---
 
-<section data-surface="dark" data-atelier-hero class="atelier-hero text-text-inverse">
-  <div data-motion="atelier" data-atelier-page="top" class="atelier atelier--hero">
+<section data-surface="dark" data-atelier-hero data-place="top" class="atelier-hero text-text-inverse">
+  {/* 3D の枠（2026-12-17 の Task 4）。3D は全ページで 1 つの層（AtelierStage）が持ち、live の間はその canvas がこの中に移ってくる（stage/layout.ts） */}
+  <div data-motion="atelier" data-atelier-page="top" data-stage-frame class="atelier atelier--hero">
     <picture class="atelier__poster" aria-hidden="true">
       <source media="(max-width: 767px)" {...sourceData} />
       <img alt="" width="1600" height="900" decoding="async" fetchpriority="high" draggable="false" {...imgData} />
     </picture>
     <noscript><img class="atelier__poster-fallback" src={stills.day.desktop} alt="" width="1600" height="900" draggable="false" /></noscript>
-    <script is:inline>
+    <script is:inline data-astro-rerun>
       // ポスターに、訪問の時間帯の 1 枚だけを入れる（ほかの時間帯の画像を読ませない。spec §5.3・§10）
       (function () {
         var phase = document.documentElement.getAttribute('data-atelier-phase') || 'day';
@@ -114,20 +109,16 @@ const touch = { close: tips.close, groupLabel: tips.listHeading, items: [...prop
         } catch (e) {}
       })();
     </script>
-    <AtelierIsland
+    <AtelierHeroControls
       client:visible
       page="top"
-      glbUrl={glbUrl}
-      mobileGlbUrl={mobileGlbUrl}
-      skyUrls={skyUrls}
       pauseLabel={pauseLabel}
       resumeLabel={resumeLabel}
       pauseTarget={pauseTarget}
-            walk={walk}
-            avatar={AVATAR_FIGURE_ASSETS}
+      walk={walk}
       avatarName={avatarName}
       touch={touch}
-      frames={frameArts}
+      frameCount={frameArts.length}
     />
   </div>
   <div class="site-container atelier-hero__inner">

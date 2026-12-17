@@ -8,7 +8,7 @@ import { BLOG_CATEGORIES } from '@/modules/blog';
 import { BaseLayout, PageIntro } from '@/modules/layout';
 import { Photo } from '@/modules/media';
 import { CtaGlow, GlowGrid, MorphGallery } from '@/modules/motion';
-import { AtelierStill } from '@/modules/atelier';
+import { AtelierPlace } from '@/modules/atelier';
 import {
   BlogCard,
   CTABanner,
@@ -20,7 +20,6 @@ import {
   SectionHeading,
   Steps,
 } from '@/modules/marketing-ui';
-import { VT } from '@/modules/page-transition';
 import { MOTION_PAUSE, MOTION_PAUSE_TARGETS } from '@/modules/site-content/a11y';
 import { blogCardSample } from '@/modules/site-content/blog';
 import { PRICING, TAX_NOTE } from '@/modules/site-content/pricing';
@@ -60,19 +59,19 @@ const categoryLabel = (intent: (typeof related.cardIntents)[number]) => {
 const splitByService = plans.cards.length > 1;
 ---
 
-<BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} breadcrumb={breadcrumb.slice(1)} breadcrumbTone="surface" motionZone="vivid">
+<BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} breadcrumb={breadcrumb.slice(1)} breadcrumbTone="surface">
   {/* 導入ヒーロー（Badge・h1・本文・主 CTA）。A（vivid）なので地は navy。背景はアトリエのそのサービスの置き物の静止画（AtelierStill。spec §7）。パンくずの帯は白（surface） */}
-  {/* h1 は vt-service-title を静的に持つ（トップ・サービス一覧のカードの見出しから形がつながる。page-transition） */}
-  <PageIntro tone="dark" title={h1} badge={hero.badge} titleViewTransitionName={VT.serviceTitle}>
+  {/* 2026-12-17: 冒頭を 3D の場所の画面（AtelierPlace）に置き換えた（設計書 §5。見た目の作り込みは第 3〜6 段階）。live でない間は同じ場所の静止画（そのサービスの置き物の正面）。写真はヒーローの直下（2026-10-28。H-12） */}
+  <AtelierPlace place={`service:${slug}`}>
+  <PageIntro tone="place" title={h1} badge={hero.badge}>
     <div slot="body" class="type-body-lg phrase max-w-[720px] text-text-on-hero-muted">
       {hero.body.map((paragraph) => <p>{paragraph}</p>)}
     </div>
     <CTAButton slot="actions" ctaId={hero.cta.ctaId} href={ctaHref(hero.cta, from)} size="lg" fullWidth="mobile">
       {hero.cta.label}
     </CTAButton>
-    {/* 2026-10-29: 背景はアトリエのこのサービスの置き物の正面の静止画（AtelierStill の backdrop。atelier spec §7）。写真はヒーローの直下（2026-10-28。H-12） */}
-    <AtelierStill slot="backdrop" page={`service:${slug}`} variant="backdrop" />
   </PageIntro>
+  </AtelierPlace>
 
 
 

@@ -1,0 +1,42 @@
+---
+/**
+ * AtelierPlace（各ページの冒頭の「場所」の画面。設計書 §5。2026-12-17 の Task 4）。
+ *
+ * - <section data-place> の中に、3D の枠（[data-stage-frame]）と、ページの h1・導入文（slot）を置く。
+ *   3D が live の間は、AtelierStage の canvas がこの枠の中に移ってくる（stage/layout.ts）。live でない間（読み込み中・静止画の段階・JS なし）は
+ *   枠の中の静止画（AtelierStill の place）が見える（html:not([data-stage="live"])）。
+ * - 直接の来訪・リロードでは、data-place の場所で 3D を用意する（stage/bind.ts が ensure。歩かずに最初から行き先に置く）。
+ * - size:
+ *   full … 画面いっぱい（ヒーローと同じ高さ）。文字は左下の覆いの板に重ねる（白い文字。data-surface="dark"。slot は白い文字の色で書く）
+ *   band … 高さ 4 割ほどの細い帯（ブログ記事・無料相談のフォーム。設計書 §5 の例外）。文字は帯の下に、いつもの地で続ける
+ * - 見た目の作り込み（章の面・明るさの段階）は第 3〜6 段階で行う。この段階は各ページの冒頭を置き換えるだけ。
+ */
+import type { PageKey } from '../lib/types';
+import AtelierStill from './AtelierStill.astro';
+import './atelier.css';
+
+interface Props {
+  place: PageKey;
+  size?: 'full' | 'band';
+}
+
+const { place, size = 'full' } = Astro.props;
+const full = size === 'full';
+---
+
+<section data-place={place} data-place-size={size} data-surface={full ? 'dark' : undefined} class={`atelier-place atelier-place--${size}`}>
+  <div class="atelier-place__frame" data-stage-frame>
+    <AtelierStill page={place} variant="place" />
+  </div>
+  {
+    full ? (
+      <div class="site-container atelier-place__copy text-text-inverse">
+        <div class="atelier-place__board flex flex-col items-start gap-4">
+          <slot />
+        </div>
+      </div>
+    ) : (
+      <slot />
+    )
+  }
+</section>

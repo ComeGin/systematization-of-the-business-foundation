@@ -8,7 +8,7 @@
 // ファイル名の先頭の _ でページにならない（Astro のルーティングの対象外）。
 import { ALL_CATEGORIES_LABEL, BLOG_CATEGORIES, type Article } from '@/modules/blog';
 import { BaseLayout, PageIntro, type BreadcrumbItem } from '@/modules/layout';
-import { AtelierStill } from '@/modules/atelier';
+import { AtelierPlace } from '@/modules/atelier';
 import { Section } from '@/modules/marketing-ui';
 import { SourceDlBlock } from '@/modules/source-dl';
 import { CountUp, Reveal } from '@/modules/motion';
@@ -56,26 +56,25 @@ const pageLinkClass = (current: boolean) =>
 
 <BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} breadcrumb={breadcrumb} headerCta="outline" sourceDlOnPage>
   {/* 7-3 導入ヒーロー。段落 1 と出典 1 を 1 つのまとまりで組む（03-handoff §0.3）。出典は Caption・role/text-muted */}
-  {/* 2026-10-29: 媒体の枠に、アトリエの記事の本棚の静止画（AtelierStill。spec §7） */}
-  <PageIntro title={hero.h1}>
-    <AtelierStill slot="media" page="blog" variant="media" />
+  {/* 2026-12-17: 冒頭を 3D の場所の画面（AtelierPlace）に置き換えた（設計書 §5。見た目の作り込みは第 3〜6 段階）。live でない間は同じ場所の静止画（記事の本棚） */}
+  <AtelierPlace place="blog">
+  <PageIntro tone="place" title={hero.h1}>
     <div slot="body" class="phrase flex max-w-[720px] flex-col gap-4">
       {
         hero.paragraphs.map((paragraph) => (
           <>
-            <p class="type-body-lg text-text-muted">
+            <p class="type-body-lg text-text-on-hero-muted">
               {paragraph.sentences.map((sentence) =>
                 segmentsOf(sentence).map((part) => (isPercent(part) ? <CountUp value={part} /> : part)),
               )}
             </p>
-            {'source' in paragraph && <p class="type-caption text-text-muted">{paragraph.source}</p>}
+            {'source' in paragraph && <p class="type-caption text-text-on-hero-muted">{paragraph.source}</p>}
           </>
         ))
       }
     </div>
   </PageIntro>
-  {/* Figma の導入の地の下端（96px）に合わせる。PageIntro の下の余白 64px に 32px を足す */}
-  <div aria-hidden="true" class="hidden h-8 bg-surface-subtle md:block"></div>
+  </AtelierPlace>
 
   {/* 7-4 カテゴリと記事一覧（Desktop 3 列 ×3 行、Mobile 1 列） */}
   <Section>

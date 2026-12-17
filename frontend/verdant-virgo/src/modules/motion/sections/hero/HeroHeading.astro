@@ -10,7 +10,6 @@
  *   heading を渡さないときは、slot の見出し全体に 1 つの動き。
  * - reduced-motion では動かさず、最初から焦点が合った状態（opacity 1・blur なし）。
  * - 文字の大きさ・色は class で渡す（例 class="type-h1 text-text-inverse"）。level は h1 だけ（ヒーローの見出し）。
- * - viewTransitionName を渡すと h1 に静的に view-transition-name を付ける（サービス詳細。カードの見出しから形をつなぐ。page-transition）。
  *
  * TextGenerateEffect（Aceternity）の原本を使わない理由: 原本は文を語に分割し、各語を opacity 0 から JS（motion）で出す。
  * (1) 日本語は語の区切りが無く、空白で分割すると 1 語になる。(2) opacity 0 から始まるので、h1 が最初の HTML で読めない（Global Constraints 違反）。
@@ -21,7 +20,7 @@ import type { HeroHeadingProps } from '../../lib/types';
 
 type Props = HeroHeadingProps;
 
-const { level, heading, id, viewTransitionName, class: className } = Astro.props;
+const { level, heading, id, class: className } = Astro.props;
 if (level !== 'h1') throw new Error('HeroHeading: level は h1 だけです。');
 if (heading) assertBreakableHeading(heading as BreakableHeading);
 const Heading = level;
@@ -29,7 +28,6 @@ const Heading = level;
 
 <Heading
   id={id}
-  style={viewTransitionName ? `view-transition-name: ${viewTransitionName}` : undefined}
   class:list={['hero-heading', heading ? 'hero-heading--lines' : 'hero-heading--whole', className]}
 >
   {

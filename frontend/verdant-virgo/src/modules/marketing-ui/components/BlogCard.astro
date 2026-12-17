@@ -6,7 +6,7 @@
  * 横に並べたとき要約の行数が違っても、日付はカードの下端にそろえる（本文の枠を伸ばし、日付を mt-auto）。
  * カード全体を押せるようにタイトルのリンクを広げる。値は Strapi の記事から渡す（blog モジュール）。
  * morph を渡すと、ページ移動の形のつながりの印（カードに data-morph-source、見出しに data-morph="title"、画像の枠に data-morph="media"）を付ける。
- * 記事へ移る直前に page-transition が押したカードにだけ view-transition-name を付け、記事の h1 とアイキャッチへ形をつなぐ（実在の記事のカードだけが渡す）。
+ * 実在の記事のカードだけが渡す。2026-12-16 の ClientRouter への移行（page-transition の Task 3）で、この印を読む処理は無くなった。形のつながりを残すかは Task 5 で決める。
  */
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';

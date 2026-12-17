@@ -13,18 +13,23 @@
  * - Cookie 同意バナーはスキップリンクの直後に置く（見た目は下端に固定のまま。DOM の順＝フォーカス順で、本文より前に操作できるようにする。WCAG 2.4.3）
  * - <main> は tabindex="-1"。スキップリンクで本文へフォーカスを移す
  * - 「ソースコードを無料 DL」の CTA の動き（zip のダウンロード ＋ 無料相談へ遷移）は source-dl の部品が body の末尾で全画面に効かせる
- * - motionZone は動きの区分。<html data-motion-zone> に出す（既定 calm。A=vivid のページと C=none のページだけが渡す）。none のページには PageTransition を置かない（JS も読まない）
- * - ページ移動の View Transitions の opt-in（@view-transition）と pagereveal の登録は、PageTransitionHead が head に出す。none のページには置かない（C へ入る・C から出る遷移が起きない）
+ * - motionZone は動きの区分。<html data-motion-zone> に出す（既定 story。規約・ポリシーだけが quiet を渡す。motion の lib/zone.ts）
+ * - ページ移動は page-transition の Router（Astro の ClientRouter）。全ページの head に置く（quiet のページも置く。設計書 §6.5）。
+ *   部品の <script> は ClientRouter のもとで動くように書く（page-transition の onPage。一覧は page-transition の README）
  * - 告知帯（トップだけ）は slot="announcement"、ページ固有の head 要素（JSON-LD など）は slot="head"
  * - 画面の端のアバター（AvatarDock）は 2026-10-29 にやめた（代表のアバターはトップのアトリエの中にだけ立つ。atelier spec §11・A-13）
+ * - アトリエの 3D の層（atelier の AtelierStage。transition:persist）を全ページに置く（規約・ポリシーにも。無いと persist が切れる）。2026-12-17
+ * - ページの中身（告知帯・パンくず・main・フッター）には data-page-content を付ける。移るときに page-transition の Router がこれを溶かし、
+ *   後ろの 3D を見せる（設計書 §6.1 の 3。Task 7 で章の面〈data-veil〉に付け替える）。ヘッダー・同意・チャットは溶かさない
  */
 import '@/styles/global.css';
 import { AnalyticsHead, CtaTracking } from '@/modules/analytics';
+import { AtelierStage } from '@/modules/atelier';
 import { PHASE_BOUNDS, PHASE_STORAGE_KEY } from '@/modules/atelier/client';
 import { ChatLoader } from '@/modules/chat';
 import { ConsentBanner } from '@/modules/consent';
 import type { MotionZone } from '@/modules/motion';
-import { PageTransition, PageTransitionHead } from '@/modules/page-transition';
+import { Router } from '@/modules/page-transition';
 import { JsonLd } from '@/modules/seo';
 import { SourceDlRedirect } from '@/modules/source-dl';
 import type { BreadcrumbItem, BreadcrumbTone, HeaderCta } from '../lib/types';
@@ -53,7 +58,7 @@ export interface Props {
   articleTimes?: { published: string; modified: string };
   /** ページの中に無料 DL ブロック（id="source-dl"）があるか。Sheet・フッターの DL のリンク先が変わる */
   sourceDlOnPage?: boolean;
-  /** 動きの区分。vivid＝トップ・サービス（A）、none＝規約・ポリシー（C）、既定の calm＝ほか（B） */
+  /** 動きの区分。既定の story＝物語の中のページ、quiet＝規約・ポリシー */
   motionZone?: MotionZone;
 }
 
@@ -69,7 +74,7 @@ const {
   ogImageAlt = 'ComeGin',
   articleTimes,
   sourceDlOnPage = false,
-  motionZone = 'calm',
+  motionZone = 'story',
 } = Astro.props;
 
 const canonical = new URL(Astro.url.pathname, Astro.site);
@@ -94,24 +99,23 @@ const breadcrumbJsonLd = breadcrumb && {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     {/* アトリエの時間帯（spec §5.3・§9 の 5）。最初の描画の前に <html data-atelier-phase> を付ける。規則は atelier/lib/sky.ts の visitPhase と同じ
-        （atelier:phase があればそれ、無ければ端末の現地時刻で決めて残す。sessionStorage が使えなければ現地時刻）。C のページは JS を読まないので付けない */}
-    {motionZone !== 'none' && (
-      <script is:inline define:vars={{ bounds: PHASE_BOUNDS, key: PHASE_STORAGE_KEY }}>
-        (function () {
-          var phases = ['morning', 'day', 'dusk', 'night'];
-          var phase = null;
-          try { phase = sessionStorage.getItem(key); } catch (e) {}
-          if (phases.indexOf(phase) < 0) {
-            var now = new Date();
-            var h = now.getHours() + now.getMinutes() / 60;
-            phase = 'night';
-            for (var i = 0; i < bounds.length; i++) if (h >= bounds[i].from) phase = bounds[i].phase;
-            try { sessionStorage.setItem(key, phase); } catch (e) {}
-          }
-          document.documentElement.setAttribute('data-atelier-phase', phase);
-        })();
-      </script>
-    )}
+        （atelier:phase があればそれ、無ければ端末の現地時刻で決めて残す。sessionStorage が使えなければ現地時刻）。全ページで出す。
+        中身は全ページで同じなので、ClientRouter の移動では実行し直さない（移動の後の値は Router が持ち越す） */}
+    <script is:inline define:vars={{ bounds: PHASE_BOUNDS, key: PHASE_STORAGE_KEY }}>
+      (function () {
+        var phases = ['morning', 'day', 'dusk', 'night'];
+        var phase = null;
+        try { phase = sessionStorage.getItem(key); } catch (e) {}
+        if (phases.indexOf(phase) < 0) {
+          var now = new Date();
+          var h = now.getHours() + now.getMinutes() / 60;
+          phase = 'night';
+          for (var i = 0; i < bounds.length; i++) if (h >= bounds[i].from) phase = bounds[i].phase;
+          try { sessionStorage.setItem(key, phase); } catch (e) {}
+        }
+        document.documentElement.setAttribute('data-atelier-phase', phase);
+      })();
+    </script>
     <title>{title}</title>
     {description && <meta name="description" content={description} />}
     {noindex && <meta name="robots" content="noindex" />}
@@ -139,7 +143,7 @@ const breadcrumbJsonLd = breadcrumb && {
     <meta name="twitter:card" content="summary_large_image" />
 
     <meta name="generator" content={Astro.generator} />
-    {motionZone !== 'none' && <PageTransitionHead />}
+    <Router />
     {breadcrumbJsonLd && <JsonLd data={breadcrumbJsonLd} />}
     <slot name="head" />
     <AnalyticsHead />
@@ -153,16 +157,30 @@ const breadcrumbJsonLd = breadcrumb && {
       本文へ移動
     </a>
     <ConsentBanner />
-    <slot name="announcement" />
+    {
+      Astro.slots.has('announcement') && (
+        <div data-page-content>
+          <slot name="announcement" />
+        </div>
+      )
+    }
     <SiteHeader headerCta={headerCta} sourceDlOnPage={sourceDlOnPage} motionZone={motionZone} />
-    {breadcrumb && <Breadcrumb items={breadcrumb} tone={breadcrumbTone} />}
-    <main id="main" tabindex="-1" class="flex-1">
+    {
+      breadcrumb && (
+        <div data-page-content>
+          <Breadcrumb items={breadcrumb} tone={breadcrumbTone} />
+        </div>
+      )
+    }
+    <main id="main" tabindex="-1" class="flex-1" data-page-content>
       <slot />
     </main>
-    <SiteFooter sourceDlOnPage={sourceDlOnPage} />
+    <div data-page-content>
+      <SiteFooter sourceDlOnPage={sourceDlOnPage} />
+    </div>
+    <AtelierStage />
     <ChatLoader />
     <CtaTracking />
     <SourceDlRedirect />
-    {motionZone !== 'none' && <PageTransition />}
   </body>
 </html>

@@ -35,7 +35,8 @@ const groups: PreparedBlock[][] = [body.lead, body.rest];
             </blockquote>
           ) : block.kind === 'download' ? (
             <p>
-              <a href={block.file.href} download={block.file.name}>
+              {/* data-astro-reload: ページ移動の Router（ClientRouter）に扱わせない（download 属性でも扱わないが、/files/ はページではないことを明示する） */}
+              <a href={block.file.href} download={block.file.name} data-astro-reload>
                 {block.file.name}
                 <span>
                   {`（${block.file.mime === 'application/zip' ? 'ZIP' : 'PDF'}${formatFileSize(block.file.sizeKb) ? `・${formatFileSize(block.file.sizeKb)}` : ''}）`}

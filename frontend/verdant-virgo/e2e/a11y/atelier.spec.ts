@@ -278,6 +278,23 @@ test.describe("アトリエ（ポスターと時間帯）", () => {
     }, testInfo) => {
       test.setTimeout(360_000);
       await liveViewport(page, testInfo.project.name);
+      // 2026-12-17（Task 4 の修正ラウンド 1）: 判定がまだで GPU の無い端末（この機械の SwiftShader）は、three を読む前に静止画に決まる（atelier の lib/gpu.ts）。
+      // ここは「GPU はあるが描画が遅い端末」の経路（読み込んで 3 秒測り、遅ければ戻して判定を残す）を見るので、GPU のある端末のふりをする
+      // （renderer の問い合わせに GPU の名前を返し、failIfMajorPerformanceCaveat を外す。描画そのものは変えない）
+      await page.addInitScript(() => {
+        const UNMASKED_RENDERER = 0x9246;
+        for (const proto of [WebGLRenderingContext.prototype, WebGL2RenderingContext.prototype]) {
+          const getParameter = proto.getParameter;
+          proto.getParameter = function (this: WebGLRenderingContext, p: number) {
+            return p === UNMASKED_RENDERER ? "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)" : getParameter.call(this, p);
+          } as typeof proto.getParameter;
+        }
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, attrs?: Record<string, unknown>) {
+          const rest = attrs ? { ...attrs, failIfMajorPerformanceCaveat: false } : attrs;
+          return (getContext as (k: string, a?: unknown) => RenderingContext | null).call(this, kind, rest);
+        } as typeof HTMLCanvasElement.prototype.getContext;
+      });
       // 遅い端末: 読み込みは普通の速さのまま、描画のフレームの間隔だけを 60ms に引き延ばす（第 1 版と同じ作り）
       await page.addInitScript(() => {
         const original = window.requestAnimationFrame.bind(window);
@@ -433,63 +450,96 @@ test.describe("アトリエ（歩く）", () => {
       await page.setViewportSize({ width: 1280, height: 720 });
       await page.addInitScript(() => {
         try {
-          sessionStorage.setItem("atelier:quality", JSON.stringify({ live: false, dpr: 1 }));
+          sessionStorage.setItem(
+            "atelier:quality",
+            JSON.stringify({ live: false, dpr: 1 }),
+          );
         } catch {}
       });
       await open(page, TOP_ROUTE);
       const state = (mark: "walking" | "flying" | null) =>
         page.evaluate((mark) => {
           const r = document.querySelector('[data-motion="atelier"]')!;
-          const c = document.querySelector<HTMLElement>("[data-atelier-hero] .atelier-hero__copy")!;
+          const c = document.querySelector<HTMLElement>(
+            "[data-atelier-hero] .atelier-hero__copy",
+          )!;
           c.style.setProperty("transition", "none");
           r.removeAttribute("data-atelier-walking");
           r.removeAttribute("data-atelier-flying");
-          if (mark === "walking") r.setAttribute("data-atelier-walking", "forward");
-          if (mark === "flying") r.setAttribute("data-atelier-flying", "pricing");
-          return { opacity: Number(getComputedStyle(c).opacity), link: getComputedStyle(c.querySelector("a")!).pointerEvents };
+          if (mark === "walking")
+            r.setAttribute("data-atelier-walking", "forward");
+          if (mark === "flying")
+            r.setAttribute("data-atelier-flying", "pricing");
+          return {
+            opacity: Number(getComputedStyle(c).opacity),
+            link: getComputedStyle(c.querySelector("a")!).pointerEvents,
+          };
         }, mark);
       expect(await state(null)).toEqual({ opacity: 1, link: "auto" });
       expect(await state("walking")).toEqual({ opacity: 0, link: "none" });
       expect(await state("flying")).toEqual({ opacity: 0, link: "none" });
       expect(await state(null)).toEqual({ opacity: 1, link: "auto" });
       // 板の中にフォーカスがあるときは隠さない
-      await page.locator("[data-atelier-hero] .atelier-hero__copy a").first().focus();
+      await page
+        .locator("[data-atelier-hero] .atelier-hero__copy a")
+        .first()
+        .focus();
       expect((await state("walking")).opacity).toBe(1);
       // 1279px 以下（文字は 3D の下）は隠さない
-      await page.locator("body").evaluate((b) => (document.activeElement as HTMLElement | null)?.blur());
+      await page
+        .locator("body")
+        .evaluate((b) =>
+          (document.activeElement as HTMLElement | null)?.blur(),
+        );
       await page.setViewportSize({ width: 1024, height: 720 });
       expect((await state("walking")).opacity).toBe(1);
     });
 
-    test("1280px 以上: 文字の板の中にフォーカスがあるまま矢印キーで歩いても、板は隠さない", async ({ page }, testInfo) => {
+    test("1280px 以上: 文字の板の中にフォーカスがあるまま矢印キーで歩いても、板は隠さない", async ({
+      page,
+    }, testInfo) => {
       test.skip(testInfo.project.name !== "desktop", "キーボードは Desktop");
       const root = await openLive(page, testInfo.project.name);
       await page.setViewportSize({ width: 1280, height: 720 });
       const copy = page.locator("[data-atelier-hero] .atelier-hero__copy");
       await copy.locator("a").first().focus();
       await page.keyboard.down("ArrowUp");
-      await expect(root).toHaveAttribute("data-atelier-walking", "forward", { timeout: 60_000 });
+      await expect(root).toHaveAttribute("data-atelier-walking", "forward", {
+        timeout: 60_000,
+      });
       await page.waitForTimeout(800);
-      expect(await copy.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
+      expect(
+        await copy.evaluate((el) => Number(getComputedStyle(el).opacity)),
+      ).toBe(1);
       await page.keyboard.up("ArrowUp");
     });
 
     // 2026-10-30（ユーザーの指示）: 右側だけでなく左側も通れる。道は 2 本（根の data-atelier-lane: 0＝右・1＝左）
-    test("左側も通れる: カーソルが左半分にある間は左の道へ、右半分にある間は右の道へ移る（アバターのそばでは替えない）", async ({ page }, testInfo) => {
+    test("左側も通れる: カーソルが左半分にある間は左の道へ、右半分にある間は右の道へ移る（アバターのそばでは替えない）", async ({
+      page,
+    }, testInfo) => {
       test.skip(testInfo.project.name !== "desktop", "マウスは Desktop");
       const root = await openLive(page, testInfo.project.name);
-      const lane = async () => Number((await root.getAttribute("data-atelier-lane")) ?? "NaN");
+      const lane = async () =>
+        Number((await root.getAttribute("data-atelier-lane")) ?? "NaN");
       // 3D の上の左半分の、ボタン・案内の無い所
       const spotAt = (side: "left" | "right") =>
         page.evaluate((side) => {
-          const r = document.querySelector('[data-motion="atelier"]')!.getBoundingClientRect();
-          const xs = side === "left" ? [0.2, 0.3, 0.12, 0.4] : [0.7, 0.8, 0.6, 0.88];
+          const r = document
+            .querySelector('[data-motion="atelier"]')!
+            .getBoundingClientRect();
+          const xs =
+            side === "left" ? [0.2, 0.3, 0.12, 0.4] : [0.7, 0.8, 0.6, 0.88];
           for (const fx of xs)
             for (const fy of [0.2, 0.3, 0.15, 0.4]) {
               const x = r.left + r.width * fx;
               const y = r.top + r.height * fy;
               const hit = document.elementFromPoint(x, y);
-              if (hit?.closest('[data-motion="atelier"]') && !hit.closest("button, a, [data-atelier-ui]")) return { x, y };
+              if (
+                hit?.closest('[data-motion="atelier"]') &&
+                !hit.closest("button, a, [data-atelier-ui]")
+              )
+                return { x, y };
             }
           return null;
         }, side);
@@ -505,24 +555,37 @@ test.describe("アトリエ（歩く）", () => {
       await page.mouse.move(1, 1);
     });
 
-    test("入力: 3D の上のボタン（アバターの名札など）が画面の端に来ても、ページは横にスクロールしない", async ({ page }, testInfo) => {
-      test.skip(testInfo.project.name !== "desktop", "アバターの名札は Desktop で確かめる");
+    test("入力: 3D の上のボタン（アバターの名札など）が画面の端に来ても、ページは横にスクロールしない", async ({
+      page,
+    }, testInfo) => {
+      test.skip(
+        testInfo.project.name !== "desktop",
+        "アバターの名札は Desktop で確かめる",
+      );
       const root = await openLive(page, testInfo.project.name);
       const avatar = root.locator(".atelier__avatar");
       await expect(avatar).toBeVisible({ timeout: 120_000 });
       // 左の道ではアバターが右の端に来る。名札（文字は見えない間も幅を持つ）が画面の外へはみ出す位置に置く
       const widths = await page.evaluate(() => {
-        const b = document.querySelector<HTMLElement>('[data-motion="atelier"] .atelier__avatar')!;
+        const b = document.querySelector<HTMLElement>(
+          '[data-motion="atelier"] .atelier__avatar',
+        )!;
         b.style.left = `${document.documentElement.clientWidth - 10}px`;
-        return { sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth };
+        return {
+          sw: document.documentElement.scrollWidth,
+          cw: document.documentElement.clientWidth,
+        };
       });
       expect(widths.sw).toBe(widths.cw);
     });
 
-    test("左側も通れる（キーボード）: ← で左の道、→ で右の道へ移る（2.1.1）", async ({ page }, testInfo) => {
+    test("左側も通れる（キーボード）: ← で左の道、→ で右の道へ移る（2.1.1）", async ({
+      page,
+    }, testInfo) => {
       test.skip(testInfo.project.name !== "desktop", "キーボードは Desktop");
       const root = await openLive(page, testInfo.project.name);
-      const lane = async () => Number((await root.getAttribute("data-atelier-lane")) ?? "NaN");
+      const lane = async () =>
+        Number((await root.getAttribute("data-atelier-lane")) ?? "NaN");
       await root.getByRole("button", { name: ATELIER.forward }).focus();
       // 入口は 2 本の道が同じ所なので、立ち止まったままでも替えられる（ページは横に送られない）
       const scrolled = await page.evaluate(() => window.scrollX);
@@ -535,39 +598,63 @@ test.describe("アトリエ（歩く）", () => {
 
     // 2026-10-30（ユーザーの指示）: 「前へ進む」は長押しで進む（押している間だけ。離すと止まり、次の止まる所へは行かない）。
     // 短く押す・Enter は今までどおり次の止まる所まで。歩き始めた時刻と離した時刻をページの中に残して比べる
-    test("「前へ進む」を長押しすると、押している間だけ進み、離すと止まる（短く押すと次の止まる所まで）", async ({ page }, testInfo) => {
+    test("「前へ進む」を長押しすると、押している間だけ進み、離すと止まる（短く押すと次の止まる所まで）", async ({
+      page,
+    }, testInfo) => {
       const root = await openLive(page, testInfo.project.name);
       const forward = root.getByRole("button", { name: ATELIER.forward });
       await forward.scrollIntoViewIfNeeded();
       await page.evaluate(() => {
         const r = document.querySelector('[data-motion="atelier"]')!;
-        const w = window as unknown as { __walkAt: number | null; __upAt: number | null };
+        const w = window as unknown as {
+          __walkAt: number | null;
+          __upAt: number | null;
+        };
         w.__walkAt = null;
         w.__upAt = null;
         new MutationObserver(() => {
-          if (w.__walkAt === null && r.getAttribute("data-atelier-walking") === "forward") w.__walkAt = performance.now();
-        }).observe(r, { attributes: true, attributeFilter: ["data-atelier-walking"] });
-        window.addEventListener("pointerup", () => (w.__upAt ??= performance.now()), { capture: true });
+          if (
+            w.__walkAt === null &&
+            r.getAttribute("data-atelier-walking") === "forward"
+          )
+            w.__walkAt = performance.now();
+        }).observe(r, {
+          attributes: true,
+          attributeFilter: ["data-atelier-walking"],
+        });
+        window.addEventListener(
+          "pointerup",
+          () => (w.__upAt ??= performance.now()),
+          { capture: true },
+        );
       });
       const box = (await forward.boundingBox())!;
       const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-      if (testInfo.project.name === "mobile") await longPress(page, x, y, 4_000);
+      if (testInfo.project.name === "mobile")
+        await longPress(page, x, y, 4_000);
       else {
         // 押したまま歩き出すのを待ってから離す（GPU の無い VM が重いと、押す・離すがまとめて処理され、離す前に歩き出す時間が無い）
         await page.mouse.move(x, y);
         await page.mouse.down();
-        await expect(root).toHaveAttribute("data-atelier-walking", "forward", { timeout: 60_000 });
+        await expect(root).toHaveAttribute("data-atelier-walking", "forward", {
+          timeout: 60_000,
+        });
         await page.waitForTimeout(1_000);
         await page.mouse.up();
       }
       const times = await page.evaluate(() => {
-        const w = window as unknown as { __walkAt: number | null; __upAt: number | null };
+        const w = window as unknown as {
+          __walkAt: number | null;
+          __upAt: number | null;
+        };
         return { walkAt: w.__walkAt, upAt: w.__upAt };
       });
       expect(times.walkAt, "押している間に歩き始める").not.toBeNull();
       expect(times.walkAt!).toBeLessThan(times.upAt!);
       // 離すと止まり、その後は動かない（次の止まる所へは行かない）
-      await expect(root).not.toHaveAttribute("data-atelier-walking", /.*/, { timeout: 120_000 });
+      await expect(root).not.toHaveAttribute("data-atelier-walking", /.*/, {
+        timeout: 120_000,
+      });
       const stopped = await tOf(page);
       await page.waitForTimeout(2_000);
       expect(await tOf(page)).toBe(stopped);
@@ -596,15 +683,24 @@ test.describe("アトリエ（歩く）", () => {
         const r = document.querySelector('[data-motion="atelier"]')!;
         (window as unknown as { __walkedBack: boolean }).__walkedBack = false;
         new MutationObserver(() => {
-          if (r.getAttribute("data-atelier-walking") === "back") (window as unknown as { __walkedBack: boolean }).__walkedBack = true;
-        }).observe(r, { attributes: true, attributeFilter: ["data-atelier-walking"] });
+          if (r.getAttribute("data-atelier-walking") === "back")
+            (window as unknown as { __walkedBack: boolean }).__walkedBack =
+              true;
+        }).observe(r, {
+          attributes: true,
+          attributeFilter: ["data-atelier-walking"],
+        });
       });
       await back.click();
       // ワープなので、押した直後に t が 0（GPU の無い VM でも 1 フレームを待たない）
       expect(await tOf(page)).toBe(0);
       await expect(back).toBeHidden();
       await page.waitForTimeout(1_500);
-      expect(await page.evaluate(() => (window as unknown as { __walkedBack: boolean }).__walkedBack)).toBe(false);
+      expect(
+        await page.evaluate(
+          () => (window as unknown as { __walkedBack: boolean }).__walkedBack,
+        ),
+      ).toBe(false);
       expect(await tOf(page)).toBe(0);
     });
 
@@ -616,22 +712,44 @@ test.describe("アトリエ（歩く）", () => {
       await page.setViewportSize({ width: 1280, height: 720 });
       await page.waitForTimeout(1_500);
       // 入口のポスターと同じ構図（歩くカメラの t=0。cover）の、置き物の位置（画像に対する %）
-      const phase = await page.evaluate(() => document.documentElement.getAttribute("data-atelier-phase") ?? "day");
+      const phase = await page.evaluate(
+        () =>
+          document.documentElement.getAttribute("data-atelier-phase") ?? "day",
+      );
       const anchors = JSON.parse(
-        fs.readFileSync(path.join(STILLS_DIR, `top-${phase}.anchors.json`), "utf-8"),
+        fs.readFileSync(
+          path.join(STILLS_DIR, `top-${phase}.anchors.json`),
+          "utf-8",
+        ),
       ) as Record<string, { x: number; y: number }>;
       const placed = await root.evaluate((el) => {
         const box = el.getBoundingClientRect();
-        const copy = document.querySelector("[data-atelier-hero] .atelier-hero__copy")!.getBoundingClientRect();
+        const copy = document
+          .querySelector("[data-atelier-hero] .atelier-hero__copy")!
+          .getBoundingClientRect();
         return {
           box: { w: box.width, h: box.height, left: box.left, top: box.top },
-          copy: { left: copy.left - box.left, right: copy.right - box.left, top: copy.top - box.top, bottom: copy.bottom - box.top },
-          points: [...el.querySelectorAll<HTMLElement>("[data-atelier-prop], [data-atelier-frame]")]
+          copy: {
+            left: copy.left - box.left,
+            right: copy.right - box.left,
+            top: copy.top - box.top,
+            bottom: copy.bottom - box.top,
+          },
+          points: [
+            ...el.querySelectorAll<HTMLElement>(
+              "[data-atelier-prop], [data-atelier-frame]",
+            ),
+          ]
             .filter((b) => !b.hidden)
             .map((b) => {
               const r = b.getBoundingClientRect();
-              const id = b.dataset.atelierProp ?? `frame:${b.dataset.atelierFrame}`;
-              return { id, x: r.left + r.width / 2 - box.left, y: r.top + r.height / 2 - box.top };
+              const id =
+                b.dataset.atelierProp ?? `frame:${b.dataset.atelierFrame}`;
+              return {
+                id,
+                x: r.left + r.width / 2 - box.left,
+                y: r.top + r.height / 2 - box.top,
+              };
             }),
         };
       });
@@ -644,9 +762,16 @@ test.describe("アトリエ（歩く）", () => {
         const a = anchors[p.id]!;
         const [ax, ay] = [ox + (a.x / 100) * iw, oy + (a.y / 100) * ih];
         // 点どうしを離す分（34px）までのずれは許す
-        expect(Math.hypot(p.x - ax, p.y - ay), `${p.id} が置き物から離れている`).toBeLessThanOrEqual(40);
+        expect(
+          Math.hypot(p.x - ax, p.y - ay),
+          `${p.id} が置き物から離れている`,
+        ).toBeLessThanOrEqual(40);
         // 板の上には置かない
-        const onCopy = p.x >= placed.copy.left && p.x <= placed.copy.right && p.y >= placed.copy.top && p.y <= placed.copy.bottom;
+        const onCopy =
+          p.x >= placed.copy.left &&
+          p.x <= placed.copy.right &&
+          p.y >= placed.copy.top &&
+          p.y <= placed.copy.bottom;
         expect(onCopy, `${p.id} が板の上にある`).toBe(false);
       }
     });
@@ -660,32 +785,59 @@ test.describe("アトリエ（歩く）", () => {
       await page.addInitScript(() => {
         const style = document.createElement("style");
         style.textContent = ".atelier-hero__copy{transition:none!important}";
-        document.addEventListener("DOMContentLoaded", () => document.head.append(style));
+        document.addEventListener("DOMContentLoaded", () =>
+          document.head.append(style),
+        );
       });
       const root = await openLive(page, testInfo.project.name);
       await root.getByRole("button", { name: ATELIER.forward }).click();
-      await expect(root).toHaveAttribute("data-atelier-walking", "forward", { timeout: 60_000 });
-      expect(await page.evaluate(() => sessionStorage.getItem("atelier:moved"))).toBe("1");
+      await expect(root).toHaveAttribute("data-atelier-walking", "forward", {
+        timeout: 60_000,
+      });
+      expect(
+        await page.evaluate(() => sessionStorage.getItem("atelier:moved")),
+      ).toBe("1");
       // 同じセッションで 1280px にして読み込み直す: 最初の描画から隠れている（読み込み直しで一瞬出ない）
       await page.setViewportSize({ width: 1280, height: 720 });
       await page.reload();
       const copy = page.locator("[data-atelier-hero] .atelier-hero__copy");
-      const shown = () => copy.evaluate((el) => ({ opacity: getComputedStyle(el).opacity, pe: getComputedStyle(el).pointerEvents }));
+      const shown = () =>
+        copy.evaluate((el) => ({
+          opacity: getComputedStyle(el).opacity,
+          pe: getComputedStyle(el).pointerEvents,
+        }));
       expect(await shown()).toEqual({ opacity: "0", pe: "none" });
       // キーボードで板の中へ入ると出る（フォーカスした物を見えなくしない）
       await copy.locator("a").first().focus();
       await expect.poll(async () => (await shown()).opacity).toBe("1");
       // 新しいセッション（別の context）では出る
-      const fresh = await browser.newContext({ viewport: { width: 1280, height: 720 }, baseURL: testInfo.project.use.baseURL });
+      const fresh = await browser.newContext({
+        viewport: { width: 1280, height: 720 },
+        baseURL: testInfo.project.use.baseURL,
+      });
       const p2 = await fresh.newPage();
       await p2.goto(TOP_ROUTE);
-      expect(await p2.locator("[data-atelier-hero] .atelier-hero__copy").evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+      expect(
+        await p2
+          .locator("[data-atelier-hero] .atelier-hero__copy")
+          .evaluate((el) => getComputedStyle(el).opacity),
+      ).toBe("1");
       // reduced-motion（3D を出さない）では、動いた記録があっても隠さない
-      const reduced = await browser.newContext({ viewport: { width: 1280, height: 720 }, baseURL: testInfo.project.use.baseURL, reducedMotion: "reduce" });
+      const reduced = await browser.newContext({
+        viewport: { width: 1280, height: 720 },
+        baseURL: testInfo.project.use.baseURL,
+        reducedMotion: "reduce",
+      });
       const p3 = await reduced.newPage();
-      await p3.addInitScript(() => sessionStorage.setItem("atelier:moved", "1"));
+      await p3.addInitScript(() =>
+        sessionStorage.setItem("atelier:moved", "1"),
+      );
       await p3.goto(TOP_ROUTE);
-      expect(await p3.locator("[data-atelier-hero] .atelier-hero__copy").evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+      expect(
+        await p3
+          .locator("[data-atelier-hero] .atelier-hero__copy")
+          .evaluate((el) => getComputedStyle(el).opacity),
+      ).toBe("1");
       await fresh.close();
       await reduced.close();
     });
@@ -831,20 +983,28 @@ test.describe("アトリエ（歩く）", () => {
       // （文字の層〈.atelier-hero__inner〉の下の padding。1024px では文字の板が横幅いっぱいなので、右の余白は無い）
       await openLive(page, testInfo.project.name);
       await page.evaluate(() => {
-        const inner = document.querySelector(".atelier-hero__inner")!.getBoundingClientRect();
+        const inner = document
+          .querySelector(".atelier-hero__inner")!
+          .getBoundingClientRect();
         window.scrollBy(0, inner.bottom - innerHeight + 120);
       });
       await page.waitForTimeout(500);
       const spot = await page.evaluate(() => {
-        const inner = document.querySelector(".atelier-hero__inner")!.getBoundingClientRect();
-        const copy = document.querySelector("[data-atelier-hero] .atelier-hero__copy")!.getBoundingClientRect();
+        const inner = document
+          .querySelector(".atelier-hero__inner")!
+          .getBoundingClientRect();
+        const copy = document
+          .querySelector("[data-atelier-hero] .atelier-hero__copy")!
+          .getBoundingClientRect();
         const x = inner.left + inner.width / 2;
         const y = (copy.bottom + inner.bottom) / 2;
         const hit = document.elementFromPoint(x, y);
         return {
           x,
           y,
-          hit: hit ? `${hit.tagName}.${String(hit.className)}`.slice(0, 60) : null,
+          hit: hit
+            ? `${hit.tagName}.${String(hit.className)}`.slice(0, 60)
+            : null,
           inHero: !!hit?.closest("[data-atelier-hero]"),
           in3d: !!hit?.closest('[data-motion="atelier"]'),
           onCopy: !!hit?.closest(".atelier-hero__copy"),
@@ -858,25 +1018,38 @@ test.describe("アトリエ（歩く）", () => {
       await expect(page.locator("[data-atelier-tips]")).toHaveCount(0);
     });
 
-    test("入力: 明るい壁・空の上でも、3D の上の点・アバター・操作のボタンのフォーカスが見える（白い輪の外に暗い輪。2.4.7・1.4.11）", async ({ page }, testInfo) => {
+    test("入力: 明るい壁・空の上でも、3D の上の点・アバター・操作のボタンのフォーカスが見える（白い輪の外に暗い輪。2.4.7・1.4.11）", async ({
+      page,
+    }, testInfo) => {
       test.skip(testInfo.project.name !== "desktop", "キーボードは Desktop");
       const root = await openLive(page, testInfo.project.name);
       // 白い輪（outline）だけだと、昼・朝の明るい地（コンクリート #f3e9dc・空）で 3:1 に届かない。外側に暗い輪（box-shadow）を持つ
       const darkRing = (shadow: string) =>
         [...shadow.matchAll(/rgba?\(([^)]+)\)/g)].some((m) => {
           const [r, g, b, a = "1"] = m[1].split(",").map((v) => v.trim());
-          const lum = (0.2126 * Number(r) + 0.7152 * Number(g) + 0.0722 * Number(b)) / 255;
+          const lum =
+            (0.2126 * Number(r) + 0.7152 * Number(g) + 0.0722 * Number(b)) /
+            255;
           return lum < 0.25 && Number(a) >= 0.6;
         });
-      for (const selector of [".atelier-point:not([hidden])", ".atelier__avatar", ".atelier__button"]) {
+      for (const selector of [
+        ".atelier-point:not([hidden])",
+        ".atelier__avatar",
+        ".atelier__button",
+      ]) {
         const target = root.locator(selector).first();
         await target.focus();
         await page.keyboard.press("Shift+Tab");
         await page.keyboard.press("Tab");
         await expect(target).toBeFocused();
-        const style = await target.evaluate((el) => ({ outline: getComputedStyle(el).outlineStyle, shadow: getComputedStyle(el).boxShadow }));
+        const style = await target.evaluate((el) => ({
+          outline: getComputedStyle(el).outlineStyle,
+          shadow: getComputedStyle(el).boxShadow,
+        }));
         expect(style.outline, selector).toBe("solid");
-        expect(darkRing(style.shadow), `${selector}: ${style.shadow}`).toBe(true);
+        expect(darkRing(style.shadow), `${selector}: ${style.shadow}`).toBe(
+          true,
+        );
       }
     });
 
@@ -1229,18 +1402,35 @@ test.describe("アトリエ（置き物と Tips）", () => {
   test.describe("異常系", () => {
     // 2026-10-30（ユーザーの報告。iOS Safari の録画）: 長押しすると iOS が透明のポスターの <img> を画像として扱い（持ち上げてメニューを出す）、
     // pointercancel で歩けなかった。立体が出ている間、指はポスターではなく 3D の根に当たる
-    test("入力: 立体が出ている間、3D の空いた所に当たるのはポスターの画像ではない（iOS の画像の長押しを出さない）", async ({ page }, testInfo) => {
+    test("入力: 立体が出ている間、3D の空いた所に当たるのはポスターの画像ではない（iOS の画像の長押しを出さない）", async ({
+      page,
+    }, testInfo) => {
       const root = await openLive(page, testInfo.project.name);
       const hit = await root.evaluate((el) => {
         const b = el.getBoundingClientRect();
-        const h = document.elementFromPoint(b.left + b.width * 0.5, b.top + b.height * 0.3)!;
+        const h = document.elementFromPoint(
+          b.left + b.width * 0.5,
+          b.top + b.height * 0.3,
+        )!;
         const img = el.querySelector<HTMLImageElement>(".atelier__poster img")!;
-        return { tag: h.tagName, inRoot: el.contains(h), poster: getComputedStyle(img).pointerEvents, drag: img.draggable };
+        return {
+          tag: h.tagName,
+          inRoot: el.contains(h),
+          poster: getComputedStyle(img).pointerEvents,
+          drag: img.draggable,
+        };
       });
-      expect(hit).toEqual({ tag: expect.not.stringMatching(/^IMG$/), inRoot: true, poster: "none", drag: false });
+      expect(hit).toEqual({
+        tag: expect.not.stringMatching(/^IMG$/),
+        inRoot: true,
+        poster: "none",
+        drag: false,
+      });
     });
 
-    test("Mobile: 置き物の名前の帯は「動きを止める」の手前で終わり、重ならない", async ({ page }, testInfo) => {
+    test("Mobile: 置き物の名前の帯は「動きを止める」の手前で終わり、重ならない", async ({
+      page,
+    }, testInfo) => {
       test.skip(testInfo.project.name !== "mobile", "名前の帯は Mobile");
       const root = await openLive(page, testInfo.project.name);
       const pause = root.locator(".atelier__pause");
@@ -1250,11 +1440,26 @@ test.describe("アトリエ（置き物と Tips）", () => {
         const p = box(el.querySelector(".atelier__pause")!);
         const strip = box(el.querySelector(".atelier-points--list")!);
         // 帯の中で見えている部分（帯の外へスクロールではみ出した分は描かれない）
-        const shown = [...el.querySelectorAll<HTMLElement>(".atelier-points--list button")].map((b) => {
-          const r = box(b);
-          return { left: Math.max(r.left, strip.left), right: Math.min(r.right, strip.right), top: r.top, bottom: r.bottom };
-        }).filter((v) => v.right > v.left);
-        const overlap = shown.some((v) => v.left < p.right && v.right > p.left && v.top < p.bottom && v.bottom > p.top);
+        const shown = [
+          ...el.querySelectorAll<HTMLElement>(".atelier-points--list button"),
+        ]
+          .map((b) => {
+            const r = box(b);
+            return {
+              left: Math.max(r.left, strip.left),
+              right: Math.min(r.right, strip.right),
+              top: r.top,
+              bottom: r.bottom,
+            };
+          })
+          .filter((v) => v.right > v.left);
+        const overlap = shown.some(
+          (v) =>
+            v.left < p.right &&
+            v.right > p.left &&
+            v.top < p.bottom &&
+            v.bottom > p.top,
+        );
         return { stripRight: strip.right, pauseLeft: p.left, overlap };
       });
       expect(r.overlap).toBe(false);
@@ -1344,44 +1549,56 @@ test.describe("アトリエ（置き物と Tips）", () => {
 });
 
 // Task 7。下層ページの冒頭の静止画（同じアトリエの別の場所。spec §7）。根は [data-atelier-still="<PageKey>"]
+// 2026-12-17（story-scroll の Task 4）: 冒頭は 3D の場所（AtelierPlace）になり、静止画はその枠の中（variant は place）。3D が live でない間に見える
 const STILL_PAGES = [
-  { path: "/services/", key: "services", variant: "backdrop" },
+  { path: "/services/", key: "services", variant: "place" },
   {
     path: "/services/environment-setup/",
     key: "service:environment-setup",
-    variant: "backdrop",
+    variant: "place",
   },
   {
     path: "/services/development/",
     key: "service:development",
-    variant: "backdrop",
+    variant: "place",
   },
   {
     path: "/services/consulting/",
     key: "service:consulting",
-    variant: "backdrop",
+    variant: "place",
   },
   {
     path: "/services/partnership/",
     key: "service:partnership",
-    variant: "backdrop",
+    variant: "place",
   },
-  { path: "/about/", key: "about", variant: "media" },
-  { path: "/pricing/", key: "pricing", variant: "media" },
-  { path: "/blog/", key: "blog", variant: "media" },
-  { path: "/contact/", key: "contact", variant: "media" },
-  { path: "/contact/thanks/", key: "contactThanks", variant: "media" },
-  { path: "/accessibility/", key: "accessibility", variant: "banner" },
+  { path: "/about/", key: "about", variant: "place" },
+  { path: "/pricing/", key: "pricing", variant: "place" },
+  { path: "/blog/", key: "blog", variant: "place" },
+  { path: "/contact/", key: "contact", variant: "place" },
+  { path: "/contact/thanks/", key: "contactThanks", variant: "place" },
+  { path: "/accessibility/", key: "accessibility", variant: "place" },
 ] as const;
 
 test.describe("アトリエ（下層ページの冒頭の静止画）", () => {
   // 最終レビュー I-5: サービス一覧・詳細の文字は、静止画（backdrop）の上に覆いを重ねて読ませる。axe は背景が画像の文字を判定しない。
   // 最悪の場合（静止画が真っ白）に差し替えて画面を撮り、文字の矩形の下でいちばん明るい画素と文字色の比を、2 つの幅 × 4 つの時間帯で測る
-  test("入力: 静止画が真っ白でも、サービス一覧・詳細の文字が 4.5:1（大きな文字は 3:1）を保つ（1024・1440px × 4 つの時間帯）", async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== "desktop", "覆いを重ねるのは 768px 以上");
+  test("入力: 静止画が真っ白でも、サービス一覧・詳細の文字が 4.5:1（大きな文字は 3:1）を保つ（1024・1440px × 4 つの時間帯）", async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== "desktop",
+      "覆いを重ねるのは 768px 以上",
+    );
     test.setTimeout(240_000);
-    const white = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#ffffff" } }).png().toBuffer();
-    await page.route(/\.webp(\?|$)/, (route) => route.fulfill({ body: white, contentType: "image/png" }));
+    const white = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: "#ffffff" },
+    })
+      .png()
+      .toBuffer();
+    await page.route(/\.webp(\?|$)/, (route) =>
+      route.fulfill({ body: white, contentType: "image/png" }),
+    );
     await page.emulateMedia({ reducedMotion: "reduce" });
     const failures: string[] = [];
     for (const width of [1024, 1440]) {
@@ -1389,13 +1606,26 @@ test.describe("アトリエ（下層ページの冒頭の静止画）", () => {
       for (const path of ["/services/", "/services/development/"]) {
         await open(page, path);
         for (const phase of ["morning", "day", "dusk", "night"] as const) {
-          await page.evaluate((p) => document.documentElement.setAttribute("data-atelier-phase", p), phase);
-          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          await page.evaluate(
+            (p) =>
+              document.documentElement.setAttribute("data-atelier-phase", p),
+            phase,
+          );
+          await page.evaluate(
+            () =>
+              new Promise((r) =>
+                requestAnimationFrame(() => requestAnimationFrame(r)),
+              ),
+          );
           // 文字（自分の文字を持つ要素）の矩形・色（canvas で sRGB に直す）・大きさを取り、文字を隠して下の地だけを撮る
           const texts = await page.evaluate(() => {
-            const still = document.querySelector('[data-atelier-variant="backdrop"]')!;
+            const still = document.querySelector(
+              '[data-atelier-variant="place"]',
+            )!;
             const section = still.closest("section")!;
-            const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+            const ctx = document
+              .createElement("canvas")
+              .getContext("2d", { willReadFrequently: true })!;
             const rgb = (color: string) => {
               ctx.clearRect(0, 0, 1, 1);
               ctx.fillStyle = color;
@@ -1404,44 +1634,87 @@ test.describe("アトリエ（下層ページの冒頭の静止画）", () => {
             };
             const els = [...section.querySelectorAll<HTMLElement>("*")].filter(
               // 導入の h1 と本文（CTA は自分の地を持ち、axe が判定できる）
-              (el) => !still.contains(el) && !!el.closest("h1, p") && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()) && el.getClientRects().length > 0,
+              (el) =>
+                !still.contains(el) &&
+                !!el.closest("h1, p") &&
+                [...el.childNodes].some(
+                  (n) => n.nodeType === 3 && n.textContent!.trim(),
+                ) &&
+                el.getClientRects().length > 0,
             );
             const out = els.map((el) => {
               const r = el.getBoundingClientRect();
               const cs = getComputedStyle(el);
               const size = parseFloat(cs.fontSize);
-              const large = size >= 24 || (size >= 18.66 && Number(cs.fontWeight) >= 700);
-              return { text: el.textContent!.trim().slice(0, 16), x: r.left, y: r.top, w: r.width, h: r.height, color: rgb(cs.color), large, sr: cs.position === "absolute" && r.width <= 1 };
+              const large =
+                size >= 24 || (size >= 18.66 && Number(cs.fontWeight) >= 700);
+              return {
+                text: el.textContent!.trim().slice(0, 16),
+                x: r.left,
+                y: r.top,
+                w: r.width,
+                h: r.height,
+                color: rgb(cs.color),
+                large,
+                sr: cs.position === "absolute" && r.width <= 1,
+              };
             });
             // 字形ごと描かない（color だけでは、見出しの動きの部品が描く字形が残る）。島の描き直しで要素が替わっても効くよう、
             // 印ではなく選択子で隠す。撮った後に外す
             const style = document.createElement("style");
             style.id = "e2e-hide-style";
-            style.textContent = "section:has([data-atelier-variant='backdrop']) :is(h1, p), section:has([data-atelier-variant='backdrop']) :is(h1, p) *{visibility:hidden!important}";
+            // 2026-12-17（Task 4）: 文字の板は画面の左下（トップのヒーローと同じ）なので、同意のバナー（左下に浮く）が重なる。バナーも隠して（中のボタンは visibility を自分で持つので、opacity で消す）、静止画と板の地だけを測る
+            style.textContent =
+              "section:has([data-atelier-variant='place']) :is(h1, p), section:has([data-atelier-variant='place']) :is(h1, p) *{visibility:hidden!important} #cookie-banner{opacity:0!important}";
             document.head.append(style);
-            return out.filter((t) => !t.sr && t.w > 1 && t.h > 1 && t.y < innerHeight);
+            return out.filter(
+              (t) => !t.sr && t.w > 1 && t.h > 1 && t.y < innerHeight,
+            );
           });
           // 隠したのが描かれてから撮る（重いと、撮るのが先になり、文字そのものを地として測った）
-          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          await page.evaluate(
+            () =>
+              new Promise((r) =>
+                requestAnimationFrame(() => requestAnimationFrame(r)),
+              ),
+          );
           const shot = await page.screenshot();
-          const { data, info } = await sharp(shot).raw().toBuffer({ resolveWithObject: true });
+          const { data, info } = await sharp(shot)
+            .raw()
+            .toBuffer({ resolveWithObject: true });
           const scale = info.width / width;
           for (const t of texts) {
             let brightest = [0, 0, 0];
             let best = -1;
-            for (let y = Math.max(0, Math.floor(t.y * scale)); y < Math.min(info.height, Math.ceil((t.y + t.h) * scale)); y++)
-              for (let x = Math.max(0, Math.floor(t.x * scale)); x < Math.min(info.width, Math.ceil((t.x + t.w) * scale)); x++) {
+            for (
+              let y = Math.max(0, Math.floor(t.y * scale));
+              y < Math.min(info.height, Math.ceil((t.y + t.h) * scale));
+              y++
+            )
+              for (
+                let x = Math.max(0, Math.floor(t.x * scale));
+                x < Math.min(info.width, Math.ceil((t.x + t.w) * scale));
+                x++
+              ) {
                 const i = (y * info.width + x) * info.channels;
-                const l = data[i] * 0.2126 + data[i + 1] * 0.7152 + data[i + 2] * 0.0722;
+                const l =
+                  data[i] * 0.2126 +
+                  data[i + 1] * 0.7152 +
+                  data[i + 2] * 0.0722;
                 if (l > best) {
                   best = l;
                   brightest = [data[i], data[i + 1], data[i + 2]];
                 }
               }
             const ratio = contrast(t.color, brightest);
-            if (ratio < (t.large ? 3 : 4.5)) failures.push(`${path} ${width}px ${phase}「${t.text}」${ratio.toFixed(2)} 地 rgb(${brightest.join(",")})`);
+            if (ratio < (t.large ? 3 : 4.5))
+              failures.push(
+                `${path} ${width}px ${phase}「${t.text}」${ratio.toFixed(2)} 地 rgb(${brightest.join(",")})`,
+              );
           }
-          await page.evaluate(() => document.getElementById("e2e-hide-style")?.remove());
+          await page.evaluate(() =>
+            document.getElementById("e2e-hide-style")?.remove(),
+          );
         }
       }
     }
@@ -1476,7 +1749,8 @@ test.describe("アトリエ（下層ページの冒頭の静止画）", () => {
           const src = await img.evaluate(
             (el: HTMLImageElement) => el.currentSrc,
           );
-          const suffix = mobile && p.variant === "backdrop" ? "-mobile" : "";
+          // 場所の枠（place）は、Mobile 用の縦長の構図がある場所だけ -mobile を読む
+          const suffix = mobile ? "(-mobile)?" : "";
           expect(src, p.path).toMatch(
             new RegExp(`/${p.key.replace(":", "_")}-${phase}${suffix}\\.`),
           );
@@ -1485,7 +1759,8 @@ test.describe("アトリエ（下層ページの冒頭の静止画）", () => {
       });
     }
 
-    test("/accessibility/ は パンくず → 静止画（16:9・本文と同じ幅）→ h1 の順", async ({
+    // 2026-12-17（Task 4）: 冒頭は場所の帯（AtelierPlace の band。高さ 40svh・画面の幅いっぱい）。以前は本文と同じ幅の 16:9
+    test("/accessibility/ は パンくず → 場所の帯（静止画）→ h1 の順", async ({
       page,
     }) => {
       await open(page, "/accessibility/");
@@ -1500,19 +1775,19 @@ test.describe("アトリエ（下層ページの冒頭の静止画）", () => {
         if (!crumb || !still || !h1) return null;
         const before = (a: Node, b: Node) =>
           !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-        const r = still.getBoundingClientRect();
+        const band = still.closest("[data-place]")!.querySelector("[data-stage-frame]")!.getBoundingClientRect();
         return {
           crumbFirst: before(crumb, still),
           stillBeforeH1: before(still, h1),
-          ratio: r.width / r.height,
-          width: r.width,
+          bandHeight: band.height,
+          viewport: innerHeight,
         };
       });
       expect(order).not.toBeNull();
       expect(order!.crumbFirst).toBe(true);
       expect(order!.stillBeforeH1).toBe(true);
-      expect(order!.ratio).toBeCloseTo(16 / 9, 1);
-      expect(order!.width).toBeLessThanOrEqual(720);
+      expect(order!.bandHeight).toBeGreaterThanOrEqual(Math.min(240, order!.viewport * 0.4) - 1);
+      expect(order!.bandHeight).toBeLessThanOrEqual(Math.max(240, order!.viewport * 0.4) + 1);
     });
 
     test("会社概要の静止画にはアバターが写る（書き出しの位置の記録にアバターがある）", async () => {
@@ -1567,6 +1842,8 @@ test.describe("アトリエ（下層ページの静止画・JS なし）", () =>
 });
 
 // Task 8。Tips から下層ページへ（カメラの移動としてつなぐ。spec §9 の 3）
+// 2026-12-16: 移り先の静止画への形のつながり（vt-atelier）はやめた（ClientRouter への移行。page-transition の Task 3）。
+// 名前が残らないこと（0 個）だけを確かめ続ける
 /** ページ全体で、view-transition-name が vt-atelier の要素を数える */
 const vtCount = (page: Page) =>
   page.evaluate(
@@ -1631,6 +1908,10 @@ test.describe("アトリエ（Tips から下層ページへ）", () => {
       await expect(page).toHaveURL(/\/services\/development\/$/, {
         timeout: 120_000,
       });
+      // 戻りは ClientRouter の入れ替え（bfcache ではない。Task 3）。入れ替えの後、Chromium はカーソルの下の要素が替わると
+      // pointermove を送り直すので、カーソルが置き物の上に残っていると hover の Tips が開く（正しい動き）。
+      // ここで確かめたいのは「前の Tips を持ち越さない」ことなので、カーソルをヒーローの外へ逃がしてから戻る
+      await page.mouse.move(1, 1);
       await page.goBack();
       const back = page.locator(ROOT);
       await expect(back).toHaveAttribute("data-atelier-live", "true", {
@@ -1671,30 +1952,39 @@ test.describe("アトリエ（Tips から下層ページへ）", () => {
         sessionStorage.removeItem("__e2e_flew");
         const root = document.querySelector('[data-motion="atelier"]')!;
         new MutationObserver(() => {
-          if (root.hasAttribute("data-atelier-flying")) sessionStorage.setItem("__e2e_flew", "1");
-        }).observe(root, { attributes: true, attributeFilter: ["data-atelier-flying"] });
+          if (root.hasAttribute("data-atelier-flying"))
+            sessionStorage.setItem("__e2e_flew", "1");
+        }).observe(root, {
+          attributes: true,
+          attributeFilter: ["data-atelier-flying"],
+        });
       });
       await page.locator("[data-atelier-tips]").getByRole("link").click();
       await expect(page).toHaveURL(/\/services\/consulting\/$/, {
         timeout: 60_000,
       });
-      expect(await page.evaluate(() => sessionStorage.getItem("__e2e_flew"))).toBeNull();
+      expect(
+        await page.evaluate(() => sessionStorage.getItem("__e2e_flew")),
+      ).toBeNull();
     });
 
-    test("入力: bfcache から戻った（pageshow の persisted）ら、飛んでいる印と vt-atelier を外し、Tips を閉じ、歩く位置から描く", async ({
+    test("入力: bfcache から戻った（pageshow の persisted）ら、飛んでいる印を外し、Tips を閉じ、歩く位置から描く", async ({
       page,
     }, testInfo) => {
-      // Playwright の Chromium は bfcache を使わないので、移る直前の状態（飛んでいる印・遷移の名前・開いた Tips）を作ってから、
+      // Playwright の Chromium は bfcache を使わないので、移る直前の状態（飛んでいる印・開いた Tips）を作ってから、
       // 戻ったときと同じ pageshow（persisted: true）を送る（第 1 版の不具合〈名前の付けっぱなし〉が起きた経路。最終レビュー I-6）
       const root = await openLive(page, testInfo.project.name, 0.06);
       const before = await tOf(page);
       await root.locator('[data-atelier-prop="development"]').click();
       await expect(page.locator("[data-atelier-tips]")).toBeVisible();
       await page.evaluate(() => {
-        const r = document.querySelector<HTMLElement>('[data-motion="atelier"]')!;
+        const r = document.querySelector<HTMLElement>(
+          '[data-motion="atelier"]',
+        )!;
         r.setAttribute("data-atelier-flying", "development");
-        r.style.viewTransitionName = "vt-atelier";
-        window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+        window.dispatchEvent(
+          new PageTransitionEvent("pageshow", { persisted: true }),
+        );
       });
       await expect(root).not.toHaveAttribute("data-atelier-flying", /.*/);
       await expect(page.locator("[data-atelier-tips]")).toHaveCount(0);
@@ -1706,30 +1996,33 @@ test.describe("アトリエ（Tips から下層ページへ）", () => {
 
     // 遅い端末と reduced-motion は別の経路なので分けて確かめる（最終レビュー I-6）
     for (const condition of ["遅い端末", "reduced-motion"] as const)
-    test(`入力: ${condition}（ポスターと一覧）の一覧のリンクから移っても、移り先はその時間帯の静止画`, async ({
-      page,
-    }) => {
-      await page.clock.setFixedTime(new Date(AT.night));
-      if (condition === "reduced-motion") await page.emulateMedia({ reducedMotion: "reduce" });
-      else
-        await page.addInitScript(() => {
-          try {
-            sessionStorage.setItem(
-              "atelier:quality",
-              JSON.stringify({ live: false, dpr: 1 }),
-            );
-          } catch {}
-        });
-      await open(page, TOP_ROUTE);
-      await page
-        .locator("[data-atelier-list]")
-        .getByRole("link", { name: new RegExp(ATELIER.props.pricing.heading) })
-        .click();
-      await expect(page).toHaveURL(/\/pricing\/$/);
-      const src = await page
-        .locator('[data-atelier-still="pricing"] img')
-        .evaluate((img: HTMLImageElement) => img.currentSrc);
-      expect(src).toMatch(/pricing-night/);
-    });
+      test(`入力: ${condition}（ポスターと一覧）の一覧のリンクから移っても、移り先はその時間帯の静止画`, async ({
+        page,
+      }) => {
+        await page.clock.setFixedTime(new Date(AT.night));
+        if (condition === "reduced-motion")
+          await page.emulateMedia({ reducedMotion: "reduce" });
+        else
+          await page.addInitScript(() => {
+            try {
+              sessionStorage.setItem(
+                "atelier:quality",
+                JSON.stringify({ live: false, dpr: 1 }),
+              );
+            } catch {}
+          });
+        await open(page, TOP_ROUTE);
+        await page
+          .locator("[data-atelier-list]")
+          .getByRole("link", {
+            name: new RegExp(ATELIER.props.pricing.heading),
+          })
+          .click();
+        await expect(page).toHaveURL(/\/pricing\/$/);
+        const src = await page
+          .locator('[data-atelier-still="pricing"] img')
+          .evaluate((img: HTMLImageElement) => img.currentSrc);
+        expect(src).toMatch(/pricing-night/);
+      });
   });
 });

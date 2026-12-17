@@ -7,6 +7,7 @@
 // - 押した印（cta_clicked）は analytics が capture の段階で sendBeacon で送るので、ここで遷移しても途切れない
 // - JS が動かない環境では <a> の href のまま（同じページか、トップの #source-dl〈SourceDlBlock。そのボタンの href は zip〉）へ移る
 // - 修飾キー付き・中ボタンのクリックはブラウザに任せる（新しいタブで #source-dl を開くなど）
+import { navigate } from "astro:transitions/client";
 import { contactHref, isCtaId } from "@/modules/site-content/cta";
 
 const SELECTOR = 'a[data-cta-type="source_dl"]';
@@ -47,6 +48,7 @@ export function installSourceDlRedirect(zipUrl: string): void {
       );
       return;
     }
-    location.assign(contactHref({ cta: ctaId, from: location.pathname }));
+    // 無料相談へは page-transition の Router（ClientRouter）で移る（2026-12-17 の Task 4）。zip は上の別のタブで開いたので、元のタブは文書を読み直さなくてよい
+    void navigate(contactHref({ cta: ctaId, from: location.pathname }));
   });
 }

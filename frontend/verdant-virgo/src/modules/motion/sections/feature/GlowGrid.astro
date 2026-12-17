@@ -105,46 +105,54 @@ const { class: className } = Astro.props;
 <script>
   // perf: 常に聞くのは grid ごとの pointermove だけ（原本は body と window に常駐）。位置は rAF 1 回にまとめ、動かしていないときは何も回らない。
   // a11y: reduced-motion では何もしない（CSS 側も同じ条件）。マウスは hover のある細かいポインターのときだけ、指は押している間だけ（lib/touch-press.ts）。
+  import { onPage } from '@/modules/page-transition/client';
   import { glowFromPointer } from '../../lib/pointer-vars';
   import { watchTouchPress } from '../../lib/touch-press';
 
   const pointerOk = () =>
     matchMedia('(hover: hover) and (pointer: fine)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  document.querySelectorAll<HTMLElement>('[data-glow-grid]').forEach((grid) => {
-    grid.setAttribute('data-glow-ready', '');
-    let frame = 0;
-    let pending: { card: HTMLElement; x: number; y: number } | null = null;
+  // ページ移動（page-transition の Router）で要素が入れ替わるので、ページごとに付けて、入れ替えの前に外す（rAF・指の監視も止める）
+  onPage(() => {
+    const disposers: (() => void)[] = [];
+    document.querySelectorAll<HTMLElement>('[data-glow-grid]').forEach((grid) => {
+      grid.setAttribute('data-glow-ready', '');
+      let frame = 0;
+      let pending: { card: HTMLElement; x: number; y: number } | null = null;
 
-    const queue = (card: HTMLElement, x: number, y: number) => {
-      pending = { card, x, y };
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        if (!pending) return;
-        const { card: target, x: px, y: py } = pending;
-        pending = null;
-        const glow = glowFromPointer(target.getBoundingClientRect(), px, py);
-        target.style.setProperty('--glow-x', glow.x);
-        target.style.setProperty('--glow-y', glow.y);
-      });
-    };
+      const queue = (card: HTMLElement, x: number, y: number) => {
+        pending = { card, x, y };
+        if (frame) return;
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          if (!pending) return;
+          const { card: target, x: px, y: py } = pending;
+          pending = null;
+          const glow = glowFromPointer(target.getBoundingClientRect(), px, py);
+          target.style.setProperty('--glow-x', glow.x);
+          target.style.setProperty('--glow-y', glow.y);
+        });
+      };
 
-    grid.addEventListener(
-      'pointermove',
-      (event) => {
+      const onMove = (event: PointerEvent) => {
         if (event.pointerType !== 'mouse' || !pointerOk()) return;
         const card = (event.target as Element | null)?.closest<HTMLElement>('[data-glow-card]');
         if (!card || card.parentElement !== grid) return;
         queue(card, event.clientX, event.clientY);
-      },
-      { passive: true },
-    );
+      };
+      grid.addEventListener('pointermove', onMove, { passive: true });
+      disposers.push(() => {
+        grid.removeEventListener('pointermove', onMove);
+        cancelAnimationFrame(frame);
+        frame = 0;
+      });
 
-    // 指（タッチ・ペン）: カードごとに、押している間だけ光らせ、指に沿わせる
-    for (const card of Array.from(grid.children)) {
-      if (!(card instanceof HTMLElement) || !card.hasAttribute('data-glow-card')) continue;
-      watchTouchPress(card, { onMove: (x, y) => queue(card, x, y) });
-    }
+      // 指（タッチ・ペン）: カードごとに、押している間だけ光らせ、指に沿わせる
+      for (const card of Array.from(grid.children)) {
+        if (!(card instanceof HTMLElement) || !card.hasAttribute('data-glow-card')) continue;
+        disposers.push(watchTouchPress(card, { onMove: (x, y) => queue(card, x, y) }));
+      }
+    });
+    return () => disposers.forEach((dispose) => dispose());
   });
 </script>

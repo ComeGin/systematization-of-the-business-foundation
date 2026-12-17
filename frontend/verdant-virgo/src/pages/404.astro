@@ -5,6 +5,7 @@
 // 「404」の数字は Display（Poppins Bold）。仕様書は Inter だが、計画 P-5 で Inter を外したため Poppins にした（2026-10-09 リード判断）。
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { AtelierPlace } from '@/modules/atelier';
 import { BaseLayout } from '@/modules/layout';
 import { Section } from '@/modules/marketing-ui';
 import { Reveal } from '@/modules/motion';
@@ -15,6 +16,8 @@ const seo = SEO.notFound;
 ---
 
 <BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex}>
+  {/* 2026-12-17: 冒頭を 3D の場所の帯（AtelierPlace の band。高さ 4 割ほど）に置き換えた（設計書 §5。見た目の作り込みは第 3〜6 段階）。live でない間は同じ場所の静止画（迷い込んだ先の場所） */}
+  <AtelierPlace place="notFound" size="band" />
   {/* 9-2 本文（上下 Desktop 128px） */}
   <Section class="phrase md:pt-32 md:pb-32" innerClass="flex flex-col items-center gap-8 text-center">
     <p class="type-display font-bold text-text-muted">{notFound.display}</p>

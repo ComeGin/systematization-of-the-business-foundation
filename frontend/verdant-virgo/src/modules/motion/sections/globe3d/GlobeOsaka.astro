@@ -36,7 +36,7 @@ const { pauseLabel, resumeLabel, pauseTarget, class: className } = Astro.props;
 </div>
 
 {/* 前のページで止めていたら、水和を待たず属性を先に付ける（静止画のまま、three を読まない）。キーは island の storageKey と同じ */}
-<script is:inline>
+<script is:inline data-astro-rerun>
   try {
     if (sessionStorage.getItem('motion:globe') === 'paused') {
       document.getElementById('globe-osaka')?.setAttribute('data-motion-paused', 'true');

@@ -6,6 +6,10 @@
 ---
 
 <script>
+  // ここで付けるものは、文書ごとに 1 回だけでよい（モジュールの <script> はページ移動〈page-transition の Router〉で実行し直さない）:
+  // window・document へのイベント（同意の変化・バナーの開閉・visibilitychange・[data-chat-open] の委譲）と受付時間の setInterval は、
+  // <body> が入れ替わっても同じ文書の上で効き続ける。ページの要素を握らないので onPage にしない（README の表）。
+  // ウィジェット（Chatwoot が <body> に足す要素）は、入れ替えをまたいで持ち越す（2026-12-17 の Task 4。lib/persist.ts）。
   import { getConsent, onConsentBannerVisibilityChange, onConsentChange, onConsentBannerOpenRequest } from '@/modules/consent/client';
   import { whenIdle } from '@/modules/analytics/client';
   import {
@@ -16,6 +20,7 @@
     openChat,
     refreshForServiceHours,
   } from '../lib/chatwoot';
+  import { carryWidget } from '../lib/persist';
 
   // ウィジェットの読み込みは、最初の描画の後、ブラウザが空いてから（同意済みの訪問者でも）
   whenIdle(() => {
@@ -29,6 +34,9 @@
   onConsentChange(handleConsentChange);
   onConsentBannerOpenRequest(handleBannerOpenRequest);
   onConsentBannerVisibilityChange(handleBannerVisibilityChange);
+
+  // 入れ替えの直前に、ウィジェットの要素を行き先の <body> へ持ち越す印を付ける（Astro が同じ要素を移す。iframe を読み込み直さない）
+  document.addEventListener('astro:before-swap', (event) => carryWidget(document, event.newDocument));
 
   document.addEventListener('click', (event) => {
     const target = (event.target as Element | null)?.closest<HTMLElement>('[data-chat-open]');

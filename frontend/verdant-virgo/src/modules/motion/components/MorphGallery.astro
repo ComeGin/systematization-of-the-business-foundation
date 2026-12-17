@@ -98,6 +98,7 @@ const noScriptRules = items
 
 <script>
   import { prefersReducedMotion } from '@/modules/a11y/client';
+  import { onPage } from '@/modules/page-transition/client';
   import { runWhenVisible } from '../lib/run-when-visible';
   import { DURATION, easing } from '../lib/tokens';
 
@@ -105,11 +106,12 @@ const noScriptRules = items
 
   const ease = easing('emphasized');
 
-  function enhance(root: HTMLElement) {
+  /** 1 つのギャラリーを動かす。戻り値で片付ける（WebGL の後始末・見えているかの監視・イベント） */
+  function enhance(root: HTMLElement): () => void {
     const stage = root.querySelector<HTMLElement>('[data-stage]');
     const slides = Array.from(root.querySelectorAll<HTMLElement>('[data-slide]'));
     const inputs = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
-    if (!stage || slides.length === 0) return;
+    if (!stage || slides.length === 0) return () => {};
 
     const show = (index: number) => {
       slides.forEach((slide, i) => slide.toggleAttribute('data-active', i === index));
@@ -121,15 +123,18 @@ const noScriptRules = items
 
     let engine: Engine | null = null;
     let loading = false;
+    let disposed = false;
 
     // 見えている間だけ WebGL を用意する（画面外では作らない。作ったものは見えなくなっても残すが、rAF は遷移中だけ）
-    runWhenVisible(
+    const stopVisible = runWhenVisible(
       root,
       (active) => {
-        if (!active || engine || loading || prefersReducedMotion()) return;
+        if (!active || engine || loading || disposed || prefersReducedMotion()) return;
         loading = true;
         import('../vendor/react-bits/MorphSlider/engine')
           .then(({ MorphEngine }) => {
+            // 読み込みの間にページを移っていたら作らない
+            if (disposed) return;
             engine = MorphEngine.create(stage, {
               images: slides.map((slide) => slide.querySelector('img')).filter((img): img is HTMLImageElement => img !== null),
               startIndex: checkedIndex(),
@@ -147,7 +152,7 @@ const noScriptRules = items
       { rootMargin: '200px' },
     );
 
-    root.addEventListener('change', (event) => {
+    const onChange = (event: Event) => {
       const input = event.target as HTMLInputElement;
       if (input.type !== 'radio') return;
       const index = Number(input.value);
@@ -161,8 +166,21 @@ const noScriptRules = items
         engine?.jump(index);
         show(index);
       }
-    });
+    };
+    root.addEventListener('change', onChange);
+
+    return () => {
+      disposed = true;
+      stopVisible();
+      root.removeEventListener('change', onChange);
+      engine?.destroy();
+      engine = null;
+    };
   }
 
-  document.querySelectorAll<HTMLElement>('[data-motion-gallery]').forEach(enhance);
+  // ページ移動（page-transition の Router）で要素が入れ替わるので、ページごとに作り、入れ替えの前に WebGL ごと片付ける
+  onPage(() => {
+    const disposers = Array.from(document.querySelectorAll<HTMLElement>('[data-motion-gallery]'), enhance);
+    return () => disposers.forEach((dispose) => dispose());
+  });
 </script>

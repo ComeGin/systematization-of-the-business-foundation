@@ -3,6 +3,7 @@
 // 自社の額で移り先を持つのは、裏付けるページがある jis だけ。agents は環境構築のワークステーションと移り先が重なるので飾り。
 import { publishedCases, type CaseStudy } from "@/modules/site-content/cases";
 import type { FrameDef } from "./types";
+import type { FrameArt } from "./frame-art";
 
 export const SELF_FRAMES: readonly FrameDef[] = [
   { id: "experience", kind: "self", href: null, still: null },
@@ -29,4 +30,20 @@ export function wallFrames(
     ...frames,
     ...Array.from({ length: FRAME_SLOTS - frames.length }, () => null),
   ];
+}
+
+/** 額の文字（題と説明）。自社の額は site-content の ATELIER.frames、他社の額は会社名と内容。空きは null（無地の額） */
+export function wallFrameArts(
+  cases: readonly CaseStudy[],
+  selfCopy: Readonly<Record<string, { title: string; body: string }>>,
+): (FrameArt | null)[] {
+  return wallFrames(cases).map((f) => {
+    if (!f) return null;
+    if (f.kind === "case") {
+      const c = cases.find((x) => `case:${x.id}` === f.id);
+      return c ? { title: c.company, body: c.summary } : null;
+    }
+    const copy = selfCopy[f.id];
+    return copy ? { title: copy.title, body: copy.body } : null;
+  });
 }

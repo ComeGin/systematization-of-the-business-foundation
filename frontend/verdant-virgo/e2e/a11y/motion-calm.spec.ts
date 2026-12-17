@@ -1,4 +1,5 @@
 // B（calm）のページの「静か」な動きの検査（計画書 2026-10-19-aceternity-motion の Task 7）。A の CTA の光の縁（CtaGlow）もここで見る。
+// 2026-12-16: <html data-motion-zone> の値は A・B とも story になった（motion の lib/zone.ts）。B のページは、A の 6 ルートと規約・ポリシーを除くルートで決める。
 // 部品の約束:
 //   - Reveal: 画面に入るとき 16px 下から上がる。transform だけで、opacity は触らない（判断 R10）。CSS だけ（JS を読まない）。h1 には使わない
 //   - CountUp: 最終値が最初の HTML にある（読み上げはこれだけ）。画面に入ったとき 1 回だけ、aria-hidden の重ねた数字が 0 から上がる
@@ -92,13 +93,9 @@ test.describe("B（calm）の動き", () => {
           await page.goto(route, { waitUntil: "domcontentloaded" });
           await expect(page.locator("html")).toHaveAttribute(
             "data-motion-zone",
-            "calm",
+            "story",
           );
-          expect(
-            await page
-              .locator(`[data-motion-zone="calm"] :is(${SHINY})`)
-              .count(),
-          ).toBe(0);
+          expect(await page.locator(SHINY).count()).toBe(0);
           // 最初の描画から動かさない（LCP の見出しは Reveal の外）
           expect(
             await page

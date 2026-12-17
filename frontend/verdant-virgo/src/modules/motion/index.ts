@@ -37,4 +37,4 @@ export type {
   CtaGlowProps,
   TocTrackerProps,
 } from "./lib/types";
-export type { MotionZone, LiveZone } from "./lib/zone";
+export type { MotionZone } from "./lib/zone";

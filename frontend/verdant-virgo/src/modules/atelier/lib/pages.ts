@@ -1,5 +1,5 @@
 // ページごとの冒頭の静止画のカメラ（spec §7）と、パスからページへの対応。
-// A（トップ・サービス一覧・詳細）は背景に全面で敷くので Mobile 用の縦長の構図を別に撮る。B は 4:3 の 1 枚を Mobile でも使う。
+// A（トップ・サービス一覧・詳細・実績・404）は背景に全面で敷くので Mobile 用の縦長の構図を別に撮る。B は 4:3 の 1 枚を Mobile でも使う。
 import type { PageKey, StillView } from "./types";
 
 const view = (
@@ -26,6 +26,10 @@ export const STILL_VIEWS: Readonly<Record<PageKey, StillView>> = {
   contact: view("contact"),
   contactThanks: view("contactThanks"),
   accessibility: view("accessibility"),
+  // 実績・404 も冒頭が全面の 3D の場所になるので、A と同じく縦長の構図を撮る（2026-12-17）
+  cases: view("cases", { mobile: true }),
+  // 404。入口へ戻る途中の通路で止まる（迷った感じ。設計書 §6.2）
+  notFound: view("notFound", { mobile: true }),
 };
 
 const SERVICE_SLUGS = [
@@ -44,9 +48,10 @@ const FIXED: Readonly<Record<string, PageKey>> = {
   "/contact": "contact",
   "/contact/thanks": "contactThanks",
   "/accessibility": "accessibility",
+  "/cases": "cases",
 };
 
-/** パスを PageKey に直す。アトリエの絵の無いページは null */
+/** パスを PageKey に直す。アトリエの絵の無いページは null。notFound はパスから決まらないので返さない */
 export function pageKeyForPath(path: string): PageKey | null {
   if (!path) return null;
   const p = path.replace(/\/+$/, "") || "/";
