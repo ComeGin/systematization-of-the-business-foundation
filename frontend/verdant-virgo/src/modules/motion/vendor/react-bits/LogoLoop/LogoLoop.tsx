@@ -1,5 +1,6 @@
 // 出典: React Bits「LogoLoop」（https://reactbits.dev/r/LogoLoop-TS-TW.json）。2026-12-17 に shadcn CLI で取り込んだ原本。
-// a11y・性能・色のための変更には「// a11y:」「// perf:」「// token:」の印を付ける（計画書 P-10）。ライセンスは MIT + Commons Clause（vendor/react-bits/README.md）。
+// 著作権表示と許諾文（MIT + Commons Clause。Copyright (c) 2026 David Haz）は vendor/react-bits/LICENSE.md（上流の LICENSE.md の写し。2026-12-17）。
+// a11y・性能・色のための変更には「// a11y:」「// perf:」「// token:」の印を付ける（計画書 P-10）。ライセンスは MIT + Commons Clause（vendor/react-bits/LICENSE.md）。
 // 原本のままの a11y: 動きを減らす設定では流れない・写し（2 つ目以降の列）は aria-hidden でリンクも tabindex=-1・中にフォーカスが入ると止まる・hover で止まる。
 'use client';
 

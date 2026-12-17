@@ -1,5 +1,6 @@
 // 出典: React Bits「MorphSlider」（https://reactbits.dev/r/MorphSlider-TS-TW.json）の MorphEngine とシェーダー。2026-10-18 に取り込んだ原本
 // （MorphSlider.tsx）から、描画の部分だけを切り出したもの。React を使わない素の <script> から使えるようにするため（perf: ページに React を足さない）。
+// 著作権表示と許諾文（MIT + Commons Clause。Copyright (c) 2026 David Haz）は vendor/react-bits/LICENSE.md（上流の LICENSE.md の写し。2026-12-17）。
 // 操作の UI（英語ラベル・role="tab"・前へ／次へ・ドラッグ）は使わない。操作はネイティブのラジオ（motion/components/MorphGallery.astro）。
 // a11y・性能のための変更には「// a11y:」「// perf:」の印を付ける（計画書 P-10）。
 import { Mesh, Program, Renderer, Texture, Triangle } from "ogl";

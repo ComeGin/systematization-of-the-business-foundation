@@ -1,5 +1,6 @@
 // 出典: React Bits「ScrollStack」（https://reactbits.dev/r/ScrollStack-TS-TW.json）。2026-12-17 に shadcn CLI で取り込んだ原本。
-// a11y・性能・色のための変更には「// a11y:」「// perf:」「// token:」の印を付ける（計画書 P-10）。ライセンスは MIT + Commons Clause（vendor/react-bits/README.md）。
+// 著作権表示と許諾文（MIT + Commons Clause。Copyright (c) 2026 David Haz）は vendor/react-bits/LICENSE.md（上流の LICENSE.md の写し。2026-12-17）。
+// a11y・性能・色のための変更には「// a11y:」「// perf:」「// token:」の印を付ける（計画書 P-10）。ライセンスは MIT + Commons Clause（vendor/react-bits/LICENSE.md）。
 'use client';
 
 import { Children, Fragment, isValidElement, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
@@ -56,6 +57,9 @@ const resolveOffset = (value: number | string, size: number) => {
   if (text.endsWith('%')) return (parseFloat(text) / 100) * size;
   return parseFloat(text) || 0;
 };
+
+// a11y: 高さの低い画面では重ねない（sticky を外して縦に並べる）。CSS の [@media(max-height:32rem)]:static と同じ条件
+const FLAT_QUERY = '(max-height: 32rem)';
 
 const toLength = (value: number | string) => (typeof value === 'number' ? `${value}px` : value);
 
@@ -186,6 +190,17 @@ const ScrollStack = ({
       const stackTop = resolveOffset(settings.stackPosition, viewHeight);
       const offset = settings.itemStackDistance;
       const heights = slots.map(slot => slot.offsetHeight);
+      // a11y: 止まる位置から画面の下までにカードが収まらないとき（低い画面・400% の拡大・文字を大きくしたとき）は、重ねずに縦に並べる。
+      // 止まったカードの下が画面の外のまま次のカードが重なり、最後の行が読めなくなるため（WCAG 1.4.10。修正ラウンド 1 の I-3）。
+      // CSS の側でも、高さの低い画面（max-height: 32rem）では sticky を外している（JS が動く前・動かないときのため）
+      const flat =
+        window.matchMedia(FLAT_QUERY).matches ||
+        heights.some((height, i) => height > viewHeight - stackTop - i * offset);
+      slots.forEach((slot, i) => {
+        write(`flat${i}`, flat ? 'static' : '', value => {
+          slot.style.position = value;
+        });
+      });
       const tops = slots.map(slot => slot.getBoundingClientRect().top);
       const lastPin = stackTop + (slots.length - 1) * offset;
       const padTop = windowed ? 0 : stackTop;
@@ -223,8 +238,8 @@ const ScrollStack = ({
       slots.forEach((slot, i) => {
         const card = slot.firstElementChild as HTMLElement | null;
         if (!card) return;
-        // a11y: 動きを減らす設定では深さを 0 にする（縮み・傾き・ぼかしを付けない）
-        const depth = settings.reducedMotion ? 0 : depths[i];
+        // a11y: 動きを減らす設定・縦に並べたとき（flat）は深さを 0 にする（縮み・傾き・ぼかしを付けない）
+        const depth = settings.reducedMotion || flat ? 0 : depths[i];
         const lean = Math.min(depth, 1);
         const scale = Math.max(Math.min(settings.baseScale, 1), 1 - depth * settings.itemScale);
         const tilt = -lean * settings.tiltAmount;
@@ -382,7 +397,8 @@ const ScrollStack = ({
               <div
                 data-stack-slot=""
                 role="listitem"
-                className="sticky"
+                // a11y: 高さの低い画面では sticky を外す（JS が動く前・JavaScript なしでも重ならない。I-3）
+                className="sticky [@media(max-height:32rem)]:static"
                 style={{
                   top: `calc(${toLength(stackPosition)} + ${index * itemStackDistance}px)`,
                   marginBottom: (items.length - 1 - index) * itemStackDistance,

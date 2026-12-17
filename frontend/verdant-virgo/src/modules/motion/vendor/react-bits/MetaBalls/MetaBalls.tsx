@@ -1,4 +1,5 @@
 // 出典: React Bits「MetaBalls」（https://reactbits.dev/r/MetaBalls-TS-TW.json）。2026-10-18 に shadcn CLI で取り込んだ原本。
+// 著作権表示と許諾文（MIT + Commons Clause。Copyright (c) 2026 David Haz）は vendor/react-bits/LICENSE.md（上流の LICENSE.md の写し。2026-12-17）。
 // a11y・性能のための変更には「// a11y:」「// perf:」の印を付ける（計画書 P-10）。
 'use client';
 
@@ -258,6 +259,7 @@ const MetaBalls = ({
   const readyRef = useRef(onReady);
   readyRef.current = onReady;
   const engineRef = useRef<{ refresh: () => void } | null>(null);
+  const glRef = useRef<WebGL2RenderingContext | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -265,6 +267,7 @@ const MetaBalls = ({
     if (!container || !canvas) return;
     const gl = canvas.getContext('webgl2', { alpha: true, antialias: false, premultipliedAlpha: true });
     if (!gl) return;
+    glRef.current = gl;
 
     const program = gl.createProgram() as WebGLProgram;
     gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
@@ -668,6 +671,18 @@ const MetaBalls = ({
       engineRef.current = null;
     };
   }, []);
+
+  // perf: 外す（unmount）ときに WebGL の文脈を手放す（2026-12-18。Task 9C の修正ラウンド 2。LiquidEther・GooeyNav と同じ形）。
+  // ClientRouter の移動のたびに島が入れ替わるので、手放さないと文脈が積もり、Chrome が古い順に〈常駐の工房の舞台を〉落とす。
+  // 上の効果の後始末（資源の削除）の後に走る（宣言の順）
+  useEffect(
+    () => () => {
+      const gl = glRef.current;
+      glRef.current = null;
+      if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
+    },
+    [],
+  );
 
   useEffect(() => {
     engineRef.current?.refresh();

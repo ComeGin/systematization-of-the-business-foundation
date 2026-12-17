@@ -101,10 +101,10 @@ export default defineConfig({
         "motion/react",
         "ogl",
         "gsap",
-        // Aceternity の原本・アバター（src/modules/motion/vendor/aceternity、src/modules/avatar）。three は 1 つの版で共有する
+        // 地球儀（src/modules/motion/lib/globe。three-globe を素の three で描く）・アバター（src/modules/avatar）。three は 1 つの版で共有する
+        // （2026-12-18 の Task 9B で地球儀の R3F をやめた。@react-three/fiber はどこからも import しない）
         "three",
         "three-globe",
-        "@react-three/fiber",
         "@pixiv/three-vrm",
         "three/examples/jsm/loaders/GLTFLoader.js",
         // ヒーローのアトリエ（src/modules/atelier）。glb の形は meshopt で圧縮している

@@ -1,47 +1,41 @@
 ---
 /**
- * ToolMarquee（A〈vivid〉のトップ 1-6「使うツール」）。Aceternity の 3D Marquee の見せ方。2026-10-19。
+ * ToolMarquee（A〈vivid〉のトップ 1-6「使うツール」）。2026-10-19。
+ * 2026-12-18（Task 9B）: 流れを CSS の animation から React Bits の LogoLoop（islands/MarqueeLanesIsland.tsx）の 3 本に替え、CSS 3D の傾いた面に載せた。Props は変えない。
  *
  * 今の文字のバッジ（TOP.tools.badges）を、奥へ傾いた面に 3 本の流れで見せる。他社のロゴは足さない（ロゴは傾けない・光らせない）。
- * 原本（vendor/aceternity/ThreeDMarquee）は使わない。理由は vendor/aceternity/README.md の表のとおり
- * （motion/react が JS で毎フレーム y を動かす。画像専用で、alt が「Image 1」。reduced-motion の分岐が無い）。傾いた面と流れは CSS だけで再現した。
  *
  * - 読み上げ用の一覧（<ul>。今のバッジと同じ見た目）を DOM に 1 つだけ置く。流れる面（複製）は aria-hidden かつ inert で、読み上げ・フォーカスに出ない。
- *   動く端末では <ul> を視覚的に隠し（sr-only と同じ手法。読み上げには残る）、流れる面を見せる。動かない端末では逆（<ul> を見せ、流れる面は display:none）。
+ *   動く端末では、帯（island）が描かれて根に data-marquee-ready が付いてから <ul> を視覚的に隠し（sr-only と同じ手法。読み上げには残る）、流れる面を見せる。
+ *   動かない端末では逆（<ul> を見せ、流れる面は display:none）。水和の前・帯の JS が失敗したときは、<ul> を面と同じ 15rem の箱で見せ、面は見えなくして重ねる。2026-12-18 の修正ラウンド 1（I-1）。
  * - 動くのは reduced-motion でなく、script が使えるとき（scripting: enabled）だけ。
  *   2026-10-20 から Mobile・タッチ（iPhone など）でも動かす（以前は md 以上かつ hover のある端末だけ。05-motion-spec.md §8.4。ユーザーの判断）。
  *   指で止める手段は、一時停止のボタンと「押している間は止まる」（下の「触れたら応える」）。
  *   JS が無いときは、止める手段（一時停止のボタン）が描かれないので動かさない（2.2.2）。
- * - 流れは CSS の animation（1 周 ＝ --motion-duration-ambient の 3 倍）。本ごとに向きを交互にする。JS・rAF を使わない。最初の HTML で描かれる（island ではない）。
- *   水和して止める手段が出る（根に data-motion-ready="true"）まで animation-play-state: paused。前のページで止めていたら、水和を待たず最初から止める（インライン script）。
- * - 触れたら応える: ポインターを流れの上に載せている間は止まる（読める。離すと流れる）。inert の面はポインターを受けないので、止めるのは根の :hover。
- *   指（タッチ・ペン）は、押している間（lib/touch-press.ts の data-touch-press）止まる。:hover は hover のある端末だけ
- *   （iOS の Safari はタップの後に :hover が残り、流れが止まったままになるため）。
+ * - 流れは LogoLoop（rAF。止まると rAF も止まる）。本ごとに向きを交互にする（左・右・左）。面に入る少し前（rootMargin 200px）に水和する。
+ *   水和して止める手段が出る（根に data-motion-ready="true"）まで流さない。前のページで止めていたら、水和を待たず最初から止める（インライン script）。
+ * - 触れたら応える: ポインターを流れの上に載せている間は止まる（読める。離すと流れる）。inert の面はポインターを受けないので、根で聞く（マウスだけ）。
+ *   指（タッチ・ペン）は、押している間（lib/touch-press.ts の data-touch-press）止まる。
  * - 5 秒を超えて自動で動くので、一時停止のボタンを置く（MotionPauseFor。target は #tool-marquee、storageKey は motion:marquee）。ボタンの名前に対象名（pauseTarget）が付く。
  * - 読みやすさ: 傾けるのは奥行きの浅い 40 度まで（原本は 55 度＋45 度回転で画像向き）。バッジは 16px・nowrap・うすい面に濃い文字（outline）。左右の端は地の色へ消える。
- * - 高さは固定（面の高さ）で、最初の描画から変わらない。<ul>（動かない端末の並び）と面は同時には出ない。
+ * - 高さは固定（面の高さ。帯の前の <ul> の箱も同じ 15rem）で、帯との入れ替えでレイアウトがずれない。<ul> と面は同時には出ない。
  * 文言（MOTION_PAUSE・対象名）は site-content から渡す（既定値を持たない。H-16）。
  */
 import { Badge } from '@/components/ui/badge';
 import MotionPauseFor from '../../components/MotionPauseFor.astro';
+import MarqueeLanesIsland from '../../islands/MarqueeLanesIsland';
 import type { ToolMarqueeProps } from '../../lib/types';
 
 type Props = ToolMarqueeProps;
 
 const { items, pauseLabel, resumeLabel, pauseTarget, class: className } = Astro.props;
 
-// 本ごとに並びの始まりをずらす（3 本が同じ順に並ばない）。1 本は 1 周分（items 全部）を 2 回並べる（-50% で継ぎ目なく戻る）
-const LANES = 3;
-const lanes = Array.from({ length: LANES }, (_, lane) => {
-  const shift = Math.floor((items.length * lane) / LANES);
-  const rotated = [...items.slice(shift), ...items.slice(0, shift)];
-  return [...rotated, ...rotated];
-});
 ---
 
 <div id="tool-marquee" data-motion="marquee" class:list={['tool-marquee relative', className]}>
-  {/* 読み上げ用の一覧（1 つだけ）。動かない端末ではこれを見せる */}
-  <ul class="tool-marquee__list flex flex-wrap gap-2">
+  {/* 読み上げ用の一覧（1 つだけ）。動かない端末・水和の前・帯の JS が失敗したときは、これを見せる。
+      a11y: role="list" を明示する（Safari は list-style を消した <ul> を一覧として読まないため） */}
+  <ul role="list" class="tool-marquee__list flex flex-wrap gap-2">
     {
       items.map((name) => (
         <li class="flex">
@@ -57,19 +51,7 @@ const lanes = Array.from({ length: LANES }, (_, lane) => {
   {/* 流れる面（複製）。aria-hidden かつ inert。動く端末だけ描かれる（CSS） */}
   <div class="tool-marquee__stage" data-marquee-stage aria-hidden="true" inert>
     <div class="tool-marquee__plane" data-marquee-plane>
-      {
-        lanes.map((lane) => (
-          <div class="tool-marquee__lane" data-marquee-lane>
-            <div class="tool-marquee__track" data-marquee-track>
-              {lane.map((name) => (
-                <Badge variant="outline" className="tool-marquee__chip" data-marquee-chip>
-                  {name}
-                </Badge>
-              ))}
-            </div>
-          </div>
-        ))
-      }
+      <MarqueeLanesIsland client:visible={{ rootMargin: '200px' }} items={items} />
     </div>
   </div>
 
@@ -107,8 +89,29 @@ const lanes = Array.from({ length: LANES }, (_, lane) => {
     .tool-marquee__pause {
       display: inline-flex;
     }
-    /* a11y: 読み上げ用の一覧は視覚的にだけ隠す（display:none にしない。アクセシビリティツリーに 1 回だけ残る） */
-    .tool-marquee__list {
+    /* 帯（MarqueeLanesIsland）が描かれる前（水和の前・JS の失敗）: 面は出さず、一覧を面と同じ 15rem の箱で見せる（ツールの名前が必ず見える）。
+       帯が描かれると根に data-marquee-ready が付き、面（15rem）と入れ替わる。高さが同じなので入れ替えでレイアウトがずれない。
+       文字の間隔を広げて 15rem に収まらないときは、一覧の箱が伸びる（切らない。1.4.12） */
+    /* 面は display:none にしない（client:visible は面の中の island の箱が画面に入るのを待つので、箱が要る）。
+       一覧の箱の上に重ねて見えなくする（visibility: hidden はポインターも受けない。流れの場所を取らない） */
+    .tool-marquee:not([data-marquee-ready]) .tool-marquee__stage {
+      position: absolute;
+      top: 0;
+      right: 0;
+      left: 0;
+      visibility: hidden;
+    }
+    .tool-marquee:not([data-marquee-ready]) .tool-marquee__list {
+      min-height: 15rem;
+      align-content: center;
+      justify-content: center;
+      padding: 3.5rem 1.5rem 2rem;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-xl);
+      background-color: var(--color-surface-subtle);
+    }
+    /* a11y: 帯が描かれた後、読み上げ用の一覧は視覚的にだけ隠す（display:none にしない。アクセシビリティツリーに 1 回だけ残る） */
+    .tool-marquee[data-marquee-ready] .tool-marquee__list {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -146,34 +149,33 @@ const lanes = Array.from({ length: LANES }, (_, lane) => {
       );
     }
 
-    /* 傾いた面。奥へ 40 度、面の中で少し回す（Aceternity の斜めの見せ方。文字が読める範囲） */
+    /* 傾いた面（CSS 3D）。奥へ 40 度、面の中で少し回す（斜めに流れる見せ方。文字が読める範囲） */
     .tool-marquee__plane {
       position: absolute;
       top: 50%;
       right: -15%;
       left: -15%;
       display: grid;
-      gap: 1.25rem;
+      grid-template-columns: minmax(0, 1fr);
       transform: translateY(-50%) rotateX(40deg) rotateZ(-5deg);
     }
+    /* 3 本の流れの箱（MarqueeLanesIsland の根）。水和の前から 3 本分の高さを取る（client:visible がこの箱を見て水和する。並びも水和で動かない） */
+    /* 列は minmax(0, 1fr)。帯（LogoLoop）の中身は w-max なので、既定の auto の列では中身の幅（約 1 万 px）まで広がり、LogoLoop が写しを作りすぎる */
+    .tool-marquee__lanes {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1.25rem;
+      min-height: calc(2.25rem * 3 + 1.25rem * 2);
+    }
+    /* 1 本の高さ（バッジ 1 つ分） */
     .tool-marquee__lane {
+      min-width: 0;
+      min-height: 2.25rem;
       overflow: visible;
     }
-
-    /* 流れ: 1 周 ＝ ambient の 3 倍。2 回並べた幅の半分（-50%）だけ動いて継ぎ目なく戻る。本ごとに向きを交互にする */
-    .tool-marquee__track {
-      display: flex;
-      width: max-content;
-      will-change: transform;
-      animation: tool-marquee-run calc(var(--motion-duration-ambient) * 3) linear infinite;
-    }
-    .tool-marquee__lane:nth-child(even) .tool-marquee__track {
-      animation-direction: reverse;
-    }
-    /* 余白は gap でなく margin（2 回並べた幅の半分が、ちょうど 1 周分になる） */
+    /* バッジ（LogoLoop の項目）。間隔は LogoLoop の gap */
     .tool-marquee__chip {
       min-height: 2.25rem;
-      margin-inline-end: 1rem;
       padding-inline: 1rem;
       font-size: 1rem;
       line-height: 1.5rem;
@@ -181,37 +183,11 @@ const lanes = Array.from({ length: LANES }, (_, lane) => {
       background-color: var(--color-surface);
       box-shadow: var(--shadow-sm);
     }
-
-    /* 触れたら応える: ポインターを載せている間は止まる（読める）。inert の面は受けないので、根の :hover で止める */
-    @media (hover: hover) {
-      .tool-marquee:hover:not(:has(.tool-marquee__pause:hover)) .tool-marquee__track {
-        animation-play-state: paused;
-      }
-    }
-    /* 指は押している間だけ止まる（script が根に data-touch-press を付ける） */
-    .tool-marquee[data-touch-press] .tool-marquee__track {
-      animation-play-state: paused;
-    }
-
-    /* 止める手段（一時停止のボタン）が水和して出る（根に data-motion-ready="true"）まで、流れは始めない。
-       水和の前・水和に失敗したときに、止められない動きを出さない（2.2.2）。付くと、その時点から動き出す */
-    .tool-marquee:not([data-motion-ready='true']) .tool-marquee__track {
-      animation-play-state: paused !important;
-    }
-  }
-
-  @keyframes tool-marquee-run {
-    from {
-      transform: translateX(0);
-    }
-    to {
-      transform: translateX(-50%);
-    }
   }
 </style>
 
 <script>
-  // 指（タッチ・ペン）で流れを押している間だけ止める（根に data-touch-press。止める CSS は上）。reduced-motion では付けない。
+  // 指（タッチ・ペン）で流れを押している間だけ止める（根に data-touch-press。MarqueeLanesIsland が読んで LogoLoop を止める）。reduced-motion では付けない。
   // 離したらすぐ流れに戻す（holdMs 0。押している間だけ読めればよい）
   // ページ移動（page-transition の Router）で要素が入れ替わるので、ページごとに付けて、入れ替えの前に外す
   import { onPage } from '@/modules/page-transition/client';

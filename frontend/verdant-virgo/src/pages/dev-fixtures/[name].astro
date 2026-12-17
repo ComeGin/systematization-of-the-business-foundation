@@ -9,21 +9,31 @@
  * - story-dark … 冒頭がいきなり暗い面（night）のページ。BaseLayout の initialTone でヘッダーの最初の地を HTML に出す（最初の描画で明るいヘッダーが出ない）
  * - 章 1 の中に、白いカード（data-tone-surface="day"）と、開閉で高さが変わる <details> を置く（2026-12-17 の修正ラウンド 1）。
  * - motion     … React Bits の部品の包み（2026-12-17 の Task 9。中身は _MotionFixture.astro。e2e/flows/motion-islands.spec.ts が開く）
+ * - motion-cta … CTA バナーの装飾に置いた LiquidEther（variant="decoration"。2026-12-18 の Task 9C の修正ラウンド 1）。上に重なる白い文字の
+ *                コントラストと、ClientRouter で story と行き来したときに WebGL の文脈が積もらないこと（motion-islands.spec.ts）を確かめる
+ * - motion-tall … 画面の 3 倍より高い Wipe（2026-12-18 の Task 9C の修正ラウンド 2）。根の半分が同時に画面に入らなくても、
+ *                スクロールで拭い終わること（play-once の入ったとみなす判定）を確かめる。下に、高さ 1,500px の Wipe（#fx-wipe-grow。修正ラウンド 3）も置く。
+ *                マウントのときは画面の 2 倍より低く、あとで画面を縮めると 3 倍を超える（区切りの計算し直しを確かめる）
  * - noindex。sitemap にも出ない（本番のビルドに無い）。
  */
 import { AtelierPlace } from '@/modules/atelier';
 import { BaseLayout } from '@/modules/layout';
 import { StoryChapter } from '@/modules/story';
 import MotionFixture from './_MotionFixture.astro';
+import { CTABanner, CTAButton } from '@/modules/marketing-ui';
+import { LiquidEther, Wipe } from '@/modules/motion';
+import { MOTION_PAUSE, MOTION_PAUSE_TARGETS } from '@/modules/site-content/a11y';
 
 export function getStaticPaths() {
   if (!import.meta.env.DEV) return [];
-  return [{ params: { name: 'story' } }, { params: { name: 'story-dark' } }, { params: { name: 'motion' } }];
+  return [{ params: { name: 'story' } }, { params: { name: 'story-dark' } }, { params: { name: 'motion' } }, { params: { name: 'motion-cta' } }, { params: { name: 'motion-tall' } }];
 }
 
 const { name } = Astro.params;
 const dark = name === 'story-dark';
 const motion = name === 'motion';
+const motionCta = name === 'motion-cta';
+const motionTall = name === 'motion-tall';
 const body = [
   'ここは作業用のページです。章の頭が止まり、見出しが一語ずつ浮かぶことを確かめるための文を置いています。',
   '読む場面には、いまの中身（カード・表・手順）が入ります。ここでは段落だけを並べ、スクロールの長さを作ります。',
@@ -34,6 +44,45 @@ const body = [
 {motion ? (
 <BaseLayout title="部品の作業用のページ | ComeGin" noindex>
   <MotionFixture />
+</BaseLayout>
+) : motionCta ? (
+<BaseLayout title="CTA バナーの装飾の作業用のページ | ComeGin" noindex>
+  <div class="site-container py-16">
+    <h1 class="type-h1">CTA バナーの装飾</h1>
+    <p class="type-body-lg mt-4">流体の装飾の上に、白い文字とボタンが重なります。</p>
+    <div class="mt-10">
+      <CTABanner id="fx-cta-banner" title="まずは 30 分、困りごとを話してください" body="道具を決める前に、いまの仕事の流れを一緒に言葉にします。相談は無料です。">
+        <CTAButton slot="cta" ctaId="consult_about_banner" href="/contact/" size="lg" fullWidth="mobile">相談の日時を選ぶ</CTAButton>
+        <LiquidEther slot="decoration" variant="decoration" pauseLabel={MOTION_PAUSE.pause} resumeLabel={MOTION_PAUSE.resume} pauseTarget={MOTION_PAUSE_TARGETS.cta} />
+      </CTABanner>
+    </div>
+  </div>
+</BaseLayout>
+) : motionTall ? (
+<BaseLayout title="高い章の頭の作業用のページ | ComeGin" noindex>
+  <div class="site-container py-16">
+    <h1 class="type-h1">高い章の頭</h1>
+    <div class="h-[120vh]" aria-hidden="true"></div>
+    <div id="fx-wipe-tall">
+    <Wipe>
+      <h2 class="type-h2">画面より高い章の頭</h2>
+      <p class="type-body mt-2">この章は画面の 3 倍より高く、半分が同時に画面に入ることはありません。</p>
+      <div class="min-h-[320vh]">
+        <p class="type-body mt-2">章の中身の続きです。<a href="/services/">サービスを見る</a></p>
+      </div>
+    </Wipe>
+    </div>
+    <div class="h-[60vh]" aria-hidden="true"></div>
+    <div id="fx-wipe-grow">
+    <Wipe>
+      <h2 class="type-h2">あとで画面より高くなる章の頭</h2>
+      <div class="h-[1500px]">
+        <p class="type-body mt-2">画面を縮めると、この章は画面の 3 倍より高くなります。</p>
+      </div>
+    </Wipe>
+    </div>
+    <div class="h-[60vh]" aria-hidden="true"></div>
+  </div>
 </BaseLayout>
 ) : (
 <BaseLayout title="章の作業用のページ | ComeGin" noindex initialTone={dark ? 'night' : undefined}>

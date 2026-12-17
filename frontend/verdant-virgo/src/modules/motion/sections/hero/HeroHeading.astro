@@ -1,21 +1,18 @@
 ---
 /**
- * HeroHeading（A〈vivid〉のページのヒーローの h1）。文字がにじんだ状態から焦点が合う。2026-10-19。
+ * HeroHeading（A〈vivid〉のページのヒーローの h1）。2026-10-19。
+ * 2026-12-18（Task 9B）: 見せ方を、にじみから焦点が合う CSS から、React Bits の DepthText（CSS 3D で押し出した文字。sections/react-bits/DepthText.astro）に替えた。
+ * Props（level・heading・id・class）は変えない。
  *
- * - CSS だけ。JS に依存しない（水和を待たない。最初の描画から始まる）。文字を分割しない。
- * - 開始は opacity 0.35・blur 6px。0 から始めない（h1 は最初の HTML で読める。LCP の対象にもなりうる）。
- *   各行 --motion-duration-large（600ms）・--motion-ease-emphasized で焦点が合い、行の間隔は --motion-duration-micro（120ms）。
- * - BreakableHeading を heading で渡すと、既存の HeadingLines と同じ区間（segments）を 1 行として、行ごとに順に合う。
- *   区間は <span> にするだけで、文字・<br> の並びは HeadingLines と同じ（読み上げる文字も変わらない）。
- *   heading を渡さないときは、slot の見出し全体に 1 つの動き。
- * - reduced-motion では動かさず、最初から焦点が合った状態（opacity 1・blur なし）。
+ * - h1 の文字はサーバーで出す（最初の HTML で読める・LCP の対象。押し出しの層は script が後から足す aria-hidden の写しで、文字を 2 回出さない）。
+ *   最初の描画から文字が見える（opacity・blur に触らない）。
+ * - BreakableHeading を heading で渡すと、既存の HeadingLines と同じ区間（segments）を <span> にし、<br> の出し分けも同じ（読み上げる文字も変わらない）。
+ *   heading を渡さないときは slot の見出しをそのまま押し出す。
+ * - 層の色は dark（navy.900 の地・白の文字）の階調。入り（1.2 秒）で奥へ伸び、細かいポインターでは少し傾く。reduced-motion では静止の押し出し。
  * - 文字の大きさ・色は class で渡す（例 class="type-h1 text-text-inverse"）。level は h1 だけ（ヒーローの見出し）。
- *
- * TextGenerateEffect（Aceternity）の原本を使わない理由: 原本は文を語に分割し、各語を opacity 0 から JS（motion）で出す。
- * (1) 日本語は語の区切りが無く、空白で分割すると 1 語になる。(2) opacity 0 から始まるので、h1 が最初の HTML で読めない（Global Constraints 違反）。
- * (3) 水和まで文字が見えない。見た目（ぼやけて焦点が合う）だけを CSS で再現した。
  */
 import { assertBreakableHeading, type BreakableHeading } from '@/modules/marketing-ui';
+import DepthText from '../react-bits/DepthText.astro';
 import type { HeroHeadingProps } from '../../lib/types';
 
 type Props = HeroHeadingProps;
@@ -23,20 +20,14 @@ type Props = HeroHeadingProps;
 const { level, heading, id, class: className } = Astro.props;
 if (level !== 'h1') throw new Error('HeroHeading: level は h1 だけです。');
 if (heading) assertBreakableHeading(heading as BreakableHeading);
-const Heading = level;
 ---
 
-<Heading
-  id={id}
-  class:list={['hero-heading', heading ? 'hero-heading--lines' : 'hero-heading--whole', className]}
->
+<DepthText as={level} tone="dark" id={id} class:list={['hero-heading', className]}>
   {
     heading ? (
-      heading.segments.map((segment, i) => (
+      heading.segments.map((segment) => (
         <>
-          <span class="hero-line" style={`--i:${i}`}>
-            {segment.text}
-          </span>
+          <span class="hero-line">{segment.text}</span>
           {segment.breakAfter === 'both' && <br />}
           {segment.breakAfter === 'desktop' && <br class="hidden md:inline" />}
           {segment.breakAfter === 'mobile' && <br class="md:hidden" />}
@@ -46,31 +37,4 @@ const Heading = level;
       <slot />
     )
   }
-</Heading>
-
-<style is:global>
-  /* 最初の状態は from（opacity 0.35・blur 6px）。終わった後は通常の見た目（fill は backwards だけで、blur(0) の filter を残さない） */
-  .hero-heading--whole,
-  .hero-heading .hero-line {
-    animation: hero-focus var(--motion-duration-large) var(--motion-ease-emphasized) backwards;
-  }
-  .hero-heading .hero-line {
-    animation-delay: calc(var(--i) * var(--motion-duration-micro));
-  }
-  @keyframes hero-focus {
-    from {
-      opacity: 0.35;
-      filter: blur(6px);
-    }
-    to {
-      opacity: 1;
-      filter: none;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .hero-heading--whole,
-    .hero-heading .hero-line {
-      animation: none;
-    }
-  }
-</style>
+</DepthText>

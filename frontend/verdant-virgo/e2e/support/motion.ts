@@ -85,3 +85,114 @@ export const animationCounts = (page: Page, selector: string) =>
       paused: own.filter((a) => a.playState === "paused").length,
     };
   }, selector);
+
+/**
+ * GPU のある端末のふりをする（2026-12-18 の Task 9B）。検証用の機械は GPU が無く（SwiftShader）、WebGL の部品は
+ * three を読む前に静止画に決まる（atelier の lib/gpu.ts）。動く側を検査するときだけ、renderer の問い合わせに GPU の名前を返し、
+ * failIfMajorPerformanceCaveat を外す（描画そのものは変えない。atelier.spec.ts と同じ作り）
+ */
+export async function pretendGpu(page: Page) {
+  await page.addInitScript(() => {
+    const UNMASKED_RENDERER = 0x9246;
+    for (const proto of [WebGLRenderingContext.prototype, WebGL2RenderingContext.prototype]) {
+      const getParameter = proto.getParameter;
+      proto.getParameter = function (this: WebGLRenderingContext, p: number) {
+        return p === UNMASKED_RENDERER
+          ? "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+          : getParameter.call(this, p);
+      } as typeof proto.getParameter;
+    }
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      kind: string,
+      attrs?: Record<string, unknown>,
+    ) {
+      const rest = attrs ? { ...attrs, failIfMajorPerformanceCaveat: false } : attrs;
+      return (getContext as (k: string, a?: unknown) => RenderingContext | null).call(this, kind, rest);
+    } as typeof HTMLCanvasElement.prototype.getContext;
+  });
+}
+
+/**
+ * ソフトウェア描画の端末のふりをする（2026-12-18 の Task 9C の修正ラウンド 1）。検証の機械が GPU を持っていても、
+ * renderer の問い合わせに SwiftShader の名前を返す（atelier の lib/gpu.ts がソフトウェア描画と判定する）。
+ * 機械がもともと SwiftShader であることに頼らないための道具。failIfMajorPerformanceCaveat はそのまま渡す
+ */
+export async function pretendSoftware(page: Page) {
+  await page.addInitScript(() => {
+    const UNMASKED_RENDERER = 0x9246;
+    for (const proto of [WebGLRenderingContext.prototype, WebGL2RenderingContext.prototype]) {
+      const getParameter = proto.getParameter;
+      proto.getParameter = function (this: WebGLRenderingContext, p: number) {
+        return p === UNMASKED_RENDERER
+          ? "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+          : getParameter.call(this, p);
+      } as typeof proto.getParameter;
+    }
+  });
+}
+
+/**
+ * WebGL1 だけの端末のふりをする（webgl2 の文脈を求めると null を返す。2026-12-18 の修正ラウンド 1）。
+ * pretendGpu の後に呼ぶ（その getContext をさらに包む）
+ */
+export async function pretendNoWebgl2(page: Page) {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      kind: string,
+      attrs?: unknown,
+    ) {
+      if (kind === "webgl2") return null;
+      return (getContext as (k: string, a?: unknown) => RenderingContext | null).call(this, kind, attrs);
+    } as typeof HTMLCanvasElement.prototype.getContext;
+  });
+}
+
+/**
+ * 作られた WebGL の文脈を控える（2026-12-18 の修正ラウンド 1）。window.__glContexts に入れ、
+ * liveContexts で「まだ失われていない文脈」の数を、window.__glMaxLive にその最大を残す（ClientRouter の行き来の間も同じ文書）
+ */
+export async function trackContexts(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __glContexts: Set<WebGLRenderingContext>; __glMaxLive: number };
+    w.__glContexts = new Set();
+    w.__glMaxLive = 0;
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      kind: string,
+      attrs?: unknown,
+    ) {
+      const context = (getContext as (k: string, a?: unknown) => RenderingContext | null).call(this, kind, attrs);
+      if (context && (kind === "webgl" || kind === "webgl2")) {
+        w.__glContexts.add(context as WebGLRenderingContext);
+        const live = [...w.__glContexts].filter((gl) => !gl.isContextLost()).length;
+        w.__glMaxLive = Math.max(w.__glMaxLive, live);
+      }
+      return context;
+    } as typeof HTMLCanvasElement.prototype.getContext;
+  });
+}
+
+/** まだ失われていない WebGL の文脈の数と、これまでの最大（trackContexts を入れたページで） */
+export const liveContexts = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __glContexts: Set<WebGLRenderingContext>; __glMaxLive: number };
+    const alive = [...w.__glContexts].filter((gl) => !gl.isContextLost());
+    return {
+      live: alive.length,
+      max: w.__glMaxLive,
+      created: w.__glContexts.size,
+      // 生きている文脈の持ち主（canvas が文書にあるか・いちばん近い部品の印）。失敗したときの手がかり
+      owners: alive.map((gl) => {
+        const canvas = gl.canvas as HTMLCanvasElement;
+        const owner = canvas.isConnected
+          ? (canvas.closest("[data-rb], [id]")?.getAttribute("data-rb") ?? canvas.closest("[id]")?.id ?? "?")
+          : "detached";
+        return `${owner}:${gl instanceof WebGL2RenderingContext ? "webgl2" : "webgl"}`;
+      }),
+    };
+  });

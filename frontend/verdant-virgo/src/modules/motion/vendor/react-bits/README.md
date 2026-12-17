@@ -12,6 +12,8 @@
 
 React Bits は **MIT + Commons Clause**（https://github.com/DavidHDev/react-bits の LICENSE.md。2026-12-17 に確かめた）。アプリ・サイトの中で使う・手を入れるのは許される。部品そのものを売る・部品集として配り直すことは許されない。このサイトは部品を使うだけなので、条件の内側。レジストリの JSON にはライセンスの項目が無いので、取り込むたびに LICENSE.md を見る。
 
+MIT の条件（著作権表示と許諾文を写しに含める）のため、上流の LICENSE.md をこのフォルダの [`LICENSE.md`](./LICENSE.md) にそのまま写した（2026-12-17。`https://raw.githubusercontent.com/DavidHDev/react-bits/main/LICENSE.md` から取得。Copyright (c) 2026 David Haz）。このフォルダの原本（2026-10-18 に取り込んだ GooeyNav・MetaBalls・MorphSlider・StatusMark も含む）は、冒頭の出典の次の行からこの LICENSE.md を指す。上流の LICENSE.md が変わったら写し直す。
+
 ## 取り込んだ原本
 
 | ディレクトリ    | 取り込み日 | 依存（新しく足したもの）                                 | 包み（island）      | 置く場面（§10）                   | こちらの主な変更                                                                                                                                                                                                          |
@@ -20,15 +22,113 @@ React Bits は **MIT + Commons Clause**（https://github.com/DavidHDev/react-bit
 | `MetaBalls`     | 2026-10-18 | ogl（既存）                                              | BlobsIsland         | CTA の地                          | 各ファイルの冒頭                                                                                                                                                                                                          |
 | `MorphSlider`   | 2026-10-18 | ogl・gsap（既存）                                        | MorphGallery        | サービス詳細の図                  | 各ファイルの冒頭                                                                                                                                                                                                          |
 | `StatusMark`    | 2026-10-18 | なし                                                     | SendStatusMark      | 送信の状態                        | 各ファイルの冒頭                                                                                                                                                                                                          |
-| `ScrollStack`   | 2026-12-17 | なし（約 400 行）                                        | ScrollStackIsland   | TRUST（約束のカード）             | 動きを減らす設定では重ねるだけ（縮めない）。黒い影の重ねを外す。面・文字・罫線を `--tone-*` に。`role="list"`／`listitem`。原本の滑らかなスクロール（smoothScroll）は既定で切る（ページのスクロールを乗っ取らない）                                           |
+| `ScrollStack`   | 2026-12-17 | なし（約 400 行）                                        | ScrollStackIsland   | TRUST（約束のカード）             | 動きを減らす設定では重ねるだけ（縮めない）。黒い影の重ねを外す。面・文字・罫線を `--tone-*` に。`role="list"`／`listitem`。原本の滑らかなスクロール（smoothScroll）は既定で切る（ページのスクロールを乗っ取らない）。止まる位置から画面の下までにカードが収まらない低い画面（max-height: 32rem・400% の拡大）では重ねずに縦に並べる（1.4.10）                                           |
 | `SpotlightCard` | 2026-12-17 | なし（約 360 行）                                        | SpotlightCardIsland | TRUST・CONV（料金・実績のカード） | 光の色・面・罫線を `--tone-*` に。中の要素にキーボードのフォーカスが来たら、hover と同じく光を出す（動きを減らす設定では中央に静かに）                                                                                    |
 | `Magnet`        | 2026-12-17 | なし（約 330 行）                                        | MagnetIsland        | CONV（主 CTA）                    | 動きを減らす設定・タッチでは寄せない。`:focus-visible` で少し持ち上げる（hover と同じ「寄る」反応をキーボードにも）                                                                                                       |
 | `ClickSpark`    | 2026-12-17 | なし（約 490 行）                                        | ClickSparkIsland    | CONV（CTA の手応え）              | 原本のまま。火花の canvas は原本で aria-hidden。包みが段階のリンクの色を渡し、動きを減らす設定では出さない                                                                                                                |
-| `BlurText`      | 2026-12-17 | motion（既存。CLI は版を書き換えるので JSON から写した） | BlurTextIsland      | HERO・CONTENT（見出し）           | 語はサーバーで `splitWords` が分けて渡す（日本語の区切りと水和のずれを防ぐ）。読み込んだときから画面にある見出しは動かさない（最初の HTML の見出しを消さない）。画面の外から入る見出しだけが浮かぶ。読み上げは元の文 1 回 |
-| `FuzzyText`     | 2026-12-17 | なし（約 600 行）                                        | FuzzyTextIsland     | FOUND（404 の見出し）             | canvas は aria-hidden。見出しの文字は sr-only で 1 回だけ読む。`paused` で rAF を止める。MotionPause を付ける（揺れ続けるため。2.2.2）                                                                                    |
-| `LogoLoop`      | 2026-12-17 | なし（約 1,350 行）                                      | LogoLoopIsland      | TRUST（道具の流れ）               | `paused` で速さを 0 に。文字の項目（ロゴの画像は使わない）。MotionPause を付ける。原本の a11y（写しは aria-hidden・フォーカスで止まる・動きを減らす設定で止まる）はそのまま                                               |
+| `BlurText`      | 2026-12-17 | motion（既存。CLI は版を書き換えるので JSON から写した） | BlurTextIsland      | HERO・CONTENT（見出し）           | 語はサーバーで `splitWords` が分けて渡す（日本語の区切りと水和のずれを防ぐ）。読み込んだときから画面にある見出しは動かさない（最初の HTML の見出しを消さない）。画面の外から入る見出しだけが浮かぶ。読み上げは元の文 1 回（見出しの aria-label。原本の sr-only の写しは外し、HTML の文字も 1 回） |
+| `TiltedCard`    | 2026-12-18 | なし（約 690 行）                                        | TiltedCardIsland    | FEATURE・TRUST（3D のカード・ピンのカード） | 根・本体に属性を渡せるようにした（`rootAttributes`・`bodyAttributes`）。動きを減らす設定では傾けない（perspective も外す）。キーボードのフォーカス（`:has(:focus-visible)`）では傾けずに浮かせる（hover と同じ「浮く」反応）。光沢・ツールチップ・裏返し・ジャイロは使わない。止まったら rAF を止める（原本のまま） |
+| `BorderGlow`    | 2026-12-18 | なし（原本約 285 行 → 式だけ約 80 行）                   | なし（GlowGrid.astro の script） | FEATURE（並んだカードの縁）       | React の包みは使わず、縁との近さ・角度・円錐の mask の式（`border-glow.ts`）だけを写し、ページが並べたカードの `::before`・`::after` に CSS 変数で渡す（カードの HTML を変えない）。a11y: 動きを減らす設定では光らせない。キーボードのフォーカスでは縁全体を静かに光らせる |
+| `StarBorder`    | 2026-12-18 | なし（約 660 行）                                        | StarBorderIsland    | CONV（相談の案内の縁）            | `paused` を足した（一時停止・止める手段の水和の前・指で押している間は、最後の 1 枚で止める）。きらめきの周期は 1 秒に 3 回まで（2.3.1）。canvas は aria-hidden。一時停止は CtaGlow の MotionPauseFor のまま |
+| `DepthText`     | 2026-12-18 | なし（原本約 430 行 → DOM の関数約 175 行）              | なし（DepthText.astro の script） | HERO・FOUND（h1・404 の数字）     | 文字はサーバーの HTML に 1 回だけ。押し出しの層はその写しで aria-hidden、層の文字は CSS の `attr()` で描く（読み上げ・検索に 2 回出さない）。自分で回り続けない（autoOrbit・float を使わない）。層の色はパレットの階調（手前の文字との差 4.5:1 以上） |
+| `LogoLoop`      | 2026-12-17 | なし（約 1,350 行）                                      | LogoLoopIsland      | TRUST（道具の流れ）               | 止まっているとき（動きを減らす設定・水和の前・JavaScript なし・一時停止）は、包みが折り返す一覧を描く（帯は overflow を隠すので、止まったままでは一部の項目しか見えない）。文字の項目（ロゴの画像は使わない）。MotionPause を付ける。原本の a11y（写しは aria-hidden・フォーカスで止まる・動きを減らす設定で止まる）はそのまま                                               |
+| `LiquidEther`   | 2026-12-18 | なし（約 920 行。react だけ。素の WebGL2）               | LiquidEtherIsland   | CONV（締めの CTA バナーの装飾）   | `paused`（一時停止で rAF を止める）・`onStatus`（描けない端末を包みに知らせて静止画のまま。原本は黙って何も描かない）・`stirRef`（フォーカスでも hover と同じくかき混ぜる）を足した。自動の流れの速さを `timing.ts` の上限で丸め、突風の脈を 1 秒に 3 回以下に（単体テスト）。色はパレットの変数。押したときの一吹き（clickBurst）は使わない |
 
-どの部品も WebGL を使わない（FuzzyText・ClickSpark は 2D の canvas）。ページの WebGL の文脈は増やさない。
+2026-12-17 の部品と 2026-12-18 の部品は WebGL を使わない（ClickSpark・StarBorder は 2D の canvas。TiltedCard・DepthText・BorderGlow は CSS）。ページの WebGL の文脈は増やさない。
+例外は LiquidEther（2026-12-18 の Task 9C。WebGL2 を 1 つ）で、MotionBlobs（MetaBalls）と同じ枠に置き、どちらか 1 つにする（下の「20 組の技法の網羅」の WebGL の表）。
+FuzzyText（2026-12-17 に取り込み、404 の見出しに使った）は 2026-12-18 の Task 9B で DepthText に替え、ほかで使う予定が無いので消した。
+
+## 以前の見せ物からの置き換え（2026-12-18 の Task 9B）
+
+2026-10-19 に別の部品集から写して使っていた見せ物を、ユーザーの依頼（2026-12-17）ですべて React Bits の部品か自作のコードに替えた（その部品集はもう使わない。`components.json` の registry も外した）。
+Props・見出しの段・文言・リンクは変えていない。立体（3D）と、意味を持たない装飾の層は aria-hidden に保つ。
+
+「使っている動きの技法」の番号は、2026-12-18 のユーザーの依頼（00:17）の 20 の技法: 1 トゥイーニング／スローイン・スローアウト、2 キーフレーム／ポーズ・トゥ・ポーズ、3 コマ打ち／ホールドキーフレーム、4 マット／ワイプ、5 モーションパス／オートオリエント、6 コンポジット／ポストプロセッシング、7 スクラブ、8 シーントランジション、9 タイムライン制御／プロシージャル、10 モーフィング／シェイプトゥイーン、11 トリムパス／ライトオン、12 パスに沿った自動方向、13 ポーズ間補間／トラッキングショット、14 減衰振動／スクワッシュ＆ストレッチ／フォロースルー、15 キネティック・タイポグラフィ／スタッガリング、16 ベイク／ステートマシン、17 スケルタル／リギング／メッシュ変形／ブレンドステート、18 フレームバイフレーム／スプライト、19 リアルタイムレンダリング／シェーダー、20 GPGPU／レンダーパイプライン。ほかの技法の網羅は Task 9C（下の「20 組の技法の網羅」）。
+
+| いまの包み（section） | 以前の見せ方 | 置き換え（React Bits など） | 理由 | WebGL | 使っている動きの技法 |
+| --- | --- | --- | --- | --- | --- |
+| `Tilt3d`（card3d） | 3D Card Effect（CSS の傾き） | **TiltedCard**（CSS 3D） | 同じ CSS 3D で、ポインターへのばねの追従・浮き上がる中の層（`[data-tilt-lift]`）・影がある。止まると rAF を止める。キーボードのフォーカスでは傾けずに浮かせる | なし | 1（ばねの緩急）・13（ポインターの位置の間を補間して追う）・14（ばねの減衰・行き過ぎて戻る）・16（休み／追従／フォーカスの状態）・9（式で毎フレーム決める） |
+| `Pin3d`（pin3d） | 3D Animated Pin（CSS） | **TiltedCard**（中のカード）＋ピンの自作の層（CSS のまま） | 倒れてピンが立つ見せ方は自作の CSS に残し、カードだけをポインターに傾ける（揺れを小さく 4 度） | なし | 1・2（倒れる前後の 2 つのポーズを CSS の transition で補間）・13・14・16 |
+| `GlowGrid`（feature） | Glowing Effect（JS で縁の光を回す） | **BorderGlow** の式（縁との近さ・角度・円錐の mask） | 光の円錐がポインターの向きを向き、縁に近いほど強く光る。カードの HTML を変えずに CSS 変数だけで描ける。動きを減らす設定の分岐を足した | なし | 4（円錐の mask で縁を切り抜く）・6（輪の層と外の光の層を重ねる）・13・16（円錐がポインターの向きを向くのは 12〈道に沿った向き〉には数えない。2026-12-18 の修正ラウンド 2） |
+| `CtaGlow`（cta） | 光の縁（CSS の @property で回す）と粒 | **StarBorder**（2D の canvas） | 縁を星が回り、尾を引いてきらめく。`paused` を足し、今の MotionPauseFor（一時停止のボタン）をそのまま使う | なし（2D の canvas） | 5（星が角の丸い縁のパスに沿って進む。星の頭は回らない。2026-12-18 の修正ラウンド 1 で 12 を外した）・11（尾が伸びて消える）・9（時間の式）・18（毎フレーム描き直す）・6（尾と光の重ね） |
+| `ToolMarquee`（marquee3d） | 3D Marquee（CSS の animation の 3 本の流れ） | **LogoLoop**（Task 9 で採用済み）の 3 本を CSS 3D の傾いた面に載せる | 傾いた面に沿って流れる（向きは左・右・左）。止まると rAF も止まる。一時停止のボタン・前のページで止めた状態・hover と指で押す間の停止は今のまま | なし | 5（傾いた面の上を、面に沿う直線のパスで流れる）・1（止まる・動き出すときの速さの緩急）・9 |
+| `HeroHeading`（hero）・404 の数字 | Text Generate Effect をまねたにじみ（CSS）／ FuzzyText（React Bits。2D の canvas） | **DepthText**（CSS 3D の押し出し） | h1 の文字はサーバーで出し、最初の描画から見える（LCP・検索）。押し出しの層は aria-hidden で、読み上げは 1 回。入りで奥へ伸び、ポインターへ少し傾く。5 秒を超えて動かない | なし | 15（層が奥へずれて重なる文字の立体）・1（入りの伸びの緩急 ease-out の 3 乗）・13・2（基準の傾き→ポインターの傾き） |
+| `GlobeOsaka`（globe3d） | Globe（GitHub Globe。React Three Fiber の包み） | **自作の `lib/globe/Globe.ts`**（素の three ＋ three-globe〈MIT〉） | 所在地（大阪）の意味と 3D の地球儀を保ち、包みのコードをやめた。ソフトウェア描画の端末では three を読まない（`atelier/lib/gpu.ts`） | **あり**（本文の WebGL の 1 つ。1 ページは舞台 1 ＋ GooeyNav 1 ＋ 本文 1 つまで。下の「1 ページの WebGL の文脈」） | 19（WebGL のリアルタイム描画・大気のシェーダー）・9（正面を軸に振れる式）・11（輪が広がって消える）・1 |
+| NAV | GooeyNav（React Bits） | 替えない | 3D の部品で合うものが無い | **あり**（WebGL2 を 1 つ。2026-12-18 の修正ラウンド 1 で訂正。下の WebGL の表の注） | 10（粘る玉の形が移る）・14 |
+
+1 ページの WebGL の文脈（アトリエの舞台を含む）は、置き換えの前と後で変わらない: `/` は舞台＋MetaBalls、`/services/` は舞台＋地球儀、サービス詳細は舞台＋MorphSlider、ほかのページは舞台＋MotionBlobs。どれも本文の WebGL は 1 つで、1 ページの上限（舞台 1 ＋ GooeyNav 1 ＋ 本文 1 つまで。2026-12-18 の裁定）に収まる。
+
+## 20 組の技法の網羅（2026-12-18 の Task 9C）
+
+2026-12-18（00:17）のユーザーの依頼「20 組の動きの技法を、React Bits の部品で、3D で仕上げて網羅する」の**正本の対応表**。設計書 §10 から指す。
+どの技法も、下の「受け持つ部品」のどれかで動いている（既存の部品は、コードを読んで確かめたものだけを書いた）。
+**ページへの置き場所は Task 10〜14 が「置く場面」の列に従って決める**（Task 9C は部品と包みだけ。文言は変えていない）。
+
+React Bits で足りない技法だけを自作した（`motion/techniques/<名前>/`。Aceternity は使わない）。
+
+- **LiquidEther**（React Bits。`vendor/react-bits/LiquidEther/`・`sections/react-bits/LiquidEther.astro`）: 19・20・6（後処理の pass）。
+  置き方は 2 つ: 暗い箱（`variant="stage"`。既定）と、CTA バナーの装飾（`variant="decoration"`。CTABanner の `slot="decoration"` に置き、aside 全体に広がる。
+  上に重なる白い文字が 4.5:1 を保つよう、暗い帯の色と後処理の明るさの上限〈相対輝度 0.16。白と約 5.0:1（4.5 以上）〉をかける）。外すときに文脈を手放す。
+- **SpriteSheet**（自作。`techniques/sprite-sheet/`）: 18・3・16・14・2。アトリエの `thanks_tea` を Blender で焼いた 24 枚の絵（`tools/render-frames.py`。atelier.blend は読むだけ）と、小さな状態機械（`machine.ts`）。外の素材は使わない。
+- **TrimPath**（自作。`techniques/trim-path/`）: 11・7。設計書 §10 の「仕組みのループの図（自作。スクロールで輪が閉じる）」。SVG の `pathLength=1` の線を `stroke-dashoffset` で描く。
+
+2026-12-18 の修正ラウンド 1 で、表が実際より強く書いていた行（4・5・6・8・12）を、本当に満たす小さな部品で埋めた（自作。`motion/techniques/`）。
+入ると 1 回だけ動いて止まり（5 秒以内。一時停止のボタンは要らない）、最初の HTML・JS なし・動きを減らす設定では終わった形のまま（中身はすべて見える）。
+状態と時間の正本は `techniques/play-once/machine.ts`（単体テストあり）。読み込んだときに画面の下にあるものだけを入る前の形にする（TrimPath と同じ armOnLoad）。
+
+- **MotionPath**（`techniques/motion-path/`）: 12・5（と 1）。紙飛行機が `offset-path` ＋ `offset-rotate: auto` で道に沿って飛び、進む向きへ機首を向ける。
+- **Wipe**（`techniques/wipe/`）: 4。章の頭や絵を `clip-path: inset()` で拭い出す。隠している間に中へフォーカスが入ると、すぐ全部見せる。
+- **MatchCut**（`techniques/match-cut/`）: 8。前の場面（上から見た茶碗）の縁と、次の場面（仕組みの輪。TrimPath と同じ形）を同じ円にそろえて切り替える。
+
+前の版から外した書き方: 「StarBorder の星の頭が進む向きを向く」（星の頭は回らない）、「TrimPath の dash の隙間が matte」（線の描き方で、matte ではない）、
+「アトリエの ACESFilmicToneMapping が後処理」（色の写し方で、別の描き先を通す pass ではない）。
+
+| # | 技法 | 受け持つ部品とコードの場所（★ は Task 9C、☆ は修正ラウンド 1 で足したもの。場所は `src/modules/` からの file:line。2026-12-18 時点） | 置く場面（§7 の段階／§10 の分類） | WebGL | 動きを減らす設定での見え方 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | トゥイーニング／スローイン・スローアウト | TiltedCard（ばねの緩急。`motion/vendor/react-bits/TiltedCard/TiltedCard.tsx:136`）・DepthText（入りの伸び。ease-out の 3 乗。`motion/vendor/react-bits/DepthText/depth-text.ts:114`）・アトリエのカメラ（flyTo の `ease()`。`atelier/lib/scene.ts:375`）と歩き（加速・減速。`atelier/lib/walk.ts:23`）・☆MotionPath（slow-in・slow-out の cubic-bezier。`motion/techniques/motion-path/MotionPath.astro:117`） | FEATURE・TRUST（`morning`）・HERO（`night`）・全ページのアトリエの層 | アトリエだけ | TiltedCard は傾けない。DepthText は静止の押し出し。アトリエは場所の静止画（§6.6）。MotionPath は終点の紙飛行機 |
+| 2 | キーフレーム／ポーズ・トゥ・ポーズ | ★SpriteSheet（Blender でキーを打ち、ベジェで補った 24 コマ。`motion/techniques/sprite-sheet/tools/render-frames.py:26`・`frames.json`）・Pin3d（倒れる前後の 2 つのポーズ）・アトリエのカメラ（`cam_*` の姿勢の間を flyTo。`atelier/lib/scene.ts:491`） | CONV（`/contact/thanks/`。`day`）・FEATURE（`morning`）・アトリエ | アトリエだけ | SpriteSheet は 0 枚目の絵。Pin3d は倒れた形。アトリエは静止画 |
+| 3 | コマ打ち（リミテッド）／ホールドキーフレーム | ★SpriteSheet（1 秒に 12 枚。24 コマの 2 コマ打ち〈`motion/techniques/sprite-sheet/machine.ts:17`〉、CSS の `steps()`〈`SpriteSheet.astro:73`〉。振り向いた絵で止まる hold〈`machine.ts:34` の表の peek〉） | CONV（`/contact/thanks/`。`day`） | なし | 0 枚目の絵のまま |
+| 4 | マット／ワイプ | ☆Wipe（章の頭を `clip-path: inset()` で左から拭い出す。`motion/techniques/wipe/Wipe.astro:33`・`:36`）・BorderGlow（円錐の mask で縁を切り抜く matte。`motion/vendor/react-bits/BorderGlow/border-glow.ts:77`・`motion/sections/feature/GlowGrid.astro:57`） | 章の頭（§8）・FEATURE（`morning`） | なし | Wipe は全部見える形（clip なし）。BorderGlow は光らせない |
+| 5 | モーションパス／オートオリエント | ☆MotionPath（紙飛行機が SVG の道と同じ `offset-path` を進む。`motion/techniques/motion-path/MotionPath.astro:80`・`:117`）・アトリエのカメラ（レールに沿って歩く。`atelier/lib/camera-path.ts:34` の `planCameraPath`）・StarBorder（星が角の丸い縁の道を進む）・ToolMarquee（傾いた面に沿う流れ） | CONTENT（相談から導入までの道。`morning`）・アトリエ（全ページの移動）・CONV・TRUST | アトリエだけ | MotionPath は終点の紙飛行機。アトリエは静止画。StarBorder・ToolMarquee は止まる |
+| 6 | コンポジット／ポストプロセッシング | ★LiquidEther の後処理の pass（☆。表示の pass を RGBA8 の描き先に描いてから〈`motion/vendor/react-bits/LiquidEther/LiquidEther.tsx:592`・`:724`〉、9 点のぼかしの光・周辺減光・明るさの上限をかけて画面に合成する〈`POST` の shader `:293`、合成 `:733`〉）・StarBorder（尾と光の層の重ね。`motion/vendor/react-bits/StarBorder/StarBorder.tsx:424`） | CONV（締めの CTA バナーの装飾） | LiquidEther はあり | LiquidEther は静止画（同じ暗い帯の放射のぼかし）。アトリエの `ACESFilmicToneMapping`（`atelier/lib/scene.ts:215`）は色の写し方で、後処理には数えない |
+| 7 | スクラブ | StoryChapter（ScrollTrigger の `scrub: true`。`story/client/chapter.ts:136`）・ScrollStack（`motion/vendor/react-bits/ScrollStack/ScrollStack.tsx:244`）・★TrimPath（輪の描き具合がスクロールの位置で決まる。`motion/techniques/trim-path/trim-path.ts:27`・`TrimPath.astro:77`） | 全ページの章の頭（§8）・TRUST・CONTENT（「仕組み」。`morning`） | なし | 章は pin しない・見出しは最初から見える。ScrollStack は縮めない。TrimPath は描き終えた輪 |
+| 8 | シーントランジション（クロスディゾルブ／マッチカット） | ☆MatchCut（茶碗の縁と仕組みの輪を同じ円〈中心 120・半径 92〉にそろえて、0.7 秒保ってから 0.18 秒の溶かし 1 回で切り替える。`motion/techniques/match-cut/MatchCut.astro:37`・`:119`、時間は `motion/techniques/play-once/machine.ts:29`）・クロスディゾルブは ClientRouter の View Transitions（`page-transition/components/router.css:31`） | CONV（`/contact/thanks/` のお茶から CONTENT の「仕組み」へ）・全ページの移動（§6） | なし | MatchCut は次の場面（輪）のまま。移動は中身を 0.2 秒以下で溶かして替える（§6.6） |
+| 9 | タイムライン制御／プロシージャル | StoryChapter（語ごとのずれを進み具合の式で決める。`story/client/chapter.ts:108`）・GlobeOsaka（正面を軸に振れる式。`motion/lib/globe/Globe.ts:176`）・★LiquidEther（さまよう点 wander・突風 gust の式。`motion/vendor/react-bits/LiquidEther/timing.ts:45`・`:30`。☆wander は `LiquidEther.tsx:744` でこの式を呼ぶ） | 章の頭・`/services/` の地球儀（`dawn`）・CONV | 地球儀・LiquidEther はあり | それぞれの静止の形 |
+| 10 | モーフィング／シェイプトゥイーン | GooeyNav（粘る玉の形。`motion/vendor/react-bits/GooeyNav/GooeyNav.tsx:241`）・MetaBalls（MotionBlobs）・MorphSlider（`motion/vendor/react-bits/MorphSlider/engine.ts:106`） | NAV・CONV・サービス詳細の図（`morning`） | GooeyNav・MetaBalls・MorphSlider はあり | 静止の形（MotionBlobs は静止の SVG、MorphGallery は切り替えるだけ） |
+| 11 | トリムパス／ライトオン | ★TrimPath（`pathLength=1` の線を `stroke-dashoffset` で描き、越えた節を灯す。`motion/techniques/trim-path/TrimPath.astro:77`）・StarBorder（尾が伸びて消える。`StarBorder.tsx:424`） | CONTENT（トップの「仕組み」。`morning`）・CONV | なし | TrimPath は描き終えた輪と灯った節 |
+| 12 | パスに沿った自動方向（オートオリエント） | ☆MotionPath（`offset-rotate: auto` で、道の接線の向きへ機首を向け続ける。`motion/techniques/motion-path/MotionPath.astro:80`。e2e が 2 か所で機首と接線の向きの一致〈12 度以内〉と、向きが変わること〈20 度より大〉を測る）・アトリエのカメラ（歩く間、進む向きの先を見る。`atelier/lib/camera-path.ts:78`）。参考: BorderGlow の光の円錐はポインターの向きを向くだけで、道に沿った向きではないので数えない（`border-glow.ts:77`） | CONTENT（相談から導入までの道）・アトリエ | アトリエだけ | MotionPath は終点で終点の向き。アトリエは静止画 |
+| 13 | ポーズ間補間／トラッキングショット | アトリエのカメラ（位置の `lerpVectors`・向きの `slerpQuaternions` でレールを追い、ページの間を切らずに歩いてつなぐ追いの撮影。`atelier/lib/scene.ts:491`・`:492`）・TiltedCard（ポインターの位置を補間して追う。`TiltedCard.tsx:136`） | アトリエ（全ページの移動）・FEATURE・TRUST | アトリエだけ | アトリエは静止画。TiltedCard は傾けない |
+| 14 | 減衰振動／スクワッシュ＆ストレッチ／フォロースルー | ★SpriteSheet（跳ねの頭で潰れ〈縦 0.8〉、空中で伸び、着地の揺れが減衰する。`motion/techniques/sprite-sheet/tools/render-frames.py:26`・`frames.json`）・TiltedCard（ばねの行き過ぎと戻り。`TiltedCard.tsx:136`）・GooeyNav | CONV（`/contact/thanks/`）・FEATURE・NAV | GooeyNav はあり | SpriteSheet は 0 枚目の絵。TiltedCard は傾けない |
+| 15 | キネティック・タイポグラフィ／スタッガリング | BlurText（語ごとのずれ。`motion/vendor/react-bits/BlurText/BlurText.tsx:204`）・StoryChapter（語ごと 0.05 秒ずれる。`story/client/chapter.ts:43`）・DepthText（層が奥へずれて重なる。`depth-text.ts:42`） | HERO・章の頭・FOUND（404） | なし | 見出しは最初から全部見える。DepthText は静止の押し出し |
+| 16 | ベイク／ステートマシン（.lottie） | ★SpriteSheet（Blender で焼いたキーフレームの値 `frames.json` ＋ 状態機械 `motion/techniques/sprite-sheet/machine.ts:34`: idle・peek・back・hop）・☆入ると 1 回動く部品の状態機械（`motion/techniques/play-once/machine.ts:18`: static・armed・play・done）・アバター（Mixamo の動きを JSON に焼いた clip。`avatar/lib/figure.ts:94`） | CONV（`/contact/thanks/`）・アトリエのアバター | アバターだけ | SpriteSheet は 0 枚目の絵。アトリエは静止画。**.lottie は使わない**（下の「試して見送った候補」） |
+| 17 | スケルタル／リギング／メッシュ変形／ブレンドステート | アトリエのアバター（VRM の skinned mesh・`AnimationMixer`〈`avatar/lib/figure.ts:78`〉・息の動きと身ぶりの crossfade〈fadeIn・fadeOut。`avatar/lib/figure.ts:106`・`:107`〉） | アトリエ（`avatar_spot`。全ページ） | あり（アトリエ） | 3D を出さず静止画 |
+| 18 | フレームバイフレーム／スプライトシート | ★SpriteSheet（24 枚を横 1 列に並べた WebP 1 枚を CSS の `steps()` で送る。`motion/techniques/sprite-sheet/SpriteSheet.astro:73`・`:80`。☆最初は 0 枚目だけの小さな絵〈`tea-0.webp`。約 4KB〉で、連なり〈約 86KB〉は近づいて動かせるときだけ読む。`sprite-sheet.ts:50`） | CONV（`/contact/thanks/`。`day`） | なし | 0 枚目の絵のまま（連なりは読まない） |
+| 19 | リアルタイムレンダリング／シェーダー | ★LiquidEther（素の WebGL2 の 8 本の shader。表示 `LiquidEther.tsx:243`・後処理 `:293`）・アトリエ（星空の `ShaderMaterial`。`atelier/lib/scene.ts:149`）・MetaBalls（`motion/vendor/react-bits/MetaBalls/MetaBalls.tsx:101`）・GlobeOsaka（大気。`motion/lib/globe/Globe.ts:142`） | CONV・アトリエ・`/services/` | あり | 静止画 |
+| 20 | GPGPU／レンダーパイプライン | ★LiquidEther（速度の場を浮動小数の描き先 RG16F・R16F の 2 枚ずつで入れ替える ping-pong〈`LiquidEther.tsx:558`〉。splat → smooth → divergence → pressure〈32 回〉→ project → advect〈`:671`〉→ 表示の pass → ☆後処理の pass の多段の描画の流れ〈`:724`・`:733`〉） | CONV（締めの CTA バナーの装飾。MotionBlobs と入れ替える） | あり（1 つ） | 静止画（GPU の無い端末・WebGL2 や浮動小数の描き先が無い端末も同じ） |
+
+### 1 ページの WebGL の文脈（上限と見込み）
+
+**上限（2026-12-18 のコントローラーの裁定。Task 9C の修正ラウンド 2）: アトリエの舞台 1 ＋ ヘッダーの GooeyNav 1 ＋ 本文の WebGL 1 つまで。**
+GooeyNav が出る幅（Desktop。md 以上かつ hover あり。quiet のページは水和しない）では最大 3 つ、出ない幅（Mobile）では最大 2 つ。
+GooeyNav を別に数える理由: 止まっている間は rAF を回さず、ClientRouter で移るたびに文脈を手放す（`GooeyNav/GooeyNav.tsx` の `// perf:`。e2e の 20 往復で確かめた）。
+以前（Task 9B）の「置き換え」の表は GooeyNav を「なし（CSS のフィルター）」と書いていたが誤りで、WebGL2 の文脈を 1 つ持つ（`canvas.getContext("webgl2")`）。修正ラウンド 1 で訂正した。
+
+**Task 10〜14 への申し送り: 本文の WebGL は 1 ページに 1 つまで。** MotionBlobs（MetaBalls）・LiquidEther・GlobeOsaka（地球儀）・MorphSlider・MetaBalls はどれか 1 つだけを置く（2 つを同じページに置かない。LiquidEther も 1 ページに 1 つ）。
+
+| ページ | アトリエの舞台 | ヘッダーの GooeyNav（Desktop だけ） | 本文の WebGL（1 つまで） | 合計（Desktop ／ Mobile） |
+| --- | --- | --- | --- | --- |
+| `/` | 1 | 1 | MetaBalls（CTA）。LiquidEther に替えるなら MetaBalls を外す | 3 ／ 2 |
+| `/services/` | 1 | 1 | 地球儀（GlobeOsaka）。CTA は CtaGlow（2D の canvas）のまま | 3 ／ 2 |
+| サービス詳細 | 1 | 1 | MorphSlider（業務提携だけ。ほかの 3 本は 0） | 3 ／ 2（業務提携のほかは 2 ／ 1） |
+| `/about/`・`/pricing/`・ブログ記事 | 1 | 1 | MotionBlobs（MetaBalls）**か** LiquidEther のどちらか 1 つ（Task 10〜14 で決める） | 3 ／ 2 |
+| `/contact/thanks/` | 1 | 1 | なし（SpriteSheet・MatchCut は CSS と SVG） | 2 ／ 1 |
+| 規約・ポリシー（quiet） | 1 | 0（水和しない） | なし | 1 ／ 1 |
+| ほか | 1 | 1 | なし | 2 ／ 1 |
+
+アトリエの舞台は、ソフトウェア描画・動きを減らす設定では作らない（その端末では上の数から 1 を引く）。
+SpriteSheet・TrimPath・MotionPath・Wipe・MatchCut は WebGL を使わない（CSS と SVG）。
+LiquidEther・GooeyNav・MetaBalls（MotionBlobs）は、外す（ClientRouter で離れる）ときに `WEBGL_lose_context` で文脈を手放す（依存 `[]` の effect。`// perf:`。MetaBalls は修正ラウンド 2）。
+e2e（`e2e/flows/motion-islands.spec.ts` の 20 往復）は、生きている文脈がこの上限（3）を超えず、工房の舞台が生きていることを確かめる。
 
 ## 試して見送った候補（設計書 §10）
 
@@ -39,11 +139,19 @@ React Bits は **MIT + Commons Clause**（https://github.com/DavidHDev/react-bit
 | ScrollReveal・ScrollFloat | gsap（既存）、約 300〜350 行                                               | 語の opacity・blur をスクロールに結ぶので、スクロールの途中では本文が薄い（4.5:1 を割る）。章の見出しの浮かびは story の StoryChapter（Task 6・7）が持っていて重なる                    |
 | MagicBento                | **@hugeicons/react・@hugeicons/core-free-icons（新規 2 つ）**、約 1,420 行 | 依存が増える。粒子・光が無限に回る（一時停止が要る）。カードが opacity 0 から出る。理念の 5 つの方法・サービスは今のカード（IconCard）と SpotlightCard で足りる                         |
 | AnimatedList              | **@hugeicons（新規 2 つ）**、約 640 行                                     | 依存が増える。項目がスクロールで現れる作りで、困りごとの一覧は最初の HTML で全部読めることを正とする。章の浮かびと重なる                                                                |
-| StarBorder                | なし、約 660 行                                                            | 縁を星が回り続ける（ボタンごとに一時停止が要る）。CTA の手応えは押したときだけ出る ClickSpark にした（§10 の「StarBorder か ClickSpark」）                                              |
 | StaggeredMenu             | gsap（既存）、約 590 行                                                    | 動きを減らす設定の分岐が無い。Mobile のメニュー（SiteHeader のダイアログ）を全部替えることになり、NAV の作業（フォーカスの閉じ込め・a11y の検査）の範囲を越える                         |
 | FlowingMenu               | **@hugeicons（新規 2 つ）**、約 740 行                                     | 依存が増える。hover で画像の帯が流れる作り（画像を前提にする）。項目が opacity 0 から出る                                                                                               |
-| ASCIIText                 | なし、約 610 行                                                            | 文字を記号の絵にするので、404 の見出しが読みにくい。描き続ける（重い）。FuzzyText（2D の canvas・止められる）を選んだ（§10 の「FuzzyText か ASCIIText」）                               |
+| ASCIIText                 | なし、約 610 行                                                            | 文字を記号の絵にするので、404 の見出しが読みにくい。描き続ける（重い）。FuzzyText（2D の canvas・止められる）を選んだ（§10 の「FuzzyText か ASCIIText」）。2026-12-18 に 404 は DepthText に替えた                               |
+| SplitFlapText（2026-12-18 の Task 9C） | なし | 文字を上・下・裏の板に何度も写す作りで、文字が HTML に複数回出る（読み上げ用の sr-only と aria-hidden の板。検索・コピーにも重なる）。「文字は HTML に 1 回」の決まりに触れる |
+| StrokeText（同） | gsap（既存） | SVG の `<text>` に文字を写して線で描くので、文字が HTML に 2 回出る。11（トリムパス）は自作の TrimPath（文字ではなく図の線）で受け持つ |
+| MaskedHeading（同） | gsap（既存） | 見出しを clip-path で隠してから見せる作りで、水和の前・JS なしの見出しの扱いを作り直すことになる。4（マット・ワイプ）は自作の Wipe（最初の HTML は全部見える形。修正ラウンド 1）と BorderGlow で受け持つ |
+| Hyperspeed（同） | three（既存） | 道路と光の筋の three の場面で、本文の WebGL がもう 1 つ増え、置いた部品と合わせて本文に 2 つになる（上限は舞台 1 ＋ GooeyNav 1 ＋ 本文 1 つまで）。19・20 は LiquidEther（依存なし）で受け持つ |
+| Cubes（同） | なし、約 740 行 | CSS 3D の立方体の格子。足りない技法が無く（1・13 は既存で足りる）、置く場面も無い |
+| .lottie（`@lottiefiles/dotlottie-web`。同） | **新規 1 つ**（0.84.0。展開して約 5.7MB、WASM の描画器を含む） | 16（ベイク・ステートマシン）の正の形だが、(1) 取り込む版が、依存の取り込みの決まり（ほかのワークスペースの `minimumReleaseAge: 10080`・`trustPolicy: no-downgrade`）で選ばれる古い版になる。最新の 0.84.0 は 2026-12-15 の公開で 7 日に届かず、決まりのもとでは 1 つ前の版が入る（新しい版の直しが入らない。verdant-virgo の `pnpm-workspace.yaml` にはこの設定が無いが、緩めた扱いにしない）。これだけでは見送る理由にならないが、(2) 動きの素材（.lottie）を作る道具が手元に無く、外の素材は使わない、(3) WASM の重さが SpriteSheet（WebP 1 枚・約 86KB と数百行）より大きい。Blender で焼いたキーフレームの値（`techniques/sprite-sheet/frames.json`）と小さな状態機械（`machine.ts`）で同じことをした |
 
 ## 確かめ方
 
-`e2e/flows/motion-islands.spec.ts`（`pnpm e2e`。dev サーバー）が、作業用のページ `/dev-fixtures/motion/`（開発のときだけ。本番のビルドに出ない）で、動きを減らす設定で動かない（2 枚の撮影が一致）・自動で動き続けるものに一時停止のボタン・focus-visible で hover と同じ反応・axe の違反 0・JavaScript なしで中身が読める・項目 0 件で何も出さない、を確かめる。
+`e2e/flows/motion-islands.spec.ts`（`pnpm e2e`。dev サーバー。2026-12-18 の Task 9C の部品は末尾の describe）が、作業用のページ `/dev-fixtures/motion/`（開発のときだけ。本番のビルドに出ない）で、動きを減らす設定で動かない（2 枚の撮影が一致）・自動で動き続けるものに一時停止のボタン・focus-visible で hover と同じ反応・axe の違反 0・JavaScript なしで中身が読める・項目 0 件で何も出さない、を確かめる。
+WebGL の部品（LiquidEther）は、`e2e/support/motion.ts` の `pretendGpu`（GPU のふり）・`pretendSoftware`（ソフトウェア描画のふり。検証の機械に頼らない）・
+`pretendNoWebgl2`（WebGL1 だけの端末のふり）・`trackContexts`（作られた文脈を数える）で確かめる。CTA バナーの装飾の白い文字のコントラストは、
+文字を隠して撮ったスクリーンショットの画素の相対輝度（sharp で読む）から測る（作業用のページ `/dev-fixtures/motion-cta/`）。自作の部品の式（突風の周波数・状態機械・進み具合）は `tests/modules/motion/` の単体テスト。

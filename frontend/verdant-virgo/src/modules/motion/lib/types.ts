@@ -71,23 +71,23 @@ export interface MotionPauseForProps {
 }
 
 /**
- * A（vivid）のヒーローの h1。文字が焦点を結ぶ（CSS だけ）。
- * heading を渡すと区間（segments）ごとに行として順に合い、渡さないと slot の見出し全体に 1 つの動き。
+ * A（vivid）のヒーローの h1。文字を CSS 3D で奥へ押し出す（React Bits の DepthText。2026-12-18 の Task 9B）。
+ * heading を渡すと区間（segments）ごとに <span> にし、改行の出し分けも HeadingLines と同じ。渡さないと slot の見出しをそのまま押し出す。
  */
 export interface HeroHeadingProps {
   level: "h1";
-  /** 改行位置の指定がある見出し（BreakableHeading）。渡すと行ごとに順に焦点が合う */
+  /** 改行位置の指定がある見出し（BreakableHeading） */
   heading?: BreakableHeading;
   id?: string;
   class?: string;
 }
 
-/** A（vivid）の Feature Sections。子の [data-glow-card] に、ポインターに沿う光の縁を出す（grid の class は呼び出し側が渡す） */
+/** A（vivid）の Feature Sections。子の [data-glow-card] に、ポインターの向きの縁が光る縁を出す（React Bits の BorderGlow。grid の class は呼び出し側が渡す） */
 export interface GlowGridProps {
   class?: string;
 }
 
-/** A（vivid）の 3D Card Effect。slot に 1 枚のカードを置く。ポインターで傾き、キーボードのフォーカスでは傾けず浮く */
+/** A（vivid）の 3D のカード（React Bits の TiltedCard）。slot に 1 枚のカードを置く。ポインターで傾いて浮き、キーボードのフォーカスでは傾けず浮く */
 export interface Tilt3dProps {
   /** 傾きの最大（度）。既定 8 */
   maxDeg?: number;
@@ -110,7 +110,7 @@ export interface ToolMarqueeProps {
   class?: string;
 }
 
-/** A（vivid）の 3D Animated Pin。slot に 1 枚のカードを置く。hover とフォーカスでカードが奥へ倒れ、上にピンが立つ（CSS だけ） */
+/** A（vivid）のピンのカード。slot に 1 枚のカードを置く。hover とフォーカスでカードが奥へ倒れ、上にピンが立つ（CSS）。中のカードは TiltedCard でポインターに傾く */
 export interface Pin3dProps {
   class?: string;
 }
@@ -224,7 +224,8 @@ export interface ScrollStackCard {
 
 /**
  * スクロールに合わせて、カードが画面の上の方で止まって重なっていく（React Bits の ScrollStack。約束・進め方の並び）。
- * 重なると下のカードが少し縮む。動きを減らす設定では縮まない（重なる配置だけ）。JS が無いときは縦に並ぶ。項目が 0 件なら何も出さない。
+ * 重なると下のカードが少し縮む。動きを減らす設定では縮まない（重なる配置だけ）。重ねる配置（sticky）は CSS だけで効くので、JS が無いときも重なる。
+ * 止まる位置から画面の下までにカードが収まらない低い画面（max-height: 32rem・400% の拡大など）では、重ねずに縦に並べる（1.4.10）。項目が 0 件なら何も出さない。
  */
 export interface ScrollStackProps {
   items: readonly ScrollStackCard[];
@@ -273,22 +274,25 @@ export interface ClickSparkProps {
  */
 export interface BlurTextProps {
   text: string;
-  /** 要素（既定 h2） */
-  as?: "h1" | "h2" | "h3" | "p";
+  /**
+   * 要素（既定 h2）。見出しだけ（2026-12-18 の Task 9B で p を外した）。
+   * a11y: 見出しは元の文を aria-label で 1 回だけ読ませるが、p（generic）には aria-label が効かず、一語ずつの span が別々に読まれるため
+   */
+  as?: "h1" | "h2" | "h3";
   id?: string;
   class?: string;
 }
 
 /**
- * 文字が横に揺れる見出し（React Bits の FuzzyText。404 など）。読み上げは見出しの文字の 1 回だけ（揺れの canvas は aria-hidden）。
- * 自動で揺れ続けるので一時停止のボタン（MotionPause）を付ける。動きを減らす設定・JS が無いときは揺れない文字の見出し。
+ * 文字を CSS 3D で奥へ押し出す（React Bits の DepthText。2026-12-18 の Task 9B。ヒーローの h1〈HeroHeading〉と 404 の数字）。
+ * 文字は slot（サーバーの HTML）に 1 回だけ。押し出しの層は aria-hidden の写しで、文字は CSS の attr() で描く。自分では回り続けない。
  */
-export interface FuzzyTextProps extends MotionPauseCopy {
-  text: string;
-  /** 要素（既定 h2） */
-  as?: "h1" | "h2";
-  /** 文字の大きさ（CSS の値。既定 clamp(3rem, 12vw, 8rem)） */
-  fontSize?: string;
+export interface DepthTextProps {
+  /** 要素（既定 p）。見出しにするときは h1・h2 */
+  as?: "h1" | "h2" | "p" | "span";
+  /** 地の明るさ。dark は navy.900 の地に白の文字（層は navy.500〜800）、light は白の地に muted の文字（層は navy.50〜100） */
+  tone?: "dark" | "light";
+  id?: string;
   class?: string;
 }
 
@@ -299,7 +303,7 @@ export interface LogoLoopItem {
 
 /**
  * 道具の名前が横に流れる帯（React Bits の LogoLoop）。hover・フォーカスで止まり、一時停止のボタン（MotionPause）でも止まる。
- * 動きを減らす設定では流れない（ボタンも出さない）。JS が無いときは止まった帯。項目が 0 件なら何も出さない。
+ * 動きを減らす設定・JS が無いとき・一時停止で止めたときは、流れる帯ではなく折り返す一覧（全部の項目が見える）。項目が 0 件なら何も出さない。
  */
 export interface LogoLoopProps extends MotionPauseCopy {
   items: readonly LogoLoopItem[];
@@ -307,5 +311,52 @@ export interface LogoLoopProps extends MotionPauseCopy {
   ariaLabel: string;
   /** 1 秒に進む px（既定 40） */
   speed?: number;
+  class?: string;
+}
+
+// 20 組の技法を網羅する部品（2026-12-18 の Task 9C。対応表は vendor/react-bits/README.md）
+
+/** LiquidEther（React Bits。WebGL2 の流体）。5 秒を超えて動くので一時停止のボタンの文言を受ける。中身（文字・リンク）は slot（箱の下に置く） */
+export interface LiquidEtherProps {
+  /** MotionPause の名前（動いている間）。文言は site-content から */
+  pauseLabel: string;
+  /** MotionPause の名前（止まっている間） */
+  resumeLabel: string;
+  /** 一時停止のボタンの対象名（site-content の MOTION_PAUSE_TARGETS。CTA バナーの装飾なら cta） */
+  pauseTarget: string;
+  /**
+   * stage: 暗い箱（既定。中身は slot で箱の下）。decoration: CTABanner の slot="decoration" に置き、aside 全体に広げる
+   * （文字が上に重なるので、暗い帯と明るさの上限で白い文字の 4.5:1 を保つ。slot は使わない）
+   */
+  variant?: 'stage' | 'decoration';
+  class?: string;
+}
+
+/** SpriteSheet（自作。Blender で焼いたお茶の道具の絵の連なり ＋ 状態機械）。中身（見出し・本文・リンク）は slot */
+export interface SpriteSheetProps {
+  class?: string;
+}
+
+/** TrimPath（自作。仕組みのループの図。輪がスクロールで閉じる）。図は飾り（aria-hidden）で、段の名前は置く章の文字が持つ */
+export interface TrimPathProps {
+  /** 輪の上の節の数（仕組みの段の数。既定 4。0 なら輪だけ） */
+  nodes?: number;
+  class?: string;
+}
+
+/** MotionPath（自作。紙飛行機が道に沿って 1 回飛び、進む向きへ機首を向ける〈offset-rotate: auto〉）。図は飾り。意味は slot の文字 */
+export interface MotionPathProps {
+  class?: string;
+}
+
+/** Wipe（自作。中身〈slot〉を clip-path: inset() で左から 1 回拭い出す）。中身の文字は slot に 1 回だけ */
+export interface WipeProps {
+  class?: string;
+}
+
+/** MatchCut（自作。茶碗の縁と仕組みのループの輪を同じ円にそろえて切り替える）。図は飾り。意味は slot の文字 */
+export interface MatchCutProps {
+  /** 輪の上の節の数（TrimPath と同じ。既定 4） */
+  nodes?: number;
   class?: string;
 }

@@ -1,5 +1,6 @@
 // 出典: React Bits「ClickSpark」（https://reactbits.dev/r/ClickSpark-TS-TW.json）。2026-12-17 に shadcn CLI で取り込んだ原本。
-// a11y・性能・色のための変更には「// a11y:」「// perf:」「// token:」の印を付ける（計画書 P-10）。ライセンスは MIT + Commons Clause（vendor/react-bits/README.md）。
+// 著作権表示と許諾文（MIT + Commons Clause。Copyright (c) 2026 David Haz）は vendor/react-bits/LICENSE.md（上流の LICENSE.md の写し。2026-12-17）。
+// a11y・性能・色のための変更には「// a11y:」「// perf:」「// token:」の印を付ける（計画書 P-10）。ライセンスは MIT + Commons Clause（vendor/react-bits/LICENSE.md）。
 // 原本のまま使う（キーボードで押したとき〈click の detail が 0〉も、押したものの中心から火花が出る。火花の canvas は aria-hidden）。
 // 動きを減らす設定では、包み（ClickSparkIsland）が disabled を渡して火花を出さない（原本の「短く出す」形も出さない）。色は包みが段階の色を渡す。
 'use client';

@@ -1,16 +1,34 @@
 ---
 /**
  * 作業用のページの中身（/dev-fixtures/motion/。開発のときだけ。2026-12-17 の Task 9）。
- * React Bits の部品の包み（motion の ScrollStack・SpotlightCard・Magnet・ClickSpark・BlurText・FuzzyText・LogoLoop）を、
+ * React Bits の部品の包み（motion の ScrollStack・SpotlightCard・Magnet・ClickSpark・BlurText・DepthText・LogoLoop）を、
  * ページに置く前に確かめる（e2e/flows/motion-islands.spec.ts が開く）。文言は作業用（Task 8 で決まる本番の文言ではない）。
  *
  * - 冒頭の h1（BlurText）は読み込んだときから画面にある（動かさない）。下の暗い章の h2（BlurText）は画面の外から入ると浮かぶ。
- * - 自動で動くもの（LogoLoop・FuzzyText）は 1 つの画面に 2 つまで（ここでは離して置く）。
+ * - 自動で動くもの（LogoLoop）は 1 つの画面に 2 つまで（2026-12-18 に FuzzyText を DepthText に替えた。DepthText は入りの後に止まる）。
  * - #fx-*-before は、e2e がキーボードの Tab を始める目印（tabindex="-1"。見た目は無い）。
  * - data-fx-empty の箱には、項目 0 件の ScrollStack・LogoLoop を置く（何も出ないこと）。
+ * - 2026-12-18（Task 9C）: 20 組の技法を網羅する部品（LiquidEther・SpriteSheet・TrimPath）を末尾に足した。
+ *   TrimPath は読み込んだときに画面の下にあるよう、長い余白の後に置く（下から入ると描く前の形にする）。
+ * - 2026-12-18（Task 9C の修正ラウンド 1）: MotionPath・Wipe・MatchCut を末尾に足した（どれも読み込んだときに画面の下。入ると 1 回動く）。
+ *   CTA バナーの装飾の LiquidEther は別のページ（/dev-fixtures/motion-cta/。[name].astro）。
  */
 import { buttonVariants } from '@/components/ui/button';
-import { BlurText, ClickSpark, FuzzyText, LogoLoop, Magnet, ScrollStack, SpotlightCard } from '@/modules/motion';
+import {
+  BlurText,
+  ClickSpark,
+  DepthText,
+  LiquidEther,
+  LogoLoop,
+  Magnet,
+  MatchCut,
+  MotionPath,
+  ScrollStack,
+  SpotlightCard,
+  SpriteSheet,
+  TrimPath,
+  Wipe,
+} from '@/modules/motion';
 import { MOTION_PAUSE, MOTION_PAUSE_TARGETS } from '@/modules/site-content/a11y';
 
 const filler = [
@@ -81,13 +99,68 @@ const tools = ['Astro', 'Strapi', 'Mautic', 'Chatwoot', 'n8n', 'PostHog', 'GA4']
 
 <section data-tone="night" class="story-chapter py-16">
   <div class="site-container flex flex-col gap-6">
-    <FuzzyText
-      text="404"
-      pauseLabel={MOTION_PAUSE.pause}
-      resumeLabel={MOTION_PAUSE.resume}
-      pauseTarget={MOTION_PAUSE_TARGETS.fuzzy}
-      pauseTone="dark"
-    />
-    <p class="type-body">揺れる見出しは、一時停止のボタンで止まります。</p>
+    <DepthText as="h2" tone="dark" class="type-display font-bold text-text-inverse">404</DepthText>
+    <p class="type-body">押し出した見出しは、入りの後に止まり、ポインターの向きへ少し傾きます。</p>
+  </div>
+</section>
+
+<section data-tone="night" class="story-chapter py-16">
+  <div class="site-container flex flex-col gap-6">
+    <h2 class="type-h2">流れる光</h2>
+    <LiquidEther pauseLabel={MOTION_PAUSE.pause} resumeLabel={MOTION_PAUSE.resume} pauseTarget={MOTION_PAUSE_TARGETS.cta} class="max-w-[40rem]">
+      <p class="type-body">箱の上でポインターを動かすか、下のリンクへキーボードで移ると、流れがかき混ぜられます。</p>
+      <p class="type-body mt-2"><span id="fx-liquid-before" tabindex="-1"></span><a href="/contact/">相談の案内を見る</a></p>
+    </LiquidEther>
+  </div>
+</section>
+
+<section class="py-16">
+  <div class="site-container flex flex-col gap-6">
+    <h2 class="type-h2">お茶の道具</h2>
+    <SpriteSheet>
+      <h3 class="type-h3">相談の後に</h3>
+      <p class="type-body mt-2">画面に入ると一度だけ跳ね、指を載せるかリンクへ移ると振り向きます。</p>
+      <p class="type-body mt-2"><span id="fx-sprite-before" tabindex="-1"></span><a href="/contact/">相談の流れを見る</a></p>
+    </SpriteSheet>
+    <div class="h-[110vh]" aria-hidden="true"></div>
+  </div>
+</section>
+
+<section class="py-16">
+  <div class="site-container flex flex-col gap-6">
+    <h2 class="type-h2">仕組みのループ</h2>
+    <TrimPath nodes={4} />
+    <div class="h-[110vh]" aria-hidden="true"></div>
+  </div>
+</section>
+
+<section class="py-16">
+  <div class="site-container flex flex-col gap-6">
+    <h2 class="type-h2">相談から導入まで</h2>
+    <MotionPath>
+      <p class="type-body">紙飛行機は、道に沿って向きを変えながら、一度だけ飛びます。</p>
+    </MotionPath>
+    <div class="h-[110vh]" aria-hidden="true"></div>
+  </div>
+</section>
+
+<section class="py-16">
+  <div class="site-container flex flex-col gap-6">
+    <span id="fx-wipe-before" tabindex="-1"></span>
+    <Wipe>
+      <h2 class="type-h2">拭い出す章の頭</h2>
+      <p class="type-body mt-2">章の頭は、画面に入ると左から一度だけ現れます。<a href="/services/">サービスを見る</a></p>
+    </Wipe>
+    <div class="h-[110vh]" aria-hidden="true"></div>
+  </div>
+</section>
+
+<section class="py-16">
+  <div class="site-container flex flex-col gap-6">
+    <h2 class="type-h2">茶碗の縁から、仕組みの輪へ</h2>
+    <MatchCut>
+      <p class="type-body">お茶の時間の続きに、仕組みのループが始まります。</p>
+    </MatchCut>
+    <div class="h-[60vh]" aria-hidden="true"></div>
   </div>
 </section>

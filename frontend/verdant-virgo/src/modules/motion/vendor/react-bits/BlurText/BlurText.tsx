@@ -1,7 +1,8 @@
 // 出典: React Bits「BlurText」（https://reactbits.dev/r/BlurText-TS-TW.json）。2026-12-17 に取り込んだ原本。
+// 著作権表示と許諾文（MIT + Commons Clause。Copyright (c) 2026 David Haz）は vendor/react-bits/LICENSE.md（上流の LICENSE.md の写し。2026-12-17）。
 // shadcn CLI は依存の motion を ^12.23.12 に書き換えて pnpm add しようとする（package.json は ^12.43.0 で、範囲は満たしている）ため、
 // CLI の出力と同じ内容（ほかの 6 部品で CLI の出力とレジストリの JSON が 1 バイトも違わないことを確かめた）をレジストリの JSON から写した。
-// a11y・性能・色のための変更には「// a11y:」「// perf:」「// token:」の印を付ける（計画書 P-10）。ライセンスは MIT + Commons Clause（vendor/react-bits/README.md）。
+// a11y・性能・色のための変更には「// a11y:」「// perf:」「// token:」の印を付ける（計画書 P-10）。ライセンスは MIT + Commons Clause（vendor/react-bits/LICENSE.md）。
 'use client';
 
 import { motion, MotionConfig, type Easing, type MotionStyle, type Transition } from 'motion/react';
@@ -401,6 +402,9 @@ const BlurText = ({
   const dim = Math.min(6, Math.max(2, blur * 0.3));
   const pieceStyle: MotionStyle | undefined = fx.origin && !custom ? fx.origin : undefined;
 
+  // a11y: 見出し（h1〜h3）だけが aria-label で名前を持てる（段落の p に aria-label は付けられない）
+  const named = Tag !== 'p';
+
   const renderPiece = (index: number): ReactNode => {
     const piece = pieces[index];
     const rank = ranks[index];
@@ -425,7 +429,8 @@ const BlurText = ({
 
     return (
       <motion.span
-        aria-hidden="true"
+        // a11y: 見出しは aria-label で元の文を 1 回だけ読ませるので、語の span は隠す。段落（p）は名前を持てないので、語のまま読ませる
+        aria-hidden={named ? 'true' : undefined}
         key={piece.key}
         className="inline-block will-change-[transform,filter,opacity]"
         style={style}
@@ -452,13 +457,15 @@ const BlurText = ({
     <MotionConfig reducedMotion="user">
       <Tag
         {...attributes}
+        // a11y: 読み上げは元の文の 1 回だけ。原本の sr-only の全文は外した（HTML の文字が「全文＋語の span」で 2 回になり、
+        // 検索エンジンに見出しが 2 回の文に見えるため。修正ラウンド 1 の M-1）。見出しは aria-label で名前を持つ
+        aria-label={named ? text : undefined}
         ref={ref as React.Ref<HTMLHeadingElement & HTMLParagraphElement>}
         className={`blur-text flex flex-wrap ${trigger === 'click' ? 'cursor-pointer' : ''} ${className}`}
         style={{ color }}
         onPointerEnter={trigger === 'hover' ? handleEnter : undefined}
         onClick={trigger === 'click' ? replay : undefined}
       >
-        <span className="sr-only select-none">{text}</span>
         {groups.map((indices, w) => (
           <span
             key={`word-${w}`}

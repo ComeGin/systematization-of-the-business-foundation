@@ -23,8 +23,16 @@ export { default as SpotlightCard } from "./sections/react-bits/SpotlightCard.as
 export { default as Magnet } from "./sections/react-bits/Magnet.astro";
 export { default as ClickSpark } from "./sections/react-bits/ClickSpark.astro";
 export { default as BlurText } from "./sections/react-bits/BlurText.astro";
-export { default as FuzzyText } from "./sections/react-bits/FuzzyText.astro";
 export { default as LogoLoop } from "./sections/react-bits/LogoLoop.astro";
+// 2026-12-18（Task 9B）: 以前の見せ物（2026-10-19 に別の部品集から写したもの）を React Bits に替えた（対応表は vendor/react-bits/README.md）
+export { default as DepthText } from "./sections/react-bits/DepthText.astro";
+// 2026-12-18（Task 9C）: 20 組の技法を網羅する部品（対応表は vendor/react-bits/README.md）。自作の 2 つは techniques/ に置く
+export { default as LiquidEther } from "./sections/react-bits/LiquidEther.astro";
+export { default as SpriteSheet } from "./techniques/sprite-sheet/SpriteSheet.astro";
+export { default as TrimPath } from "./techniques/trim-path/TrimPath.astro";
+export { default as MotionPath } from "./techniques/motion-path/MotionPath.astro";
+export { default as Wipe } from "./techniques/wipe/Wipe.astro";
+export { default as MatchCut } from "./techniques/match-cut/MatchCut.astro";
 export * from "./client";
 export type {
   MotionNavLink,
@@ -52,8 +60,14 @@ export type {
   MagnetProps,
   ClickSparkProps,
   BlurTextProps,
-  FuzzyTextProps,
+  DepthTextProps,
   LogoLoopItem,
   LogoLoopProps,
+  LiquidEtherProps,
+  SpriteSheetProps,
+  TrimPathProps,
+  MotionPathProps,
+  WipeProps,
+  MatchCutProps,
 } from "./lib/types";
 export type { MotionZone } from "./lib/zone";

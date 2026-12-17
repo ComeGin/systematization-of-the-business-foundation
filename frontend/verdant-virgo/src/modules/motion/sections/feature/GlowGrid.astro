@@ -1,41 +1,49 @@
 ---
 /**
  * GlowGrid（A〈vivid〉の Feature Sections。トップ 1-4a・1-4c・1-4d とサービス詳細「こんな方に向いています」）。2026-10-19。
+ * 2026-12-18（Task 9B）: 光り方を React Bits の BorderGlow（vendor/react-bits/BorderGlow/border-glow.ts）に替えた。Props・置き場所は変えない。
  *
- * カードの並び（grid）を包み、子の [data-glow-card] に「ポインターに沿う光の縁」を出す。Aceternity の Glowing Effect の見せ方
- * （縁だけが、ポインターの近くで光る）を、CSS の変数 --glow-x／--glow-y と小さな素の script で再現した。
- * 原本（vendor/aceternity/GlowingEffect）は使わない。理由は vendor/aceternity/README.md の表のとおり
- * （body 全体の pointermove と scroll を常に聞き、motion/react の animate で毎フレーム --start を書く作りで、reduced-motion でも rAF が回るため）。
+ * カードの並び（grid）を包み、子の [data-glow-card] に「ポインターのある向きの縁だけが光る」縁を出す（BorderGlow の見せ方）。
+ * ポインターが縁に近いほど強く光り（中央では光らない）、光る弧は中心から見たポインターの向き（円錐の mask。--bg-angle）に回る。
+ * 縁の外にも同じ向きに光がにじむ（::after）。
  *
- * - 光の縁: カードの ::before（縁だけを mask で抜いた放射状のグラデーション）。色は palette の brand.sky／blue.300 だけ。
- * - ポインター: hover のある細かいポインター（マウス）で、reduced-motion でないときだけ。位置を rAF 1 回にまとめて書く。動かしていないときは何も回らない。
- * - 指（タッチ・ペン。2026-10-20 から）: 押している間（lib/touch-press.ts の data-touch-press）だけ、押した所を中心に縁が光り、指に沿う。
- *   hover の無い iPhone でも、触れたら応える手触りにした。reduced-motion では光らせない（マウスと同じ）。
- * - キーボード: カードの中の要素に focus-visible が当たったら、縁の全体を静かに（動かさず）光らせる。ポインターで光る縁と同じ「光る」変化を、キーボードの訪問者にも。
- *   :focus-within ではなく :has(:focus-visible) にしたのは、マウスでリンクを押したときに光が残らないため（AGENTS.md「focus-visible でも起こす」）。
- * - 子は直接の子として並べる。カード側は data-glow-card を付ける（IconCard は属性を受け取る）。カードに操作できる要素が無ければ、フォーカスの光は出ない（フォーカスが来ないため）。
- * - JS が無いとき・水和前: 光は出ない（data-glow-ready が付かないと hover の光を出さない）。内容は何も変わらない。
- * - 一時停止ボタンは要らない（ポインターに反応するだけで、自動では動かない）。
+ * - 描き方: カードの ::before（縁の 2px だけを抜いたメッシュのグラデーション × 円錐の mask）と ::after（縁の外の帯 × 細い円錐）。
+ *   BorderGlow の React の部品はカードを包み直すので使わず、計算（縁への近さ・角度・濃さ）だけを border-glow.ts から使う（カードの article はページのまま）。
+ *   色は palette の brand.sky・blue.400・navy.500 だけ（原本の紫・桃は使わない。// token:）。
+ * - ポインター: hover のある細かいポインター（マウス）で、reduced-motion でないときだけ。位置は rAF 1 回にまとめて CSS の変数に書く。動かしていないときは何も回らない。
+ * - 指（タッチ・ペン。2026-10-20 から）: 押している間（lib/touch-press.ts の data-touch-press）だけ、押した所の向きの縁が光り、指に沿う。
+ * - キーボード: カードの中の要素に focus-visible が当たったら、縁の全体を静かに（動かさず。円錐で抜かず）光らせる。:has(:focus-visible) なので、マウスで押したときは残らない。
+ * - 動きを減らす設定: script は何も書かない（ポインターでは光らない）。フォーカスの縁は静止の変化なので出す。
+ * - 子は直接の子として並べる。カード側は data-glow-card を付ける（IconCard は属性を受け取る）。
+ * - JS が無いとき・水和前: 光は出ない（変数が無いと opacity 0）。内容は何も変わらない。
+ * - 一時停止ボタンは要らない（ポインターに反応するだけで、自動では動かない。原本の animated〈入りの一周〉は使わない）。
+ * - WebGL は使わない（ページの WebGL の文脈を増やさない）。
  */
+import { buildMeshGradients } from '../../vendor/react-bits/BorderGlow/border-glow';
 import type { GlowGridProps } from '../../lib/types';
 
 type Props = GlowGridProps;
 
 const { class: className } = Astro.props;
+
+// token: 縁のメッシュの 3 色（原本の colors）。パレットの変数だけ
+const mesh = buildMeshGradients(['var(--color-brand-sky)', 'var(--color-brand-blue-400)', 'var(--color-brand-navy-500)']).join(', ');
 ---
 
-<div data-glow-grid data-motion="glow" class={className}>
+<div data-glow-grid data-motion="glow" data-rb="border-glow" class={className} style={`--bg-mesh: ${mesh}`}>
   <slot />
 </div>
 
 <style is:global>
-  /* カードの下地。isolation で積み重ねの文脈を作り、::after（z-index:-1）をカードの地の上・中身の下に置く */
+  /* カードの積み重ねの文脈。::after（z-index:-1）はカードの外の帯だけに描く（カードの地・文字に重ねない） */
   [data-glow-grid] > [data-glow-card] {
     position: relative;
     isolation: isolate;
   }
 
-  /* 光の縁。縁（padding の幅 2px）だけを mask で抜く。pointer-events なし（カードの中のリンクの当たり判定を崩さない） */
+  /* 光の縁（BorderGlow の mesh gradient border）。縁（padding の幅 2px）だけを抜き、さらにポインターの向きの円錐（原本の coneSpread 25）で抜く。
+     濃さは script が --bg-border に書く（縁への近さ。中央では 0）。pointer-events なし（カードの中のリンクの当たり判定を崩さない）。
+     mask の色は不透明度だけを使う（値の直書きを避けてパレットの変数を渡す） */
   [data-glow-grid] > [data-glow-card]::before {
     content: '';
     position: absolute;
@@ -43,14 +51,73 @@ const { class: className } = Astro.props;
     padding: 2px;
     border-radius: inherit;
     pointer-events: none;
-    opacity: 0;
-    background: radial-gradient(
-      var(--glow-radius, 220px) circle at var(--glow-x, 50%) var(--glow-y, 50%),
-      var(--color-brand-sky),
-      color-mix(in srgb, var(--color-brand-blue-300) 55%, transparent) 45%,
-      transparent 100%
-    );
-    /* mask は不透明度だけを使う（色は何でもよい。値の直書きを避けてパレットの変数を渡す） */
+    opacity: var(--bg-border, 0);
+    background: var(--bg-mesh);
+    -webkit-mask:
+      conic-gradient(
+        from var(--bg-angle, 0deg) at center,
+        var(--color-brand-navy-900) 25%,
+        transparent 40%,
+        transparent 60%,
+        var(--color-brand-navy-900) 75%
+      ),
+      linear-gradient(var(--color-brand-navy-900) 0 0) content-box,
+      linear-gradient(var(--color-brand-navy-900) 0 0);
+    -webkit-mask-composite: source-in, xor, source-over;
+    mask:
+      conic-gradient(
+          from var(--bg-angle, 0deg) at center,
+          var(--color-brand-navy-900) 25%,
+          transparent 40%,
+          transparent 60%,
+          var(--color-brand-navy-900) 75%
+        )
+        intersect,
+      linear-gradient(var(--color-brand-navy-900) 0 0) content-box exclude,
+      linear-gradient(var(--color-brand-navy-900) 0 0);
+    transition: opacity var(--motion-duration-small) var(--motion-ease-standard);
+  }
+
+  /* 縁の外へにじむ光（BorderGlow の outer glow）。カードの外の 14px の帯だけを、細い円錐（原本の 2.5%〜10%）で抜く。濃さは --bg-glow */
+  [data-glow-grid] > [data-glow-card]::after {
+    content: '';
+    position: absolute;
+    inset: -14px;
+    padding: 14px;
+    z-index: -1;
+    border-radius: calc(var(--radius-md) + 14px);
+    pointer-events: none;
+    opacity: var(--bg-glow, 0);
+    background: var(--color-brand-sky);
+    filter: blur(6px);
+    -webkit-mask:
+      conic-gradient(
+        from var(--bg-angle, 0deg) at center,
+        var(--color-brand-navy-900) 2.5%,
+        transparent 10%,
+        transparent 90%,
+        var(--color-brand-navy-900) 97.5%
+      ),
+      linear-gradient(var(--color-brand-navy-900) 0 0) content-box,
+      linear-gradient(var(--color-brand-navy-900) 0 0);
+    -webkit-mask-composite: source-in, xor, source-over;
+    mask:
+      conic-gradient(
+          from var(--bg-angle, 0deg) at center,
+          var(--color-brand-navy-900) 2.5%,
+          transparent 10%,
+          transparent 90%,
+          var(--color-brand-navy-900) 97.5%
+        )
+        intersect,
+      linear-gradient(var(--color-brand-navy-900) 0 0) content-box exclude,
+      linear-gradient(var(--color-brand-navy-900) 0 0);
+    transition: opacity var(--motion-duration-small) var(--motion-ease-standard);
+  }
+
+  /* a11y: キーボード（focus-visible）。縁の全体を静かに光らせる（円錐で抜かない・角度を追わない）。動かさないので reduced-motion でも出す */
+  [data-glow-grid] > [data-glow-card]:has(:focus-visible)::before {
+    opacity: 1;
     -webkit-mask:
       linear-gradient(var(--color-brand-navy-900) 0 0) content-box,
       linear-gradient(var(--color-brand-navy-900) 0 0);
@@ -58,59 +125,34 @@ const { class: className } = Astro.props;
     mask:
       linear-gradient(var(--color-brand-navy-900) 0 0) content-box exclude,
       linear-gradient(var(--color-brand-navy-900) 0 0);
-    transition: opacity var(--motion-duration-small) var(--motion-ease-standard);
-  }
-
-  /* 縁の内側のごく薄い光（カードの地の上・中身の下）。文字の読みやすさを変えない薄さ */
-  [data-glow-grid] > [data-glow-card]::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: inherit;
-    pointer-events: none;
-    opacity: 0;
-    background: radial-gradient(
-      calc(var(--glow-radius, 220px) * 1.2) circle at var(--glow-x, 50%) var(--glow-y, 50%),
-      color-mix(in srgb, var(--color-brand-sky) 10%, transparent),
-      transparent 70%
-    );
-    transition: opacity var(--motion-duration-small) var(--motion-ease-standard);
-  }
-
-  /* a11y: キーボード（focus-visible）。縁の全体を静かに光らせる。動かさないので reduced-motion でも出す（transition は global.css が 0 にする） */
-  [data-glow-grid] > [data-glow-card]:has(:focus-visible)::before {
-    opacity: 0.85;
-    background: linear-gradient(135deg, var(--color-brand-sky), var(--color-brand-blue-300) 55%, var(--color-brand-sky));
-  }
-
-  /* ポインター。細かいポインターで、動きを減らす設定でなく、script が来ているときだけ */
-  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-    [data-glow-grid][data-glow-ready] > [data-glow-card]:hover::before {
-      opacity: 1;
-    }
-    [data-glow-grid][data-glow-ready] > [data-glow-card]:hover::after {
-      opacity: 1;
-    }
-  }
-  /* 指（タッチ・ペン）。押している間（script が data-touch-press を付ける）だけ。動きを減らす設定では光らせない */
-  @media (prefers-reduced-motion: no-preference) {
-    [data-glow-grid][data-glow-ready] > [data-glow-card][data-touch-press]::before,
-    [data-glow-grid][data-glow-ready] > [data-glow-card][data-touch-press]::after {
-      opacity: 1;
-    }
   }
 </style>
 
 <script>
-  // perf: 常に聞くのは grid ごとの pointermove だけ（原本は body と window に常駐）。位置は rAF 1 回にまとめ、動かしていないときは何も回らない。
-  // a11y: reduced-motion では何もしない（CSS 側も同じ条件）。マウスは hover のある細かいポインターのときだけ、指は押している間だけ（lib/touch-press.ts）。
+  // perf: 常に聞くのは grid ごとの pointermove だけ。計算（border-glow.ts）は rAF 1 回にまとめ、CSS の変数を書くだけ（原本は React の state で描き直す）。
+  // a11y: reduced-motion では何も書かない（ポインターでは光らない）。マウスは hover のある細かいポインターのときだけ、指は押している間だけ（lib/touch-press.ts）。
   import { onPage } from '@/modules/page-transition/client';
-  import { glowFromPointer } from '../../lib/pointer-vars';
+  import { getCursorAngle, getEdgeProximity, glowLevels } from '../../vendor/react-bits/BorderGlow/border-glow';
   import { watchTouchPress } from '../../lib/touch-press';
 
-  const pointerOk = () =>
-    matchMedia('(hover: hover) and (pointer: fine)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const pointerOk = () => matchMedia('(hover: hover) and (pointer: fine)').matches && !reduced();
+
+  const VARS = ['--bg-angle', '--bg-edge', '--bg-border', '--bg-glow'];
+  const clear = (card: HTMLElement) => VARS.forEach((name) => card.style.removeProperty(name));
+
+  /** カードの中の点（client 座標）から、縁の角度・近さ・濃さを書く */
+  function paint(card: HTMLElement, clientX: number, clientY: number) {
+    const rect = card.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    const edge = getEdgeProximity(rect.width, rect.height, x, y);
+    const { border, glow } = glowLevels(edge);
+    card.style.setProperty('--bg-angle', `${getCursorAngle(rect.width, rect.height, x, y).toFixed(2)}deg`);
+    card.style.setProperty('--bg-edge', edge.toFixed(3));
+    card.style.setProperty('--bg-border', border.toFixed(3));
+    card.style.setProperty('--bg-glow', glow.toFixed(3));
+  }
 
   // ページ移動（page-transition の Router）で要素が入れ替わるので、ページごとに付けて、入れ替えの前に外す（rAF・指の監視も止める）
   onPage(() => {
@@ -121,6 +163,7 @@ const { class: className } = Astro.props;
       let pending: { card: HTMLElement; x: number; y: number } | null = null;
 
       const queue = (card: HTMLElement, x: number, y: number) => {
+        if (reduced()) return;
         pending = { card, x, y };
         if (frame) return;
         frame = requestAnimationFrame(() => {
@@ -128,12 +171,13 @@ const { class: className } = Astro.props;
           if (!pending) return;
           const { card: target, x: px, y: py } = pending;
           pending = null;
-          const glow = glowFromPointer(target.getBoundingClientRect(), px, py);
-          target.style.setProperty('--glow-x', glow.x);
-          target.style.setProperty('--glow-y', glow.y);
+          paint(target, px, py);
         });
       };
 
+      const cards = Array.from(grid.children).filter(
+        (card): card is HTMLElement => card instanceof HTMLElement && card.hasAttribute('data-glow-card'),
+      );
       const onMove = (event: PointerEvent) => {
         if (event.pointerType !== 'mouse' || !pointerOk()) return;
         const card = (event.target as Element | null)?.closest<HTMLElement>('[data-glow-card]');
@@ -141,17 +185,26 @@ const { class: className } = Astro.props;
         queue(card, event.clientX, event.clientY);
       };
       grid.addEventListener('pointermove', onMove, { passive: true });
+      for (const card of cards) {
+        const leave = (event: PointerEvent) => {
+          if (event.pointerType !== 'mouse') return;
+          if (pending?.card === card) pending = null;
+          clear(card);
+        };
+        card.addEventListener('pointerleave', leave);
+        // 指（タッチ・ペン）: 押している間だけ光らせ、指に沿わせる。離したら消す
+        const stopPress = watchTouchPress(card, { onMove: (x, y) => queue(card, x, y), onRelease: () => clear(card) });
+        disposers.push(() => {
+          card.removeEventListener('pointerleave', leave);
+          stopPress();
+          clear(card);
+        });
+      }
       disposers.push(() => {
         grid.removeEventListener('pointermove', onMove);
         cancelAnimationFrame(frame);
         frame = 0;
       });
-
-      // 指（タッチ・ペン）: カードごとに、押している間だけ光らせ、指に沿わせる
-      for (const card of Array.from(grid.children)) {
-        if (!(card instanceof HTMLElement) || !card.hasAttribute('data-glow-card')) continue;
-        disposers.push(watchTouchPress(card, { onMove: (x, y) => queue(card, x, y) }));
-      }
     });
     return () => disposers.forEach((dispose) => dispose());
   });

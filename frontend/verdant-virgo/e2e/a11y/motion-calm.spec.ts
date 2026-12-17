@@ -6,10 +6,10 @@
 //   - ReadingProgress: 記事の上端に 2px の読了バー。記事の範囲の読み進めに結びつく
 //   - 目次の「いまここ」: ブログ記事だけ aria-current="location"。規約（C）は付けない
 //   - B のページには光り物（hero・globe・cta-glow・marquee）を置かない。B の CTA は MotionBlobs の自前の一時停止のボタン
-//   - A の CTA（CtaGlow）: 光の縁が 1 周 --motion-duration-glow、粒は 1 秒以上の周期。一時停止のボタンは 1 つで、MotionBlobs の粒も止める
+//   - A の CTA（CtaGlow）: 縁を星が巡る（React Bits の StarBorder。2026-12-18 の Task 9B）。一時停止のボタンは 1 つで、MotionBlobs の粒も止める
 import type { Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
-import { animationCounts, cls, instrument, rafDuring } from "../support/motion";
+import { cls, instrument, rafDuring } from "../support/motion";
 import {
   MOTION_PAUSE,
   MOTION_PAUSE_TARGETS,
@@ -709,7 +709,22 @@ test.describe("B（calm）の動き", () => {
   });
 });
 
-// A（vivid）の CTA の光の縁と粒（CtaGlow）。判断 R1: 一時停止のボタンは CtaGlow の 1 つだけ。
+// A（vivid）の CTA の光の縁（CtaGlow）。判断 R1: 一時停止のボタンは CtaGlow の 1 つだけ。
+// 2026-12-18（Task 9B）: 縁の光は React Bits の StarBorder（canvas に描く星が縁を巡る）に替えた。CSS の animation ではなく rAF で描くので、
+// 動いているかは「星の状態（data-rb-state）」「canvas の絵が変わるか」「rAF の数」で確かめる。
+// 点滅の周期（1 秒に 3 回まで。2.3.1）は、以前は CSS の animation の duration をここで読んでいた。今は星のまたたきの式を
+// vendor/react-bits/StarBorder/twinkle.ts に切り出し、tests/modules/motion/star-border-twinkle.test.ts が山の数を数えて確かめる。
+const STAR = '.cta-glow__live [data-rb="star-border"]';
+
+/** canvas の絵（dataURL）が ms の間に変わったか */
+async function starMoved(page: Page, scope: string, ms = 500) {
+  const shot = () =>
+    page.locator(`${scope} ${STAR} canvas`).evaluate((c) => (c as HTMLCanvasElement).toDataURL());
+  const before = await shot();
+  await page.waitForTimeout(ms);
+  return before !== (await shot());
+}
+
 test.describe("A の CTA（CtaGlow）", () => {
   test.beforeEach(async ({ page }) => instrument(page));
   test.beforeEach(async ({ page }) => {
@@ -721,17 +736,18 @@ test.describe("A の CTA（CtaGlow）", () => {
   });
 
   const A_CTA_ROUTES = ["/", "/services/", "/services/development/"];
+  const BANNER = "aside:has([data-motion='cta-glow'])";
 
   test.describe("正常系", () => {
     for (const route of A_CTA_ROUTES) {
-      test(`${route}: 光の縁は 1 周 --motion-duration-glow、粒は 1 秒以上の周期。装飾は aria-hidden。ボタンは 1 つ`, async ({
+      test(`${route}: 縁を星が巡る（StarBorder の canvas。装飾は aria-hidden）。ボタンは 1 つ`, async ({
         page,
       }, testInfo) => {
         desktopOnly(testInfo.project.name);
         await open(page, route);
         const glow = page.locator('[data-motion="cta-glow"]');
         expect(await glow.count()).toBe(1);
-        const banner = page.locator("aside:has([data-motion='cta-glow'])");
+        const banner = page.locator(BANNER);
         await banner.scrollIntoViewIfNeeded();
         // 止める手段のボタンが水和して出るまで動かない（ready の印）
         await expect(banner).toHaveAttribute("data-motion-ready", "true", {
@@ -748,58 +764,28 @@ test.describe("A の CTA（CtaGlow）", () => {
         expect(await banner.getByRole("button").count(), "ボタンは 1 つ").toBe(
           1,
         );
-
-        const timing = await glow.evaluate((root) => {
-          const list = document
-            .getAnimations()
-            .filter(
-              (a) =>
-                a.effect?.getComputedTiming().iterations === Infinity &&
-                root.contains((a.effect as KeyframeEffect).target),
-            );
-          const edge = list.find((a) =>
-            (a.effect as KeyframeEffect).target?.classList.contains(
-              "cta-glow__edge",
-            ),
-          );
-          const sparkles = list.filter((a) =>
-            (a.effect as KeyframeEffect).target?.classList.contains(
-              "cta-glow__sparkle",
-            ),
-          );
-          return {
-            edge: Number(edge?.effect?.getComputedTiming().duration),
-            sparkles: sparkles.map((a) =>
-              Number(a.effect?.getComputedTiming().duration),
-            ),
-            running: list.filter((a) => a.playState === "running").length,
-          };
-        });
-        expect(timing.edge).toBe(2400);
-        expect(timing.sparkles.length).toBeGreaterThanOrEqual(6);
-        expect(Math.min(...timing.sparkles)).toBeGreaterThanOrEqual(2400);
-        expect(timing.running).toBe(timing.sparkles.length + 1);
+        // 星は canvas 1 枚に描く。aria-hidden の層の中で、フォーカスを受けない
+        const star = page.locator(STAR);
+        await expect(star).toHaveAttribute("data-rb-state", "running", { timeout: 10_000 });
+        await expect(star.locator("canvas")).toHaveCount(1);
+        expect(await star.locator("canvas").evaluate((c) => !!c.closest('[aria-hidden="true"]'))).toBe(true);
+        // 星が動いている（絵が変わる）
+        expect(await starMoved(page, BANNER), "星が巡る").toBe(true);
       });
     }
 
-    test("/: 1 つのボタンで光の縁・粒・MotionBlobs の粒がまとめて止まり、再開で動く。ページを移っても止まったまま", async ({
+    test("/: 1 つのボタンで星・MotionBlobs の粒がまとめて止まり、再開で動く。ページを移っても止まったまま", async ({
       page,
     }, testInfo) => {
       desktopOnly(testInfo.project.name);
       await open(page, "/");
-      const banner = page.locator("aside:has([data-motion='cta-glow'])");
+      const banner = page.locator(BANNER);
       await banner.scrollIntoViewIfNeeded();
       await settle(page, '[data-motion="blobs"]');
       await expect(banner).toHaveAttribute("data-motion-ready", "true");
       expect(await banner.getByRole("button").count()).toBe(1);
-      expect(
-        (await animationCounts(page, '[data-motion="cta-glow"]')).running,
-        "光の縁・粒が動いている",
-      ).toBeGreaterThan(0);
-      expect(
-        await rafDuring(page, 1_000),
-        "MotionBlobs が動いている",
-      ).toBeGreaterThan(0);
+      await expect(page.locator(STAR)).toHaveAttribute("data-rb-state", "running", { timeout: 10_000 });
+      expect(await rafDuring(page, 1_000), "星・MotionBlobs が動いている").toBeGreaterThan(0);
 
       const pause = banner.getByRole("button", {
         name: pauseName(MOTION_PAUSE.pause, MOTION_PAUSE_TARGETS.cta),
@@ -810,11 +796,9 @@ test.describe("A の CTA（CtaGlow）", () => {
       expect(
         await page.evaluate(() => sessionStorage.getItem("motion:cta-blobs")),
       ).toBe("paused");
-      expect(
-        (await animationCounts(page, '[data-motion="cta-glow"]')).running,
-        "光の縁・粒が止まった",
-      ).toBe(0);
-      expect(await rafDuring(page, 1_500), "粒（MotionBlobs）も止まった").toBe(
+      await expect(page.locator(STAR)).toHaveAttribute("data-rb-state", "paused");
+      expect(await starMoved(page, BANNER), "星が止まった").toBe(false);
+      expect(await rafDuring(page, 1_500), "星も粒（MotionBlobs）も止まった").toBe(
         0,
       );
 
@@ -828,9 +812,7 @@ test.describe("A の CTA（CtaGlow）", () => {
           name: pauseName(MOTION_PAUSE.resume, MOTION_PAUSE_TARGETS.cta),
         }),
       ).toBeVisible();
-      expect(
-        (await animationCounts(page, '[data-motion="cta-glow"]')).running,
-      ).toBe(0);
+      await expect(page.locator(STAR)).not.toHaveAttribute("data-rb-state", "running");
       expect(await rafDuring(page, 1_500), "ページを移った後").toBe(0);
 
       // 再開すると両方が動く
@@ -840,33 +822,29 @@ test.describe("A の CTA（CtaGlow）", () => {
         })
         .click();
       await expect(banner).toHaveAttribute("data-motion-paused", "false");
-      await expect
-        .poll(
-          async () =>
-            (await animationCounts(page, '[data-motion="cta-glow"]')).running,
-        )
-        .toBeGreaterThan(0);
+      await expect(page.locator(STAR)).toHaveAttribute("data-rb-state", "running");
+      await expect.poll(() => starMoved(page, BANNER)).toBe(true);
       expect(await rafDuring(page, 1_000), "再開した後").toBeGreaterThan(0);
     });
 
-    test("/services/: 光の縁と粒は、止める手段のボタンが出てから動き、押すと止まる", async ({
+    test("/services/: 星は、止める手段のボタンが出てから動き、押すと止まる", async ({
       page,
     }, testInfo) => {
       desktopOnly(testInfo.project.name);
       await open(page, "/services/");
-      const banner = page.locator("aside:has([data-motion='cta-glow'])");
+      const banner = page.locator(BANNER);
       await banner.scrollIntoViewIfNeeded();
       await expect(banner).toHaveAttribute("data-motion-ready", "true", {
         timeout: 10_000,
       });
+      await expect(page.locator(STAR)).toHaveAttribute("data-rb-state", "running", { timeout: 10_000 });
       await banner
         .getByRole("button", {
           name: pauseName(MOTION_PAUSE.pause, MOTION_PAUSE_TARGETS.cta),
         })
         .click();
-      expect(
-        (await animationCounts(page, '[data-motion="cta-glow"]')).running,
-      ).toBe(0);
+      await expect(page.locator(STAR)).toHaveAttribute("data-rb-state", "paused");
+      expect(await starMoved(page, BANNER)).toBe(false);
     });
 
     test("Tab でボタンに届き、フォーカスリングが見える", async ({
@@ -874,7 +852,7 @@ test.describe("A の CTA（CtaGlow）", () => {
     }, testInfo) => {
       desktopOnly(testInfo.project.name);
       await open(page, "/");
-      const banner = page.locator("aside:has([data-motion='cta-glow'])");
+      const banner = page.locator(BANNER);
       await banner.scrollIntoViewIfNeeded();
       await expect(banner).toHaveAttribute("data-motion-ready", "true");
       const pause = banner.getByRole("button", { name: /動きを止める/ });
@@ -898,14 +876,14 @@ test.describe("A の CTA（CtaGlow）", () => {
   });
 
   test.describe("異常系", () => {
-    test("入力: 止める手段（一時停止のボタン）が水和しないうちは、光の縁・粒だけでなく MotionBlobs の粒（rAF）も動かさない", async ({
+    test("入力: 止める手段（一時停止のボタン）が水和しないうちは、星も MotionBlobs の粒（rAF）も動かさない", async ({
       page,
     }, testInfo) => {
       desktopOnly(testInfo.project.name);
       // 一時停止のボタンの island の JS を止めて、aside に data-motion-ready が付かない状態を作る
       await page.route(/PauseToggle.*\.js/, (route) => route.abort());
       await page.goto("/", { waitUntil: "load" });
-      const banner = page.locator("aside:has([data-motion='cta-glow'])");
+      const banner = page.locator(BANNER);
       await banner.scrollIntoViewIfNeeded();
       await settle(page, '[data-motion="blobs"]');
       await expect(banner).not.toHaveAttribute("data-motion-ready", "true");
@@ -914,39 +892,48 @@ test.describe("A の CTA（CtaGlow）", () => {
           .locator(".cta-glow__live")
           .evaluate((el) => getComputedStyle(el).visibility),
       ).toBe("hidden");
-      expect(await rafDuring(page, 1_500), "MotionBlobs は動かない").toBe(0);
+      await expect(page.locator(STAR)).not.toHaveAttribute("data-rb-state", "running");
+      expect(await rafDuring(page, 1_500), "星・MotionBlobs は動かない").toBe(0);
     });
 
-    test("入力: Mobile でも光の縁と粒が動き、一時停止のボタンが CTA のボタンと重ならない（2026-10-20 から。05-motion-spec.md §8.4）", async ({
+    // Mobile でも星を出す理由: 以前の光の縁（CSS の animation）も 2026-10-20 から Mobile で動かしていた（05-motion-spec.md §8.4。ユーザーの判断）。
+    // 星はその置き換えなので同じ扱いにする。止める手段（一時停止のボタン）は Mobile でも出し、押すと星の rAF も止まる。
+    // MotionBlobs（粒の寄り合い。WebGL）は以前のまま Mobile では出さない（MO-6・判断 D。文字の後ろを避けられないため）
+    test("入力: Mobile でも星が巡り、一時停止のボタンが CTA のボタンと重ならない。押すと星も rAF も止まる。MotionBlobs は出さない（2026-10-20 から。05-motion-spec.md §8.4）", async ({
       page,
     }, testInfo) => {
       test.skip(testInfo.project.name !== "mobile", "Mobile だけ");
       await open(page, "/");
-      const banner = page.locator("aside:has([data-motion='cta-glow'])");
+      const banner = page.locator(BANNER);
       await banner.scrollIntoViewIfNeeded();
       const pause = banner.getByRole("button", { name: /動きを止める/ });
       await expect(pause).toBeVisible({ timeout: 5_000 });
       expect(
         await page.locator(".cta-glow__live").evaluate((el) => getComputedStyle(el).display),
       ).toBe("block");
-      await expect
-        .poll(async () => (await animationCounts(page, '[data-motion="cta-glow"]')).running)
-        .toBeGreaterThan(0);
+      await expect(page.locator(STAR)).toHaveAttribute("data-rb-state", "running", { timeout: 10_000 });
+      await expect.poll(() => starMoved(page, BANNER)).toBe(true);
       const cta = (await banner.locator("[data-cta-id]").first().boundingBox())!;
       const button = (await pause.boundingBox())!;
       expect(button.y, "一時停止のボタンは CTA の下").toBeGreaterThanOrEqual(cta.y + cta.height);
       const box = (await banner.boundingBox())!;
       expect(button.y + button.height, "バナーの中").toBeLessThanOrEqual(box.y + box.height);
-      // MotionBlobs（粒の寄り合い）は Mobile では出さない（MO-6 のまま）
-      expect(await rafDuring(page, 1_000), "MotionBlobs は動かない").toBe(0);
+      // MotionBlobs は Mobile では出さない（MO-6 のまま）。包みが display:none で水和せず、WebGL の canvas も無い
+      expect(await page.locator(`${BANNER} [data-motion="blobs"] canvas`).count(), "MotionBlobs の canvas は無い").toBe(0);
+      expect(await page.locator(`${BANNER} [data-motion="blobs"]`).isVisible(), "MotionBlobs は見えない").toBe(false);
+      // 一時停止: 星が止まり、ページの rAF も 0（Mobile で動いているのは星だけ）
+      await pause.click();
+      await expect(page.locator(STAR)).toHaveAttribute("data-rb-state", "paused");
+      expect(await starMoved(page, BANNER), "止めた後は星が動かない").toBe(false);
+      expect(await rafDuring(page, 1_000), "止めた後の rAF").toBe(0);
     });
 
-    test("入力: reduced-motion では動かず、ボタンも出ない", async ({
+    test("入力: reduced-motion では動かず（星を描かない）、ボタンも出ない", async ({
       page,
     }) => {
       await page.emulateMedia({ reducedMotion: "reduce" });
       await open(page, "/");
-      const banner = page.locator("aside:has([data-motion='cta-glow'])");
+      const banner = page.locator(BANNER);
       await banner.scrollIntoViewIfNeeded();
       await settle(page, '[data-motion="blobs"]');
       expect(
@@ -954,9 +941,7 @@ test.describe("A の CTA（CtaGlow）", () => {
           .locator(".cta-glow__live")
           .evaluate((el) => getComputedStyle(el).display),
       ).toBe("none");
-      expect(
-        (await animationCounts(page, '[data-motion="cta-glow"]')).running,
-      ).toBe(0);
+      await expect(page.locator(STAR)).not.toHaveAttribute("data-rb-state", "running");
       expect(
         await banner.getByRole("button", { name: /動きを止める/ }).count(),
       ).toBe(0);
@@ -984,7 +969,7 @@ test.describe("A の CTA（CtaGlow）", () => {
       await context.close();
     });
 
-    test("入力: 動く層の中の animation はすべて装飾（aria-hidden）で、フォーカスを受ける要素が無い", async ({
+    test("入力: 動く層の中はすべて装飾（aria-hidden）で、フォーカスを受ける要素が無い", async ({
       page,
     }, testInfo) => {
       desktopOnly(testInfo.project.name);

@@ -265,6 +265,8 @@
 
 - 1 画面に目を引く動きを複数置いてよい（A の区分の例外を、規約・ポリシーを除く全ページに広げる。§12）。ただし同時に自動で動くものは 2 つまで。
 - 料金・金額・数値は、動きが終わる前でも正しい値が読める（CountUp は飾り。HTML の値が正）。
+- Aceternity は使わない（2026-12-17 ユーザーの依頼）。対応表は vendor/react-bits/README.md
+- 20 組の技法を網羅する（2026-12-18 ユーザーの依頼）。技法 × 部品 × 置く場面（§7 の段階・§10 の分類）× WebGL × 動きを減らす設定での見え方の対応表は `frontend/verdant-virgo/src/modules/motion/vendor/react-bits/README.md` の「20 組の技法の網羅」が正本。ページへの置き場所は Task 10〜14 がその「置く場面」の列に従って決める。React Bits で足りない技法（コマ撮り・ベイクと状態機械・トリムパスの図）は `motion/techniques/` に自作した（SpriteSheet・TrimPath）。2026-12-18 の修正ラウンド 1 で、道に沿った向き・ワイプ・マッチカットを MotionPath・Wipe・MatchCut（同じ場所。入ると 1 回だけ動く）で、後処理を LiquidEther の後処理の pass で埋め、LiquidEther に CTA バナーの装飾の形（`variant="decoration"`。上の白い文字が 4.5:1）を足した。1 ページの WebGL の文脈の上限は「アトリエの舞台 1 ＋ ヘッダーの GooeyNav 1 ＋ 本文の WebGL 1 つまで」（2026-12-18 のコントローラーの裁定。GooeyNav が出る Desktop で最大 3 つ。GooeyNav は止まっている間 rAF を回さず、移るたびに文脈を手放す）。本文の WebGL（MotionBlobs・LiquidEther・GlobeOsaka・MorphSlider・MetaBalls）はどれか 1 つだけを置く。ページごとの表は同じ README の「1 ページの WebGL の文脈」
 
 ## 11. 試作（使い捨て）
 

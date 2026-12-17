@@ -22,14 +22,13 @@ export const MOTION_PAUSE = {
 /**
  * MotionPause の対象名。1 つのページに一時停止のボタンが複数並ぶとき、見える文字（MOTION_PAUSE）の後ろに sr-only で足して名前を分ける
  * （読み上げ例「動きを止める（アトリエ）」。見える文字で始まるので WCAG 2.5.3 を満たす）。「再開」の名前にも付ける。
- * cta＝トップの CTA バナーの粒、marquee＝使うツールの一覧（ToolMarquee・LogoLoop）、globe＝サービス一覧の地球儀、atelier＝トップのヒーローのアトリエ（2026-10-29）、
- * fuzzy＝揺れる見出し（FuzzyText。404 など。2026-12-17）。
+ * cta＝トップの CTA バナーの粒、marquee＝使うツールの一覧（ToolMarquee・LogoLoop）、globe＝サービス一覧の地球儀、atelier＝トップのヒーローのアトリエ（2026-10-29）。
+ * （2026-12-17 に足した fuzzy〈FuzzyText〉は、2026-12-18 の Task 9B で FuzzyText を DepthText に替えて消した。DepthText は自分で動き続けないのでボタンが要らない）
  */
 export const MOTION_PAUSE_TARGETS = {
   cta: "（相談の案内）",
   marquee: "（使うツールの一覧）",
   globe: "（地球儀）",
   atelier: "（アトリエ）",
-  fuzzy: "（見出しの揺れ）",
 } as const;
 

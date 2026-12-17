@@ -1,0 +1,118 @@
+---
+/**
+ * SpriteSheet（自作。2026-12-18 の Task 9C）。無料相談の完了の場所のお茶の道具（atelier.blend の thanks_tea）を、Blender で焼いた
+ * 24 枚の絵の連なり（assets/tea-turn.webp）で動かす。20 組の技法の 18（コマ撮り・sprite sheet）・3（2 コマ打ち・hold）・
+ * 16（焼いたキーフレーム ＋ 状態機械。.lottie の代わり。README に理由）・14（潰れと伸び・着地の揺れの減衰）・2（キーとなる姿勢の間を補う）を受け持つ。
+ *
+ * - 絵の層（[data-sprite-frames]）は飾り（aria-hidden）。意味は slot（見出し・本文・リンク）の文字が持つ。文字は HTML に 1 回だけ。
+ * - 画面に入ると 1 回だけ跳ねる（約 1.3 秒）。根に指を載せる・根の中へフォーカスが入ると振り向き（0.5 秒）、振り向いた絵で止まる（hold）。
+ *   離れると戻る。自分では回り続けない（5 秒を超えて動かない。一時停止のボタンは要らない）。明るさの点滅は無い。
+ * - 状態と時間の正本は machine.ts（単体テストあり）。CSS の時間と絵の位置は、ここで machine.ts の値から CSS 変数に写す。
+ * - JS が無い・動きを減らす設定では 0 枚目の絵のまま（動きを減らす設定は CSS が最初の描画から止める）。
+ * - perf: 最初の HTML は 0 枚目だけの小さな絵（assets/tea-0.webp。約 4KB）。連なり（tea-turn.webp。約 86KB）は、JS があり・動きを減らす設定でなく・
+ *   画面に近づいた（200px 手前）ときだけ読み、読み終えたら根に data-sprite-loaded を付けて絵を替える（sprite-sheet.ts）。2026-12-18 の修正ラウンド 1。
+ * - 絵の箱は大きさを固定（160px 四方）してあり、水和で高さが変わらない（CLS 0）。
+ */
+import { framePercent, FRAME_COUNT, SEGMENTS, segmentMs } from './machine';
+import sheet from './assets/tea-turn.webp';
+import first from './assets/tea-0.webp';
+import type { SpriteSheetProps } from '../../lib/types';
+
+type Props = SpriteSheetProps;
+
+const { class: className } = Astro.props;
+const vars = [
+  `--sprite-sheet: url(${sheet.src})`,
+  `--sprite-first: url(${first.src})`,
+  `--sprite-count: ${FRAME_COUNT}`,
+  `--sprite-turn-ms: ${segmentMs(SEGMENTS.turn)}ms`,
+  `--sprite-turn-steps: ${SEGMENTS.turn.to - SEGMENTS.turn.from}`,
+  `--sprite-turn-to: ${framePercent(SEGMENTS.turn.to)}%`,
+  `--sprite-hop-ms: ${segmentMs(SEGMENTS.hop)}ms`,
+  `--sprite-hop-from: ${framePercent(SEGMENTS.hop.from)}%`,
+  `--sprite-hop-steps: ${SEGMENTS.hop.to - SEGMENTS.hop.from}`,
+].join('; ');
+---
+
+<div class:list={['sprite-sheet', className]} data-rb="sprite-sheet" data-sprite-sheet data-rb-state="idle" data-sprite-src={sheet.src} style={vars}>
+  <div class="sprite-sheet__frames" data-sprite-frames aria-hidden="true"></div>
+  <div class="sprite-sheet__body"><slot /></div>
+</div>
+
+<style is:global>
+  .sprite-sheet {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1.5rem;
+  }
+  .sprite-sheet__frames {
+    flex: none;
+    width: 10rem;
+    height: 10rem;
+    border-radius: 9999px;
+    /* token: 白い磁器の形が見える淡い navy の皿（飾り。文字は載せない） */
+    background-color: var(--color-brand-navy-100);
+    /* perf: 最初は 0 枚目だけの絵。連なりは読み終えてから（data-sprite-loaded） */
+    background-image: var(--sprite-first);
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+    background-position: 0% 0;
+  }
+  .sprite-sheet[data-sprite-loaded] .sprite-sheet__frames {
+    background-image: var(--sprite-sheet);
+    background-size: calc(var(--sprite-count) * 100%) 100%;
+  }
+  .sprite-sheet__body {
+    flex: 1 1 16rem;
+    min-width: 0;
+  }
+  /* a11y: 動きを減らす設定では、最初の描画から 0 枚目のまま（JS の状態に関わらず動かさない） */
+  @media (prefers-reduced-motion: no-preference) {
+    .sprite-sheet[data-rb-state='peek'] .sprite-sheet__frames {
+      animation: sprite-sheet-turn var(--sprite-turn-ms) steps(var(--sprite-turn-steps), jump-end) forwards;
+    }
+    .sprite-sheet[data-rb-state='back'] .sprite-sheet__frames {
+      /* 戻りは別の名前の keyframes（同じ名前で向きだけ替えると、終わった animation が始め直されず end が届かない） */
+      animation: sprite-sheet-back var(--sprite-turn-ms) steps(var(--sprite-turn-steps), jump-end) forwards;
+    }
+    .sprite-sheet[data-rb-state='hop'] .sprite-sheet__frames {
+      animation: sprite-sheet-hop var(--sprite-hop-ms) steps(var(--sprite-hop-steps), jump-end) forwards;
+    }
+  }
+  @keyframes sprite-sheet-turn {
+    from {
+      background-position-x: 0%;
+    }
+    to {
+      background-position-x: var(--sprite-turn-to);
+    }
+  }
+  @keyframes sprite-sheet-back {
+    from {
+      background-position-x: var(--sprite-turn-to);
+    }
+    to {
+      background-position-x: 0%;
+    }
+  }
+  @keyframes sprite-sheet-hop {
+    from {
+      background-position-x: var(--sprite-hop-from);
+    }
+    to {
+      background-position-x: 100%;
+    }
+  }
+</style>
+
+<script>
+  // ページ移動（page-transition の Router）で要素が入れ替わるので、ページごとに付けて、入れ替えの前に外す
+  import { onPage } from '@/modules/page-transition/client';
+  import { mountSpriteSheet } from './sprite-sheet';
+
+  onPage(() => {
+    const disposers = Array.from(document.querySelectorAll<HTMLElement>('[data-sprite-sheet]'), (root) => mountSpriteSheet(root));
+    return () => disposers.forEach((dispose) => dispose());
+  });
+</script>
