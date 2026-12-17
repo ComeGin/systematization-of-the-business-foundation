@@ -4,6 +4,10 @@
 //   ページを移った後は、すぐ ensure する（規約から移ったときは、ここで初めて three を読み、歩かずに行き先へ置く。設計書 §6.5）。
 // - 枠が画面の外に出たら覆う（setVeiled(true)。描かない）、戻ったら外す（設計書 §5）。
 // - 場所の無いページ（規約・ポリシー）は覆ったまま。3D がまだ無ければ読み込まない（検索から規約に直接来た人に three を読ませない）。
+// - 重なる移動（2026-12-17 の Task 5）: 画面の中身が最後の移動より古い間（page-transition の navGenerations.superseded()。
+//   前の移動の入れ替え・page-load が次の移動の途中に届いた、または今のページから移り始めた）は、層を枠へ戻さず、覆いも上げ下げしない
+//   （次の移動が画面に固定して歩かせている層を、古いページの枠に戻さない）。
+import { navGenerations } from "@/modules/page-transition/lib/generation";
 import { onPage } from "@/modules/page-transition/lib/lifecycle";
 import { whenIdle } from "./idle";
 import { restStage } from "./layout";
@@ -44,6 +48,8 @@ export function settleStageOnPage() {
     rect.width > 0 &&
     rect.height > 0;
   stage.setVeiled(!visible);
+  // このページの page-load で用意を飛ばしていた（次の移動の途中だった）ときのために、見えていれば用意する（live なら何もしない）
+  if (visible) void stage.ensure(found.place);
 }
 
 export function bindStagePages() {
@@ -54,6 +60,8 @@ export function bindStagePages() {
   // 入れ替えの直後に、canvas を行き先の枠へ移す（page-load を待つと、行き先の画面に一瞬 3D が出ない）
   document.addEventListener("astro:after-swap", () => {
     navigated = true;
+    // 前の移動の入れ替えが次の移動の途中に届いた: 次の移動が固定した層をそのままにする（次の移動の入れ替えで行き先の枠へ移す）
+    if (navGenerations.superseded()) return;
     restStage(placeOnPage()?.frame ?? null);
   });
 
@@ -64,9 +72,12 @@ export function bindStagePages() {
 
   onPage(() => {
     const found = placeOnPage();
-    restStage(found?.frame ?? null);
+    // 前の移動の page-load が次の移動の途中に届いたときは、層を動かさない（観測は作る。次の移動が取りやめになって
+    // このページに残ったら、Router の取り戻し〈settleStageOnPage〉が層を戻し、以後の観測が覆いを上げ下げする）
+    const stale = navGenerations.superseded();
+    if (!stale) restStage(found?.frame ?? null);
     if (!found) {
-      stage.setVeiled(true);
+      if (!stale) stage.setVeiled(true);
       return;
     }
     let cancelIdle: (() => void) | null = null;
@@ -75,13 +86,15 @@ export function bindStagePages() {
       else cancelIdle ??= whenIdle(() => void stage.ensure(found.place));
     };
     if (typeof IntersectionObserver === "undefined") {
+      if (stale) return;
       stage.setVeiled(false);
       ensure();
       return () => cancelIdle?.();
     }
     const io = new IntersectionObserver((entries) => {
+      // 移動の途中（画面の中身が最後の移動より古い）は、覆いを上げ下げしない・用意もしない（Router が外した覆い・付けた覆いを、前のページの枠の判定で戻さない）
+      if (navGenerations.superseded()) return;
       const visible = entries.some((e) => e.isIntersecting);
-      // 歩いている途中は覆わない（Router が外した覆いを、前のページの枠の判定で戻さない）
       if (!stage.walking) stage.setVeiled(!visible);
       if (visible) ensure();
     });
@@ -92,10 +105,11 @@ export function bindStagePages() {
     };
   });
 
-  // 開発のときだけ、e2e（e2e/flows/walk.spec.ts）が場所と資源の数を読む口
+  // 開発のときだけ、e2e（e2e/flows/walk.spec.ts）が場所・歩いている途中か・資源の数を読む口
   if (import.meta.env.DEV) {
     (window as Window & { __atelierDebug?: unknown }).__atelierDebug = {
       place: () => getStage().place,
+      walking: () => getStage().walking,
       stats: () => getStage().stats(),
     };
   }

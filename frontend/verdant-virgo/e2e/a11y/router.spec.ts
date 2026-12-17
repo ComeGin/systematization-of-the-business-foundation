@@ -173,15 +173,31 @@ test.describe("ページ移動（ClientRouter）", () => {
       const html = page.locator("html");
       const phase = await html.getAttribute("data-atelier-phase");
       expect(phase, "トップで時間帯が付いている").toBeTruthy();
-      // data-stage（Task 4 の 3D の状態）と data-header-tone（後のタスク）は、まだ何も付けないので、ここで付けてから移る
+      // data-stage（Task 4 の 3D の状態）と data-header-tone（Task 6。章の面の見張りが付ける）は、章の面がまだ無いので、ここで付けてから移る。
+      // data-header-tone は入れ替えの直後（astro:after-swap）に持ち越されていることを見る。その後の page-load で、章の面の無いページの見張りが外す
       await page.evaluate(() => {
         document.documentElement.dataset.stage = "live";
-        document.documentElement.dataset.headerTone = "dark";
+        document.documentElement.dataset.headerTone = "night";
+        document.addEventListener(
+          "astro:after-swap",
+          () => {
+            (window as unknown as { __toneAfterSwap?: string | null }).__toneAfterSwap =
+              document.documentElement.getAttribute("data-header-tone");
+          },
+          { once: true },
+        );
       });
       await go(page, "/pricing/");
       await expect(html).toHaveAttribute("data-atelier-phase", phase!);
       await expect(html).toHaveAttribute("data-stage", "live");
-      await expect(html).toHaveAttribute("data-header-tone", "dark");
+      expect(
+        await page.evaluate(
+          () => (window as unknown as { __toneAfterSwap?: string | null }).__toneAfterSwap,
+        ),
+        "入れ替えの直後に data-header-tone が持ち越されている",
+      ).toBe("night");
+      // 章の面（[data-tone]）が無いページでは、見張りが前のページの段階を外してヘッダーを今までの見た目に戻す
+      await expect(html).not.toHaveAttribute("data-header-tone", /.*/);
       // 行き先の <html> の属性（lang・data-motion-zone）は行き先のものになる
       await expect(html).toHaveAttribute("lang", "ja");
       expect((await readLog(page)).prep).toBe(1);

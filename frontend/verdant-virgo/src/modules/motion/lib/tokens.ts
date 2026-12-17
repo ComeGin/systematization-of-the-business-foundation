@@ -82,16 +82,18 @@ export function easing(name: EaseName): (x: number) => number {
 /**
  * 色の CSS 変数（役割トークン・パレット）を、計算後の #rrggbb にする。WebGL の部品は #hex しか読めないものがあるため。
  * ブラウザでだけ呼ぶ。解決できなければ fallback を返す（呼び出し側は必ずトークン名で渡し、色の値を直書きしない）。
+ * within を渡すと、その要素の中で解決する（章の段階〈data-tone・data-tone-surface〉の --tone-* のように、置き場所で値が変わる変数。2026-12-17）。
  */
 export function cssColor(
   variable: `--${string}`,
   fallback = "#000000",
+  within?: Element | null,
 ): string {
   if (typeof document === "undefined") return fallback;
   const probe = document.createElement("span");
   probe.style.color = `var(${variable})`;
   probe.style.display = "none";
-  document.body.appendChild(probe);
+  (within ?? document.body).appendChild(probe);
   const computed = getComputedStyle(probe).color;
   probe.remove();
   const match = /rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i.exec(computed);

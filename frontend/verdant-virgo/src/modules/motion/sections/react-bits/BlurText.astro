@@ -1,0 +1,18 @@
+---
+/**
+ * BlurText（React Bits。2026-12-17 の Task 9）。見出しが一語ずつ、ぼかしから浮かぶ。
+ * 語はここ（サーバーの側）で story の splitWords が分け、island に渡す（サーバーとブラウザで分け方がずれないように）。
+ * 最初の HTML は静止した見出し。水和は手が空いてから（client:idle。画面に入る前に構えておくため）。
+ * 読み込んだときから画面にある見出し・動きを減らす設定では動かない（islands/BlurTextIsland.tsx）。
+ */
+import { splitWords } from '@/modules/story/client';
+import BlurTextIsland from '../../islands/BlurTextIsland';
+import type { BlurTextProps } from '../../lib/types';
+
+type Props = BlurTextProps;
+
+const { text, as = 'h2', id, class: className } = Astro.props;
+const words = splitWords(text);
+---
+
+<BlurTextIsland client:idle text={text} words={words} as={as} id={id} className={className} />

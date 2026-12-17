@@ -2,7 +2,6 @@
 // 記事 1 本の BlogCard（ブログ一覧 7-4・記事の関連記事 8-9）。カバーがあれば取り込んだ画像、無ければ BlogCard の「画像（準備中）」の枠。
 // slot="image" は中身が空でも「あり」と判定されるので、カバーの有無で BlogCard ごと出し分ける。
 // ファイル名の先頭の _ でページにならない（Astro のルーティングの対象外）。
-// BlogCard の morph（形のつながりの印）を付ける。2026-12-16 の ClientRouter への移行（page-transition の Task 3）で、この印を読む処理は無くなった。形のつながりを残すかは Task 5 で決める。
 import { formatJstDate, StrapiImage, type Article } from '@/modules/blog';
 import { BlogCard, type HeadingLevel } from '@/modules/marketing-ui';
 
@@ -24,7 +23,6 @@ const card = {
   category: article.category?.name,
   class: 'w-full',
   level,
-  morph: true,
 };
 ---
 

@@ -1,11 +1,14 @@
 // 受付時間外（0〜8 時 JST。2026-11-25 のユーザーの決定。src/modules/service-hours）の検査。
 // 本番の Chatwoot・Mautic は 0 時〜7 時 50 分に止まるので、公開サイトはこの時間にフォームの送信とチャットの読み込みをしない。
-// 共通の fixture は受付時間外に実行すると時計を日中にずらす（support/service-hours.ts）ので、ここでは各テストの中で時計を設定し直す。
+// 共通の fixture は実行の時刻によらず時計を昼の 12 時にする（support/service-hours.ts）ので、ここでは各テストの中で時計を設定し直す。
+// 送信ボタンが押せない時刻では consultForm（押せるまで待つ）を使わず、closedConsultForm（受付時間外の案内を水和の印にする）を使う
+// （2026-12-17。以前は 0〜8 時でも昼でも 8 件が consultForm の待ちで落ちていた）。
 // 文言の正本は 01-content-spec.md の §5.1（受付時間外）と §8.4。
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import {
   CONSULT_TEXT,
+  closedConsultForm,
   consultForm,
   emailField,
   fillConsult,
@@ -27,6 +30,27 @@ function countSdkRequests(page: Page): () => number {
   return () => count;
 }
 
+/**
+ * 位置が落ち着いてから押す。下の方のボタンへスクロールすると、ヘッダーの縮みなどでレイアウトが十数 px ずれ、
+ * Playwright が測った座標がボタンの外（周りの section）に当たって押し損ねることがあった（2026-12-17。偽の時計の下で起きやすい）
+ */
+async function clickWhenSettled(target: Locator) {
+  await target.scrollIntoViewIfNeeded();
+  let last = "";
+  await expect
+    .poll(
+      async () => {
+        const box = JSON.stringify(await target.boundingBox());
+        const settled = box === last;
+        last = box;
+        return settled;
+      },
+      { intervals: [150] },
+    )
+    .toBe(true);
+  await target.click();
+}
+
 test.describe("受付時間外（0〜8 時）", () => {
   test.describe("正常系", () => {
     test("02:00 は送信ボタンの上に受付時間外の案内を出してボタンを押せなくし、違反が無い", async ({
@@ -45,7 +69,7 @@ test.describe("受付時間外（0〜8 時）", () => {
         },
       );
       expect(brief(result.violation_items)).toEqual([]);
-      const form = await consultForm(page);
+      const form = await closedConsultForm(page);
       const submit = form.getByRole("button", { name: CONSULT_TEXT.submit });
       await expect(submit).toBeDisabled();
       await expect(
@@ -72,7 +96,7 @@ test.describe("受付時間外（0〜8 時）", () => {
     }) => {
       await page.clock.install({ time: jstToday("07:59:30") });
       await open(page, "/contact/");
-      const form = await consultForm(page);
+      const form = await closedConsultForm(page);
       const submit = form.getByRole("button", { name: CONSULT_TEXT.submit });
       await expect(submit).toBeDisabled();
       await page.clock.runFor(61_000);
@@ -89,7 +113,10 @@ test.describe("受付時間外（0〜8 時）", () => {
       const sdkRequests = countSdkRequests(page);
       await open(page, "/contact/");
       await page.getByRole("button", { name: "同意する" }).click();
-      await page.getByRole("button", { name: "チャットで質問する" }).click();
+      await expect(page.locator("#cookie-banner")).toBeHidden();
+      await clickWhenSettled(
+        page.getByRole("button", { name: "チャットで質問する" }),
+      );
       await expect(page.locator("#chat-open-failure")).toHaveText(
         CHAT_CLOSED_NOTICE,
       );
@@ -112,7 +139,7 @@ test.describe("受付時間外（0〜8 時）", () => {
     }) => {
       await page.clock.setSystemTime(jstToday("02:00"));
       await open(page, "/contact/");
-      const form = await consultForm(page);
+      const form = await closedConsultForm(page);
       await fillConsult(form);
       await emailField(form).press("Enter");
       await expect(

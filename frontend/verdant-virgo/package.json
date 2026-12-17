@@ -14,7 +14,7 @@
     "lh:report": "lhci open",
     "test": "vitest run",
     "a11y": "playwright test",
-    "a11y:ci": "astro build && playwright test",
+    "a11y:ci": "astro build && playwright test e2e/a11y/pages.spec.ts e2e/a11y/states.spec.ts e2e/a11y/service-hours.spec.ts",
     "e2e": "playwright test -c playwright.e2e.config.ts",
     "e2e:report": "playwright show-report playwright-report/e2e",
     "avatar:slim": "node src/modules/avatar/tools/slim-vrm.mjs",

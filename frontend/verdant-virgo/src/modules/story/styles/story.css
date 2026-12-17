@@ -1,0 +1,94 @@
+/*
+ * 章（StoryChapter）の見た目（設計書 §8。2026-12-17 の Task 7）。global.css が tones.css の後に読む（全ページ。章の無いページでは何も当たらない）。
+ * 色は段階のトークン（tones.css の --tone-*。章の data-tone・段階を戻す面の data-tone-surface）だけを使う。透明度で面・文字を薄めない（動きの途中の opacity は別）。
+ *
+ * 段階の色が中の部品に漏れないように（2026-12-17 の修正ラウンド 1）:
+ * - 規則は @layer components に置き、セレクタは :where() で弱める。部品が自分で付ける色（Tailwind の utilities）が必ず勝つ。
+ * - 章の色が当たるのは、章の頭・つなぎの一文と、章の地の上にじかに置いた文（地の文）。章の地は面ごとの変数（--tone-*）から読むので、
+ *   白い地の部品（カードなど）を暗い章の中に置くときは、その部品に data-tone-surface="day"（または morning）を付けて段階を戻す。
+ *   印の付いた部品の中は、地・文字・見出し・リンク・フォーカスリングが昼の色になる。ヘッダーの段階は替わらない（header-tone-watch は [data-tone] だけを拾う）。
+ * - フォーカスリングの色は global.css の * の規則が --surface-focus-ring を読む（ここでは変数だけ決める。値は面で決まって子へ受け継がれる）。
+ *
+ * - 見出しは h2（.chapter-heading）。JS が一語ずつの見た目の層（.chapter-heading--visual。aria-hidden）を作ると、
+ *   頭に .chapter-head--split が付き、h2 は見た目だけ隠す（読み上げは h2 の 1 回）。JS が無い・reduced-motion では h2 がそのまま見える。
+ * - 見出しは大きな文字（28px 以上）。浮かぶ前の語（不透明度 0.55。client/chapter.ts）も、全段階で 3:1 以上を保つ。
+ */
+@layer components {
+  :where(.story-chapter, [data-tone-surface]) {
+    background-color: var(--tone-surface);
+    color: var(--tone-text);
+    --surface-focus-ring: var(--tone-focus);
+  }
+  /* 地の文の見出し（base の h1〜h4 の色〈本文の見出しの色〉を、その面の段階の文字の色にする）。段階を戻した面の中は昼の色 */
+  :where(.story-chapter, [data-tone-surface]) :where(h1, h2, h3, h4) {
+    color: var(--tone-text);
+  }
+  :where(.story-chapter, [data-tone-surface]) :where(a:not([class])) {
+    color: var(--tone-link);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .chapter-head {
+    background-color: var(--tone-surface);
+    padding-block: 96px 48px;
+  }
+  @media (width < 48rem) {
+    .chapter-head {
+      padding-block: 64px 32px;
+    }
+  }
+
+  .chapter-count {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    color: var(--tone-muted);
+    margin-block-end: 16px;
+  }
+
+  .chapter-heading {
+    font-size: clamp(28px, 1.25rem + 2vw, 48px);
+    line-height: 1.4;
+    font-weight: 700;
+    letter-spacing: 0;
+    color: var(--tone-text);
+    max-width: 24em;
+    text-wrap: pretty;
+  }
+
+  /* 一語ずつの見た目の層を作った後は、h2 を見た目だけ隠す（読み上げには残す。Tailwind の sr-only と同じ） */
+  .chapter-head--split .chapter-heading:not(.chapter-heading--visual) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border-width: 0;
+  }
+
+  .chapter-word {
+    display: inline-block;
+  }
+
+  .chapter-bridge {
+    font-size: 18px;
+    line-height: 1.75;
+    max-width: 40em;
+    color: var(--tone-text);
+    padding-block-end: 48px;
+  }
+
+  .chapter-body {
+    padding-block-end: 96px;
+  }
+  @media (width < 48rem) {
+    .chapter-body {
+      padding-block-end: 64px;
+    }
+  }
+}

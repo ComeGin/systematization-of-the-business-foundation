@@ -4,7 +4,9 @@
 import { expect, test } from "./support/fixtures";
 import {
   countRaf,
+  expectSettled,
   go,
+  headerLink,
   navModes,
   place,
   presetLive,
@@ -18,6 +20,83 @@ import {
   type DebugWindow,
   type StageStats,
 } from "./support/walk";
+import type { Page } from "@playwright/test";
+
+type Armed = { walking: boolean; navOut: boolean; path: string };
+
+/**
+ * path への移動が始まって 200ms（ページの時計）の時点で、次の操作をする（最初の 1 回だけ）。
+ * - "link:<href>": ヘッダーのそのリンクにフォーカスして押す（click を送る。キーボードの Enter と同じ経路）
+ * - "back": 戻る（history.back()。ブラウザの戻ると同じ popstate）
+ * 押した時点の様子（歩いている途中か・中身を溶かしているか・URL）を window.__armedAt に控える
+ */
+async function armDuringWalk(page: Page, path: string, action: string) {
+  await page.addInitScript(
+    ([path, action]) => {
+      const w = window as DebugWindow & { __armedAt?: Armed; __armed?: boolean };
+      document.addEventListener("astro:before-preparation", (event) => {
+        const to = (event as Event & { to: URL }).to;
+        if (w.__armed || to.pathname !== path) return;
+        w.__armed = true;
+        window.setTimeout(() => {
+          w.__armedAt = {
+            walking: !!w.__atelierDebug?.walking(),
+            navOut: document.documentElement.hasAttribute("data-nav-out"),
+            path: location.pathname,
+          };
+          if (action === "back") {
+            history.back();
+            return;
+          }
+          const href = action.slice("link:".length);
+          const link = document.querySelector<HTMLAnchorElement>(
+            `header a[href="${href}"]`,
+          )!;
+          link.focus();
+          link.click();
+        }, 200);
+      });
+    },
+    [path, action] as const,
+  );
+}
+
+const armedAt = (page: Page) =>
+  page.evaluate(
+    () => (window as Window & { __armedAt?: Armed }).__armedAt ?? null,
+  );
+
+/**
+ * 押した時点で、前の移動はまだ入れ替えの前だった（中身を溶かしていて、URL は移る前のまま）。
+ * カメラがまだ歩いていたか（walking）は注記に残すだけにする。GPU の無い検証の機械（SwiftShader）では 1 フレームの描画が
+ * 歩く時間（0.6〜1.2 秒）を超えることがあり、最初のフレームで歩き終える（その後は取得を待っている）ため
+ */
+async function expectArmedInFlight(page: Page, from: string) {
+  const armed = await armedAt(page);
+  test.info().annotations.push({
+    type: "armed",
+    description: JSON.stringify(armed),
+  });
+  expect(armed).toMatchObject({ navOut: true, path: from });
+}
+
+/**
+ * 最後に選んだ行き先に着いた: URL・そのページの冒頭の場所と h1 が出て、溶かす印が外れ、3D の層がそのページの枠に戻り、カメラもその場所にいる
+ */
+async function expectLanded(page: Page, path: string, to: string) {
+  const url =
+    path === "/"
+      ? /^https?:\/\/[^/]+\/$/
+      : new RegExp(`^https?://[^/]+${path}$`);
+  await expect(page).toHaveURL(url, { timeout: 60_000 });
+  await expectSettled(page, 30_000);
+  await expect(page.locator(`main [data-place="${to}"]`)).toHaveCount(1);
+  await expect(page.locator("main h1")).toBeVisible();
+  await expect(
+    page.locator(`[data-place="${to}"] #atelier-stage`),
+  ).toHaveAttribute("data-stage-at", "frame");
+  await expect.poll(() => place(page)).toBe(to);
+}
 
 test.describe("3D の層を残したまま歩く", () => {
   test.describe.configure({ timeout: 300_000 });
@@ -111,7 +190,11 @@ test.describe("3D の層を残したまま歩く", () => {
         const rafMid = await rafMidWalk(page);
         // 入れ替えの後の重ね合わせ・浮かび上がり（約 400ms）が終わってから、止まっている間の数を読む
         await page.waitForTimeout(600);
-        const s = { ...(await stats(page)), rafIdle: await rafPending(page), rafMid };
+        const s = {
+          ...(await stats(page)),
+          rafIdle: await rafPending(page),
+          rafMid,
+        };
         seen.push(s);
         expect(s.canvases).toBe(1);
       }
@@ -122,13 +205,63 @@ test.describe("3D の層を残したまま歩く", () => {
         expect(s.textures).toBeLessThanOrEqual(base.textures);
         expect(s.rafIdle).toBeLessThanOrEqual(Math.max(base.rafIdle, 2));
         expect(s.rafMid).toBeLessThanOrEqual(Math.max(base.rafMid, 3));
-        // scrollTriggers は Task 7（章が GSAP の ScrollTrigger を使い始める）で数え方を登録する仮の値（いまは常に 0。browser-env.ts の setScrollTriggerCounter・README）
+        // scrollTriggers は、章（story の client/chapter.ts）が読まれたページで ScrollTrigger.getAll().length（2026-12-17 の Task 7）。
+        // この 3 ページには章が無いので 0 のまま。章のあるページの往復は次のテスト
         expect(s.scrollTriggers).toBeLessThanOrEqual(base.scrollTriggers);
       }
       // 報告用（task-4-report.md）
       test.info().annotations.push({
         type: "stats",
         description: JSON.stringify({ fifth: base, last: seen.at(-1) }),
+      });
+    });
+
+    test("章のあるページ（作業用のページ）と料金を 20 回行き来しても、GSAP の ScrollTrigger は章の数（3）より増えず、章の無いページでは 0", async ({
+      page,
+    }) => {
+      // 章（story の StoryChapter）は移るたびに ScrollTrigger（pin と浮かび）を作り直し、移る前に外す（client/chapter.ts。2026-12-17 の Task 7）。
+      // 3D の層は fixtures の既定（一時停止）で静止画の段階のまま（ScrollTrigger の数だけを見る）
+      test.setTimeout(900_000);
+      const fixture = "/dev-fixtures/story/";
+      /** 文書を読み直さずに移る（作業用のページはヘッダーのナビに無いので、リンクを置いて押す） */
+      const routeTo = async (href: string) => {
+        await page.evaluate((href) => {
+          const a = document.createElement("a");
+          a.href = href;
+          a.textContent = "作業用のリンク";
+          a.dataset.e2eLink = "";
+          document.body.append(a);
+        }, href);
+        await page.locator("a[data-e2e-link]").last().click();
+        await expect(page).toHaveURL(new RegExp(`${href}$`), { timeout: 60_000 });
+        await expect(page.locator("html")).not.toHaveAttribute("data-nav-out", /.*/, {
+          timeout: 30_000,
+        });
+        await expect(page.locator("main h1")).toBeVisible();
+      };
+      await page.goto(fixture);
+      await expect(page.locator("#fixture-one .chapter-word").first()).toBeAttached();
+      const first = (await stats(page)).scrollTriggers;
+      expect(first).toBe(3);
+      const counts: { onFixture: number; onPricing: number }[] = [];
+      for (let i = 0; i < 20; i++) {
+        await routeTo("/pricing/");
+        const onPricing = (await stats(page)).scrollTriggers;
+        await routeTo(fixture);
+        await expect(page.locator("#fixture-one .chapter-word").first()).toBeAttached();
+        const onFixture = (await stats(page)).scrollTriggers;
+        counts.push({ onFixture, onPricing });
+      }
+      for (const c of counts) {
+        expect(c.onPricing).toBe(0);
+        expect(c.onFixture).toBe(3);
+      }
+      // 作った見た目の層・pin の枠も残らない（章ごとに 1 つ）
+      await expect(page.locator("[data-chapter-visual]")).toHaveCount(3);
+      await expect(page.locator(".pin-spacer")).toHaveCount(3);
+      test.info().annotations.push({
+        type: "scrollTriggers",
+        description: JSON.stringify(counts),
       });
     });
   });
@@ -179,9 +312,13 @@ test.describe("3D の層を残したまま歩く", () => {
       await unpause(page);
       const three = watchThree(page);
       await page.goto("/about/");
-      await expect(page.locator("html")).toHaveAttribute("data-stage", "still", {
-        timeout: 30_000,
-      });
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-stage",
+        "still",
+        {
+          timeout: 30_000,
+        },
+      );
       await page.waitForLoadState("networkidle");
       expect(three.count).toBe(0);
       await expect(page.locator("canvas[data-atelier-canvas]")).toHaveCount(0);
@@ -195,6 +332,125 @@ test.describe("3D の層を残したまま歩く", () => {
       const t0 = Date.now();
       await page.evaluate(() => 1);
       expect(Date.now() - t0).toBeLessThan(2_000);
+    });
+
+    // ---- 重なる移動（Review Focus 3。2026-12-17 の Task 5）: 歩行が重ならず、最後に選んだ行き先に着いて、その中身が出る ----
+
+    test("入力: overlapping navigation lands on the last target（歩いている途中〈移り始めて 200ms〉に別のリンクを押すと、最後のページの h1 が出て、場所もそのページになる）", async ({
+      page,
+    }) => {
+      await presetLive(page);
+      // 移り始めて 200ms（ページの時計で数える。Playwright の往復の遅れで、歩き終えた後に押すことにならないよう）に、会社概要のリンクを押す。
+      // 溶かした中身は pointer-events: none なので、キーボードで押したときと同じく、リンクにフォーカスして click を送る
+      await armDuringWalk(page, "/pricing/", "link:/about/");
+      await page.goto("/");
+      await waitLive(page);
+      await headerLink(page, "/pricing/").click();
+
+      await expectLanded(page, "/about/", "about");
+      await expectArmedInFlight(page, "/");
+      // 取りやめた料金の移動が、後から入れ替えない
+      await page.waitForTimeout(3_000);
+      await expect(page).toHaveURL(/\/about\/$/);
+      expect(await place(page)).toBe("about");
+    });
+
+    test("入力: 歩いている途中（移り始めて 200ms）に戻ると、一つ前の履歴のページ（トップ）に戻り、場所も合う", async ({
+      page,
+    }) => {
+      await presetLive(page);
+      // 戻るは、ブラウザの戻ると同じ popstate（history.back()）。200ms はページの時計で数える
+      await armDuringWalk(page, "/pricing/", "back");
+      await page.goto("/");
+      await waitLive(page);
+      await go(page, "/about/");
+      await expect.poll(() => place(page)).toBe("about");
+      await headerLink(page, "/pricing/").click();
+
+      // 入れ替えの前に戻ったので、URL は会社概要のまま。戻ると、その一つ前（トップ）へ移る
+      await expectLanded(page, "/", "top");
+      await expectArmedInFlight(page, "/about/");
+      await page.waitForTimeout(3_000);
+      await expect(page).toHaveURL(/^https?:\/\/[^/]+\/$/);
+      expect(await place(page)).toBe("top");
+    });
+
+    test("入力: 前の移動の入れ替えの直前に次の移動が始まっても、前の移動の続き（溶かす印を外す・フォーカス・3D の層を枠へ戻す）は新しい移動の途中を崩さず、最後の行き先に着く", async ({
+      page,
+    }) => {
+      await presetLive(page);
+      // 前の移動（料金）の before-swap で、次の移動（会社概要）を始める。歩き終えた直後に押したときの競り合い
+      // （取得と歩きが済み、View Transitions が前の画面を写す間に押すと、前の移動の入れ替えと page-load が、次の移動の始まりの後に届く）。
+      // 前の移動の page-load の後（Router・atelier の処理の後）の画面を控える。init script なので Router より先に聞く
+      await page.addInitScript(() => {
+        type Seen = {
+          navOut: boolean;
+          nav: string | null;
+          stageAt: string | undefined;
+          focusOnOldH1: boolean;
+          path: string;
+        };
+        const w = window as Window & { __stale?: Seen; __staleArmed?: boolean };
+        document.addEventListener("astro:before-swap", (event) => {
+          const to = (event as Event & { to: URL }).to;
+          if (w.__staleArmed || to.pathname !== "/pricing/") return;
+          w.__staleArmed = true;
+          document
+            .querySelector<HTMLAnchorElement>('header a[href="/about/"]')!
+            .click();
+          document.addEventListener(
+            "astro:page-load",
+            () => {
+              window.setTimeout(() => {
+                const root = document.documentElement;
+                const h1 = document.querySelector("main h1");
+                w.__stale = {
+                  navOut: root.hasAttribute("data-nav-out"),
+                  nav: root.getAttribute("data-nav"),
+                  stageAt:
+                    document.getElementById("atelier-stage")?.dataset.stageAt,
+                  focusOnOldH1: !!h1 && document.activeElement === h1,
+                  path: location.pathname,
+                };
+              }, 0);
+            },
+            { once: true },
+          );
+        });
+      });
+      await page.goto("/");
+      await waitLive(page);
+      await headerLink(page, "/pricing/").click();
+
+      await expectLanded(page, "/about/", "about");
+      // 前の移動（料金）の page-load は、次の移動（会社概要）の途中に届いた。そのとき新しい移動の画面を崩していない
+      const stale = await page.evaluate(
+        () =>
+          (
+            window as Window & {
+              __stale?: {
+                navOut: boolean;
+                nav: string | null;
+                stageAt: string | undefined;
+                focusOnOldH1: boolean;
+                path: string;
+              };
+            }
+          ).__stale,
+      );
+      expect(stale).toEqual({
+        navOut: true,
+        nav: "walk",
+        stageAt: "lifted",
+        focusOnOldH1: false,
+        path: "/pricing/",
+      });
+      // 着いたページの h1 にフォーカスがある
+      expect(
+        await page.evaluate(
+          () => document.activeElement === document.querySelector("main h1"),
+        ),
+      ).toBe(true);
     });
 
     test("入力: 規約に直接来たら three を読まず、規約から料金へ移ると、そこで読んで歩かずに料金に置く", async ({

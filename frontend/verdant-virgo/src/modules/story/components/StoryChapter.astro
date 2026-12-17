@@ -1,0 +1,72 @@
+---
+/**
+ * 章（StoryChapter。設計書 §8。2026-12-17 の Task 7）。ページの中身を章に分けて、物語として読ませる。
+ *
+ * 1 つの章は、章の頭（pin）→ つなぎの一文（bridge）→ 読む場面（slot）の順に進む。
+ * - 章の頭（[data-pin]）: 「CHAPTER 0n / 0m — 章の名前」と見出し（h2）。スクロールすると頭が止まり（ヘッダーの下）、見出しが一語ずつ浮かぶ
+ *   （client/chapter.ts。React Bits の ScrollReveal の組み方）。止める長さは画面の高さの 1 倍まで（スマートフォンは 0.5 倍）。
+ * - 見出しは h2 の 1 つの文として HTML に出す（読み上げは 1 回）。一語ずつの見た目は、JS が h2 の後ろに作る aria-hidden の層だけにある。
+ * - reduced-motion と JavaScript が無いときは pin も分割もしない。見出しは最初から全部見え、章は縦に並ぶ。
+ * - 面の色は明るさの段階（tone。夜 → 朝。lib/tones.ts・styles/tones.css）。ヘッダーの地は、下にある章の段階に合わせて替わる（lib/header-tone-watch.ts）。
+ * - data-veil: 章の面。ページを移るとき、page-transition の Router が「面を下げて」（溶かして）後ろの 3D を見せる（router.css。設計書 §6.1 の 3）。
+ * - data-chapter-label: ヘッダーの進み具合（StoryProgress）に出す今の章の名前（読み上げない）。
+ * - 章の段階の色（地・文字・見出し・リンク・フォーカスリング）は、章の地の上にじかに置いた文に当たる（styles/story.css。@layer components と :where() で弱い）。
+ *   **白い地の部品（カードなど）を暗い章（night・deep・dawn）の中に置くときは、その部品に data-tone-surface="day"（または "morning"）を付ける。**
+ *   付けないと、見出しが白地に白・フォーカスリングも白地に白になる（JIS 2.4.7。axe では見つからない）。data-tone ではなく data-tone-surface にするのは、
+ *   ヘッダーの段階の見張り（header-tone-watch）が [data-tone] を章の面として拾うため（カードで替わるとヘッダーがちらつく）。
+ * - スクロールの位置: pin の枠は ClientRouter が位置を決めた後に足すので、足した後に、戻る・進むの残った位置・# の的へ移り直す
+ *   （page-transition の scroll-intent）。中身の高さが変わったら（フォント・画像・<details>）計算し直す（client/chapter.ts）。
+ *
+ * Props:
+ *   id      … section の id（ページ内のリンク先。h2 の id は `${id}-h`）
+ *   index   … 章の番号（1 始まり）。total … そのページの章の数
+ *   label   … 章の名前（「CHAPTER 01 / 05 — 」の後ろとヘッダー）
+ *   heading … 見出し（h2 の文。物語の調子の文）
+ *   tone    … 明るさの段階
+ *   bridge  … 前の章から渡ってくるつなぎの一文（無ければ出さない）
+ */
+import type { Tone } from '../lib/tones';
+
+interface Props {
+  id: string;
+  index: number;
+  total: number;
+  label: string;
+  heading: string;
+  tone: Tone;
+  bridge?: string;
+}
+
+const { id, index, total, label, heading, tone, bridge } = Astro.props;
+const two = (n: number) => String(n).padStart(2, '0');
+---
+
+<section
+  id={id}
+  data-tone={tone}
+  data-chapter={index}
+  data-chapter-label={label}
+  data-veil
+  aria-labelledby={`${id}-h`}
+  class="story-chapter"
+>
+  <div class="chapter-head" data-pin>
+    <div class="site-container">
+      <p class="chapter-count">CHAPTER {two(index)} / {two(total)} — {label}</p>
+      <h2 id={`${id}-h`} class="chapter-heading">{heading}</h2>
+      {/* 見た目の層（aria-hidden）: 一語ずつの span は JS（client/chapter.ts）が h2 の後ろに作る */}
+    </div>
+  </div>
+  {bridge && <p class="site-container chapter-bridge">{bridge}</p>}
+  <div class="chapter-body">
+    <slot />
+  </div>
+</section>
+
+<script>
+  import { onPage } from '@/modules/page-transition/client';
+  import { initChapters } from '../client/chapter';
+
+  // 章のあるページでだけ読まれる（GSAP もここから読む）。移るたびに作り直し、移る前に外す（ScrollTrigger・pin の枠・見た目の層）
+  onPage(() => initChapters(document));
+</script>

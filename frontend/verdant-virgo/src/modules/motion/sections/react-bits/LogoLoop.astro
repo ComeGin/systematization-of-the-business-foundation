@@ -1,0 +1,27 @@
+---
+/**
+ * LogoLoop（React Bits。2026-12-17 の Task 9）。道具の名前（文字）が横に流れる帯。
+ * 流れ続けるので一時停止のボタン（MotionPause）を帯の下に置く。文言は site-content の MOTION_PAUSE・MOTION_PAUSE_TARGETS.marquee から渡す。
+ * 画面に入ってから水和する（client:visible）。JS が無い・動きを減らす設定では止まった帯。項目が 0 件なら何も出さない。
+ */
+import LogoLoopIsland from '../../islands/LogoLoopIsland';
+import type { LogoLoopProps } from '../../lib/types';
+
+type Props = LogoLoopProps;
+
+const { items, ariaLabel, speed, pauseLabel, resumeLabel, pauseTarget, pauseTone, class: className } = Astro.props;
+---
+
+{items.length > 0 && (
+  <LogoLoopIsland
+    client:visible
+    items={items}
+    ariaLabel={ariaLabel}
+    speed={speed}
+    pauseLabel={pauseLabel}
+    resumeLabel={resumeLabel}
+    pauseTarget={pauseTarget}
+    pauseTone={pauseTone}
+    className={className}
+  />
+)}

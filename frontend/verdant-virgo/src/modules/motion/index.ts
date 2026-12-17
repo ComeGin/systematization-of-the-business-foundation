@@ -17,6 +17,14 @@ export { default as CountUp } from "./sections/stats/CountUp.astro";
 export { default as CtaGlow } from "./sections/cta/CtaGlow.astro";
 export { default as ReadingProgress } from "./sections/blog-content/ReadingProgress.astro";
 export { default as TocTracker } from "./sections/blog-content/TocTracker.astro";
+// React Bits の部品の包み（2026-12-17 の Task 9。採否と理由は vendor/react-bits/README.md）
+export { default as ScrollStack } from "./sections/react-bits/ScrollStack.astro";
+export { default as SpotlightCard } from "./sections/react-bits/SpotlightCard.astro";
+export { default as Magnet } from "./sections/react-bits/Magnet.astro";
+export { default as ClickSpark } from "./sections/react-bits/ClickSpark.astro";
+export { default as BlurText } from "./sections/react-bits/BlurText.astro";
+export { default as FuzzyText } from "./sections/react-bits/FuzzyText.astro";
+export { default as LogoLoop } from "./sections/react-bits/LogoLoop.astro";
 export * from "./client";
 export type {
   MotionNavLink,
@@ -36,5 +44,16 @@ export type {
   CountUpProps,
   CtaGlowProps,
   TocTrackerProps,
+  SurfaceTone,
+  MotionPauseCopy,
+  ScrollStackCard,
+  ScrollStackProps,
+  SpotlightCardProps,
+  MagnetProps,
+  ClickSparkProps,
+  BlurTextProps,
+  FuzzyTextProps,
+  LogoLoopItem,
+  LogoLoopProps,
 } from "./lib/types";
 export type { MotionZone } from "./lib/zone";

@@ -1,0 +1,93 @@
+---
+/**
+ * 作業用のページの中身（/dev-fixtures/motion/。開発のときだけ。2026-12-17 の Task 9）。
+ * React Bits の部品の包み（motion の ScrollStack・SpotlightCard・Magnet・ClickSpark・BlurText・FuzzyText・LogoLoop）を、
+ * ページに置く前に確かめる（e2e/flows/motion-islands.spec.ts が開く）。文言は作業用（Task 8 で決まる本番の文言ではない）。
+ *
+ * - 冒頭の h1（BlurText）は読み込んだときから画面にある（動かさない）。下の暗い章の h2（BlurText）は画面の外から入ると浮かぶ。
+ * - 自動で動くもの（LogoLoop・FuzzyText）は 1 つの画面に 2 つまで（ここでは離して置く）。
+ * - #fx-*-before は、e2e がキーボードの Tab を始める目印（tabindex="-1"。見た目は無い）。
+ * - data-fx-empty の箱には、項目 0 件の ScrollStack・LogoLoop を置く（何も出ないこと）。
+ */
+import { buttonVariants } from '@/components/ui/button';
+import { BlurText, ClickSpark, FuzzyText, LogoLoop, Magnet, ScrollStack, SpotlightCard } from '@/modules/motion';
+import { MOTION_PAUSE, MOTION_PAUSE_TARGETS } from '@/modules/site-content/a11y';
+
+const filler = [
+  '作業用の段落です。部品の動きを確かめるために、スクロールの長さを作ります。',
+  'ここには本番の文言は入りません。文言は別の作業で決まります。',
+];
+const cards = [
+  { title: '一つ目の約束', body: '作業用のカードです。スクロールすると、上の方で止まって次のカードが重なります。' },
+  { title: '二つ目の約束', body: '重なった下のカードは少し小さくなります。動きを減らす設定では小さくなりません。' },
+  { title: '三つ目の約束', body: 'JavaScript が無いときは、カードが縦に並びます。' },
+];
+const tools = ['Astro', 'Strapi', 'Mautic', 'Chatwoot', 'n8n', 'PostHog', 'GA4'].map((label) => ({ label }));
+---
+
+<div class="site-container py-16">
+  <BlurText as="h1" text="部品の作業用のページ" class="type-h1" />
+  <p class="type-body-lg mt-4">React Bits の部品を、ページに置く前に確かめます。</p>
+  {filler.map((text) => <p class="type-body mt-6 max-w-[40em]">{text}</p>)}
+  <div class="h-[110vh]" aria-hidden="true"></div>
+</div>
+
+<section data-tone="night" class="story-chapter py-16">
+  <div class="site-container flex flex-col gap-10">
+    <BlurText as="h2" text="暗い章の見出しが、画面に入ると浮かぶ。" class="type-h2" />
+    {filler.map((text) => <p class="type-body max-w-[40em]">{text}</p>)}
+    <ScrollStack items={cards} ariaLabel="作業用の約束の並び" />
+    <span id="fx-spotlight-before" tabindex="-1"></span>
+    <SpotlightCard tone="day" class="max-w-[28em]">
+      <h3 class="type-h3">光が差すカード</h3>
+      <p class="type-body mt-2">指を載せるか、中のリンクへキーボードで移ると光が差します。</p>
+      <p class="type-body mt-4"><a href="/pricing/">料金を見る</a></p>
+    </SpotlightCard>
+    <span id="fx-cta-before" tabindex="-1"></span>
+    <div>
+      <Magnet>
+        <ClickSpark>
+          <button type="button" class={buttonVariants({ size: 'lg' })}>相談の日時を選ぶ</button>
+        </ClickSpark>
+      </Magnet>
+    </div>
+    <div class="h-[60vh]" aria-hidden="true"></div>
+  </div>
+</section>
+
+<section class="py-16">
+  <div class="site-container flex flex-col gap-6">
+    <h2 class="type-h2">道具の帯</h2>
+    <LogoLoop
+      items={tools}
+      ariaLabel="作業用の道具の帯"
+      pauseLabel={MOTION_PAUSE.pause}
+      resumeLabel={MOTION_PAUSE.resume}
+      pauseTarget={MOTION_PAUSE_TARGETS.marquee}
+    />
+    <div data-fx-empty="scroll-stack"><ScrollStack items={[]} /></div>
+    <div data-fx-empty="logo-loop">
+      <LogoLoop
+        items={[]}
+        ariaLabel="空の帯"
+        pauseLabel={MOTION_PAUSE.pause}
+        resumeLabel={MOTION_PAUSE.resume}
+        pauseTarget={MOTION_PAUSE_TARGETS.marquee}
+      />
+    </div>
+    <div class="h-[110vh]" aria-hidden="true"></div>
+  </div>
+</section>
+
+<section data-tone="night" class="story-chapter py-16">
+  <div class="site-container flex flex-col gap-6">
+    <FuzzyText
+      text="404"
+      pauseLabel={MOTION_PAUSE.pause}
+      resumeLabel={MOTION_PAUSE.resume}
+      pauseTarget={MOTION_PAUSE_TARGETS.fuzzy}
+      pauseTone="dark"
+    />
+    <p class="type-body">揺れる見出しは、一時停止のボタンで止まります。</p>
+  </div>
+</section>

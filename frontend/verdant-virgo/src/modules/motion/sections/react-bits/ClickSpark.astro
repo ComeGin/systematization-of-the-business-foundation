@@ -1,0 +1,14 @@
+---
+/**
+ * ClickSpark（React Bits。2026-12-17 の Task 9）。押したところから短い火花が散る（CTA の手応え。キーボードで押しても出る）。
+ * 中身は slot。画面に入ってから水和する（client:visible）。火花は aria-hidden の canvas。動きを減らす設定では出さない。
+ */
+import ClickSparkIsland from '../../islands/ClickSparkIsland';
+import type { ClickSparkProps } from '../../lib/types';
+
+type Props = ClickSparkProps;
+
+const { class: className } = Astro.props;
+---
+
+<ClickSparkIsland client:visible className={className}><slot /></ClickSparkIsland>

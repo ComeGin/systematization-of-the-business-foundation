@@ -5,12 +5,21 @@
  * 歩く（walk）: 中身を溶かすと、後ろの 3D の層（画面に固定。stage/layout.ts の lifted）が見え、カメラが行き先の場所まで歩く。
  * 入れ替えの後は View Transitions のルートの重ね合わせ（global.css）で新しいページが出る。
  * 静止画の段階（still）: 中身を溶かし、入れ替えの後に行き先の冒頭の静止画を 1.06 倍から 1 倍へ寄せながら浮かべる（三次元を読まない端末の「歩いた感じ」）。
- * 中身を溶かす部分は Task 7 で章の面（data-veil）に付け替える。
+ * 章の面（data-veil。story の StoryChapter。不透明な地で 3D を覆う面。2026-12-17 の Task 7）: 移り始めると、中身が溶けるより先に（micro の 120ms で）
+ * 面を下げ、画面に固定した 3D の層を見せる（設計書 §6.1 の 3「先に面が下がって 3D が全面に見える状態にしてから歩く」）。
+ * 面は不透明度だけで下げる（transform を付けると、pin 中の章の頭〈position: fixed〉が面を基準に動いて跳ぶ）。
+ * 章の無いページ（いまの全ページ）は、今まで通り中身（data-page-content）を溶かすだけ。
  */
 [data-page-content] {
   transition: opacity var(--motion-duration-small) var(--motion-ease-standard);
 }
 html[data-nav-out] [data-page-content] {
+  opacity: 0;
+}
+[data-veil] {
+  transition: opacity var(--motion-duration-micro) var(--motion-ease-standard);
+}
+html[data-nav-out] [data-veil] {
   opacity: 0;
 }
 /* 移っている間は、溶けかけの中身を押させない（二重の移動を防ぐ） */

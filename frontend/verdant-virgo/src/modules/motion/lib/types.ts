@@ -198,3 +198,114 @@ export interface CtaGlowProps {
 export interface TocTrackerProps {
   ids: readonly string[];
 }
+
+// ── React Bits の部品の包み（2026-12-17 の Task 9。vendor/react-bits/README.md の表）─────────────────────────────
+// 色は章の段階（story の data-tone）の変数 --tone-* を読む。暗い章の中に白い面を置くときは tone に "day"（か "morning"）を渡す
+// （部品の根か面に data-tone-surface が付き、その中の地・文字・リンク・フォーカスリングが昼の色になる。ヘッダーの段階は替わらない）。
+
+/** 明るさの段階（story の Tone と同じ値。motion から story の型に依存しないよう写した） */
+export type SurfaceTone = "night" | "deep" | "dawn" | "morning" | "day";
+
+/** 一時停止のボタン（MotionPause）を持つ部品に共通の文言。文言は site-content の MOTION_PAUSE・MOTION_PAUSE_TARGETS から渡す（既定値を持たない。H-16） */
+export interface MotionPauseCopy {
+  pauseLabel: string;
+  resumeLabel: string;
+  /** 対象名（sr-only で名前に足す） */
+  pauseTarget: string;
+  /** 一時停止のボタンを置く面。暗い段階（night・deep・dawn）の上は dark */
+  pauseTone?: "light" | "dark";
+}
+
+/** ScrollStack の 1 枚 */
+export interface ScrollStackCard {
+  title: string;
+  body: string;
+}
+
+/**
+ * スクロールに合わせて、カードが画面の上の方で止まって重なっていく（React Bits の ScrollStack。約束・進め方の並び）。
+ * 重なると下のカードが少し縮む。動きを減らす設定では縮まない（重なる配置だけ）。JS が無いときは縦に並ぶ。項目が 0 件なら何も出さない。
+ */
+export interface ScrollStackProps {
+  items: readonly ScrollStackCard[];
+  /** カードの見出しの段（既定 3） */
+  headingLevel?: 2 | 3 | 4;
+  /** カードの段階（既定 day。暗い章の中でも白いカード） */
+  tone?: SurfaceTone;
+  /** 並び全体の名前（group の名前。無ければ付けない） */
+  ariaLabel?: string;
+  class?: string;
+}
+
+/**
+ * 指（hover）とキーボードのフォーカスの位置に、段階のリンクの色の光が差すカード（React Bits の SpotlightCard。料金・実績）。
+ * 中身は slot（リンク・ボタンを含めてよい。フォーカスが中に入ると、その要素に光が寄る）。動きを減らす設定では中心に出し入れするだけ。
+ */
+export interface SpotlightCardProps {
+  /** カードの段階（既定 day） */
+  tone?: SurfaceTone;
+  ariaLabel?: string;
+  class?: string;
+}
+
+/**
+ * 主 CTA を指に少し引き寄せる（React Bits の Magnet）。キーボードのフォーカス（:focus-visible）では少し持ち上がる（hover と同じ手応え）。
+ * タッチ・動きを減らす設定では動かない。中身は slot（ボタン・リンク 1 つ）。
+ */
+export interface MagnetProps {
+  /** 寄る量の上限（px。既定 10） */
+  maxOffset?: number;
+  class?: string;
+}
+
+/**
+ * 押したところから短い火花が散る（React Bits の ClickSpark。CTA の手応え）。キーボードで押したときは押したものの中心から。
+ * 火花は飾り（aria-hidden の canvas）。動きを減らす設定では出さない。中身は slot。
+ */
+export interface ClickSparkProps {
+  class?: string;
+}
+
+/**
+ * 見出しが一語ずつ、ぼかしから浮かぶ（React Bits の BlurText）。語の分け方は story の splitWords（日本語の語の境目）。
+ * 最初の HTML は静止した見出し（JS が無い・水和の前でも読める）。水和したとき画面の外にあれば構え、画面に入ったら 1 回だけ浮かぶ。
+ * 読み込んだときから画面にある見出し（最初の画面の h1 など）・動きを減らす設定では動かさない。読み上げは元の文の 1 回だけ。
+ */
+export interface BlurTextProps {
+  text: string;
+  /** 要素（既定 h2） */
+  as?: "h1" | "h2" | "h3" | "p";
+  id?: string;
+  class?: string;
+}
+
+/**
+ * 文字が横に揺れる見出し（React Bits の FuzzyText。404 など）。読み上げは見出しの文字の 1 回だけ（揺れの canvas は aria-hidden）。
+ * 自動で揺れ続けるので一時停止のボタン（MotionPause）を付ける。動きを減らす設定・JS が無いときは揺れない文字の見出し。
+ */
+export interface FuzzyTextProps extends MotionPauseCopy {
+  text: string;
+  /** 要素（既定 h2） */
+  as?: "h1" | "h2";
+  /** 文字の大きさ（CSS の値。既定 clamp(3rem, 12vw, 8rem)） */
+  fontSize?: string;
+  class?: string;
+}
+
+/** LogoLoop の 1 項目（道具の名前。ロゴの画像は使わない〈第三者のロゴを動く面に載せない〉） */
+export interface LogoLoopItem {
+  label: string;
+}
+
+/**
+ * 道具の名前が横に流れる帯（React Bits の LogoLoop）。hover・フォーカスで止まり、一時停止のボタン（MotionPause）でも止まる。
+ * 動きを減らす設定では流れない（ボタンも出さない）。JS が無いときは止まった帯。項目が 0 件なら何も出さない。
+ */
+export interface LogoLoopProps extends MotionPauseCopy {
+  items: readonly LogoLoopItem[];
+  /** 帯（region）の名前 */
+  ariaLabel: string;
+  /** 1 秒に進む px（既定 40） */
+  speed?: number;
+  class?: string;
+}

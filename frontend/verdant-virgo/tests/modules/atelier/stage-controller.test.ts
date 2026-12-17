@@ -283,6 +283,21 @@ describe("createStageController", () => {
       expect(h.env.onStatus).toHaveBeenLastCalledWith("still");
     });
 
+    it("入力: 読み込みの直後の 1 フレームが長く止まっても（シェーダーの準備）、測る時間に数えず、遅い端末は静止画に戻す", async () => {
+      const h = harness({ quality: null });
+      const stage = createStageController(h.env);
+      await stage.ensure("pricing");
+      // 最初のフレームは 5 秒（読み込み・シェーダーの準備で止まった）、その後は 60ms ごと（遅い端末）
+      h.frame(5000);
+      for (let i = 0; i < 200 && h.env.saveQuality.mock.calls.length === 0; i++)
+        h.frame(60);
+      expect(h.env.saveQuality).toHaveBeenCalledTimes(1);
+      expect(h.env.saveQuality).toHaveBeenCalledWith(
+        expect.objectContaining({ live: false }),
+      );
+      expect(stage.status).toBe("still");
+    });
+
     it('入力: ソフトウェア描画（GPU が無い）で判定がまだなら status は "still"（three を読まない）', async () => {
       const h = harness({ software: true, quality: null });
       const stage = createStageController(h.env);

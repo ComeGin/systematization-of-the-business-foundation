@@ -1,0 +1,50 @@
+---
+/**
+ * ヘッダーの進み具合（設計書 §8。2026-12-17 の Task 7）。SiteHeader が置く（全ページ）。
+ * 今の章の名前（章の data-chapter-label）と、全体の進み具合の細い線（ヘッダーの下端）。動かすのは client/progress.ts（SiteHeader の <script>）。
+ *
+ * - 章の無いページ・JavaScript が無いときは hidden のまま（何も出さない）。
+ * - 全体を aria-hidden にする。線は飾り、章の名前は章の h2 と二重になるので読み上げない。
+ * - 色はヘッダーの段階（<html data-header-tone> の --tone-*）。段階が無いときは今までのヘッダーの色（補助の文字・blue.500）。
+ */
+---
+
+<div class="story-progress" data-story-progress hidden aria-hidden="true">
+  <p class="story-progress__label" data-story-progress-label></p>
+  <span class="story-progress__track"><span class="story-progress__bar" data-story-progress-bar></span></span>
+</div>
+
+<style is:global>
+  .story-progress {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-inline: 16px;
+  }
+  .story-progress[hidden] {
+    display: none;
+  }
+  .story-progress__label {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--tone-muted, var(--color-text-muted));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* 線はヘッダー（sticky。位置の基準）の下端に重ねる */
+  .story-progress__track {
+    position: absolute;
+    inset-inline: 0;
+    bottom: -1px;
+    height: 2px;
+    pointer-events: none;
+  }
+  .story-progress__bar {
+    display: block;
+    height: 100%;
+    background-color: var(--tone-link, var(--color-brand-blue-500));
+    transform: scaleX(0);
+    transform-origin: left center;
+  }
+</style>

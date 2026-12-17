@@ -11,10 +11,12 @@ interface Props {
   label: string;
 }
 
-// 色は役割トークン（GooeyNav が WebGL に渡す前に計算後の値へ解決する）
+// 色は役割トークン（GooeyNav が WebGL に渡す前に計算後の値へ解決する）。
+// 文字の色は、ヘッダーに章の面の段階（<html data-header-tone>。story の styles/tones.css の --tone-*）が付いているときだけ段階の色にする（無いときは今までの色）。
+// 形（pill）は明るい blue.50 のまま（WebGL に渡す色は 1 回だけ解決する）。形の中の文字は activeTextColor で暗い色になる。
 const STYLE = {
-  "--gn-ink": "var(--color-role-text-heading)",
-  "--gn-muted": "var(--color-role-text-body)",
+  "--gn-ink": "var(--tone-text, var(--color-role-text-heading))",
+  "--gn-muted": "var(--tone-muted, var(--color-role-text-body))",
   "--gn-x": "8px",
   "--gn-y": "6px",
   "--gn-gap": "4px",

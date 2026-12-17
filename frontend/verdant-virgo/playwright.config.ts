@@ -1,6 +1,16 @@
 // a11y の自動検査（pnpm a11y）の設定。計画書 docs/superpowers/plans/2026-10-18-jis-x-8341-3-accessibility.md の V1・P-8。
 // dist を配信するだけで、ビルドはしない。先に SITE_URL=https://comegin.com pnpm build を済ませる（pnpm lh と同じ）。
 // 単体テスト（vitest。tests/**/*.test.ts）とは別で、ここは e2e/a11y だけを見る（e2e/flows は E2E。playwright.e2e.config.ts）。
+//
+// ■ 回す範囲（2026-12-17。Task 4A）
+//   - pnpm a11y: e2e/a11y の全 spec（axe の測定と、キーボード・モーション・アトリエなどの振る舞いの検査。約 820 件で 1 時間を超える）。
+//   - pnpm a11y:ci（定期実行 weekly-a11y の builtin a11y が使う）: .a11y/summary.json に結果を書く spec だけ
+//     （pages.spec・states.spec・service-hours.spec。axe の測定。globalSetup・globalTeardown〈merge.ts〉は同じ）。
+//     定期実行の観測（weekly-observe-a11y。quality-checker の項目 6）が読むのは summary.json だけなので、振る舞いの検査は回さない。
+//     全 spec を回していた 11-23〜12-14 は、30 分の timeout_sec を毎週超えていた。
+// ■ 時計（e2e/support/service-hours.ts）
+//   共通の fixture は、実行の時刻によらずページの時計を「実行した日（JST）の 12:00」から進める（夜 0〜8 時の受付時間外や夕方のアトリエに
+//   ならない）。夜に実行したときの状態は E2E_FAKE_NOW=2026-12-21T01:15:00+09:00 pnpm a11y で昼にも再現できる（テスト専用。本番のコードは読まない）。
 import { defineConfig, devices } from "@playwright/test";
 import { BASE_URL, PORT } from "./e2e/a11y/routes";
 

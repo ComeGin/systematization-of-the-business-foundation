@@ -20,7 +20,12 @@
  * - 画面の端のアバター（AvatarDock）は 2026-10-29 にやめた（代表のアバターはトップのアトリエの中にだけ立つ。atelier spec §11・A-13）
  * - アトリエの 3D の層（atelier の AtelierStage。transition:persist）を全ページに置く（規約・ポリシーにも。無いと persist が切れる）。2026-12-17
  * - ページの中身（告知帯・パンくず・main・フッター）には data-page-content を付ける。移るときに page-transition の Router がこれを溶かし、
- *   後ろの 3D を見せる（設計書 §6.1 の 3。Task 7 で章の面〈data-veil〉に付け替える）。ヘッダー・同意・チャットは溶かさない
+ *   後ろの 3D を見せる（設計書 §6.1 の 3）。章の面（story の StoryChapter の data-veil）は、それより先に下げる（router.css。2026-12-17 の Task 7）。
+ *   ヘッダー・同意・チャットは溶かさない
+ * - initialTone は、スクロールの位置が 0 のときにヘッダーの下にある章の面の段階（冒頭がいきなり章のページだけが渡す）。
+ *   <html data-header-tone> に最初から出し、最初の描画で明るいヘッダーが出てから暗くなる（約 400ms の色の移り）のを防ぐ（2026-12-17 の Task 7）。
+ *   冒頭が場所の画面（AtelierPlace。段階を持たない）のページは渡さない（渡すと、見張りが外すまで暗いヘッダーが出る）。
+ *   Router は移動のとき、行き先のこの値を前のページの値より優先する
  */
 import '@/styles/global.css';
 import { AnalyticsHead, CtaTracking } from '@/modules/analytics';
@@ -32,6 +37,7 @@ import type { MotionZone } from '@/modules/motion';
 import { Router } from '@/modules/page-transition';
 import { JsonLd } from '@/modules/seo';
 import { SourceDlRedirect } from '@/modules/source-dl';
+import type { Tone } from '@/modules/story';
 import type { BreadcrumbItem, BreadcrumbTone, HeaderCta } from '../lib/types';
 import { HOME_CRUMB } from '../lib/types';
 import Breadcrumb from './Breadcrumb.astro';
@@ -60,6 +66,8 @@ export interface Props {
   sourceDlOnPage?: boolean;
   /** 動きの区分。既定の story＝物語の中のページ、quiet＝規約・ポリシー */
   motionZone?: MotionZone;
+  /** スクロールの位置が 0 のときにヘッダーの下にある章の面の段階（冒頭が章のページだけ）。<html data-header-tone> の最初の値 */
+  initialTone?: Tone;
 }
 
 const {
@@ -75,6 +83,7 @@ const {
   articleTimes,
   sourceDlOnPage = false,
   motionZone = 'story',
+  initialTone,
 } = Astro.props;
 
 const canonical = new URL(Astro.url.pathname, Astro.site);
@@ -94,7 +103,7 @@ const breadcrumbJsonLd = breadcrumb && {
 ---
 
 <!doctype html>
-<html lang="ja" data-motion-zone={motionZone}>
+<html lang="ja" data-motion-zone={motionZone} data-header-tone={initialTone}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />

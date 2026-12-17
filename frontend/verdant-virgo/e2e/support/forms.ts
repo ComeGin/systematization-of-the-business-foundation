@@ -25,6 +25,20 @@ export async function consultForm(page: Page): Promise<Locator> {
   return pin(form, "consult");
 }
 
+/**
+ * 受付時間外（0〜8 時）の無料相談のフォーム（/contact/）。送信ボタンは押せないままなので consultForm は使えない。
+ * 水和の後の effect が出す受付時間外の案内（role=group）が見えるまで待ち、水和の印にする（2026-12-17）
+ */
+export async function closedConsultForm(page: Page): Promise<Locator> {
+  const form = page.locator("form").filter({
+    has: page.getByRole("button", { name: CONSULT_TEXT.submit }),
+  });
+  await expect(
+    form.getByRole("group", { name: CONSULT_TEXT.closedTitle }),
+  ).toBeVisible();
+  return pin(form, "consult");
+}
+
 /** 同じ日・同じメールの二重送信の判定に掛からないよう、テストごとに違うメールにする */
 export const uniqueEmail = () =>
   `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;

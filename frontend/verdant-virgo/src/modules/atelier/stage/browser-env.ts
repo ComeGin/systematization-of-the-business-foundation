@@ -88,7 +88,7 @@ function saveData(): boolean {
   return connection?.saveData === true;
 }
 
-/** GSAP の ScrollTrigger の数（漏れの検査）。いまは ScrollTrigger を使う部品が無いので仮の 0。章（Task 7）が使い始めたら数え方を登録する（README） */
+/** GSAP の ScrollTrigger の数（漏れの検査）。章（story の client/chapter.ts。GSAP を読むページだけ）が ScrollTrigger.getAll().length を登録する。登録が無いページ（GSAP を読んでいない）は 0 */
 let countScrollTriggers: () => number = () => 0;
 export function setScrollTriggerCounter(fn: () => number) {
   countScrollTriggers = fn;

@@ -2,7 +2,9 @@
 // 子プロセスの起動と結果の写しは checkout-job.ts の共通部品を使う（安全のための設計もそこに書いてある）。
 //
 // この builtin に固有のこと:
-//   - 実行するのは `pnpm a11y:ci`（astro build && playwright test）。ビルドから検査までを 1 本で行い、古い dist を測らない。
+//   - 実行するのは `pnpm a11y:ci`（astro build && playwright test で、summary.json に結果を書く spec〈pages・states・service-hours〉だけ。
+//     2026-12-17）。ビルドから検査までを 1 本で行い、古い dist を測らない。振る舞いの検査（キーボード・モーション・アトリエ）は回さない
+//     （観測が読むのは summary.json だけ。全 spec を回していた 11-23〜12-14 は毎週 timeout_sec を超えた）。
 //     weekly-lighthouse とは after で結ばない（Lighthouse の揺れで a11y の検査まで止めない）。重ならないのは cron の時刻で保つ。
 //   - HOME は使い捨てなので、Playwright は既定の ~/.cache/ms-playwright を見つけられない。実ホームのその場所を
 //     PLAYWRIGHT_BROWSERS_PATH で明示して渡す（HOME 自体は渡さない）。人が main のチェックアウトで

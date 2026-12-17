@@ -7,7 +7,7 @@
 // どちらもホストは環境で変わるので、パス（/form/submit・/v1/consent）だけで捕まえる。
 // 同意の後に読み込まれる解析（GA4・PostHog）とチャット（Chatwoot の SDK）は、開発のプロジェクトを汚さないよう止める。
 import { test as base, type Request, type Route } from "@playwright/test";
-import { keepServiceHoursOpen } from "./service-hours";
+import { pinDaytime } from "./service-hours";
 
 /** Mautic の応答の差し替え方 */
 export type MauticMode =
@@ -108,10 +108,13 @@ export const test = base.extend<{
   allowChat: boolean;
   serviceHoursOpen: void;
 }>({
-  /** 受付時間外（0〜8 時 JST）に実行したら、時計を同じ日の 12 時にずらす（support/service-hours.ts。月曜 01:15 の weekly-a11y のため） */
+  /**
+   * 実行の時刻によらず、時計を実行した日（JST）の 12 時から進める（support/service-hours.ts）。月曜 01:15 の weekly-a11y や
+   * 夕方・夜に実行しても、受付時間内・昼のアトリエの同じ画面を測る（2026-12-17。以前は 0〜8 時に実行したときだけずらしていた）
+   */
   serviceHoursOpen: [
     async ({ context }, use) => {
-      await keepServiceHoursOpen(context);
+      await pinDaytime(context);
       await use();
     },
     { auto: true },

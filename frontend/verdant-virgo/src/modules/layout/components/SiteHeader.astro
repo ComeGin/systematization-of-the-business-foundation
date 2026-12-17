@@ -7,12 +7,24 @@
  * Desktop のナビは motion の MotionNav（GooeyNav。SSR で <nav>・<a>・aria-current が出る。Desktop だけ水和）。
  * quiet（規約・ポリシー）のページでは水和せず、同じ印の静的な <nav> だけを出す（R20。規約・ポリシーには動きを出さない）。
  * ページ移動（page-transition の Router。ClientRouter の View Transitions）で現在地の形を次のページへつなぐため、ヘッダーに view-transition-name: site-header を付ける。
+ * 章の面の段階（story モジュール。夜 → 朝。2026-12-17 の Task 6）: <html data-header-tone> が付いているとき（ヘッダーの下端に [data-tone] の面があるとき）、
+ *   地・文字・罫・フォーカスリング・ロゴ・ナビ・メニューのボタンがその段階の色になる（下の <style>。値は story の styles/tones.css の --tone-*）。
+ *   属性が無いページ（章の面の無いページ）は今までの見た目のまま。属性を付ける見張りは下の <script>（onPage。ページごとに作り直す）。
+ *   色は切り替わるときに 400ms で移る。reduced-motion のときは一瞬で替える。
+ *   最初の設定（直接の来訪・リロード。<html data-header-tone-instant> が付いている間）は動かさない（2026-12-17 の Task 7）。
+ * 固定（設計書 §5 の [固定] ヘッダー。2026-12-17 の Task 7）: sticky の top: 0。文書の流れの中に高さを持ったまま、スクロールすると画面の上端に留まる
+ *   （fixed にすると全ページの頭に 56px の余白を足し直すことになる。トップは告知帯の下から留まる）。
+ *   ページ内の # とフォーカスが隠れないよう、<html> に scroll-padding-top を付けた（global.css。WCAG 2.4.11）。
+ *   Mobile のメニュー（<dialog> の showModal）は top layer に出るので、固定の影響を受けない。
+ * 進み具合（story の StoryProgress。2026-12-17 の Task 7）: 章のあるページで、今の章の名前と全体の進み具合の線（ヘッダーの下端）を出す。
+ *   読み上げない（aria-hidden）。章の無いページでは hidden。動かすのは下の <script>（story の trackProgress）。
  */
 import { Logo } from '@/modules/brand';
 import { CTAButton } from '@/modules/marketing-ui';
 import { MotionNav, type MotionZone } from '@/modules/motion';
 import { contactHref, ctaDataAttributes } from '@/modules/site-content/cta';
 import { headerCta, headerNav, sheetSourceDl } from '@/modules/site-content/nav';
+import { StoryProgress } from '@/modules/story';
 import type { HeaderCta } from '../lib/types';
 import { currentState } from '../lib/path';
 import MobileMenuSheet from './MobileMenuSheet.astro';
@@ -32,11 +44,15 @@ const links = headerNav.map((link) => ({ ...link, current: currentState(path, li
 const consultHref = (ctaId: typeof headerCta.desktopCtaId | typeof headerCta.sheetCtaId) => contactHref({ cta: ctaId, from: path });
 ---
 
-<header class="h-14 border-b border-border bg-surface [view-transition-name:site-header]">
+<header data-site-header class="site-header sticky top-0 z-40 h-14 border-b border-border bg-surface [view-transition-name:site-header]">
   <div class="site-container flex h-full items-center justify-between">
     <a href="/" class="-m-1 rounded-md p-1">
-      <Logo lockup="symbol" height={32} eager />
+      <!-- 暗い段階（night・deep・dawn）では白のロゴに替える（ガイドライン §4.5。CSS で切り替える。どちらか一方だけが表示され、読み上げにも 1 つだけ出る） -->
+      <Logo lockup="symbol" height={32} eager class="site-logo-default" />
+      <Logo lockup="symbol" color="white" height={32} eager class="site-logo-on-dark" />
     </a>
+
+    <StoryProgress />
 
     <div class="hidden items-center gap-6 md:flex">
       <MotionNav
@@ -72,3 +88,67 @@ const consultHref = (ctaId: typeof headerCta.desktopCtaId | typeof headerCta.she
     </div>
   </div>
 </header>
+
+<style is:global>
+  /* ロゴ: 既定は fullcolor。暗い段階だけ白に替える */
+  .site-header .site-logo-on-dark {
+    display: none;
+  }
+  :root:is([data-header-tone='night'], [data-header-tone='deep'], [data-header-tone='dawn']) .site-header .site-logo-default {
+    display: none;
+  }
+  :root:is([data-header-tone='night'], [data-header-tone='deep'], [data-header-tone='dawn']) .site-header .site-logo-on-dark {
+    display: block;
+  }
+
+  /* 段階が付いたときだけ、地・文字・罫を段階の色にする（--tone-* は story の styles/tones.css が <html> に出す） */
+  :root[data-header-tone] .site-header {
+    background-color: var(--tone-surface);
+    border-color: var(--tone-border);
+    color: var(--tone-text);
+  }
+  /* フォーカスリングは段階の色（暗い地では白、明るい地では blue.500。どれも地に対して 3:1 以上） */
+  :root[data-header-tone] .site-header,
+  :root[data-header-tone] .site-header * {
+    outline-color: var(--tone-focus);
+  }
+  /* Mobile のメニュー（<dialog>）は常に明るい面なので、中は今までのリング・色のまま */
+  :root[data-header-tone] .site-header .mobile-menu,
+  :root[data-header-tone] .site-header .mobile-menu * {
+    outline-color: var(--color-role-focus-ring);
+  }
+  /* メニューを開くボタン（ghost の白い面）は、段階の地の上で文字だけにする。hover は段階の罫の色 */
+  :root[data-header-tone] .site-header [data-mobile-menu-open] {
+    background-color: transparent;
+    color: var(--tone-text);
+  }
+  :root[data-header-tone] .site-header [data-mobile-menu-open]:hover {
+    background-color: var(--tone-border);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    :root:not([data-header-tone-instant]) .site-header {
+      transition:
+        background-color var(--motion-duration-medium) var(--motion-ease-standard),
+        border-color var(--motion-duration-medium) var(--motion-ease-standard),
+        color var(--motion-duration-medium) var(--motion-ease-standard);
+    }
+  }
+</style>
+
+<script>
+  import { onPage } from '@/modules/page-transition/client';
+  import { SITE_HEADER_SELECTOR, trackProgress, watchHeaderTone } from '@/modules/story/client';
+
+  onPage(() => {
+    // ヘッダーの下端にある章の面の段階を <html data-header-tone> に出す（章の面が無いページでは何もしない）
+    const stopTone = watchHeaderTone();
+    // 今の章の名前と進み具合の線（章の無いページでは隠したまま）
+    const header = document.querySelector<HTMLElement>(SITE_HEADER_SELECTOR);
+    const stopProgress = header ? trackProgress(header) : () => {};
+    return () => {
+      stopTone();
+      stopProgress();
+    };
+  });
+</script>

@@ -1,0 +1,25 @@
+---
+/**
+ * FuzzyText（React Bits。2026-12-17 の Task 9）。文字が横に揺れる見出し（404 など）。
+ * 揺れ続けるので一時停止のボタン（MotionPause）を見出しの後ろに置く。文言は site-content の MOTION_PAUSE・MOTION_PAUSE_TARGETS.fuzzy から渡す。
+ * 画面に入ってから水和する（client:visible）。JS が無い・動きを減らす設定では揺れない文字の見出し。
+ */
+import FuzzyTextIsland from '../../islands/FuzzyTextIsland';
+import type { FuzzyTextProps } from '../../lib/types';
+
+type Props = FuzzyTextProps;
+
+const { text, as = 'h2', fontSize, pauseLabel, resumeLabel, pauseTarget, pauseTone, class: className } = Astro.props;
+---
+
+<FuzzyTextIsland
+  client:visible
+  text={text}
+  as={as}
+  fontSize={fontSize}
+  pauseLabel={pauseLabel}
+  resumeLabel={resumeLabel}
+  pauseTarget={pauseTarget}
+  pauseTone={pauseTone}
+  className={className}
+/>

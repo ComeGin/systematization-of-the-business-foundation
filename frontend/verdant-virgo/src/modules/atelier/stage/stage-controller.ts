@@ -88,8 +88,13 @@ export interface StageEnv {
 
 /** 歩く時間の上限に足す余裕（ms。brief の「durationMs + 500」） */
 const WALK_GRACE_MS = 500;
-/** 端末の速さを測る時間（ms）。最初の 2 フレームはシェーダーの準備を含むので数えない（quality.ts） */
+/** 端末の速さを測る時間（ms） */
 const MEASURE_MS = 3000;
+/**
+ * 測り始めに捨てるフレームの数。読み込みの直後のフレームは、シェーダーの準備・glb の展開で長く止まる（GPU の無い機械で数秒）。
+ * 時間にも数えない（数えると、その 1 フレームで測る時間が尽き、判定の材料が空になって「速い」と決まってしまう）
+ */
+const WARMUP_FRAMES = 2;
 
 interface Walk {
   path: CamPose[];
@@ -131,7 +136,7 @@ export function createStageController(env: StageEnv): StageController {
   let size: { w: number; h: number; view: SceneView | null } | null = null;
   const hooks = new Set<(dtMs: number) => boolean>();
   const listeners = new Set<(s: StageStatus) => void>();
-  const measure = { on: false, ms: 0, samples: [] as number[] };
+  const measure = { on: false, ms: 0, skipped: 0, samples: [] as number[] };
   const ease = easing("emphasized");
 
   const setStatus = (next: StageStatus) => {
@@ -234,12 +239,13 @@ export function createStageController(env: StageEnv): StageController {
     let want = walk !== null || measure.on;
     for (const fn of hooks) if (fn(dt)) want = true;
     s.render(dt);
-    if (measure.on) {
+    if (measure.on && measure.skipped < WARMUP_FRAMES) measure.skipped++;
+    else if (measure.on) {
       measure.ms += dt;
       measure.samples.push(dt);
       if (measure.ms >= MEASURE_MS) {
         measure.on = false;
-        const q = decideQuality(measure.samples.slice(2), {
+        const q = decideQuality(measure.samples, {
           mobile: env.mobile(),
           deviceDpr: env.deviceDpr(),
         });
@@ -317,6 +323,7 @@ export function createStageController(env: StageEnv): StageController {
         }
         measure.on = env.quality() === null;
         measure.ms = 0;
+        measure.skipped = 0;
         measure.samples = [];
         setStatus("live");
         renderOnce();

@@ -8,6 +8,7 @@
  *   ソースの無料 DL の CTA（site-content の ctaDataAttributes）と記事のファイル（blog の ArticleBlocks）には data-astro-reload を付ける。
  * - 入れ替えは <html> の属性を行き先のものに丸ごと替える（swapRootAttributes）。そのため訪問の中で続く値
  *   （時間帯 data-atelier-phase・3D の状態 data-stage・ヘッダーの地 data-header-tone）を astro:before-swap で控え、行き先へ持ち越す。
+ *   ヘッダーの地だけは、行き先の HTML が値を出していれば（BaseLayout の initialTone）そちらを使う（2026-12-17 の Task 7）。
  * - 移ったあと、フォーカスを行き先の main h1（無ければ #main）へ移す（読み上げの位置を本文の頭にそろえる）。
  *   ページ名の読み上げは ClientRouter の route announcer（aria-live）に任せる。
  * - 計測のページビューはここで送らない（GA4 の「ブラウザの履歴の変更」・PostHog の history_change が pushState を数える。1 回の移動で 1 回）。
@@ -20,6 +21,11 @@
  *   still … 3D が静止画の段階（WebGL なし・遅い端末・保存データ・一時停止・読み込み中）。中身を溶かし、行き先の静止画を寄せながら浮かべる（router.css）
  *   instant … reduced-motion。溶かさずに入れ替える
  *   見た目は router.css（<html> の data-nav・data-nav-out）。
+ * - 重なる移動（2026-12-17 の Task 5。Review Focus 3）: 移動ごとに世代（lib/generation.ts の navGenerations）を進める。
+ *   取得の途中で次の移動が始まると、ClientRouter が前の移動を abort し、前の歩きは walkTo の打ち切りで終わる（最後の行き先へ歩き直す）。
+ *   取得と歩きが済んだ後に次の移動が始まると、前の移動の入れ替えと page-load が後から届く。そのとき画面の中身は古い世代（superseded）なので、
+ *   前の移動の続き（溶かす印を外す・フォーカスを移す・演出の印を片付ける）は捨て、新しい移動の印（data-nav・data-nav-out）を行き先の文書へ持ち越す。
+ *   3D の層を枠へ戻す・覆いの上げ下げも捨てる（atelier の stage/bind.ts）。
  */
 import { ClientRouter } from 'astro:transitions';
 import './router.css';
@@ -30,7 +36,17 @@ import './router.css';
 <script>
   import { getStage, liftStage, isAtelierPaused, visitPhase } from '@/modules/atelier/client';
   import { settleStageOnPage } from '@/modules/atelier/stage/bind';
-  import { classifyPath, planNavigation, type NavMode } from '@/modules/page-transition/client';
+  import {
+    classifyPath,
+    navGenerations,
+    planNavigation,
+    trackScrollIntent,
+    type NavMode,
+  } from '@/modules/page-transition/client';
+
+  // 移るはずの位置（戻る・進むの残った位置・# の的）を移動の始まりに控える。pin の枠を後から足す章が、枠を足した後に移り直す
+  // （lib/scroll-intent.ts。2026-12-17 の Task 7 の修正ラウンド 1）
+  trackScrollIntent();
 
   /** 入れ替えをまたいで <html> に残す属性 */
   const KEPT = ['data-atelier-phase', 'data-stage', 'data-header-tone'] as const;
@@ -68,6 +84,10 @@ import './router.css';
       const value = root.getAttribute(name);
       if (value !== null) kept[name] = value;
     }
+    // ヘッダーの地は、行き先の HTML が出した値（BaseLayout の initialTone。冒頭が章のページ）があればそれを使う（2026-12-17 の Task 7）。
+    // 前のページの値で上書きすると、行き先の見張り（watchHeaderTone）が決め直すまで前の色が残る
+    const destinationTone = event.newDocument.documentElement.getAttribute('data-header-tone');
+    if (destinationTone !== null) kept['data-header-tone'] = destinationTone;
     navigated = true;
     // 行き先の文書にも付けておく（入れ替えで <html> の属性が丸ごと替わる時点から、同じ値のまま描く）
     apply(event.newDocument.documentElement);
@@ -81,10 +101,9 @@ import './router.css';
   /** 中身を溶かす時間（ms）。歩く・静止画は前半、入れ替え・静かな移動は短く */
   const OUT_MS: Record<NavMode, number> = { walk: 200, swap: 120, quiet: 160, still: 180, instant: 0 };
   const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+  /** 最後に始まった移動の演出（前の移動の入れ替えが後から届いたときも、こちらを持ち越す） */
   let navMode: NavMode | null = null;
-  /** 移動の番号（取り戻すのは、新しい移動が始まっていないときだけ） */
-  let navSeq = 0;
-  /** 途中の移動の番号（page-load・取り戻しで 0）。済んだ移動の signal が後から abort されても（次の移動の始まり）戻さない */
+  /** 途中の移動の番号（navGenerations の世代。page-load・取り戻しで 0）。済んだ移動の signal が後から abort されても（次の移動の始まり）戻さない */
   let inFlight = 0;
 
   /**
@@ -98,6 +117,8 @@ import './router.css';
     const root = document.documentElement;
     navMode = null;
     inFlight = 0;
+    // 画面に残った中身を最後の世代とみなす（以後のフォーカス・3D の層の覆いを、このページで行う）
+    navGenerations.settle();
     root.removeAttribute('data-nav-out');
     root.removeAttribute('data-nav');
     settleStageOnPage();
@@ -123,14 +144,14 @@ import './router.css';
     navMode = mode;
     root.setAttribute('data-nav', mode);
     root.style.setProperty('--nav-ms', `${plan.durationMs}ms`);
-    const seq = ++navSeq;
+    const seq = navGenerations.begin(event.signal);
     inFlight = seq;
     // 中断（abort）は、新しい移動の before-preparation より先に同じ流れで起きる。次の番まで待ってから、新しい移動が無ければ戻す
     event.signal.addEventListener(
       'abort',
       () => {
         window.setTimeout(() => {
-          if (seq === navSeq && inFlight === seq) recover();
+          if (seq === navGenerations.latest && inFlight === seq) recover();
         }, 0);
       },
       { once: true },
@@ -161,11 +182,19 @@ import './router.css';
   });
 
   document.addEventListener('astro:before-swap', (event) => {
+    // 画面の中身はこの移動のものになる。次の移動がもう始まっていれば、古い世代のまま（superseded）
+    navGenerations.enter(event.signal);
+    const next = event.newDocument.documentElement;
     // 行き先の文書には溶かす印を付けない（新しい中身は見えたまま入る）。演出の種類だけ持ち越す（静止画の段階の浮かび上がり）
-    if (navMode && navMode !== 'instant') event.newDocument.documentElement.setAttribute('data-nav', navMode);
+    if (navMode && navMode !== 'instant') next.setAttribute('data-nav', navMode);
+    // 前の移動の入れ替えが、次の移動の途中に届いた: 次の移動は中身を溶かしている最中なので、溶かす印も持ち越す
+    // （入れ替えは <html> の属性を行き先のものに丸ごと替える。持ち越さないと、前の移動の行き先の中身が見えたまま歩く）
+    if (navGenerations.superseded() && document.documentElement.hasAttribute('data-nav-out')) next.setAttribute('data-nav-out', '');
   });
 
   document.addEventListener('astro:page-load', () => {
+    // 前の移動の page-load が次の移動の途中に届いた: 次の移動の印・番号を残す（溶かしたまま歩き続ける）
+    if (navGenerations.superseded()) return;
     const root = document.documentElement;
     inFlight = 0;
     root.removeAttribute('data-nav-out');
@@ -180,12 +209,12 @@ import './router.css';
   // bfcache から戻った文書は、凍ったときの印のまま戻る（落ちた先から「戻る」）
   window.addEventListener('pageshow', (event) => {
     if (!event.persisted) return;
-    navSeq++;
     recover();
   });
 
   document.addEventListener('astro:page-load', () => {
-    if (!navigated) return;
+    // 前の移動の page-load（次の移動の途中）では、古いページの h1 にフォーカスを移さない（次の移動の page-load で移す）
+    if (!navigated || navGenerations.superseded()) return;
     const heading = document.querySelector<HTMLElement>('main h1');
     const target = heading ?? document.getElementById('main');
     if (!target) return;

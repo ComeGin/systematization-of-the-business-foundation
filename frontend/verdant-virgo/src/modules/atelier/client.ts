@@ -39,5 +39,9 @@ export {
   type StageStats,
 } from "./stage/stage-controller";
 export { liftStage } from "./stage/layout";
-export { isPaused as isAtelierPaused } from "./stage/browser-env";
+export {
+  isPaused as isAtelierPaused,
+  // 漏れの検査の ScrollTrigger の数え方（GSAP を読む部品〈story の章〉が登録する。2026-12-17 の Task 7）
+  setScrollTriggerCounter,
+} from "./stage/browser-env";
 export { planCameraPath, pathLength, type CamPose } from "./lib/camera-path";

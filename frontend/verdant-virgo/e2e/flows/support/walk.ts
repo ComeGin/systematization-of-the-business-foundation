@@ -13,7 +13,11 @@ export interface StageStats {
   scrollTriggers: number;
 }
 export type DebugWindow = Window & {
-  __atelierDebug?: { place: () => string | null; stats: () => StageStats };
+  __atelierDebug?: {
+    place: () => string | null;
+    walking: () => boolean;
+    stats: () => StageStats;
+  };
   __navModes?: string[];
   __stageCanvas?: Element | null;
   __raf?: { pending: () => number; midWalk: number[] };

@@ -1,0 +1,89 @@
+---
+/**
+ * 作業用のページ（開発のときだけ。2026-12-17 の Task 7）。story モジュールの章（StoryChapter）とヘッダーの進み具合を、
+ * 文言が決まる前（Task 8）に確かめる。e2e/flows/story.spec.ts と e2e/flows/walk.spec.ts（ScrollTrigger の漏れ）が開く。
+ *
+ * - getStaticPaths は開発（astro dev。import.meta.env.DEV）のときだけページを返し、本番のビルドでは [] を返す（dist に出ない）。
+ *   `_` で始まる名前は Astro がページにしないので、このフォルダの動的なルートで分けた。
+ * - story      … 冒頭の場所（3D。AtelierPlace）→ 章 3 つ（night・dawn・day）。実際のページと同じ並び
+ * - story-dark … 冒頭がいきなり暗い面（night）のページ。BaseLayout の initialTone でヘッダーの最初の地を HTML に出す（最初の描画で明るいヘッダーが出ない）
+ * - 章 1 の中に、白いカード（data-tone-surface="day"）と、開閉で高さが変わる <details> を置く（2026-12-17 の修正ラウンド 1）。
+ * - motion     … React Bits の部品の包み（2026-12-17 の Task 9。中身は _MotionFixture.astro。e2e/flows/motion-islands.spec.ts が開く）
+ * - noindex。sitemap にも出ない（本番のビルドに無い）。
+ */
+import { AtelierPlace } from '@/modules/atelier';
+import { BaseLayout } from '@/modules/layout';
+import { StoryChapter } from '@/modules/story';
+import MotionFixture from './_MotionFixture.astro';
+
+export function getStaticPaths() {
+  if (!import.meta.env.DEV) return [];
+  return [{ params: { name: 'story' } }, { params: { name: 'story-dark' } }, { params: { name: 'motion' } }];
+}
+
+const { name } = Astro.params;
+const dark = name === 'story-dark';
+const motion = name === 'motion';
+const body = [
+  'ここは作業用のページです。章の頭が止まり、見出しが一語ずつ浮かぶことを確かめるための文を置いています。',
+  '読む場面には、いまの中身（カード・表・手順）が入ります。ここでは段落だけを並べ、スクロールの長さを作ります。',
+  '章の面の色は、物語が進むほど明るくなります。ヘッダーの地も、下にある章の段階に合わせて替わります。',
+];
+---
+
+{motion ? (
+<BaseLayout title="部品の作業用のページ | ComeGin" noindex>
+  <MotionFixture />
+</BaseLayout>
+) : (
+<BaseLayout title="章の作業用のページ | ComeGin" noindex initialTone={dark ? 'night' : undefined}>
+  {
+    dark ? (
+      <div data-tone="night" class="story-chapter">
+        <div class="site-container py-16">
+          <h1 class="type-h1">暗い面から始まる作業用のページ</h1>
+        </div>
+      </div>
+    ) : (
+      <AtelierPlace place="notFound">
+        <h1 class="type-h1">章の作業用のページ</h1>
+        <p class="type-body-lg">冒頭の場所の画面の下に、章が 3 つ続きます。</p>
+      </AtelierPlace>
+    )
+  }
+  <StoryChapter id="fixture-one" index={1} total={3} label="はじまり" heading="ComeGin の約束は、現場の言葉から始まる。" tone="night">
+    <div class="site-container flex flex-col gap-6">
+      {body.map((text) => <p class="type-body max-w-[40em]">{text}</p>)}
+      <p class="type-body max-w-[40em]"><a href="#fixture-three">最後の章へ移る</a></p>
+      {/* 暗い章の中の白いカード（data-tone-surface="day" で段階を戻す。見出し・リンク・フォーカスリングが白地に白にならない） */}
+      <div data-tone-surface="day" data-fixture-card class="max-w-[40em] rounded-lg border border-border p-6">
+        <h3 class="type-h3">白いカードの見出し</h3>
+        <p class="type-body mt-2">カードの中は昼の段階の色に戻ります。<a href="/pricing/">料金を見る</a></p>
+      </div>
+      {/* 開閉で高さが変わる中身（下の章の pin の始まりを計算し直す） */}
+      <details data-fixture-details class="max-w-[40em]">
+        <summary class="type-body">よくある質問を開く</summary>
+        {body.concat(body).map((text) => <p class="type-body mt-4">{text}</p>)}
+      </details>
+    </div>
+  </StoryChapter>
+  <StoryChapter
+    id="fixture-two"
+    index={2}
+    total={3}
+    label="道具"
+    heading="道具を選ぶ前に、困りごとを言葉にする。"
+    tone="dawn"
+    bridge="言葉がそろうと、次は道具の番です。"
+  >
+    <div class="site-container flex flex-col gap-6">
+      {body.map((text) => <p class="type-body max-w-[40em]">{text}</p>)}
+    </div>
+  </StoryChapter>
+  <StoryChapter id="fixture-three" index={3} total={3} label="朝" heading="技術の言葉に置き換えて、手を動かす。" tone="day">
+    <div class="site-container flex flex-col gap-6">
+      {body.map((text) => <p class="type-body max-w-[40em]">{text}</p>)}
+    </div>
+  </StoryChapter>
+</BaseLayout>
+)}

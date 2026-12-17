@@ -39,6 +39,8 @@ const { links, label, interactive = true } = Astro.props;
     left: var(--gn-x);
     height: 2px;
     border-radius: 1px;
-    background: var(--color-role-text-heading);
+    /* 暗い段階（data-header-tone）では段階の文字の色。形（明るい pill）の上でも見えるよう、段階の地の色の 1px の縁を付ける */
+    background: var(--tone-text, var(--color-role-text-heading));
+    box-shadow: 0 0 0 1px var(--tone-surface, transparent);
   }
 </style>

@@ -7,6 +7,9 @@
 @import "./theme.css";
 /* 記事本文（.typeset）の見た目 */
 @import "./typeset.css";
+/* 明るさの段階（夜 → 朝）のトークン（story モジュール。Task 6） */
+@import "../modules/story/styles/tones.css";
+@import "../modules/story/styles/story.css";
 
 /*
  * Tailwind の既定のパレット（blue-500 など）は消す。色はブランドのトークンだけで書く（03-handoff.md H-5）。
@@ -304,7 +307,9 @@
  * リングが文字の色（currentColor）・3px・オフセット 0 から 150ms かけて変わり、途中の薄い色が見える。
  */
 * {
-  outline-color: var(--color-role-focus-ring);
+  /* 章の面（story の StoryChapter）・段階を戻す面（data-tone-surface）の中では、その段階のリングの色（--surface-focus-ring。story.css）。
+     変数は面で決まった値が子へ受け継がれるので、白いカード（data-tone-surface="day"）の中は blue.500 に戻る（2026-12-17 の修正ラウンド 1） */
+  outline-color: var(--surface-focus-ring, var(--color-role-focus-ring));
   outline-width: 2px;
   outline-offset: 2px;
 }
@@ -333,6 +338,13 @@ main h1[tabindex="-1"]:focus-visible {
  * そのため body の下にも同じ高さの余白を足し、末尾までバナーの上へ出せるようにする。
  * 余白の地は html の role/surface（白）で、フッターの地と同じなので境目は見えない。バナーを閉じると :has が外れて余白も消える。
  */
+/*
+ * ヘッダーは上端に固定（layout の SiteHeader。sticky の top: 0。高さ 56px。2026-12-17 の Task 7）。ページ内の #・Tab で移ったフォーカスが
+ * ヘッダーの裏に隠れないよう、上にヘッダーの高さ＋フォーカスリングの分（2px＋2px）の余白を取る（WCAG 2.2 の 2.4.11）。
+ */
+html {
+  scroll-padding-top: calc(3.5rem + 0.5rem);
+}
 html:has(#cookie-banner:not([hidden])) {
   scroll-padding-bottom: calc(var(--consent-banner-height, 20rem) + 1rem);
 }

@@ -9,6 +9,7 @@ Astro の `ClientRouter` に移した（設計書 `docs/superpowers/specs/2026-1
 | `components/router.css`        | 移動の演出の見た目（`<html data-nav>`・`data-nav-out`）。中身（`data-page-content`）を溶かす・静止画の段階の浮かび上がり                                              |
 | `lib/lifecycle.ts`             | `onPage(setup)`。`astro:page-load` で作り、`astro:before-swap` で片付ける。部品の `<script>` はこれを使う                                                            |
 | `lib/places.ts`・`lib/plan.ts` | パスの分類と移動の演出の判定表（Task 1）。Router が `astro:before-preparation` で使う（Task 4）                                                                        |
+| `lib/generation.ts`            | 移動の世代（`navGenerations`）。重なる移動で、前の移動の続きを捨てるための番号（Task 5。下の「重なる移動」）                                                          |
 
 ## ClientRouter のもとでのスクリプトの決まり
 
@@ -27,6 +28,8 @@ Astro の `ClientRouter` に移した（設計書 `docs/superpowers/specs/2026-1
 - **ページビューは自前で送らない。**
   - GA4 は拡張計測の「ブラウザの履歴の変更」、PostHog は `capture_pageview: 'history_change'` が数える。
   - どちらも Router の `pushState` を元にする。1 回の移動で `pushState` は 1 回（`e2e/a11y/router.spec.ts`）。
+  - ソースの中に、ページビューを手で送るコード（`capture('$pageview')`・`gtag('event', 'page_view')`）が無いこと、PostHog の `init` が `defaults` を持ち `capture_pageview` を持たないことは、`tests/modules/analytics/pageview.test.ts` が確かめる（Task 5。`analytics` モジュールは変えていない）。
+  - 実際の送信の回数は、ヘッドレスの Chrome では posthog-js がボットとして捨てるので e2e で数えられない。普段のブラウザで同意したうえで、GA4 の DebugView・PostHog の Activity で 1 回の移動につき 1 回ずつを人が確かめる（第 1 段階の確認）。
 
 ## スクリプトの一覧と直し方（Task 3 の洗い出し）
 
@@ -35,6 +38,8 @@ Astro の `ClientRouter` に移した（設計書 `docs/superpowers/specs/2026-1
 | 部品                                                               | 種類               | 中身                                                                                                     | 直し方                                                                                                                                                                                                                   |
 | ------------------------------------------------------------------ | ------------------ | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `layout/BaseLayout.astro`                                          | inline（head）     | 時間帯 `data-atelier-phase` を最初の描画の前に付ける                                                     | 全ページで出す。規約・ポリシーでも出す（以前は C のページで出さなかった）。中身は全ページで同じなので再実行しない。移動の後は Router が `before-swap` で控えた値を付け直す                                               |
+| `layout/SiteHeader.astro`                                          | モジュール         | ヘッダーの下端にある章の面（`[data-tone]`）の段階を `<html data-header-tone>` に出す（Task 6）。今の章の名前と進み具合の線（story の `StoryProgress`。Task 7） | `onPage`。`IntersectionObserver`（ヘッダーの下端の 1px の帯）・`resize`・スクロールの見張り（`trackProgress`）を外す。`<html>` の値は外さず Router が持ち越す。ただし行き先の HTML が `data-header-tone` を出していれば（BaseLayout の `initialTone`）そちらを使う。行き先の page-load で `watchHeaderTone` が決め直す（章の面が無いページでは外す） |
+| `story/StoryChapter.astro`                                         | モジュール         | 章の頭の pin と、見出しの一語ずつの浮かび（GSAP の `ScrollTrigger`。Task 7）                              | `onPage`（`initChapters`）。`gsap.matchMedia().revert()` で ScrollTrigger・pin の枠・見た目の層（aria-hidden）を外す。reduced-motion では作らない |
 | `layout/MobileMenuSheet.astro`                                     | モジュール         | ハンバーガーと `<dialog>` の開閉                                                                         | `onPage`。`AbortController` で外し、開いていたら閉じる                                                                                                                                                                   |
 | `consent/ConsentBanner.astro`                                      | inline             | 未同意ならバナーを出す                                                                                   | `data-astro-rerun`。移るたびに Cookie を読み直す                                                                                                                                                                         |
 | `consent/ConsentBanner.astro`                                      | モジュール         | バナーのボタン・高さの監視（`ResizeObserver`）・再表示                                                   | 要素に付けるものは `onPage`。`AbortController`・`disconnect`・購読の解除で外す。`[data-consent-open]` の `document` への委譲は最上位で 1 回。バナーは `transition:persist="consent"`（Task 4）                          |
@@ -67,7 +72,7 @@ Astro の `ClientRouter` に移した（設計書 `docs/superpowers/specs/2026-1
 | `booking/BookingFrame.tsx` | Cal.com の名前空間の購読（`cal("on")`。`*` と `bookingSuccessfulV2`） | Cal の購読は外せない。`booking/lib/subscriptions.ts` の `listenCal` で名前空間につき 1 回だけ購読し、通知をいまマウントしている予約枠へ渡す。effect の後始末で受け取り口を外す（2 回目のマウントで `booking_scheduled` が 2 回送られないように。2026-12-17 のレビューの指摘 2） |
 | `motion/BlobsIsland.tsx`・`motion/CountUpIsland.tsx`・`motion/GooeyNavIsland.tsx`（`GooeyNav`） | 自分の要素へのイベント・`MutationObserver`・`IntersectionObserver`                | effect の後始末で外している                                                                                                                                                                    |
 
-GSAP（`ScrollTrigger` を含む）を使う部品は、いまのページには無い（`vendor/react-bits/MorphSlider/MorphSlider.tsx` は使っていない。`MorphGallery` は `engine.ts` だけを使う）。
+GSAP（`ScrollTrigger` を含む）を使う部品は、章（story の `StoryChapter`。`client/chapter.ts`）だけ（2026-12-17 の Task 7）。章のあるページの `<script>` からだけ読むので、章の無いページは GSAP を読まない（`vendor/react-bits/MorphSlider/MorphSlider.tsx` は使っていない。`MorphGallery` は `engine.ts` だけを使う）。
 
 ## 3D の層と移動の演出（Task 4。2026-12-17）
 
@@ -79,7 +84,7 @@ GSAP（`ScrollTrigger` を含む）を使う部品は、いまのページには
 | `atelier/stage/stage-controller.ts` | `getStage()`。状態（idle・loading・live・still・failed）・場所・歩く（`walkTo`。上限 `durationMs + 500`）・覆う（`setVeiled`）・描く繰り返し（rAF は 1 本）・端末の速さの判定 |
 | `atelier/stage/browser-env.ts` | 本物のブラウザの API と three の読み込み（`createAtelierScene`）。`html[data-stage]` を付ける |
 | `atelier/stage/layout.ts` | canvas の置き場所。止まっている間は冒頭の枠（`[data-stage-frame]`）の中、歩く間は画面に固定（`data-stage-at`） |
-| `atelier/stage/bind.ts` | ページごとのつなぎ（`main [data-place]` で ensure・枠が画面の外なら覆う）。開発のときだけ `window.__atelierDebug`（`place()`・`stats()`） |
+| `atelier/stage/bind.ts` | ページごとのつなぎ（`main [data-place]` で ensure・枠が画面の外なら覆う）。開発のときだけ `window.__atelierDebug`（`place()`・`walking()`・`stats()`）。重なる移動では前の移動の続きで層を動かさない（Task 5） |
 | `atelier/components/AtelierPlace.astro` | 各ページの冒頭の「場所」（`<section data-place>`。full は画面いっぱい・band は高さ 40svh の帯）。live でない間は同じ場所の静止画 |
 | `atelier/islands/AtelierHeroControls.tsx` | トップの操作（歩く・Tips・名札・MotionPause）。シーンを作らず `getStage().scene()` を借りる（以前の `AtelierIsland.tsx`） |
 
@@ -89,7 +94,7 @@ GSAP（`ScrollTrigger` を含む）を使う部品は、いまのページには
 - **canvas は最初の HTML に無い。** 3D を出すと決めたときに作る（規約に直接来た人・WebGL なし・reduced-motion には作らない。three も読まない）。
 - **reduced-motion は 3D を出さない（still）。** 設計書の「瞬時に切り替える」は、静止画のまま 180ms で入れ替えることで満たす（演出は instant）。
 - **一時停止（`motion:atelier`）は静止画の段階として扱う。** 止めた人を歩かせない。止めたまま来たトップでは three を読まない（以前と同じ）。再開すると層が読み込み直す。
-- **中身を溶かす。** BaseLayout の告知帯・パンくず・main・フッターに `data-page-content` を付け、`html[data-nav-out]` の間 opacity 0。ヘッダー・同意・チャットは溶かさない。Task 7 で章の面（`data-veil`）に付け替える。
+- **中身を溶かす。** BaseLayout の告知帯・パンくず・main・フッターに `data-page-content` を付け、`html[data-nav-out]` の間 opacity 0。ヘッダー・同意・チャットは溶かさない。章の面（story の `StoryChapter` の `data-veil`）は、それより先に（micro の 120ms で）不透明度だけで下げる（2026-12-17 の Task 7。transform を付けると pin 中の章の頭が跳ぶ）。章の無いページは今まで通り。
 - **トップに戻ったときのフォーカスと文字の板。** 移動の後のフォーカスは、ほかのページと同じく main h1 に移す。h1 は文字の板の中にあるので、板は `:focus-within` で見える（歩いた後〈`data-atelier-moved`〉に隠していた板も、戻った直後は出る）。読み上げの位置と見た目をそろえるためで、Tab で移るか歩き出すとまた隠れる。
 - **同意バナー**は `transition:persist="consent"`。**チャットのウィジェット**は、chat の `lib/persist.ts` が `astro:before-swap` で Chatwoot の要素（`style#cw-widget-styles`・`#cw-widget-holder`・`#cw-bubble-holder`）に persist の印を付け、行き先の body に同じ印・同じ id の空の要素を置く（Astro が `moveBefore` で移すので iframe を読み込み直さない）。Chatwoot の SDK 自身も `astro:before-swap` で要素を行き先の文書へ `appendChild` するが、別の文書への移動なので iframe が読み込み直される。行き先に同じ id の要素があると SDK は移さないので、空の要素に id を付けて止める。
 - **無料相談の送信の後・無料 DL の後の移動**は `navigate()`（`astro:transitions/client`）。以前は `location.assign`。
@@ -100,11 +105,39 @@ GSAP（`ScrollTrigger` を含む）を使う部品は、いまのページには
   - e2e は `e2e/flows/walk-recover.spec.ts`。bfcache は Playwright の Chromium と dev サーバーでは載らないので、移動の途中の文書に `pageshow`（`persisted: true`）を送って確かめる。
 - **GPU の無い端末は three を読む前に静止画（2026-12-17 の修正ラウンド 1）。** GPU の無い機械では three と glb の読み込みでメインスレッドが約 18 秒止まる。速さの判定（`lib/quality.ts`）は読み込んだ後にしか測れないので、判定（`atelier:quality`）がまだなら、`atelier/lib/gpu.ts` の `softwareRendering()` で先に見分ける（小さな canvas で `failIfMajorPerformanceCaveat: true` の文脈が取れない、または `UNMASKED_RENDERER` に SwiftShader・llvmpipe・Software・Microsoft Basic Render を含む。確かめた文脈は `loseContext` で捨てる）。判定が残っていればそれに従う（e2e・a11y の検査は `{ live: true }` を置いて 3D を出す）。トップの操作（`AtelierHeroControls`）も同じ決め方。
 - **速さの判定は、トップ以外に直接来たときも進む。** 判定がまだなら、合図（トップの操作）の無いページでも測る 3 秒の間だけ描き続ける。
-- **漏れの検査（50 往復）。** 描く繰り返しは、e2e の init script（`e2e/flows/support/walk.ts` の `countRaf`）で `requestAnimationFrame` を包み、待っている callback の数を、止まっている間と歩いている途中（移り始めて 300ms 後）の両方で数える（層の `stats().rafLoops` は層自身の繰り返しの 0/1 だけ）。`stats().scrollTriggers` は、GSAP の ScrollTrigger を使う部品がまだ無いので、Task 7 で `setScrollTriggerCounter`（`stage/browser-env.ts`）に数え方を登録するまでの仮の値（常に 0）。
+- **漏れの検査（50 往復）。** 描く繰り返しは、e2e の init script（`e2e/flows/support/walk.ts` の `countRaf`）で `requestAnimationFrame` を包み、待っている callback の数を、止まっている間と歩いている途中（移り始めて 300ms 後）の両方で数える（層の `stats().rafLoops` は層自身の繰り返しの 0/1 だけ）。`stats().scrollTriggers` は、章（`story/client/chapter.ts`）が読まれた文書では `ScrollTrigger.getAll().length`（`setScrollTriggerCounter` に登録。2026-12-17 の Task 7）、章を一度も読んでいない文書では 0。章のあるページ（作業用のページ `/dev-fixtures/story/`）と料金の 20 往復で、章のページでは章の数（3）、料金では 0 のままであることを `e2e/flows/walk.spec.ts` で確かめる。
+
+## 重なる移動（Task 5。2026-12-17。計画の Review Focus 3）
+
+歩いている途中に、もう一度リンクを押す・戻るを押しても、歩行が重ならず、最後に選んだ行き先に着いてその中身が出る。
+
+- **取得の途中（歩いている途中を含む）に次の移動が始まったとき。** ClientRouter が前の移動を abort し、前の移動は入れ替えずに止まる。
+  前の歩きは、次の移動の `walkTo` が打ち切る（`finishWalk(false)`。Promise はすぐ解決する）。次の移動は今のカメラの位置から行き先へ歩き直す。
+  ここは Task 3・4 の仕組みのままで足りていた（e2e で確かめた）。
+- **取得と歩きが済んだ後（View Transitions が前の画面を写している間）に次の移動が始まったとき。** 前の移動の入れ替え
+  （`astro:before-swap`・`astro:after-swap`）と `astro:page-load` が、次の移動の始まりの後に届く。以前はこのとき、前の移動の続きが次の移動の途中の画面を崩した
+  （溶かす印 `data-nav-out` が外れて前の移動の行き先の中身が見えたまま歩く・3D の層が前のページの枠に戻って固定が外れる・前のページの h1 にフォーカスが移る・途中の移動の番号が 0 に戻り取り戻しが効かなくなる）。
+- そこで、移動ごとに世代を進める（`lib/generation.ts` の `navGenerations`）。Router が `before-preparation` で `begin`、`before-swap` で `enter`（画面の中身をその移動の世代にする）、取り戻しで `settle` を呼ぶ。
+  画面の中身が最後に始まった移動より古い間（`superseded()`）は、前の移動の続きを捨てる。
+  - Router: `page-load` の片付け（溶かす印・演出の印・途中の番号）とフォーカスの移動をしない。`before-swap` では、次の移動の演出の印（`data-nav`）と溶かす印（`data-nav-out`）を行き先の文書へ持ち越す。
+  - 3D の層（atelier の `stage/bind.ts`）: `after-swap` と `page-load` で層を枠へ戻さない。覆いの上げ下げ（`setVeiled`）・用意（`ensure`）もしない（`IntersectionObserver` の知らせも、移動の途中は捨てる）。
+    次の移動が取りやめになってこのページに残ったら、取り戻し（`settleStageOnPage`）が層を戻し、見えていれば用意する。
+  - 部品の `onPage` の setup は、前の移動の page-load でもそのまま呼ぶ（画面にある DOM は前の移動の行き先のもの。次の移動の `before-swap` で片付ける）。
+- e2e は `e2e/flows/walk.spec.ts` の「重なる移動」の 3 件。押す・戻るは、ページの時計で移り始めて 200ms に行う（Playwright の往復の遅れで、移り終えた後に押すことにならないよう）。
+  入れ替えの直前の競り合いは、前の移動の `before-swap` で次の移動を始めて再現する。
+
+## カード → 詳細の形のつながり（Task 5 で決めた。2026-12-17）
+
+**残さない。** `transition:name` でカード（`BlogCard`・`ServiceCard`）から詳細の見出し・画像へつなぐ形は戻さない。
+
+- 歩く移動（walk）では、前のページの中身を溶かして 3D の層を全面に見せ、カメラが行き先まで歩いてから中身が出る。カードの形を詳細へ運ぶ動きを足すと、
+  「中身が溶ける・カメラが歩く」に「カードが動く」が重なり、1 回の移動で目を引く動きが 2 つになる（設計書 §6.7「二重の動きにしない」・動きの規則「1 つの画面で目を引く動きは 1 つまで」）。
+- カードの形は、溶けている間は見えない（`data-nav-out` で opacity 0）。`transition:name` で運ぶには溶かす対象から外す必要があり、溶かす面（章の面 `data-veil`）と食い違う。
+- 3D を出さない端末の移動（still）は、行き先の冒頭の静止画を寄せながら浮かべる（router.css）。以前の形のつながり（旧 `morph.ts`）の「押した所へ寄る」の役は、この動きで足りるとした（Task 3 の判断）。
+- ブログ記事どうしの移動（swap）は中身を入れ替えるだけで、場所も動かない。ここに形のつながりを入れても、記事の一覧 → 記事の 1 か所だけになり、歩く移動との組み合わせで動きの決まりが 2 通りになる。
+- そのため、`BlogCard`・`ServiceCard` に残していた印（`data-morph-source`・`data-morph`）と、`BlogCard` の `morph` の引数を消した。
 
 ## 残り（後のタスク）
 
-- **カード → 詳細の形のつながり（Task 5 で決める）。**
-  - `BlogCard`・`ServiceCard` の `data-morph-source`・`data-morph` の印は残してある。読む処理は無い。
 - **ページ名の読み上げ（Task 16）。**
   - いまは ClientRouter の route announcer に任せる。NVDA で足りないと分かったら、Task 16 で直す。

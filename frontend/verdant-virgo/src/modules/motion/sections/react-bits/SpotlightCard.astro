@@ -1,0 +1,14 @@
+---
+/**
+ * SpotlightCard（React Bits。2026-12-17 の Task 9）。指とキーボードのフォーカスの位置に、段階のリンクの色の光が差すカード（料金・実績）。
+ * 中身は slot（見出し・本文・リンク）。画面に入ってから水和する（client:visible）。JS が無いときは光の無いカード。
+ */
+import SpotlightCardIsland from '../../islands/SpotlightCardIsland';
+import type { SpotlightCardProps } from '../../lib/types';
+
+type Props = SpotlightCardProps;
+
+const { tone = 'day', ariaLabel, class: className } = Astro.props;
+---
+
+<SpotlightCardIsland client:visible tone={tone} ariaLabel={ariaLabel} className={className}><slot /></SpotlightCardIsland>
