@@ -31,6 +31,44 @@ async function expectRouted(page: Page, mark: string) {
   await expect(h1).toBeFocused();
 }
 
+/** リンクをページに置いて押す（別のページなら文書を読み直さずに Router で、同じページの # ならページの中で移る） */
+async function clickLink(page: Page, href: string) {
+  await page.evaluate((href) => {
+    const a = document.createElement("a");
+    a.href = href;
+    a.textContent = "作業用のリンク";
+    a.dataset.e2eLink = "";
+    document.querySelector("main")!.prepend(a);
+  }, href);
+  await page.locator("a[data-e2e-link]").first().click();
+}
+
+/**
+ * id の的の見出しが、固定のヘッダーの下から画面の下端までに入っているか（"ok" か、ずれの説明）。
+ * 的が章（section）なら、その章の見出し（一語ずつ浮かぶ見た目の層があればそれ。無ければ h2）を、見出しそのもの（h3）ならそれを見る
+ */
+async function targetHeadingInView(page: Page, id: string) {
+  return page.evaluate((id) => {
+    const target = document.getElementById(id);
+    if (!target) return "的が無い";
+    const heading = target.matches("h2, h3")
+      ? target
+      : (target.querySelector<HTMLElement>("[data-chapter-visual]") ??
+        target.querySelector<HTMLElement>("h2, h3"));
+    if (!heading) return "見出しが無い";
+    const bottom = document
+      .querySelector("[data-site-header]")!
+      .getBoundingClientRect().bottom;
+    const rect = heading.getBoundingClientRect();
+    return rect.top >= bottom - 2 && rect.bottom <= window.innerHeight
+      ? "ok"
+      : `top=${Math.round(rect.top)} bottom=${Math.round(rect.bottom)} header=${Math.round(bottom)} vh=${window.innerHeight}`;
+  }, id);
+}
+
+/** トップの章の id（# の的）。#top-faq は相談の章の中の h3（faq-export の URL のアンカー） */
+const TOP_TARGETS = ["promises", "consult", "top-faq"] as const;
+
 test.describe("公開サイトの回遊", () => {
   test.describe("正常系", () => {
     for (const item of headerNav) {
@@ -92,6 +130,48 @@ test.describe("公開サイトの回遊", () => {
       await expect(page).toHaveURL(/^https?:\/\/[^/]+\/$/);
       await expectRouted(page, mark);
     });
+
+    // 2026-12-18（Task 10 の修正ラウンド 1）: トップが章立て（StoryChapter。pin の枠は最初の描画の後に、画面の近くの章から足す）になった。
+    // 章の id への移動が、ページの中でもページをまたいでも、的の見出しを画面に出すことを確かめる
+    for (const id of TOP_TARGETS) {
+      test(`トップの中の #${id} へのリンクで、的の見出しが固定のヘッダーの下に出る`, async ({
+        page,
+      }) => {
+        await page.goto("/");
+        await clickLink(page, `#${id}`);
+        await expect(page).toHaveURL(new RegExp(`/#${id}$`));
+        await expect
+          .poll(() => targetHeadingInView(page, id), { timeout: 10_000 })
+          .toBe("ok");
+        // 近くの章の pin の枠が後から足されても、的の見出しは画面から外れない
+        await page.waitForTimeout(1_000);
+        expect(await targetHeadingInView(page, id)).toBe("ok");
+      });
+
+      test(`料金から /#${id} へ文書を読み直さずに移ると、的の見出しが固定のヘッダーの下に出る`, async ({
+        page,
+      }) => {
+        await page.goto("/pricing/");
+        const mark = await markDocument(page);
+        await clickLink(page, `/#${id}`);
+        await expect(page).toHaveURL(new RegExp(`/#${id}$`), {
+          timeout: 60_000,
+        });
+        await expect(page.locator("html")).not.toHaveAttribute(
+          "data-nav-out",
+          /.*/,
+          { timeout: 30_000 },
+        );
+        expect(
+          await page.evaluate(() => (window as Marked).__sameDocument),
+        ).toBe(mark);
+        await expect
+          .poll(() => targetHeadingInView(page, id), { timeout: 10_000 })
+          .toBe("ok");
+        await page.waitForTimeout(1_000);
+        expect(await targetHeadingInView(page, id)).toBe("ok");
+      });
+    }
   });
 
   test.describe("異常系", () => {
@@ -120,6 +200,28 @@ test.describe("公開サイトの回遊", () => {
       await expect(
         page.locator('meta[name="robots"][content*="noindex"]'),
       ).toHaveCount(0);
+    });
+
+    // 2026-12-18（Task 10 の修正ラウンド 1）: 導入事例の章（#cases）は、掲載の許可がある事例が 0 件の間は出さない。
+    // アトリエの額（atelier/lib/frames.ts）や外からのリンクの /#cases は的が無いので、ページの先頭のまま、エラーも出さない
+    test("入力: 導入事例の章が無い（掲載できる事例が 0 件）ときに /#cases を開くと、直接でも Router でも、ページの先頭のままでエラーが出ない", async ({
+      page,
+    }) => {
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto("/#cases");
+      await expect(page.locator("#cases")).toHaveCount(0);
+      await page.waitForTimeout(1_500);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+      await page.goto("/pricing/");
+      const mark = await markDocument(page);
+      await clickLink(page, "/#cases");
+      await expect(page).toHaveURL(/\/#cases$/, { timeout: 60_000 });
+      await expectRouted(page, mark);
+      await page.waitForTimeout(1_500);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      expect(errors).toEqual([]);
     });
   });
 });

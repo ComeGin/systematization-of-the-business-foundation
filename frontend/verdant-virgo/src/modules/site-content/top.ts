@@ -24,6 +24,20 @@ import type {
   StepCopy,
 } from "./services";
 
+/** 料金表の「500,000円／月」から円の数（500000）を読む。読めなければ例外（黙って NaN を出さない） */
+function yenOf(price: string): number {
+  const match = /^([\d,]+)円/.exec(price);
+  if (!match) throw new Error(`top.ts: 料金「${price}」から金額を読めません。`);
+  return Number(match[1].replace(/,/g, ""));
+}
+
+/**
+ * 約束の章の特大の数字 2 の金額（万円）。受託開発 3か月と保守 9か月の合計（料金表からの試算。2026-12-18 の Task 10C）。
+ * 承認済みの文（promises.cards[0].body）の「285万円」と食い違ったら、ビルドを止める（料金を改めたら、文も承認を取り直す）
+ */
+const YEAR_TRIAL_MAN =
+  (yenOf(DEVELOPMENT_FULL_PRICE) * 3 + yenOf(MAINTENANCE_PRICE) * 9) / 10_000;
+
 /** Lucide のアイコン名（kebab-case）。部品側で lucide のコンポーネントに引き当てる */
 export type LucideIconName = string;
 
@@ -236,7 +250,7 @@ export const TOP = {
       {
         icon: "ruler",
         title: "効果を、数字でお見せします",
-        body: "着手の前に業務時間の基準値を測り、導入の後に同じ方法で測り直してお見せします。",
+        body: "現場で実際に使って効果を確かめ、導入の後もヒアリングで使われ方を見守ります。業務時間などの数字と現場の声の両方で評価し、システムを改善します。",
       },
       {
         icon: "key-round",
@@ -254,6 +268,18 @@ export const TOP = {
         body: "ComeGin が自社で使う事業経営基盤を、無償でお使いいただけます。マーケティングから事業管理まで、使い方の設計をご一緒します。",
       },
     ] satisfies readonly IconCardCopy[],
+    /**
+     * 特大の数字（KeyFigure。2026-12-18 の Task 10C。見出しは TOP-38・TOP-39〈16:13 にユーザーが承認〉）。
+     * 比べる印は付けない。その下に cards[0] の文と出典の注記（caption）をそのまま置く。285万円は料金表の定数から作る
+     */
+    figures: [
+      { label: "IT 人材 1人の年収（平均）", value: "516.6", unit: "万円" },
+      {
+        label: "ComeGin に 1年任せた場合の試算（税込）",
+        value: String(YEAR_TRIAL_MAN),
+        unit: "万円",
+      },
+    ],
     /** 章の最後の CTA（GTM-06。Ghost の小さいボタン。物語の途中で足す CTA はこの 1 つだけ） */
     cta: {
       label: "約束の中身を、無料相談で確かめる",
@@ -533,3 +559,10 @@ export const TOP = {
     },
   } satisfies CtaBannerCopy,
 } as const;
+
+// 約束の章の特大の数字（料金表からの試算）と、承認済みの文の金額が食い違っていないか（ビルドのときに確かめる）
+if (!TOP.promises.cards[0].body.includes(`${YEAR_TRIAL_MAN}万円`)) {
+  throw new Error(
+    `top.ts: 料金表からの試算 ${YEAR_TRIAL_MAN}万円 が、約束のカード 1 の文と食い違っています。`,
+  );
+}

@@ -10,11 +10,13 @@
  * 「詳しく見る」はカードごとに同じ文字なので、detailTarget（区切りを含めた対象名。site-content/a11y.ts で作る）を sr-only で後ろに足し、
  * 「詳しく見る：環境構築」と読ませる（2.4.4。見える文字で始まるので 2.5.3 も満たす）。区切りの文字は部品に持たせない（H-16・H-31）。
  * ページ移動の形のつながり（カード → サービス詳細）は持たない（2026-12-17 の Task 5 で決めた。page-transition の README）。
+ * 2026-12-18（Task 10C の Step 5。設計書 4.8 節）: 根を shadcn/ui の Card（components/ui/astro/Card.astro。class は card.tsx と同じ正本）に乗せ直した。
  */
 import { ArrowRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import Card from '@/components/ui/astro/Card.astro';
 import { VisuallyHidden } from '@/modules/a11y';
 import type { HeadingLevel, PriceRow } from '../lib/types';
 
@@ -34,17 +36,18 @@ interface Props {
   class?: string;
 }
 
-const { title, badge, body, prices, note, detailHref, detailLabel = '詳しく見る', detailTarget, level = 'h3', class: className } = Astro.props;
+const { title, badge, body, prices, note, detailHref, detailLabel = '詳しく見る', detailTarget, level = 'h3', class: className, ...attrs } = Astro.props;
 const Heading = level;
 ---
 
-<article class={cn('flex flex-col justify-between rounded-md border border-border bg-surface p-6', className)}>
+{/* data-service-card はサービスのカードの印（トップの「白い箱」の検査が数える）。ほかの属性（data-tone-surface など）は根に渡す */}
+<Card as="article" data-service-card class={cn('text-base justify-between gap-4 overflow-visible rounded-md p-6', className)} {...attrs}>
   <div class="flex flex-col gap-4">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
       <Heading class="type-card-title text-text-heading">{title}</Heading>
       {badge && <Badge variant="secondary">{badge}</Badge>}
     </div>
-    <p class="type-small phrase text-text-body">{body}</p>
+    <p class="type-body phrase text-text-body">{body}</p>
     <div data-tilt-lift class="flex flex-col gap-3 rounded-md border border-border bg-surface p-4">
       <dl class="flex flex-col gap-3">
         {
@@ -59,7 +62,7 @@ const Heading = level;
           ))
         }
       </dl>
-      {note && <p class="type-caption phrase text-text-muted">{note}</p>}
+      {note && <p data-note class="type-small phrase text-text-muted">{note}</p>}
     </div>
   </div>
   <div class="flex flex-wrap items-start gap-x-4 gap-y-2">
@@ -70,4 +73,4 @@ const Heading = level;
     </a>
     <slot name="sub-link" />
   </div>
-</article>
+</Card>

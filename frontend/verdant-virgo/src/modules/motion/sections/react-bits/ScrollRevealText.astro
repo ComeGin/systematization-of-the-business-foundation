@@ -1,0 +1,17 @@
+---
+/**
+ * ScrollRevealText（React Bits の ScrollReveal。2026-12-18 の Task 10C。設計書 4.7 節）。editorial の Pull（要の一文）。
+ * スクロールに合わせてぼかしが取れる。元の文は 1 回だけ読ませる。語はここ（サーバー）で splitWords が分けて渡す。
+ * 中身は island（islands/ScrollRevealTextIsland.tsx）。画面に入ってから水和する（client:visible）。
+ */
+import ScrollRevealTextIsland from '../../islands/ScrollRevealTextIsland';
+import { splitWords } from '@/modules/story/lib/split';
+import type { ScrollRevealTextProps } from '../../lib/types';
+
+type Props = ScrollRevealTextProps;
+
+const { text, as = 'p', class: className } = Astro.props;
+const segments = splitWords(text);
+---
+
+<ScrollRevealTextIsland client:visible text={text} segments={segments} as={as} className={className} />

@@ -43,6 +43,8 @@ function matrix3d(transform: string): number[] | null {
 }
 
 const SERVICE_ROUTES = ["/", "/services/"];
+/** 光の縁（BorderGlow）のあるページ。2026-12-18（Task 10C の Step 5）にトップから外したので、サービス詳細で確かめる */
+const GLOW_ROUTE = "/services/development/";
 
 /** ページ上の n 番目の Tilt3d の面の transform（computed） */
 const tiltTransform = (page: Page, n: number) =>
@@ -164,24 +166,13 @@ test.describe("A（vivid）の動き", () => {
 function describe_feature_3d() {
   test.describe("Feature・3D Card", () => {
     test.describe("正常系", () => {
-      // 2026-12-18（Task 10）: トップの約束の 6 枚は SpotlightCard、体験の 3 枚は ScrollStack に替えたので、光の縁は理念の 5 枚（3＋2）だけ
-      test("トップに GlowGrid（BorderGlow）が 2 つ（理念の 5 方法 3＋2）で、子はすべて [data-glow-card]。サービス詳細に 1 つ", async ({
+      // 2026-12-18（Task 10C の Step 5。レイアウトの設計書 4.3・4.4 節）: トップの理念の 5 方法は罫線の一覧（IndexList）に替え、白いカードと光の縁（BorderGlow）をやめた。
+      // 光の縁の検査はサービス詳細（GLOW_ROUTE）で行う
+      test("トップに GlowGrid（BorderGlow）は無い。サービス詳細に 1 つで、子はすべて [data-glow-card]", async ({
         page,
       }) => {
         await open(page, "/");
-        const counts = await page
-          .locator("[data-glow-grid]")
-          .evaluateAll((grids) =>
-            grids.map((g) => ({
-              children: g.children.length,
-              cards: g.querySelectorAll(":scope > [data-glow-card]").length,
-              rb: g.getAttribute("data-rb"),
-            })),
-          );
-        expect(counts).toEqual([
-          { children: 3, cards: 3, rb: "border-glow" },
-          { children: 2, cards: 2, rb: "border-glow" },
-        ]);
+        await expect(page.locator("[data-glow-grid]")).toHaveCount(0);
         await open(page, "/services/development/");
         const detail = await page
           .locator("[data-glow-grid]")
@@ -219,8 +210,9 @@ function describe_feature_3d() {
           );
           // カードは wrapper いっぱいに伸びる
           for (const row of rows) expect(row.cardHeight).toBe(row.height);
-          // 2×2 のとき（Desktop）、同じ行の高さと下の位置がそろう
-          if (rows[0].top === rows[1].top) {
+          // 2×2 のとき（Desktop）、同じ行の高さと下の位置がそろう。
+          // 2026-12-18 19:25（Task 10C の Step 4c）: スマホのトップでは横スライドの帯（1 枚ずつ見る）になり、帯の中でも同じ行に並ぶので、幅 768px 以上だけで比べる
+          if (rows[0].top === rows[1].top && page.viewportSize()!.width >= 768) {
             expect(rows[0].height).toBe(rows[1].height);
             expect(rows[0].linkTop).toBe(rows[1].linkTop);
           }
@@ -231,7 +223,7 @@ function describe_feature_3d() {
         page,
       }, testInfo) => {
         desktopOnly(testInfo.project.name);
-        await open(page, "/");
+        await open(page, GLOW_ROUTE);
         const card = page.locator("[data-glow-card]").first();
         await card.scrollIntoViewIfNeeded();
         await expect(page.locator("[data-glow-grid]").first()).toHaveAttribute("data-glow-ready", "");
@@ -273,7 +265,7 @@ function describe_feature_3d() {
         page,
       }, testInfo) => {
         desktopOnly(testInfo.project.name);
-        await open(page, "/");
+        await open(page, GLOW_ROUTE);
         const card = page.locator("[data-glow-card]").first();
         await moveInto(page, card, 0.05, 0.5);
         const pe = await card.evaluate((el) => [
@@ -287,7 +279,7 @@ function describe_feature_3d() {
         page,
       }, testInfo) => {
         desktopOnly(testInfo.project.name);
-        await open(page, "/");
+        await open(page, GLOW_ROUTE);
         // 5 方法のカードには操作できる要素が無い（Tab でフォーカスが来ない）。規則を確かめるため、ボタンを差し込む
         await page.keyboard.press("Tab");
         await page.evaluate(() => {
@@ -490,7 +482,9 @@ function describe_feature_3d() {
         ).toBe("none");
         expect(await rafDuring(page, 1_000), "rAF").toBe(0);
 
+        await open(page, GLOW_ROUTE);
         const glow = page.locator("[data-glow-card]").first();
+        await glow.scrollIntoViewIfNeeded();
         await moveInto(page, glow, 0.03, 0.5);
         await page.waitForTimeout(400);
         expect(
@@ -504,7 +498,8 @@ function describe_feature_3d() {
           "script は角度を書かない",
         ).toBe("");
 
-        // キーボードのフォーカスでも浮かない
+        // キーボードのフォーカスでも浮かない（傾くカードはトップにある。光の縁のページから戻る）
+        await open(page, "/");
         await page.mouse.move(2, 2);
         await tabInto(page, "[data-tilt3d]");
         await page.waitForTimeout(300);
@@ -528,16 +523,18 @@ function describe_feature_3d() {
         await releaseCard();
         await expect.poll(() => tiltTransform(page, 0), { timeout: 5_000 }).toBe("none");
         await expect(card).not.toHaveAttribute("data-active");
+        // カードの文字とリンクはそのまま読める（光の縁のページへ移る前に。2026-12-18 にトップから GlowGrid を外した）
+        await expect(card.locator("a[href]").first()).toBeVisible();
 
+        await open(page, GLOW_ROUTE);
         const glow = page.locator("[data-glow-card]").first();
+        await glow.scrollIntoViewIfNeeded();
         const releaseGlow = await touchPress(glow, 0.03, 0.5);
         await expect.poll(() => glow.evaluate((el) => Number(getComputedStyle(el, "::before").opacity))).toBeGreaterThan(0.6);
         await releaseGlow();
         await expect.poll(() => glow.evaluate((el) => getComputedStyle(el, "::before").opacity)).toBe("0");
         // 押していない間は何も回らない（落ち着くまで待ってから数える）
         await expect.poll(() => rafDuring(page, 500), { timeout: 5_000 }).toBe(0);
-        // カードの文字とリンクはそのまま読める
-        await expect(card.locator("a[href]").first()).toBeVisible();
       });
 
       test("入力: Mobile で押したまま指を動かしてスクロールが始まる（pointercancel）と、待たずに元へ戻る", async ({
@@ -591,7 +588,7 @@ function describe_feature_3d() {
           await expect(page.locator("[data-tilt3d]")).toHaveCount(tilts);
           const glows = await page.locator("[data-glow-card]").count();
           expect(
-            route === "/services/" ? glows === 0 : glows > 0,
+            route === "/services/development/" ? glows > 0 : glows === 0,
             `${route} の光の縁のカード ${glows}`,
           ).toBe(true);
           if (tilts > 0) {
@@ -946,7 +943,10 @@ function describe_marquee_pin_stats() {
         await open(page, "/");
         await expect(page.locator("[data-stat-row]")).toHaveCount(0);
         await expect(page.locator("[data-stat-value]")).toHaveCount(0);
-        await expect(page.locator("main")).not.toContainText("準備中");
+        // 1-8 のダミーの文（ロゴ枠・お客さまの声・数値の「公開準備中」・見出しの印「準備中」）。採掘のポイントの「（準備中）」は本当の状態なので数えない
+        for (const dummy of ["ロゴ（準備中）", "お客さまの声（準備中）", "掲載準備中です。", "公開準備中", "現在は準備中です。"]) {
+          await expect(page.locator("main"), dummy).not.toContainText(dummy);
+        }
       });
 
       test("axe の違反が 0（静止・流れている間・ポインターを載せた Pin・フォーカスした Pin）", async ({
@@ -1633,7 +1633,8 @@ function describe_hero_depth() {
         const rest = await stageTransform(page);
         await moveInto(page, h1, 0.95, 0.9);
         await moveInto(page, h1, 0.05, 0.1);
-        expect(await rafDuring(page, 1_000)).toBe(0);
+        // 2026-12-18（Task 10）: トップに章（GSAP の ScrollTrigger）が載り、読み込みの直後に GSAP の ticker が 0.4 秒ほど回って眠る。回り続けないことを確かめる
+        await expect.poll(() => rafDuring(page, 1_000), { timeout: 5_000 }).toBe(0);
         expect(await stageTransform(page)).toBe(rest);
         expect(await h1.locator("[data-depth-layer]").count()).toBeGreaterThanOrEqual(8);
       });
@@ -1651,7 +1652,8 @@ function describe_hero_depth() {
         await page.emulateMedia({ reducedMotion: "reduce" });
         await expect.poll(() => stageTransform(page), { message: "reduce に戻すと平ら" }).toBe("none");
         expect(await h1.locator("[data-depth-layer]").count()).toBeGreaterThanOrEqual(8);
-        expect(await rafDuring(page, 1_000)).toBe(0);
+        // 2026-12-18（Task 10）: トップに章（GSAP の ScrollTrigger）が載り、読み込みの直後に GSAP の ticker が 0.4 秒ほど回って眠る。回り続けないことを確かめる
+        await expect.poll(() => rafDuring(page, 1_000), { timeout: 5_000 }).toBe(0);
       });
 
       test("入力: JS が無くても h1 の文字が見え、押し出しの層は無い（文字は 1 回だけ）", async ({ browser, baseURL }) => {

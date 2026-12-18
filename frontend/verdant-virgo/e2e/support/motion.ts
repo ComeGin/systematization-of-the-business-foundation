@@ -19,9 +19,20 @@ export async function instrument(page: Page) {
     w.__cls = 0;
     w.__motionCls = 0;
     const original = window.requestAnimationFrame.bind(window);
+    // GSAP の ScrollTrigger（章の pin と scrub。story/client/chapter.ts）は、動かしている間「自分をもう一度頼むだけ」の空の rAF を回し続ける
+    // （_rafBugFix。Firefox の再描画のための仕掛けで、描くものも動かすものも無い）。動きの rAF ではないので、**章のあるページ（[data-chapter]）でだけ**数えない。
+    // 章の無いページでは数える（chapter.ts はページを離れるときに ScrollTrigger.disable() で止める。止め忘れはここで見える）。
+    // 形は GSAP 3.15.0 の開発（function _rafBugFix() { return _enabled && requestAnimationFrame(_rafBugFix); }。dist/ScrollTrigger.js の 758 行）と
+    // 本番の圧縮（function e(){return Ya&&requestAnimationFrame(e)}）に合わせた。GSAP を上げて形が変わると数える側に倒れる（検査が落ちる）ので、そのときはここを見直す
+    // （2026-12-18 の Task 10。修正ラウンド 1 で章のあるページだけに絞った）
+    const idleLoop =
+      /^function\s*[\w$]*\s*\(\)\s*\{\s*return\s+[\w$]+\s*&&\s*requestAnimationFrame\(\s*[\w$]+\s*\);?\s*\}$/;
+    const ignored = (callback: FrameRequestCallback) =>
+      idleLoop.test(String(callback)) &&
+      !!document.querySelector("[data-chapter]");
     window.requestAnimationFrame = (callback) =>
       original((time) => {
-        w.__raf++;
+        if (!ignored(callback)) w.__raf++;
         callback(time);
       });
     new PerformanceObserver((list) => {
@@ -94,7 +105,10 @@ export const animationCounts = (page: Page, selector: string) =>
 export async function pretendGpu(page: Page) {
   await page.addInitScript(() => {
     const UNMASKED_RENDERER = 0x9246;
-    for (const proto of [WebGLRenderingContext.prototype, WebGL2RenderingContext.prototype]) {
+    for (const proto of [
+      WebGLRenderingContext.prototype,
+      WebGL2RenderingContext.prototype,
+    ]) {
       const getParameter = proto.getParameter;
       proto.getParameter = function (this: WebGLRenderingContext, p: number) {
         return p === UNMASKED_RENDERER
@@ -108,8 +122,12 @@ export async function pretendGpu(page: Page) {
       kind: string,
       attrs?: Record<string, unknown>,
     ) {
-      const rest = attrs ? { ...attrs, failIfMajorPerformanceCaveat: false } : attrs;
-      return (getContext as (k: string, a?: unknown) => RenderingContext | null).call(this, kind, rest);
+      const rest = attrs
+        ? { ...attrs, failIfMajorPerformanceCaveat: false }
+        : attrs;
+      return (
+        getContext as (k: string, a?: unknown) => RenderingContext | null
+      ).call(this, kind, rest);
     } as typeof HTMLCanvasElement.prototype.getContext;
   });
 }
@@ -122,7 +140,10 @@ export async function pretendGpu(page: Page) {
 export async function pretendSoftware(page: Page) {
   await page.addInitScript(() => {
     const UNMASKED_RENDERER = 0x9246;
-    for (const proto of [WebGLRenderingContext.prototype, WebGL2RenderingContext.prototype]) {
+    for (const proto of [
+      WebGLRenderingContext.prototype,
+      WebGL2RenderingContext.prototype,
+    ]) {
       const getParameter = proto.getParameter;
       proto.getParameter = function (this: WebGLRenderingContext, p: number) {
         return p === UNMASKED_RENDERER
@@ -146,7 +167,9 @@ export async function pretendNoWebgl2(page: Page) {
       attrs?: unknown,
     ) {
       if (kind === "webgl2") return null;
-      return (getContext as (k: string, a?: unknown) => RenderingContext | null).call(this, kind, attrs);
+      return (
+        getContext as (k: string, a?: unknown) => RenderingContext | null
+      ).call(this, kind, attrs);
     } as typeof HTMLCanvasElement.prototype.getContext;
   });
 }
@@ -157,7 +180,10 @@ export async function pretendNoWebgl2(page: Page) {
  */
 export async function trackContexts(page: Page) {
   await page.addInitScript(() => {
-    const w = window as unknown as { __glContexts: Set<WebGLRenderingContext>; __glMaxLive: number };
+    const w = window as unknown as {
+      __glContexts: Set<WebGLRenderingContext>;
+      __glMaxLive: number;
+    };
     w.__glContexts = new Set();
     w.__glMaxLive = 0;
     const getContext = HTMLCanvasElement.prototype.getContext;
@@ -166,10 +192,14 @@ export async function trackContexts(page: Page) {
       kind: string,
       attrs?: unknown,
     ) {
-      const context = (getContext as (k: string, a?: unknown) => RenderingContext | null).call(this, kind, attrs);
+      const context = (
+        getContext as (k: string, a?: unknown) => RenderingContext | null
+      ).call(this, kind, attrs);
       if (context && (kind === "webgl" || kind === "webgl2")) {
         w.__glContexts.add(context as WebGLRenderingContext);
-        const live = [...w.__glContexts].filter((gl) => !gl.isContextLost()).length;
+        const live = [...w.__glContexts].filter(
+          (gl) => !gl.isContextLost(),
+        ).length;
         w.__glMaxLive = Math.max(w.__glMaxLive, live);
       }
       return context;
@@ -180,7 +210,10 @@ export async function trackContexts(page: Page) {
 /** まだ失われていない WebGL の文脈の数と、これまでの最大（trackContexts を入れたページで） */
 export const liveContexts = (page: Page) =>
   page.evaluate(() => {
-    const w = window as unknown as { __glContexts: Set<WebGLRenderingContext>; __glMaxLive: number };
+    const w = window as unknown as {
+      __glContexts: Set<WebGLRenderingContext>;
+      __glMaxLive: number;
+    };
     const alive = [...w.__glContexts].filter((gl) => !gl.isContextLost());
     return {
       live: alive.length,
@@ -190,7 +223,9 @@ export const liveContexts = (page: Page) =>
       owners: alive.map((gl) => {
         const canvas = gl.canvas as HTMLCanvasElement;
         const owner = canvas.isConnected
-          ? (canvas.closest("[data-rb], [id]")?.getAttribute("data-rb") ?? canvas.closest("[id]")?.id ?? "?")
+          ? (canvas.closest("[data-rb], [id]")?.getAttribute("data-rb") ??
+            canvas.closest("[id]")?.id ??
+            "?")
           : "detached";
         return `${owner}:${gl instanceof WebGL2RenderingContext ? "webgl2" : "webgl"}`;
       }),

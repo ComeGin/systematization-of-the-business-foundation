@@ -6,9 +6,12 @@
  * バッジとプロダクト名は同じ行に置き、幅が足りなければバッジが上の行に来る（見出しの基準の幅 260px。
  * それより狭い枠〈幅 320px の画面〉では見出しも縮める。最小幅にすると横にはみ出す。WCAG 1.4.10）。
  * 値は §2 の表から一字一句写す。既定値は持たない（H-16）。カード群の直下に「表示価格はすべて税込です。」を別に置く。
+ * 2026-12-18（Task 10C の Step 5。設計書 4.8 節）: 根を shadcn/ui の Card（components/ui/astro/Card.astro。class は card.tsx と同じ正本）に乗せ直した。
  */
 import { Badge } from '@/components/ui/badge';
+import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
+import Card from '@/components/ui/astro/Card.astro';
 import type { HeadingLevel } from '../lib/types';
 
 interface Props {
@@ -28,7 +31,7 @@ const { product, badge, description, price, period, note, level = 'h3', class: c
 const Heading = level;
 ---
 
-<article class={cn('flex flex-col justify-between rounded-md border border-border bg-surface p-6', className)}>
+<Card as="article" class={cn('text-base justify-between gap-4 overflow-visible rounded-md p-6', className)}>
   <div class="flex flex-col gap-4">
     <div class="flex flex-col gap-2">
       <div class="flex flex-wrap items-center gap-3">
@@ -45,10 +48,10 @@ const Heading = level;
       </p>
     </div>
     {note && <p class="type-small phrase text-text-body">{note}</p>}
-    <hr class="border-border" />
+    <Separator />
   </div>
   <div class="flex flex-col items-center gap-4">
     <slot name="cta" />
     <slot name="sub-link" />
   </div>
-</article>
+</Card>

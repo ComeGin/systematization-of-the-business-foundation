@@ -3,8 +3,10 @@
  * 番号付きの手順の 1 段（Figma の StepItem）。ふつうは Steps が並べる。
  * layout=stacked: 番号の下に見出し・本文（横並びの Steps）。inline: 番号の右に見出し・本文（縦並びの Steps）。
  * 番号と見出しは UI/Card Title（20px）。期間は見出しの直下に Caption。見出しだけの手順では全段そろえて body を省く。
+ * 2026-12-18（Task 10C の Step 5。設計書 4.8 節）: 根を shadcn/ui の Card（components/ui/astro/Card.astro。class は card.tsx と同じ正本）に乗せ直した。
  */
 import { cn } from '@/lib/utils';
+import Card from '@/components/ui/astro/Card.astro';
 import type { HeadingLevel } from '../lib/types';
 import KeepTogether from './KeepTogether.astro';
 
@@ -24,7 +26,8 @@ const { number, title, body, period, keepTogether, layout = 'stacked', level = '
 const Heading = level;
 ---
 
-<div class={cn('flex items-start', layout === 'inline' ? 'gap-4' : 'flex-col gap-3', className)}>
+{/* 手順の 1 つは枠を持たない（地と縁を消した Card。並べたときに箱が並ばないように） */}
+<Card class={cn('text-base items-start overflow-visible rounded-none bg-transparent py-0 ring-0', layout === 'inline' ? 'flex-row gap-4' : 'gap-3', className)}>
   <span
     aria-hidden="true"
     class="type-card-title flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-accent-subtle text-text-accent-subtle"
@@ -36,4 +39,4 @@ const Heading = level;
     {period && <p class="type-caption phrase text-text-muted">{period}</p>}
     {body && <p class="type-small phrase text-text-muted"><KeepTogether text={body} words={keepTogether} /></p>}
   </div>
-</div>
+</Card>

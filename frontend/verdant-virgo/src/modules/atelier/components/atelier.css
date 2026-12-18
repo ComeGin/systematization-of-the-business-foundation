@@ -425,13 +425,15 @@
 .atelier-hero:has(.atelier[data-atelier-live="true"]) + .atelier-list {
   display: none;
 }
-.atelier-list__image {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  border-radius: 10px;
+/* 一覧は白い地（ページの地）。根（:root）の段階はヘッダーの段階（入口の暗い色）なので、一覧の中の罫線の一覧（editorial の IndexList）が
+   その色を受け継がないよう、昼の段階の値（story の tones.css の day と同じ）を置く。data-tone-surface は付けない（白い箱の印ではないため。2026-12-18 の Step 5） */
+.atelier-list {
+  --tone-surface: var(--color-neutral-0);
+  --tone-text: var(--color-brand-navy-800);
+  --tone-muted: var(--color-neutral-600);
+  --tone-link: var(--color-brand-blue-700);
+  --tone-border: var(--color-neutral-200);
+  --tone-focus: var(--color-brand-blue-500);
 }
 
 @media (prefers-reduced-motion: reduce) {

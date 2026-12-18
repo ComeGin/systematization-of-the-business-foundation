@@ -10,6 +10,8 @@
 /* 明るさの段階（夜 → 朝）のトークン（story モジュール。Task 6） */
 @import "../modules/story/styles/tones.css";
 @import "../modules/story/styles/story.css";
+/* 誌面のような組み方（editorial モジュール。2026-12-18 の Task 10C） */
+@import "../modules/editorial/styles/editorial.css";
 
 /*
  * Tailwind の既定のパレット（blue-500 など）は消す。色はブランドのトークンだけで書く（03-handoff.md H-5）。
@@ -160,6 +162,20 @@
   font-weight: 400;
   @media (width >= 48rem) {
     font-size: 18px;
+  }
+}
+/*
+ * 導入文（2026-12-18 の Task 10C。レイアウトの設計書 4.2 節）。章のつなぎの文と導入文を、本文（16px）と特大の数字の間の段にする。
+ * Mobile 18px（ブランドガイドライン §6.3 の Body Large）、Desktop 20px（§6.3 の段の範囲〈H4 と同じ大きさ。太さは本文の 400〉）。
+ * 導入文の列は最大 40em（20px で 40 字。§6.4-1 の 35〜45 字）
+ */
+@utility type-lead {
+  font-size: 18px;
+  line-height: 1.75;
+  letter-spacing: 0;
+  font-weight: 400;
+  @media (width >= 48rem) {
+    font-size: 20px;
   }
 }
 @utility type-body {

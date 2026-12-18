@@ -1,0 +1,15 @@
+---
+/**
+ * ShuffleNumber（React Bits の Shuffle。2026-12-18 の Task 10C。設計書 4.7 節）。editorial の ChapterHead の章番号。
+ * 章に入ったとき 1 回だけ、0.6 秒以内で入れ替わって止まる。明るさは変えない。動く前も見えている。飾りなので置く側が aria-hidden にする。
+ * 中身は island（islands/ShuffleNumberIsland.tsx）。画面に入ってから水和する（client:visible）。
+ */
+import ShuffleNumberIsland from '../../islands/ShuffleNumberIsland';
+import type { ShuffleNumberProps } from '../../lib/types';
+
+type Props = ShuffleNumberProps;
+
+const { text, class: className } = Astro.props;
+---
+
+<ShuffleNumberIsland client:visible text={text} className={className} />

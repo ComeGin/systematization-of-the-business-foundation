@@ -79,17 +79,15 @@ test.describe("モーション", () => {
       // 数える間はマウスを動かさない（pointermove で起きる部品がある）
       await showBlobs(page);
       expect(await rafDuring(page, 1_500), "トップ").toBe(0);
-      await expect(
-        page.locator(
-          '[data-motion="blobs"] canvas',
-        ),
-      ).toHaveCount(0);
+      await expect(page.locator('[data-motion="blobs"] canvas')).toHaveCount(0);
       // ヒーローの一時停止のボタンも含め、ページに 1 つも無い
       await expect(
         page.getByRole("button", { name: MOTION_PAUSE.pause }),
       ).toHaveCount(0);
       // 2026-10-29: ヒーローはアトリエ（第 2 版）。静止の代わりはアトリエのポスター
-      await expect(page.locator('[data-motion="atelier"] picture img')).toBeVisible();
+      await expect(
+        page.locator('[data-motion="atelier"] picture img'),
+      ).toBeVisible();
       await open(page, GALLERY_ROUTE);
       expect(await rafDuring(page, 1_500), "MorphGallery").toBe(0);
     });
@@ -119,16 +117,12 @@ test.describe("モーション", () => {
       await open(page, "/about/");
       await open(page, "/");
       await showBlobs(page);
-      await expect(
-        blobsButton(page, MOTION_PAUSE.resume),
-      ).toBeVisible();
+      await expect(blobsButton(page, MOTION_PAUSE.resume)).toBeVisible();
       expect(await rafDuring(page, 1_500), "ページを移った後").toBe(0);
 
       await blobsButton(page, MOTION_PAUSE.resume).focus();
       await page.keyboard.press("Space");
-      await expect(
-        blobsButton(page, MOTION_PAUSE.pause),
-      ).toBeFocused();
+      await expect(blobsButton(page, MOTION_PAUSE.pause)).toBeFocused();
     });
 
     test("MotionBlobs は画面の外とタブの非表示で描画を止める", async ({
@@ -375,6 +369,57 @@ test.describe("モーション", () => {
       await open(page, "/");
       await page.waitForTimeout(1_000);
       expect(loaded).toEqual([]);
+    });
+  });
+});
+
+// 章（story の StoryChapter。GSAP の ScrollTrigger）の後片付け（2026-12-18 の Task 10 の修正ラウンド 1。レビューの Important 1）。
+// ScrollTrigger は動かしている間、空の rAF（_rafBugFix）を 60Hz で回す。e2e/support/motion.ts は、これを章のあるページでだけ数えない。
+// トップ（章のあるページ）から ClientRouter で章の無いページへ移ったら、chapter.ts が ScrollTrigger.disable() で止めるので、止まっている間の rAF は 0
+test.describe("章の ScrollTrigger の後片付け", () => {
+  test.beforeEach(async ({ page }) => instrument(page));
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      try {
+        sessionStorage.setItem("motion:atelier", "paused");
+      } catch {}
+    });
+  });
+
+  test.describe("正常系", () => {
+    test("トップで章を組み立てた後に、章の無いページ（/accessibility/）へ ClientRouter で移ると、止まっている間の rAF が 0", async ({
+      page,
+    }) => {
+      await open(page, "/");
+      // 章を画面に入れて、ScrollTrigger を動かす（最初の描画の後に、画面の近くの章から組み立てる）
+      await page.locator("#problems").scrollIntoViewIfNeeded();
+      await expect(
+        page.locator("#problems .chapter-word").first(),
+      ).toBeAttached();
+      // 文書を読み直さずに（ClientRouter で）移る
+      await page.evaluate(() => {
+        const a = document.createElement("a");
+        a.href = "/accessibility/";
+        a.textContent = "作業用のリンク";
+        a.dataset.e2eLink = "";
+        document.body.append(a);
+      });
+      await page.locator("a[data-e2e-link]").last().click();
+      await expect(page).toHaveURL(/\/accessibility\/$/);
+      await expect(page.locator("html")).not.toHaveAttribute(
+        "data-nav-out",
+        /.*/,
+      );
+      // 同じ文書のまま移った（init script の数え方が続いている）
+      expect(
+        await page.evaluate(
+          () => typeof (window as unknown as { __raf?: number }).__raf,
+        ),
+      ).toBe("number");
+      await expect(page.locator("[data-chapter]")).toHaveCount(0);
+      // 入れ替えの後の浮かび上がり（約 400ms）と、GSAP の ticker が眠るまでを待つ
+      await page.waitForTimeout(1_000);
+      expect(await rafDuring(page, 1_500)).toBe(0);
     });
   });
 });

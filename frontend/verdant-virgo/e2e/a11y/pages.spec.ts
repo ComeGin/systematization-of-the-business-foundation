@@ -5,6 +5,8 @@ import { expect, test } from "../support/fixtures";
 import { audit, brief, open } from "./axe";
 import { NOT_FOUND_ROUTE, distRoutes, sitemapPaths } from "./routes";
 import { publishedCases } from "../../src/modules/site-content/cases";
+import { ATELIER } from "../../src/modules/site-content/atelier";
+import { DEVELOPMENT_FULL_PRICE, MAINTENANCE_PRICE } from "../../src/modules/site-content/pricing";
 
 const routes = distRoutes();
 
@@ -160,6 +162,477 @@ test.describe("全ルートの axe 検査", () => {
       );
       expect(response?.status()).toBe(404);
       expect(brief(result.violation_items)).toEqual([]);
+    });
+  });
+});
+
+// レイアウト（トップ）。2026-12-18 の Task 10C（設計書 docs/superpowers/specs/2026-12-18-editorial-layout-design.md の 4〜6 節・8 節）。
+// 誌面のような組み方の決まり（文字の大きさ・行長・章の境目・箱の数・特大の数字・罫線の一覧・フッターのロゴ・アトリエの案内）を、
+// 組み上がったトップの DOM で確かめる。Desktop は 1366×768（設計書の撮影の大きさ）、Mobile は project の 390×844
+test.describe("レイアウト（トップ）", () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    if (testInfo.project.name === "desktop") await page.setViewportSize({ width: 1366, height: 768 });
+  });
+
+  test.describe("正常系", () => {
+    test("main の本文の文字（p・li・dd）は 16px 以上。注記（[data-note] の中）だけは 14px 以上", async ({ page }) => {
+      await open(page, "/");
+      const small = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("main p, main li, main dd")]
+          .filter((el) => {
+            // 見えている文だけ（隠れている一覧・読み上げ用の sr-only は見た目の文字ではない）
+            if (!el.textContent?.trim()) return false;
+            if (el.getClientRects().length === 0) return false;
+            const style = getComputedStyle(el);
+            if (style.visibility === "hidden" || style.clipPath === "inset(50%)") return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 1 && r.height > 1;
+          })
+          .map((el) => ({
+            text: el.textContent!.trim().slice(0, 30),
+            size: parseFloat(getComputedStyle(el).fontSize),
+            note: !!el.closest("[data-note]"),
+          }))
+          .filter((t) => t.size < (t.note ? 14 : 16)),
+      );
+      expect(small).toEqual([]);
+    });
+
+    test("導入文（[data-lead]）は 1 行 45 字以下（要素の幅 ÷ 文字の大きさ）", async ({ page }) => {
+      await open(page, "/");
+      const leads = await page.locator("main [data-lead]").evaluateAll((els) =>
+        els.map((el) => {
+          const style = getComputedStyle(el);
+          return {
+            text: el.textContent!.trim().slice(0, 20),
+            chars: el.getBoundingClientRect().width / parseFloat(style.fontSize),
+          };
+        }),
+      );
+      expect(leads.length).toBeGreaterThan(0);
+      expect(leads.filter((l) => l.chars > 45)).toEqual([]);
+    });
+
+    test("各章の下の端の ToneBlend（高さ --blend-h）は次の章の段階へつなぎ、その範囲に文字の要素が入らない", async ({ page }) => {
+      await open(page, "/");
+      const result = await page.evaluate(() => {
+        const chapters = [...document.querySelectorAll<HTMLElement>("section[data-chapter][data-tone]")];
+        return chapters.map((chapter, i) => {
+          const next = chapters[i + 1]?.getAttribute("data-tone") ?? null;
+          const tone = chapter.getAttribute("data-tone");
+          const blend = chapter.querySelector<HTMLElement>(":scope > [data-tone-blend]");
+          if (!blend) return { id: chapter.id, blend: null, expected: next && next !== tone ? next : null, inside: [] as string[] };
+          const box = blend.getBoundingClientRect();
+          const chapterBox = chapter.getBoundingClientRect();
+          // 文字を持つ要素（直下に空白でない文字がある要素）で、矩形が帯と重なるもの
+          const inside = [...chapter.querySelectorAll<HTMLElement>("*")]
+            .filter((el) => [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim()))
+            .filter((el) => {
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && r.height > 0 && r.bottom > box.top + 0.5 && r.top < box.bottom - 0.5;
+            })
+            .map((el) => el.textContent!.trim().slice(0, 20));
+          return {
+            id: chapter.id,
+            blend: {
+              from: blend.getAttribute("data-from"),
+              to: blend.getAttribute("data-to"),
+              height: Math.round(box.height),
+              expectedHeight: Math.round(parseFloat(getComputedStyle(chapter).getPropertyValue("--blend-h")) * (innerHeight / 100)),
+              atBottom: Math.abs(box.bottom - chapterBox.bottom) < 1,
+            },
+            expected: next && next !== tone ? next : null,
+            tone,
+            inside,
+          };
+        });
+      });
+      for (const chapter of result) {
+        expect(chapter.inside, chapter.id).toEqual([]);
+        if (chapter.expected === null) {
+          expect(chapter.blend, chapter.id).toBeNull();
+          continue;
+        }
+        expect(chapter.blend, chapter.id).not.toBeNull();
+        expect(chapter.blend!.from, chapter.id).toBe(chapter.tone);
+        expect(chapter.blend!.to, chapter.id).toBe(chapter.expected);
+        expect(chapter.blend!.atBottom, chapter.id).toBe(true);
+        expect(Math.abs(chapter.blend!.height - chapter.blend!.expectedHeight), chapter.id).toBeLessThanOrEqual(1);
+      }
+    });
+
+    test("白い箱（明るい data-tone-surface）は、サービスのカード 4 枚と無料 DL の 1 つ（とフォームの類）だけ", async ({ page }) => {
+      await open(page, "/");
+      const boxes = await page.locator('main [data-tone-surface="day"], main [data-tone-surface="morning"]').evaluateAll((els) =>
+        els.map((el) => (el.closest("[data-service-card]") ? "service" : el.closest("#source-dl") || el.querySelector("#source-dl") ? "source-dl" : el.closest("form") ? "form" : (el.textContent ?? "").trim().slice(0, 20))),
+      );
+      expect(boxes.filter((b) => b === "service")).toHaveLength(4);
+      expect(boxes.filter((b) => b === "source-dl")).toHaveLength(1);
+      expect(boxes.filter((b) => !["service", "source-dl", "form"].includes(b))).toEqual([]);
+    });
+
+    test("約束の章に特大の数字の 2 つの見出し（TOP-38・39）が出て、285万円は pricing.ts の定数から作った値と同じ", async ({ page }) => {
+      await open(page, "/");
+      const promises = page.locator("#promises");
+      await expect(promises.locator("[data-key-figure]")).toHaveCount(2);
+      await expect(promises.locator("[data-key-figure]").nth(0)).toContainText("IT 人材 1人の年収（平均）");
+      await expect(promises.locator("[data-key-figure]").nth(1)).toContainText("ComeGin に 1年任せた場合の試算（税込）");
+      const yen = (price: string) => Number(price.replace(/円.*$/u, "").replace(/,/g, ""));
+      const year = (yen(DEVELOPMENT_FULL_PRICE) * 3 + yen(MAINTENANCE_PRICE) * 9) / 10_000;
+      // 数字は React Bits の Counter（2026-12-18 の Step 4b）。読み上げは最終の値を 1 回（回る数字は aria-hidden）なので、読み上げの木で確かめる
+      await expect(promises.locator("[data-key-figure]").nth(1).locator("[data-key-figure-value]")).toMatchAriaSnapshot(`- definition: ${year}万円`);
+      await expect(promises.locator("[data-key-figure]").nth(0).locator("[data-key-figure-value]")).toMatchAriaSnapshot("- definition: 516.6万円");
+    });
+
+    test("罫線の一覧（IndexList）は ol か ul の li で、2 桁の番号は aria-hidden", async ({ page }) => {
+      await open(page, "/");
+      const lists = await page.locator("main [data-index-list]").evaluateAll((els) =>
+        els.map((el) => ({
+          tag: el.tagName,
+          items: [...el.children].map((li) => ({
+            tag: li.tagName,
+            no: li.querySelector("[data-index-no]")?.textContent?.trim() ?? null,
+            hidden: li.querySelector("[data-index-no]")?.getAttribute("aria-hidden") ?? null,
+          })),
+        })),
+      );
+      expect(lists.length).toBeGreaterThan(0);
+      for (const list of lists) {
+        expect(["OL", "UL"]).toContain(list.tag);
+        list.items.forEach((item, i) => {
+          expect(item.tag).toBe("LI");
+          expect(item.no).toBe(String(i + 1).padStart(2, "0"));
+          expect(item.hidden).toBe("true");
+        });
+      }
+    });
+
+    test("フッターの左上に、alt が「ComeGin」のロゴの img がある", async ({ page }) => {
+      await open(page, "/");
+      const footer = page.locator("footer#site-footer");
+      const logo = footer.getByRole("img", { name: "ComeGin" });
+      await expect(logo).toHaveCount(1);
+      await logo.scrollIntoViewIfNeeded();
+      await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+      // 左上: フッターの中で、ロゴより上・左に始まる文字が無い
+      const placed = await footer.evaluate((root) => {
+        const img = root.querySelector<HTMLImageElement>('img[alt="ComeGin"]')!.getBoundingClientRect();
+        const texts = [...root.querySelectorAll<HTMLElement>("h2, p, a, button")].filter((el) => el.textContent?.trim()).map((el) => el.getBoundingClientRect());
+        return { aboveLeft: texts.filter((r) => r.top < img.top - 1 && r.left < img.right).length, minLeft: Math.min(...texts.map((r) => r.left)) - img.left };
+      });
+      expect(placed.aboveLeft).toBe(0);
+      expect(placed.minLeft).toBeGreaterThanOrEqual(-1);
+    });
+
+    test("「アトリエの案内」に img が無く、8 つのリンクの文言が ATELIER の値と同じ", async ({ page }) => {
+      await open(page, "/");
+      const list = page.locator("[data-atelier-list]");
+      await expect(list.locator("img")).toHaveCount(0);
+      const texts = await list.locator("a").evaluateAll((as) => as.map((a) => a.textContent!.trim()));
+      expect(texts).toEqual(Object.values(ATELIER.props).map((p) => p.heading));
+    });
+
+    test("動きを減らす設定では、まだ作っていない章の頭の下に場所を取らない（予約の印も余白も無い）", async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await open(page, "/");
+      const state = await page.evaluate(() => ({
+        attr: document.documentElement.hasAttribute("data-story-pin-reserve"),
+        reserved: [...document.querySelectorAll<HTMLElement>("[data-pin-reserve]")].map((el) => el.getBoundingClientRect().height),
+      }));
+      expect(state.attr).toBe(false);
+      expect(state.reserved.length).toBeGreaterThan(0);
+      expect(state.reserved.filter((h) => h > 0)).toEqual([]);
+    });
+  });
+});
+
+// スマホでの並べ方（2026-12-18 18:31 のユーザーの指示。設計書 4.6・4.7・4.8 節・8 節の「スマホ」の行。Task 10C の Step 4b）。
+// 幅 767px 以下では、文の多い項目が 3 つ以上並ぶ一覧（IndexList・カード）を横スライドにする。下に scroll-snap の静的な帯（JS が無くても送れる）、
+// その上に React Bits の Carousel（＋GradualBlur）を載せる。Mobile の project（390×844）と、幅 320px（1.4.10 リフロー）で確かめる。Desktop では今の組みのまま
+const SWIPES_02_04: readonly { chapter: string; count: number }[] = [
+  { chapter: "#problems", count: 3 },
+  { chapter: "#promises", count: 6 },
+  { chapter: "#promises", count: 3 },
+];
+
+test.describe("レイアウト（トップ・スマホ）", () => {
+  test.describe("正常系", () => {
+    for (const width of [390, 320]) {
+      test(`幅 ${width}px: 困りごと・約束・体験の一覧は横スライドで、region・aria-label・tabindex="0" を持ち、全件が DOM にあり、ページは横にはみ出さない`, async ({
+        page,
+      }, testInfo) => {
+        test.skip(testInfo.project.name !== "mobile", "スマホの並べ方は Mobile の project で確かめる");
+        await page.setViewportSize({ width, height: 844 });
+        await open(page, "/");
+        // Carousel は画面の少し手前で水和する。全部の帯を通って載せる
+        for (const swipe of await page.locator("#problems [data-swipe], #promises [data-swipe]").all()) {
+          if (!(await swipe.isVisible())) continue;
+          await swipe.scrollIntoViewIfNeeded();
+          await expect(swipe).toHaveAttribute("data-swipe-enhanced", "");
+        }
+        const found = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>("#problems [data-swipe], #promises [data-swipe]")]
+            .filter((swipe) => swipe.getClientRects().length > 0)
+            .map((swipe) => {
+              const region = swipe.querySelector<HTMLElement>('[aria-roledescription="carousel"]');
+              return {
+                chapter: `#${swipe.closest("section[data-chapter]")?.id ?? ""}`,
+                count: swipe.querySelectorAll("[data-swipe-track] :is(ol, ul) > li").length,
+                slides: swipe.querySelectorAll('[aria-roledescription="slide"]').length,
+                cards: swipe.querySelectorAll('[aria-roledescription="slide"] [data-slot="card"]').length,
+                role: region?.getAttribute("role") ?? null,
+                label: region?.getAttribute("aria-label") ?? "",
+                tabindex: region?.getAttribute("tabindex") ?? null,
+              };
+            }),
+        );
+        expect(found.map(({ chapter, count }) => ({ chapter, count }))).toEqual(SWIPES_02_04);
+        for (const swipe of found) {
+          // 静的な帯に全件（SEO・JS が無いとき）、Carousel にも全件。1 枚は shadcn/ui の Card
+          expect(swipe.slides).toBe(swipe.count);
+          expect(swipe.cards).toBe(swipe.count);
+          expect(swipe.role).toBe("region");
+          expect(swipe.label.length).toBeGreaterThan(0);
+          expect(swipe.tabindex).toBe("0");
+        }
+        // 体験の約束は ScrollStack を出さない（2026-12-18 19:25 の Step 4c で、1 つの罫線の一覧に替えた。HTML に 2 回出さない）
+        await expect(page.locator('#promises [data-rb="scroll-stack"]')).toHaveCount(0);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        expect(overflow).toBeLessThanOrEqual(0);
+      });
+    }
+
+    test("横スライドは矢印キーで送れ、位置の表示（n / 全件）が替わり、前後のボタンは 44×44px 以上", async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== "mobile", "スマホの並べ方は Mobile の project で確かめる");
+      await open(page, "/");
+      const swipe = page.locator("#problems [data-swipe]");
+      await swipe.scrollIntoViewIfNeeded();
+      const region = swipe.locator('[aria-roledescription="carousel"]');
+      const pos = swipe.locator("[data-carousel-pos]");
+      await expect(pos).toHaveText(/^1\s*\/\s*3$/);
+      await region.focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(pos).toHaveText(/^2\s*\/\s*3$/);
+      for (const name of ["前へ", "次へ"]) {
+        const box = await swipe.getByRole("button", { name, exact: true }).boundingBox();
+        expect(box!.width).toBeGreaterThanOrEqual(44);
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+      }
+      await page.keyboard.press("ArrowLeft");
+      await expect(pos).toHaveText(/^1\s*\/\s*3$/);
+    });
+
+    test("Desktop では横スライドにしない（Carousel を描かず、静的な帯は region・tabindex を持たない。体験の約束は罫線の一覧 1 つ）", async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== "desktop", "Desktop の組みは Desktop の project で確かめる");
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await open(page, "/");
+      const tracks = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("main [data-swipe-track]")]
+          .filter((track) => track.getClientRects().length > 0)
+          .map((track) => ({
+            role: track.getAttribute("role"),
+            tabindex: track.getAttribute("tabindex"),
+            scrolls: track.scrollWidth > track.clientWidth + 1,
+          })),
+      );
+      expect(tracks.length).toBeGreaterThan(0);
+      expect(tracks.filter((t) => t.role !== null || t.tabindex !== null || t.scrolls)).toEqual([]);
+      await expect(page.locator('main [aria-roledescription="carousel"]')).toHaveCount(0);
+      // 2026-12-18 19:25（Step 4c）: 同じ中身を HTML に 2 回出さない。体験の約束は ScrollStack ではなく、1 つの罫線の一覧（Desktop は一覧のまま）
+      await expect(page.locator('#promises [data-rb="scroll-stack"]')).toHaveCount(0);
+      await expect(page.locator('section[aria-labelledby="top-experience"] [data-index-list] > li').first()).toBeVisible();
+    });
+  });
+
+  test.describe("JS が無いとき", () => {
+    test.use({ javaScriptEnabled: false });
+
+    test("静的な帯は指で送れる（横にスクロールでき、全件が DOM にある）。ページは横にはみ出さない", async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== "mobile", "スマホの並べ方は Mobile の project で確かめる");
+      await page.goto("/");
+      const tracks = await page.locator("#problems [data-swipe-track], #promises [data-swipe-track]").evaluateAll((els) =>
+        els
+          .filter((el) => el.getClientRects().length > 0)
+          .map((el) => ({ count: el.querySelectorAll(":is(ol, ul) > li").length, scrolls: el.scrollWidth > el.clientWidth + 1 })),
+      );
+      expect(tracks).toEqual(SWIPES_02_04.map(({ count }) => ({ count, scrolls: true })));
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+    });
+  });
+});
+
+// 2026-12-18 19:25 のユーザーの指示（レイアウトの設計書 4.6 節の「19:25 のユーザー指示で改める」。Task 10C の Step 4c）。
+// 1. 03 理念はギャラリー（見出しのパネル → モーダル）、05 解決できる理由・08 サービスは横スライド（スマホで縦に並べない）。
+// 2. 見出しの見切れ: 章の頭と h2 が上のヘッダーの下に潜らない（章を止める位置・# で飛ぶ位置）。h2 は文節（BudouX）で分け、文節の途中で折らない。
+const STORY_CHAPTER_IDS = TOP_CHAPTERS.map(({ id }) => id).filter((id) => id !== "hero");
+
+/** 章の頭（CHAPTER の行）と h2（見た目の層があればその層）の上端と、ヘッダーの下端（px） */
+const headRects = (page: Parameters<typeof open>[0], id: string) =>
+  page.evaluate((id) => {
+    const section = document.getElementById(id)!;
+    const header = document.querySelector<HTMLElement>("[data-site-header]")!.getBoundingClientRect();
+    const count = section.querySelector<HTMLElement>(".ed-head__count")!.getBoundingClientRect();
+    const visual = section.querySelector<HTMLElement>("[data-chapter-visual]");
+    const heading = (visual ?? section.querySelector<HTMLElement>("h2"))!.getBoundingClientRect();
+    return { header: Math.round(header.bottom), count: Math.round(count.top), heading: Math.round(heading.top) };
+  }, id);
+
+/** 2 フレームと ScrollTrigger の計算し直しを待つ */
+const settle = async (page: Parameters<typeof open>[0]) => {
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.waitForTimeout(400);
+};
+
+test.describe("見出しの見切れ（トップ）", () => {
+  test.describe("正常系", () => {
+    for (const width of [320, 360, 390, 430, 1366]) {
+      const project = width === 1366 ? "desktop" : "mobile";
+      test(`幅 ${width}px: 章の先頭へ跳んでも、# のリンクで飛んでも、章の頭と h2 はヘッダーに重ならない`, async ({ page }, testInfo) => {
+        test.skip(testInfo.project.name !== project, `幅 ${width}px は ${project} の project で確かめる`);
+        await page.setViewportSize({ width, height: width === 1366 ? 768 : 664 });
+        await open(page, "/");
+        const overlaps: { id: string; how: string; rects: Awaited<ReturnType<typeof headRects>> }[] = [];
+        // 章の先頭（section の上端）へ一気に跳ぶ（まだ作っていない章は、跳んだ後に作られる。作るときに位置がずれないこと）
+        for (const id of STORY_CHAPTER_IDS) {
+          await page.evaluate((id) => {
+            const top = document.getElementById(id)!.getBoundingClientRect().top + scrollY;
+            window.scrollTo({ top, behavior: "instant" });
+          }, id);
+          await settle(page);
+          const rects = await headRects(page, id);
+          if (rects.count < rects.header || rects.heading < rects.header) overlaps.push({ id, how: "先頭へ跳ぶ", rects });
+        }
+        // # のリンク（scrollIntoView。html の scroll-padding-top が効く）
+        for (const id of [...STORY_CHAPTER_IDS].reverse()) {
+          await page.evaluate((id) => document.getElementById(id)!.scrollIntoView({ block: "start", behavior: "instant" }), id);
+          await settle(page);
+          const rects = await headRects(page, id);
+          if (rects.count < rects.header || rects.heading < rects.header) overlaps.push({ id, how: "# のリンク", rects });
+        }
+        expect(overlaps).toEqual([]);
+      });
+
+      test(`幅 ${width}px: h2 は文節の span（.chapter-phrase）に分かれ、span の中で折り返さず、h2 は横にはみ出さない`, async ({ page }, testInfo) => {
+        test.skip(testInfo.project.name !== project, `幅 ${width}px は ${project} の project で確かめる`);
+        await page.setViewportSize({ width, height: width === 1366 ? 768 : 664 });
+        await open(page, "/");
+        const found = await page.evaluate((ids) =>
+          ids.map((id) => {
+            const h2 = document.querySelector<HTMLElement>(`#${id} h2`)!;
+            const phrases = [...h2.querySelectorAll<HTMLElement>(".chapter-phrase")];
+            // 読み上げ用の h2 は見た目だけ隠すので、折り返しは見た目の層（無ければ h2）で測る
+            const shown = document.querySelector<HTMLElement>(`#${id} [data-chapter-visual]`) ?? h2;
+            const pieces = [...shown.querySelectorAll<HTMLElement>(".chapter-phrase")];
+            const box = shown.getBoundingClientRect();
+            return {
+              id,
+              phrases: phrases.length,
+              text: h2.textContent === phrases.map((p) => p.textContent).join("") || h2.textContent?.replace(/\s/g, "") === phrases.map((p) => p.textContent).join("").replace(/\s/g, ""),
+              broken: pieces.filter((p) => p.getClientRects().length > 1).map((p) => p.textContent),
+              overflow: pieces.some((p) => p.getBoundingClientRect().right > box.right + 1) || shown.scrollWidth > shown.clientWidth + 1,
+            };
+          }),
+        STORY_CHAPTER_IDS);
+        for (const h of found) {
+          expect(h.phrases, h.id).toBeGreaterThan(1);
+          expect(h.text, h.id).toBe(true);
+          expect(h.broken, h.id).toEqual([]);
+          expect(h.overflow, h.id).toBe(false);
+        }
+      });
+    }
+  });
+});
+
+test.describe("スマホの並べ方（03・05・08）", () => {
+  test.describe("正常系", () => {
+    test("03 理念はギャラリー（2 列の見出しのパネル）、05・08 は横スライド。縦に積まない", async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== "mobile", "スマホの並べ方は Mobile の project で確かめる");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await open(page, "/");
+      const gallery = page.locator("#philosophy [data-gallery]");
+      await gallery.scrollIntoViewIfNeeded();
+      await expect(gallery).toHaveAttribute("data-gallery-enhanced", "");
+      const panels = gallery.locator('button[aria-haspopup="dialog"]');
+      await expect(panels).toHaveCount(5);
+      const tops = await panels.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+      // 2 列: 1 枚目と 2 枚目は同じ行
+      expect(Math.abs(tops[0] - tops[1])).toBeLessThanOrEqual(2);
+      for (const [chapter, count] of [["#reasons", 3], ["#services", 4]] as const) {
+        const swipe = page.locator(`${chapter} [data-swipe]`);
+        await swipe.scrollIntoViewIfNeeded();
+        await expect(swipe).toHaveAttribute("data-swipe-enhanced", "");
+        await expect(swipe.locator('[aria-roledescription="slide"]')).toHaveCount(count);
+        await expect(swipe.locator('[aria-roledescription="carousel"]')).toHaveAttribute("role", "region");
+        // 静的な帯にも全件（SEO・JS が無いとき）
+        await expect(swipe.locator("[data-swipe-track] :is(ol, ul) > li")).toHaveCount(count);
+      }
+      // 08 サービスの料金とリンクは、モーダルに隠さずカードに見える
+      const first = page.locator('#services [aria-roledescription="slide"]').first();
+      await expect(first.locator("a").first()).toBeVisible();
+      await expect(first.locator("dd").first()).toBeVisible();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+    });
+
+    test("ギャラリーのパネルを押すとモーダルが開き、名前はパネルの見出し。開くと中へ、Esc と閉じるボタンで閉じ、押したパネルへ戻る。本文は HTML に 1 回だけ", async ({
+      page,
+    }, testInfo) => {
+      test.skip(testInfo.project.name !== "mobile", "スマホの並べ方は Mobile の project で確かめる");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await open(page, "/");
+      const gallery = page.locator("#philosophy [data-gallery]");
+      await gallery.scrollIntoViewIfNeeded();
+      await expect(gallery).toHaveAttribute("data-gallery-enhanced", "");
+      const bodies = await gallery.locator("[data-gallery-body]").allTextContents();
+      expect(bodies).toHaveLength(5);
+      // 本文は HTML に 1 回だけ（モーダルは同じ本文を使う）
+      const counts = await page.evaluate(
+        (texts) => texts.map((t) => document.body.textContent!.split(t.trim()).length - 1),
+        bodies,
+      );
+      expect(counts).toEqual(bodies.map(() => 1));
+
+      const panel = gallery.locator('button[aria-haspopup="dialog"]').first();
+      const title = (await panel.textContent())!.trim();
+      await panel.click();
+      const dialog = page.getByRole("dialog", { name: title });
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText(bodies[0].trim());
+      expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+      // 開いている間も本文は 1 回だけ（モーダルへ移しただけ）
+      expect(await page.evaluate((t) => document.body.textContent!.split(t).length - 1, bodies[0].trim())).toBe(1);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(panel).toBeFocused();
+
+      const second = gallery.locator('button[aria-haspopup="dialog"]').nth(1);
+      await second.click();
+      const dialog2 = page.getByRole("dialog", { name: (await second.textContent())!.trim() });
+      await expect(dialog2).toBeVisible();
+      await dialog2.getByRole("button", { name: "閉じる" }).click();
+      await expect(dialog2).toBeHidden();
+      await expect(second).toBeFocused();
+      // 閉じた後、本文は元の場所（ギャラリーの中）に戻る
+      await expect(gallery.locator("[data-gallery-body]")).toHaveCount(5);
+    });
+  });
+
+  test.describe("JS が無いとき", () => {
+    test.use({ javaScriptEnabled: false });
+
+    test("ギャラリーはモーダルにせず、見出しの下に本文がそのまま見える（パネルのボタンを出さない）", async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== "mobile", "スマホの並べ方は Mobile の project で確かめる");
+      await page.goto("/");
+      const gallery = page.locator("#philosophy [data-gallery]");
+      await expect(gallery.locator("[data-gallery-body]")).toHaveCount(5);
+      for (const body of await gallery.locator("[data-gallery-body]").all()) await expect(body).toBeVisible();
+      await expect(gallery.locator('button[aria-haspopup="dialog"]')).toHaveCount(0);
+      for (const chapter of ["#reasons", "#services"]) {
+        const track = page.locator(`${chapter} [data-swipe-track]`);
+        expect(await track.evaluate((el) => el.scrollWidth > el.clientWidth + 1)).toBe(true);
+      }
     });
   });
 });

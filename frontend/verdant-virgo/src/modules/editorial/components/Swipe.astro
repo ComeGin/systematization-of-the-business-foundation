@@ -1,0 +1,62 @@
+---
+/**
+ * Swipe（スマホの横スライド。2026-12-18 の Task 10C の Step 4b。設計書 4.6・4.7 節）。
+ * 幅 767px 以下で、文の多い項目が 3 つ以上並ぶ一覧（IndexList・カード）と、表を 1 行 1 枚にしたカード（TableCards）を横に送る。Desktop では今の組みのまま。
+ * 2 段で作る:
+ *   1. 静的な一覧（slot。<ol>／<ul> のまま全件）を scroll-snap の帯に入れる。JS が無くても指で送れる。1 枚は画面の幅の約 85%、次の 1 枚の端が見える。
+ *   2. その上に React Bits の Carousel ＋ GradualBlur（motion の SwipeCarousel）を載せる。水和してスマホと分かったら [data-swipe-enhanced] が付き、
+ *      静的な帯は隠れる（同じ文を 2 回読ませない）。自動送りはしない。位置「2 / 6」、前後のボタン（44×44px。JS があるときだけ）、
+ *      role="region"・aria-label（見出しと同じ言葉）・tabindex="0"・矢印キー。動きを減らす設定ではボタン・キーで送るときに滑らせない。
+ * 静的な帯にも、JS があってスマホのときだけ role="region"・aria-label・tabindex="0" を付ける（水和の前に Tab と矢印キーで送れる。下の script）。
+ * Props:
+ *   label … 領域の名前（見出しと同じ言葉）
+ *   items … Carousel に渡す 1 枚ずつの中身（slot の一覧と同じ並び・同じ文）。省くと、Carousel の 1 枚は slot の一覧の li の中身をそのまま移して見せる
+ *           （2026-12-18 19:25。Step 4c。料金・リンク・計測の印の付いたカード〈05 の理由・08 のサービス〉を HTML に 2 回出さずに送る）。
+ *           省くときは、slot の一覧（<ol>／<ul>）を帯の直下に置き、li に class="ed-swipe__item"、一覧に class="ed-swipe__list" を付ける
+ */
+import { SwipeCarousel, type SwipeCard } from '@/modules/motion';
+
+interface Props {
+  label: string;
+  items?: readonly SwipeCard[];
+  class?: string;
+}
+
+const { label, items, class: className } = Astro.props;
+if (!label.trim()) throw new Error('Swipe: label（見出しと同じ言葉）が空');
+// items を省いたときは、slot の一覧の li の数が Carousel の枚数
+let count = items?.length ?? 0;
+let html: string | null = null;
+if (!items) {
+  html = await Astro.slots.render('default');
+  count = (html.match(/<li\b[^>]*\bed-swipe__item\b/g) ?? []).length;
+  if (count === 0) throw new Error(`Swipe「${label}」: items を省くときは、一覧の li に class="ed-swipe__item" を付ける`);
+}
+---
+
+<div class:list={['ed-swipe', className]} data-swipe>
+  <div class="ed-swipe__track" data-swipe-track data-swipe-label={label}>
+    {html === null ? <slot /> : <Fragment set:html={html} />}
+  </div>
+  <SwipeCarousel items={items} count={count} label={label} />
+</div>
+
+<script>
+  // 静的な帯（水和の前・Carousel を載せないとき）に、スマホでだけ region・aria-label・tabindex を付ける。Desktop では外す（一覧は帯にならない）
+  const query = window.matchMedia('(width < 48rem)');
+  const sync = () => {
+    for (const track of document.querySelectorAll<HTMLElement>('[data-swipe-track]')) {
+      if (query.matches) {
+        track.setAttribute('role', 'region');
+        track.setAttribute('aria-label', track.dataset.swipeLabel ?? '');
+        track.tabIndex = 0;
+      } else {
+        track.removeAttribute('role');
+        track.removeAttribute('aria-label');
+        track.removeAttribute('tabindex');
+      }
+    }
+  };
+  sync();
+  query.addEventListener('change', sync);
+</script>

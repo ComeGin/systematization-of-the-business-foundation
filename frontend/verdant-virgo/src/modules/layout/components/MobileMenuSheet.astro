@@ -10,6 +10,7 @@
  *   ページ移動（page-transition の Router）をまたいで動くよう、page-transition の onPage でページごとに付けて外す
  */
 import { DownloadIcon, MenuIcon, XIcon } from 'lucide-react';
+import { Separator } from '@/components/ui/separator';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -71,7 +72,8 @@ const iconButton = cn(buttonVariants({ variant: 'ghost', size: 'icon' }), 'size-
         }
       </ul>
     </nav>
-    <hr class="border-border" />
+    {/* 罫線は shadcn/ui の Separator（2026-12-18 の Task 10C の Step 5。設計書 4.8 節） */}
+    <Separator />
     <a
       href={consult.href}
       {...consult.attrs}

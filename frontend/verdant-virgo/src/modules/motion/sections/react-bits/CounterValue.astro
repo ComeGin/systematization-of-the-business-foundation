@@ -1,0 +1,16 @@
+---
+/**
+ * CounterValue（React Bits の Counter。2026-12-18 の Task 10C。設計書 4.7 節）。editorial の KeyFigure の数字。
+ * 数字が 1 回だけ回って値に止まる。最終の値は最初の HTML にあり、読み上げは最終の値を 1 回。動きを減らす設定では回らない。
+ * 中身は island（islands/CounterValueIsland.tsx）。画面に入ってから水和する（client:visible）。
+ */
+import CounterValueIsland from '../../islands/CounterValueIsland';
+import type { CounterValueProps } from '../../lib/types';
+
+type Props = CounterValueProps;
+
+const { value, unit, unitClass, class: className } = Astro.props;
+if (!/^\d+(\.\d+)?$/.test(value)) throw new Error(`CounterValue: 数字ではない値「${value}」`);
+---
+
+<CounterValueIsland client:visible value={value} unit={unit} unitClassName={unitClass} className={className} />

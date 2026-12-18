@@ -1,0 +1,754 @@
+/*
+ * 誌面のような組み方（editorial モジュール。2026-12-18 の Task 10C。設計書 docs/superpowers/specs/2026-12-18-editorial-layout-design.md の 4〜6 節）。
+ * global.css が story.css の後に読む（全ページ。部品の無いページでは何も当たらない）。
+ *
+ * - 色は段階のトークン（story の tones.css の --tone-*）だけを使う。章の外（段階の無い地）では役割トークンに戻る。
+ *   面・文字・罫を透明度で薄めない（ブランドガイドライン §5.5-6）。
+ * - 文字の段（4.2 節）: 特大の数字 60px／40px（Poppins）・h2 36px／30px（story.css の .chapter-heading）・h3 24px／20px・
+ *   導入文 20px／18px（global.css の type-lead）・本文 16px・注記 14px（[data-note]）。見出しの大きさは 3 種類まで（36・24・20）。
+ * - 1 行は 35〜45 字。導入文の列は最大 40em、本文は最大 42em。本文は左揃え（両端揃え・中央揃えにしない）。
+ * - 規則は @layer components に置く（部品が自分で付ける Tailwind の utilities が勝つ）。
+ * - 動き（5 節）: 罫線が左から右へ引かれる・章番号が現れる。どちらも CSS の scroll-driven animation で、対応しないブラウザ・
+ *   動きを減らす設定・JS の有無に関わらず、最初から見えている（animation が当たらないときは静止の姿）。
+ */
+@layer components {
+  /* 4.1 格子: 12 列・最大 1280px・列の間 24px（Mobile は 4 列・16px）。左右の余白は site-container と同じ（16px／32px 以上） */
+  .ed-container {
+    --ed-width: min(100vw - 32px, 1280px);
+    margin-inline: auto;
+    width: min(100% - 32px, 1280px);
+  }
+  .ed-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: 16px;
+  }
+  @media (width >= 48rem) {
+    .ed-container {
+      --ed-width: min(100vw - 64px, 1280px);
+      width: min(100% - 64px, 1280px);
+    }
+    .ed-grid {
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      column-gap: 24px;
+    }
+  }
+
+  /* 導入文の列（最大 40em。20px で 40 字） */
+  .ed-lead {
+    max-width: 40em;
+    color: var(--tone-text, var(--color-role-text-body));
+  }
+  /* 本文の列（最大 42em） */
+  .ed-body {
+    max-width: 42em;
+  }
+
+  /* ------------------------------------------------------------------------------------------------
+   * ChapterHead（章の頭。StoryChapter の pin の中）。左（または右）の列に大きな章番号と章の名前、残りの列に h2・つなぎの文・導入文。
+   * 写真の口（photo）があれば、文の列 7/12（章番号 2 ＋ 文 5）と写真 5/12 にし、写真は画面の端まではみ出す（章の section が overflow-x: clip）
+   * ------------------------------------------------------------------------------------------------ */
+  .ed-head {
+    row-gap: 24px;
+    align-items: start;
+  }
+  .ed-head__no {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .ed-head__number {
+    font-family: "Poppins", var(--font-sans);
+    font-size: 40px;
+    line-height: 1;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    color: var(--tone-text, var(--color-role-text-heading));
+  }
+  .ed-head__meta {
+    display: flex;
+    flex-direction: column;
+  }
+  .ed-head__count {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    color: var(--tone-muted, var(--color-role-text-muted));
+  }
+  .ed-head__label {
+    font-size: 16px;
+    line-height: 1.5;
+    font-weight: 600;
+    color: var(--tone-text, var(--color-role-text-heading));
+  }
+  .ed-head__text {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 24px;
+    min-width: 0;
+  }
+  .ed-head__photo {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  @media (width >= 48rem) {
+    .ed-head__number {
+      font-size: 60px;
+    }
+    .ed-head__no {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+      grid-row: 1;
+    }
+    .ed-head__text,
+    .ed-head__photo {
+      grid-row: 1;
+    }
+    /* 左: 章番号 1〜2 列・文 4〜12 列 */
+    .ed-head[data-align="left"] .ed-head__no {
+      grid-column: 1 / span 2;
+    }
+    .ed-head[data-align="left"] .ed-head__text {
+      grid-column: 4 / -1;
+    }
+    /* 右: 文 1〜9 列・章番号 11〜12 列（番号と名前は列の右に寄せる） */
+    .ed-head[data-align="right"] .ed-head__text {
+      grid-column: 1 / span 9;
+    }
+    .ed-head[data-align="right"] .ed-head__no {
+      grid-column: 11 / -1;
+      align-items: flex-end;
+      text-align: end;
+    }
+    /* 中央寄り: 番号と文を 3〜10 列に重ねる（文は左揃えのまま） */
+    .ed-head[data-align="center"] .ed-head__no {
+      grid-column: 3 / span 8;
+      flex-direction: row;
+      align-items: center;
+    }
+    .ed-head[data-align="center"] .ed-head__text {
+      grid-column: 3 / span 8;
+      grid-row: 2;
+    }
+    /* 写真あり（10.1 節）: 文の列 7/12 と写真 5/12。章番号は写真の反対の側 */
+    .ed-head[data-photo][data-align="left"] .ed-head__no {
+      grid-column: 1 / span 2;
+    }
+    .ed-head[data-photo][data-align="left"] .ed-head__text {
+      grid-column: 3 / span 5;
+    }
+    .ed-head[data-photo][data-align="left"] .ed-head__photo {
+      grid-column: 8 / -1;
+      margin-inline-end: calc((var(--ed-width) - 100vw) / 2);
+    }
+    .ed-head[data-photo][data-align="right"] .ed-head__photo {
+      grid-column: 1 / span 5;
+      margin-inline-start: calc((var(--ed-width) - 100vw) / 2);
+    }
+    .ed-head[data-photo][data-align="right"] .ed-head__text {
+      grid-column: 6 / span 5;
+    }
+    .ed-head[data-photo][data-align="right"] .ed-head__no {
+      grid-column: 11 / -1;
+    }
+  }
+
+  /* 写真の場所（Task 10B で BleedPhoto に替える。見本では地の色を少し替えた無地の面。9.1 節） */
+  .ed-photo-slot {
+    aspect-ratio: 4 / 3;
+    width: 100%;
+    background-color: var(--color-neutral-100);
+  }
+  /* 段ごとに、地の色の隣の段の色（罫の色は明るすぎて面が目立つため使わない。透明度で薄めない） */
+  [data-tone="night"] .ed-photo-slot,
+  [data-tone="dawn"] .ed-photo-slot {
+    background-color: var(--color-brand-navy-800);
+  }
+  [data-tone="deep"] .ed-photo-slot {
+    background-color: var(--color-brand-navy-900);
+  }
+  [data-tone="morning"] .ed-photo-slot {
+    background-color: var(--color-neutral-100);
+  }
+  [data-tone="day"] .ed-photo-slot {
+    background-color: var(--color-neutral-50);
+  }
+
+  /* ------------------------------------------------------------------------------------------------
+   * IndexList（罫線の一覧）。項目の頭に 2 桁の番号（aria-hidden。順番は <ol> が伝える）。細い罫線で区切る。箱は無し。
+   * Desktop の 1 列は「番号 1・見出し 4・本文 5」の割合で横に並べる。2 列は番号と見出しの下に本文
+   * ------------------------------------------------------------------------------------------------ */
+  .ed-index {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    column-gap: 48px;
+  }
+  .ed-index__item {
+    position: relative;
+    display: grid;
+    grid-template-columns: 2.5em minmax(0, 1fr);
+    column-gap: 16px;
+    row-gap: 8px;
+    padding-block: 24px;
+    /* 2 列で隣の項目が高いとき、行の間を広げない（上に詰める） */
+    align-content: start;
+  }
+  /* 罫線（shadcn/ui の Separator。飾りなので aria-hidden。設計書 4.8 節）。上の罫と、最後の項目の下の罫。色は Separator の bg-border（--border） */
+  .ed-index__rule {
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    transform-origin: left center;
+  }
+  .ed-index__rule--end {
+    top: auto;
+    bottom: 0;
+    display: none;
+  }
+  .ed-index__item:last-child > .ed-index__rule--end {
+    display: block;
+  }
+  .ed-index__no {
+    grid-column: 1;
+    grid-row: 1;
+    font-family: "Poppins", var(--font-sans);
+    font-size: 20px;
+    line-height: 1.5;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--tone-muted, var(--color-role-text-muted));
+  }
+  .ed-index__title {
+    grid-column: 2;
+    grid-row: 1;
+    margin: 0;
+    font-size: 20px;
+    line-height: 1.5;
+    font-weight: 600;
+    color: var(--tone-text, var(--color-role-text-heading));
+  }
+  .ed-index__body {
+    grid-column: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 42em;
+  }
+  .ed-index__body p {
+    font-size: 16px;
+    line-height: 1.75;
+    color: var(--tone-text, var(--color-role-text-body));
+  }
+  /* 移り先のある項目は、見出しがリンク。押せる範囲は項目の全体（44×44px 以上。設計書 6 節） */
+  .ed-index__title a {
+    color: var(--tone-link, var(--color-role-text-link));
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .ed-index__title a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  @media (width >= 48rem) {
+    .ed-index[data-columns="2"] {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .ed-index__title {
+      font-size: 24px;
+    }
+    .ed-index[data-columns="1"] .ed-index__item {
+      grid-template-columns: 1fr 4fr 5fr;
+      column-gap: 24px;
+    }
+    .ed-index[data-columns="1"] .ed-index__body {
+      grid-column: 3;
+      grid-row: 1;
+    }
+    /* 2 列のときは、左右の列の最後の行にも下の罫を引く（片方の列だけ罫が欠けないように） */
+    .ed-index[data-columns="2"] .ed-index__item:nth-last-child(2):nth-child(odd) > .ed-index__rule--end {
+      display: block;
+    }
+  }
+
+  /* 見出しの前の飾りの画像（実績のロゴ。2026-12-18 の Step 5。設計書 4.4 節「ロゴを大きく」）。見出しはその下の行 */
+  .ed-index__image {
+    grid-column: 2;
+    grid-row: 1;
+    width: auto;
+    max-width: 100%;
+    height: 48px;
+    object-fit: contain;
+    object-position: left center;
+  }
+  .ed-index__item:has(> .ed-index__image) > .ed-index__title {
+    grid-row: 2;
+  }
+  @media (width >= 48rem) {
+    .ed-index__image {
+      height: 64px;
+    }
+    .ed-index[data-columns="1"] .ed-index__item:has(> .ed-index__image) > .ed-index__body {
+      grid-row: 1 / span 2;
+    }
+  }
+  /* ギャラリー（IndexList の mobile="gallery"。スマホだけ 2 列のパネル。リンクだけの一覧〈アトリエの案内〉。2026-12-18 19:25 のユーザーの指示・設計書 4.6 節）。
+     パネルの見た目は Gallery（MagicBento）と同じ角丸 4px と縁。見出しのリンクがパネルの全体に広がる（.ed-index__title a::after）。モーダルは使わない */
+  @media (width < 48rem) {
+    .ed-index--gallery {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .ed-index--gallery .ed-index__item {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 4px;
+      padding: 16px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background-color: var(--card);
+    }
+    .ed-index--gallery .ed-index__rule {
+      display: none;
+    }
+    .ed-index--gallery :is(.ed-index__no, .ed-index__title, .ed-index__body) {
+      grid-column: 1;
+      grid-row: auto;
+    }
+    .ed-index--gallery .ed-index__no {
+      font-size: 14px;
+    }
+    .ed-index--gallery .ed-index__title {
+      font-size: 18px;
+    }
+    /* パネルは名前とリンクだけ（2026-12-18 18:31 の表「短い項目が並ぶもの」）。説明は移り先と Desktop の一覧にある */
+    .ed-index--gallery .ed-index__body {
+      display: none;
+    }
+    /* パネルの全体が押せる範囲なので、フォーカスもパネルの縁で見せる（リンクのリングは文字の幅だけのため） */
+    .ed-index--gallery .ed-index__item:has(a:focus-visible) {
+      outline: 2px solid var(--ring);
+      outline-offset: 2px;
+    }
+  }
+
+  /* ------------------------------------------------------------------------------------------------
+   * KeyFigure（特大の数字）。数字（Display）と単位、短い見出し（dt）、その下に今の文と出典の注記。比べる印（矢印など）は付けない
+   * ------------------------------------------------------------------------------------------------ */
+  .ed-figures {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .ed-figures__list {
+    display: grid;
+    gap: 32px;
+    margin: 0;
+  }
+  .ed-figure {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 24px;
+    border-top: 1px solid var(--tone-border, var(--color-neutral-200));
+  }
+  .ed-figure__label {
+    font-size: 16px;
+    line-height: 1.5;
+    font-weight: 600;
+    color: var(--tone-text, var(--color-role-text-heading));
+  }
+  .ed-figure__value {
+    margin: 0;
+    font-family: "Poppins", var(--font-sans);
+    font-size: 40px;
+    line-height: 1.1;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    color: var(--tone-text, var(--color-role-text-heading));
+  }
+  /* 単位は数字に密着させる（ブランドガイドライン §6.4-4） */
+  .ed-figure__unit {
+    font-size: 0.5em;
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+  .ed-figures__body {
+    max-width: 42em;
+    font-size: 16px;
+    line-height: 1.75;
+    color: var(--tone-text, var(--color-role-text-body));
+  }
+  .ed-figures__notes {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-width: 48em;
+    font-size: 14px;
+    line-height: 1.75;
+    color: var(--tone-muted, var(--color-role-text-muted));
+  }
+  @media (width >= 48rem) {
+    .ed-figures__list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 48px;
+    }
+    .ed-figure__value {
+      font-size: 60px;
+    }
+  }
+
+  /* Pull（引き出しの一文）。導入文より大きい 24〜30px・太さ 600・左に罫。今ある文の要素の見せ方を変える（文を複製しない） */
+  .ed-pull {
+    margin: 0;
+    max-width: 24em;
+    padding-inline-start: 24px;
+    border-inline-start: 3px solid
+      var(--tone-muted, var(--color-role-text-muted));
+    font-size: 24px;
+    line-height: 1.5;
+    font-weight: 600;
+    color: var(--tone-text, var(--color-role-text-heading));
+  }
+  @media (width >= 48rem) {
+    .ed-pull {
+      font-size: 30px;
+    }
+  }
+
+  /* Split（左右の組み。7:5 か 5:7）。Mobile は縦に積む */
+  .ed-split {
+    display: grid;
+    gap: 32px;
+    align-items: start;
+  }
+  @media (width >= 48rem) {
+    .ed-split {
+      grid-template-columns: 7fr 5fr;
+      gap: 48px;
+    }
+    .ed-split[data-ratio="5:7"] {
+      grid-template-columns: 5fr 7fr;
+    }
+  }
+
+  /* ------------------------------------------------------------------------------------------------
+   * ToneBlend（章の境目）。StoryChapter の下の端に置く空の帯（aria-hidden）。その章の地の色から次の章の地の色へ。
+   * 高さは --blend-h（画面の高さの 24%。svh なのでアドレスバーの出入りで変わらない。CSS で先に決まるので CLS にならない）。
+   * この範囲に文字を置かない（章の本文の下の余白を、同じ高さだけ広げたことになる）。data-tone は付けない（ヘッダーの段階の見張りが拾うため）
+   * ------------------------------------------------------------------------------------------------ */
+  .story-chapter {
+    --blend-h: 24svh;
+  }
+  .tone-blend {
+    height: var(--blend-h);
+    background-image: linear-gradient(
+      to bottom,
+      var(--tone-surface),
+      var(--blend-to, var(--tone-surface))
+    );
+  }
+  .tone-blend[data-to="night"] {
+    --blend-to: var(--color-brand-navy-900);
+  }
+  .tone-blend[data-to="deep"] {
+    --blend-to: var(--color-brand-navy-800);
+  }
+  .tone-blend[data-to="dawn"] {
+    --blend-to: var(--color-brand-navy-700);
+  }
+  .tone-blend[data-to="morning"] {
+    --blend-to: var(--color-neutral-50);
+  }
+  .tone-blend[data-to="day"] {
+    --blend-to: var(--color-neutral-0);
+  }
+
+  /* 動き（5 節）。対応するブラウザで、動きを減らす設定でないときだけ。対応しないときは最初から引いてある・見えている */
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .ed-index__rule {
+        animation: ed-rule-draw linear both;
+        animation-timeline: view();
+        animation-range: entry 10% cover 30%;
+      }
+    }
+  }
+}
+
+@keyframes ed-rule-draw {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* 章の終わりの CTA の帯（幅いっぱい。上下に罫線。押せる高さは 56px 以上。レイアウトの設計書 4.4 節の 04 約束・10 相談） */
+@layer components {
+  .ed-cta-band {
+    border-block: 1px solid var(--tone-border, var(--color-neutral-200));
+    padding-block: 24px;
+  }
+  /* 2026-12-18 19:25（Step 4c。見本 2 回目への判断）: Desktop でも幅いっぱいの帯に見せる（高さ 56px 以上。前は文字の幅の小さなボタンだった）。
+     縁を星が 1 周だけ巡る（motion の StarOnce。枠 .ed-cta-band__frame の角丸に沿う） */
+  .ed-cta-band__frame {
+    position: relative;
+    border-radius: 8px;
+  }
+  /* Magnet の外側は inline-block（原本の style）。幅だけ広げる */
+  .ed-cta-band__magnet {
+    width: 100%;
+  }
+  .ed-cta-band__link {
+    width: 100%;
+    min-height: 56px;
+    justify-content: space-between;
+    padding-inline: 24px;
+    border-radius: 8px;
+    font-size: 16px;
+  }
+  @media (width >= 48rem) {
+    .ed-cta-band__link {
+      min-height: 64px;
+      font-size: 18px;
+    }
+  }
+}
+
+/*
+ * shadcn/ui の変数を章の段階に合わせる（2026-12-18 の Task 10C の Step 4b。設計書 4.8 節）。editorial の部品の中だけ。
+ * 部品（Card・Separator・Table・Button）は shadcn/ui の変数で色を決め、その変数が章の地（--tone-*）に従う。暗い章で白い箱にならない。
+ */
+:is([data-tone], [data-tone-surface]) :is(.ed-index, .ed-swipe, .ed-gallery, .ed-table) {
+  --card: var(--tone-surface);
+  --card-foreground: var(--tone-text);
+  --foreground: var(--tone-text);
+  --muted-foreground: var(--tone-muted);
+  --border: var(--tone-border);
+  --input: var(--tone-border);
+  --ring: var(--tone-focus);
+  --background: var(--tone-surface);
+}
+
+/* スマホの横スライド（Swipe。設計書 4.6・4.7 節）。Desktop では帯にしない（今の組みのまま） */
+@layer components {
+  .ed-swipe__carousel {
+    position: relative;
+  }
+  @media (width < 48rem) {
+    /* 静的な帯（JS が無くても指で送れる）。1 枚は幅の約 85%、次の 1 枚の端が見える */
+    .ed-swipe__track {
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      overscroll-behavior-x: contain;
+      padding-block-end: 8px;
+    }
+    .ed-swipe__track :is(.ed-index, .ed-table__list, .ed-swipe__list) {
+      display: flex;
+      gap: 12px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .ed-swipe__track :is(.ed-index__item, .ed-table__card, .ed-swipe__item) {
+      flex: 0 0 85%;
+      scroll-snap-align: start;
+    }
+    /* Carousel を載せたら、静的な帯は隠す（同じ文を 2 回読ませない） */
+    .ed-swipe[data-swipe-enhanced] > .ed-swipe__track {
+      display: none;
+    }
+    /* Carousel の見切れ（原本の bleed。カードの幅の 12%・最大 48px）は帯の外へはみ出す。帯の幅いっぱい（Step 5）にしたら、
+       画面の外まで出てページが横に広がった（Mobile の幅 412px で 441px）。箱を画面の両端まで広げ（中身の幅はそのまま）、そこで切る。
+       2026-12-18。章の section の切り取りは Step 4c で章の頭へ移したため、ここで受ける */
+    .ed-swipe__carousel {
+      margin-inline: calc(50% - 50vw);
+      padding-inline: calc(50vw - 50%);
+      overflow-x: clip;
+    }
+  }
+  /* 一覧の li の中身を移して見せる 1 枚（items を省いた Swipe。05 の理由・08 のサービス。2026-12-18 19:25 の Step 4c）。
+     高さは中身のまま（fitContent が測る）。中のカードは帯の中で幅いっぱい */
+  .ed-swipe-adopted {
+    display: flex;
+    flex-direction: column;
+  }
+  .ed-swipe-adopted > * {
+    width: 100%;
+  }
+  .ed-swipe__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  /* li の中のカード（Tilt3d の包み・IconCard）を、並びの行の高さいっぱいに伸ばす（Desktop の格子・スマホの静的な帯で、高さと下のリンクの位置がそろう） */
+  .ed-swipe__item {
+    display: flex;
+    flex-direction: column;
+  }
+  /* island の包み（astro-island）は display: contents なので、その子も伸ばす */
+  .ed-swipe__item > *,
+  .ed-swipe__item > astro-island > * {
+    flex: 1 1 auto;
+  }
+  /* Carousel の 1 枚（shadcn/ui の Card）。文字の大きさはブランドの決まり（本文 16px・注記 14px・見出しは 3 段まで） */
+  /* 高さは中身のまま（Carousel の fitContent がこの高さを測って、帯の高さにする。100% にすると測れない） */
+  .ed-swipe-card {
+    border-radius: var(--radius);
+  }
+  .ed-swipe-card__no {
+    font-family: "Poppins", var(--font-sans);
+    font-size: 16px;
+    line-height: 1.5;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted-foreground);
+  }
+  .ed-swipe-card__title {
+    font-size: 20px;
+    line-height: 1.5;
+    font-weight: 600;
+  }
+  .ed-swipe-card__title a {
+    color: var(--tone-link, var(--color-role-text-link));
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .ed-swipe-card__body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .ed-swipe-card__body p,
+  .ed-swipe-card__row dd {
+    font-size: 16px;
+    line-height: 1.75;
+  }
+  .ed-swipe-card__rows {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+  }
+  .ed-swipe-card__row dt {
+    font-size: 14px;
+    line-height: 1.5;
+    font-weight: 600;
+    color: var(--muted-foreground);
+  }
+  .ed-swipe-card__row dd {
+    margin: 0;
+  }
+  /* 前後のボタン（shadcn/ui の buttonVariants の outline）。押せる大きさは 44×44px 以上 */
+  .ed-swipe__button {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* 表（TableCards）。1 行 1 枚のカードの 1 つの一覧（2026-12-18 19:25 の Step 4c で、HTML に 2 回出すのをやめた）。
+     Desktop は格子、スマホは横スライド（上の .ed-swipe__track の規則） */
+  .ed-table__caption {
+    font-size: 14px;
+    line-height: 1.5;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    margin-block-end: 12px;
+  }
+  /* desktop="table"（Step 5）: Desktop は表（shadcn/ui の Table）、スマホはカードの帯。表は行の見出しを太く、値は折り返す */
+  .ed-table__table th[scope="row"] {
+    font-weight: 600;
+  }
+  .ed-table__table :is(th, td) {
+    white-space: normal;
+    font-size: 16px;
+    padding: 12px 8px;
+  }
+  @media (width < 48rem) {
+    .ed-table[data-desktop="table"] .ed-table__table {
+      display: none;
+    }
+  }
+  @media (width >= 48rem) {
+    .ed-table[data-desktop="table"] :is(.ed-table__cards, .ed-table__cards-caption) {
+      display: none;
+    }
+  }
+  @media (width >= 48rem) {
+    .ed-table__list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+      gap: 16px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+  }
+
+  /* 2 列の並び（Gallery。MagicBento の 1 枚に shadcn/ui の Card。面と枠は MagicBento が描くので Card の面と枠は消す） */
+  .ed-bento-card {
+    height: 100%;
+    background: transparent;
+    box-shadow: none;
+    --tw-ring-shadow: 0 0 #0000;
+  }
+  .ed-bento-card__title {
+    font-size: 16px;
+    line-height: 1.5;
+    font-weight: 600;
+  }
+  /* 2026-12-18 19:25（Step 4c）: ギャラリーは見出しだけのパネル。見出しの中のボタン（またはリンク）が、パネル全体を押せる大きさに広がる */
+  .ed-gallery[data-gallery-enhanced] > .ed-gallery__static {
+    display: none;
+  }
+  .ed-bento-panel {
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .ed-bento-panel::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  /* モーダル（shadcn/ui の Dialog）。文字はブランドの決まり（見出し 20px・本文 16px）。閉じるボタンは 44×44px */
+  .ed-gallery-dialog {
+    padding: 24px;
+    gap: 12px;
+    font-size: 16px;
+  }
+  .ed-gallery-dialog__title {
+    font-size: 20px;
+    line-height: 1.5;
+    font-weight: 600;
+    padding-inline-end: 44px;
+  }
+  .ed-gallery-dialog__body p {
+    font-size: 16px;
+    line-height: 1.75;
+  }
+  .ed-gallery-dialog__close {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 44px;
+    height: 44px;
+  }
+}

@@ -22,14 +22,14 @@ MIT の条件（著作権表示と許諾文を写しに含める）のため、�
 | `MetaBalls`     | 2026-10-18 | ogl（既存）                                              | BlobsIsland         | CTA の地                          | 各ファイルの冒頭                                                                                                                                                                                                          |
 | `MorphSlider`   | 2026-10-18 | ogl・gsap（既存）                                        | MorphGallery        | サービス詳細の図                  | 各ファイルの冒頭                                                                                                                                                                                                          |
 | `StatusMark`    | 2026-10-18 | なし                                                     | SendStatusMark      | 送信の状態                        | 各ファイルの冒頭                                                                                                                                                                                                          |
-| `ScrollStack`   | 2026-12-17 | なし（約 400 行）                                        | ScrollStackIsland   | TRUST（約束のカード）             | 動きを減らす設定では重ねるだけ（縮めない）。黒い影の重ねを外す。面・文字・罫線を `--tone-*` に。`role="list"`／`listitem`。原本の滑らかなスクロール（smoothScroll）は既定で切る（ページのスクロールを乗っ取らない）。止まる位置から画面の下までにカードが収まらない低い画面（max-height: 32rem・400% の拡大）では重ねずに縦に並べる（1.4.10）                                           |
+| `ScrollStack`   | 2026-12-17 | なし（約 400 行）                                        | ScrollStackIsland   | TRUST（約束のカード）             | 動きを減らす設定では重ねるだけ（縮めない）。黒い影の重ねを外す。面・文字・罫線を `--tone-*` に。`role="list"`／`listitem`。原本の滑らかなスクロール（smoothScroll）は既定で切る（ページのスクロールを乗っ取らない）。止まる位置から画面の下までにカードが収まらない低い画面（max-height: 32rem・400% の拡大）では重ねずに縦に並べる（1.4.10）。2026-12-18（Task 10C）: 箱の最小の高さ（`min-h-80`）を外し、中身の高さに合わせる                                           |
 | `SpotlightCard` | 2026-12-17 | なし（約 360 行）                                        | SpotlightCardIsland | TRUST・CONV（料金・実績のカード） | 光の色・面・罫線を `--tone-*` に。中の要素にキーボードのフォーカスが来たら、hover と同じく光を出す（動きを減らす設定では中央に静かに）                                                                                    |
 | `Magnet`        | 2026-12-17 | なし（約 330 行）                                        | MagnetIsland        | CONV（主 CTA）                    | 動きを減らす設定・タッチでは寄せない。`:focus-visible` で少し持ち上げる（hover と同じ「寄る」反応をキーボードにも）                                                                                                       |
 | `ClickSpark`    | 2026-12-17 | なし（約 490 行）                                        | ClickSparkIsland    | CONV（CTA の手応え）              | 原本のまま。火花の canvas は原本で aria-hidden。包みが段階のリンクの色を渡し、動きを減らす設定では出さない                                                                                                                |
 | `BlurText`      | 2026-12-17 | motion（既存。CLI は版を書き換えるので JSON から写した） | BlurTextIsland      | HERO・CONTENT（見出し）           | 語はサーバーで `splitWords` が分けて渡す（日本語の区切りと水和のずれを防ぐ）。読み込んだときから画面にある見出しは動かさない（最初の HTML の見出しを消さない）。画面の外から入る見出しだけが浮かぶ。読み上げは元の文 1 回（見出しの aria-label。原本の sr-only の写しは外し、HTML の文字も 1 回） |
 | `TiltedCard`    | 2026-12-18 | なし（約 690 行）                                        | TiltedCardIsland    | FEATURE・TRUST（3D のカード・ピンのカード） | 根・本体に属性を渡せるようにした（`rootAttributes`・`bodyAttributes`）。動きを減らす設定では傾けない（perspective も外す）。キーボードのフォーカス（`:has(:focus-visible)`）では傾けずに浮かせる（hover と同じ「浮く」反応）。光沢・ツールチップ・裏返し・ジャイロは使わない。止まったら rAF を止める（原本のまま） |
 | `BorderGlow`    | 2026-12-18 | なし（原本約 285 行 → 式だけ約 80 行）                   | なし（GlowGrid.astro の script） | FEATURE（並んだカードの縁）       | React の包みは使わず、縁との近さ・角度・円錐の mask の式（`border-glow.ts`）だけを写し、ページが並べたカードの `::before`・`::after` に CSS 変数で渡す（カードの HTML を変えない）。a11y: 動きを減らす設定では光らせない。キーボードのフォーカスでは縁全体を静かに光らせる |
-| `StarBorder`    | 2026-12-18 | なし（約 660 行）                                        | StarBorderIsland    | CONV（相談の案内の縁）            | `paused` を足した（一時停止・止める手段の水和の前・指で押している間は、最後の 1 枚で止める）。きらめきの周期は 1 秒に 3 回まで（2.3.1）。canvas は aria-hidden。一時停止は CtaGlow の MotionPauseFor のまま |
+| `StarBorder`    | 2026-12-18 | なし（約 660 行）                                        | StarBorderIsland・StarOnceIsland | CONV（相談の案内の縁）・トップの 04 の CTA の帯（StarOnce。画面に入ったら 1 周〈約 3.2 秒〉だけ回って止まる。5 秒未満なので一時停止は付けない。2026-12-18 19:25 の Step 4c） | `paused` を足した（一時停止・止める手段の水和の前・指で押している間は、最後の 1 枚で止める）。きらめきの周期は 1 秒に 3 回まで（2.3.1）。canvas は aria-hidden。一時停止は CtaGlow の MotionPauseFor のまま |
 | `DepthText`     | 2026-12-18 | なし（原本約 430 行 → DOM の関数約 175 行）              | なし（DepthText.astro の script） | HERO・FOUND（h1・404 の数字）     | 文字はサーバーの HTML に 1 回だけ。押し出しの層はその写しで aria-hidden、層の文字は CSS の `attr()` で描く（読み上げ・検索に 2 回出さない）。自分で回り続けない（autoOrbit・float を使わない）。層の色はパレットの階調（手前の文字との差 4.5:1 以上） |
 | `LogoLoop`      | 2026-12-17 | なし（約 1,350 行）                                      | LogoLoopIsland      | TRUST（道具の流れ）               | 止まっているとき（動きを減らす設定・水和の前・JavaScript なし・一時停止）は、包みが折り返す一覧を描く（帯は overflow を隠すので、止まったままでは一部の項目しか見えない）。文字の項目（ロゴの画像は使わない）。MotionPause を付ける。原本の a11y（写しは aria-hidden・フォーカスで止まる・動きを減らす設定で止まる）はそのまま                                               |
 | `LiquidEther`   | 2026-12-18 | なし（約 920 行。react だけ。素の WebGL2）               | LiquidEtherIsland   | CONV（締めの CTA バナーの装飾）   | `paused`（一時停止で rAF を止める）・`onStatus`（描けない端末を包みに知らせて静止画のまま。原本は黙って何も描かない）・`stirRef`（フォーカスでも hover と同じくかき混ぜる）を足した。自動の流れの速さを `timing.ts` の上限で丸め、突風の脈を 1 秒に 3 回以下に（単体テスト）。色はパレットの変数。押したときの一吹き（clickBurst）は使わない |
@@ -106,6 +106,10 @@ React Bits で足りない技法だけを自作した（`motion/techniques/<名�
 | 19 | リアルタイムレンダリング／シェーダー | ★LiquidEther（素の WebGL2 の 8 本の shader。表示 `LiquidEther.tsx:243`・後処理 `:293`）・アトリエ（星空の `ShaderMaterial`。`atelier/lib/scene.ts:149`）・MetaBalls（`motion/vendor/react-bits/MetaBalls/MetaBalls.tsx:101`）・GlobeOsaka（大気。`motion/lib/globe/Globe.ts:142`） | CONV・アトリエ・`/services/` | あり | 静止画 |
 | 20 | GPGPU／レンダーパイプライン | ★LiquidEther（速度の場を浮動小数の描き先 RG16F・R16F の 2 枚ずつで入れ替える ping-pong〈`LiquidEther.tsx:558`〉。splat → smooth → divergence → pressure〈32 回〉→ project → advect〈`:671`〉→ 表示の pass → ☆後処理の pass の多段の描画の流れ〈`:724`・`:733`〉） | CONV（締めの CTA バナーの装飾。MotionBlobs と入れ替える） | あり（1 つ） | 静止画（GPU の無い端末・WebGL2 や浮動小数の描き先が無い端末も同じ） |
 
+### 自動で動き続けるものの印（`data-autoplay`。2026-12-18 の Task 10）
+
+5 秒を超えて自分から動き続ける部品は、根に `data-autoplay` を付ける: AtelierHero（`atelier`）・ToolMarquee・CtaGlow・MotionBlobs（根が `display: contents` なので、数えるときは子の箱で測る）・LiquidEther・GlobeOsaka。1 画面に 2 つまで（トップは `e2e/a11y/pages.spec.ts` の「トップの章」で、上から下までスクロールしながら数える）。部品を足すときは、自分から動き続けるなら印を付ける。
+
 ### 1 ページの WebGL の文脈（上限と見込み）
 
 **上限（2026-12-18 のコントローラーの裁定。Task 9C の修正ラウンド 2）: アトリエの舞台 1 ＋ ヘッダーの GooeyNav 1 ＋ 本文の WebGL 1 つまで。**
@@ -117,7 +121,7 @@ GooeyNav を別に数える理由: 止まっている間は rAF を回さず、C
 
 | ページ | アトリエの舞台 | ヘッダーの GooeyNav（Desktop だけ） | 本文の WebGL（1 つまで） | 合計（Desktop ／ Mobile） |
 | --- | --- | --- | --- | --- |
-| `/` | 1 | 1 | MetaBalls（CTA）。LiquidEther に替えるなら MetaBalls を外す | 3 ／ 2 |
+| `/` | 1 | 1 | MetaBalls（CTA）。LiquidEther に替えるなら MetaBalls を外す（2026-12-18 の Task 10 で MetaBalls のまま。LiquidEther は一時停止のボタンを自分で持ち、CtaGlow のボタンと重なるため） | 3 ／ 2 |
 | `/services/` | 1 | 1 | 地球儀（GlobeOsaka）。CTA は CtaGlow（2D の canvas）のまま | 3 ／ 2 |
 | サービス詳細 | 1 | 1 | MorphSlider（業務提携だけ。ほかの 3 本は 0） | 3 ／ 2（業務提携のほかは 2 ／ 1） |
 | `/about/`・`/pricing/`・ブログ記事 | 1 | 1 | MotionBlobs（MetaBalls）**か** LiquidEther のどちらか 1 つ（Task 10〜14 で決める） | 3 ／ 2 |
@@ -129,6 +133,15 @@ GooeyNav を別に数える理由: 止まっている間は rAF を回さず、C
 SpriteSheet・TrimPath・MotionPath・Wipe・MatchCut は WebGL を使わない（CSS と SVG）。
 LiquidEther・GooeyNav・MetaBalls（MotionBlobs）は、外す（ClientRouter で離れる）ときに `WEBGL_lose_context` で文脈を手放す（依存 `[]` の effect。`// perf:`。MetaBalls は修正ラウンド 2）。
 e2e（`e2e/flows/motion-islands.spec.ts` の 20 往復）は、生きている文脈がこの上限（3）を超えず、工房の舞台が生きていることを確かめる。
+
+### ScrollTrigger の見回り（`syncInterval`）を止めている理由（2026-12-18 の Task 10 の修正ラウンド 1）
+
+章の頭（`story/client/chapter.ts`）は、GSAP 3.15.0 の ScrollTrigger の 250ms ごとの見回り（`_sync`。scroll の event を取りこぼしたときに位置を合わせ直す）を止めている。
+
+- 理由: 見回りは止まっている間も 1 秒に 4 回 rAF を頼む。止めないと、章のあるページで「止まっているときは rAF が回らない」の検査（`e2e/a11y/motion*.spec.ts`）が成り立たず、端末も休めない
+- 章の位置は scroll の event（各フレーム）だけで追える。ScrollTrigger は章の無いページへ移るときに `disable()` で止め、章を組み立てる直前に `enable()` で動かす。`enable()` は 250ms の見回りを作り直すので、そのたびに止め直す
+- 確かめた環境: Playwright 1.64 の WebKit（webkit-2368。Linux）・iPhone 15 の画面（`devices["iPhone 15"]`）。1 フレームに画面 2 枚ぶんずつの速いスクロール（下へ・上へ・pin の途中への着地）と、1 フレームの中の連打の後、止まって 2 フレームの時点と 0.6 秒後で、pin の位置と語の不透明度（scrub の進み）が scroll の位置から計算した値と合う（`e2e/flows/story-webkit.spec.ts`）
+- 確かめていないこと: iOS の実機の慣性スクロールとアドレスバーの伸び縮み。実機で章がずれたら、`chapter.ts` の `stopSyncInterval()` の呼び出しを外して既定の 250ms に戻す
 
 ## 試して見送った候補（設計書 §10）
 
@@ -155,3 +168,18 @@ e2e（`e2e/flows/motion-islands.spec.ts` の 20 往復）は、生きている�
 WebGL の部品（LiquidEther）は、`e2e/support/motion.ts` の `pretendGpu`（GPU のふり）・`pretendSoftware`（ソフトウェア描画のふり。検証の機械に頼らない）・
 `pretendNoWebgl2`（WebGL1 だけの端末のふり）・`trackContexts`（作られた文脈を数える）で確かめる。CTA バナーの装飾の白い文字のコントラストは、
 文字を隠して撮ったスクリーンショットの画素の相対輝度（sharp で読む）から測る（作業用のページ `/dev-fixtures/motion-cta/`）。自作の部品の式（突風の周波数・状態機械・進み具合）は `tests/modules/motion/` の単体テスト。
+
+### 2026-12-18（Task 10C の Step 4b。設計書 4.7・4.8 節。editorial の部品の動き）
+
+Counter・GradualBlur・Shuffle・ScrollReveal は shadcn CLI（`@react-bits/<Name>-TS-TW`）で取り込み、`package.json` などが 1 バイトも変わらないことを確かめてから移した。
+Carousel・MagicBento・AnimatedList は CLI が新しい依存（`@hugeicons/react`・`@hugeicons/core-free-icons`）を `pnpm add` しようとするため、レジストリの JSON から写し、図標を既存の `lucide-react` に置き換えた（`// perf:`。依存を足さない）。
+
+| ディレクトリ | 取り込み日 | 依存（新しく足したもの） | 包み（island） | 置く場面 | こちらの主な変更 |
+| --- | --- | --- | --- | --- | --- |
+| `Carousel` | 2026-12-18 | なし（JSON から写した。図標は lucide-react） | SwipeCarouselIsland | editorial の Swipe（スマホの横スライド） | 領域・前後のボタンの名前を渡せる（日本語）。ボタン 44×44px・外から shadcn の buttonVariants。位置は「2 / 6」・14px。中身の高さに合わせる（fitContent）。2026-12-18（Step 5）: 帯は親の幅いっぱい（baseWidth 100%）・見切れ 8px で、1 枚を画面の幅の約 85% にした。Tab で見切れたカードのリンクに来たらそのカードへ送る。1 枚の名前は「1 / 3」 |
+| `GradualBlur` | 2026-12-18 | なし | SwipeCarouselIsland | Swipe の端の見切れ | 原本のまま（aria-hidden・pointer-events: none は原本）。2026-12-18 19:25（Step 4c）: 渡す値を軽くした（幅 1rem・強さ 0.75・層 3） |
+| `AnimatedList` | 2026-12-18 | なし（JSON から写した。図標は lucide-react） | AnimatedIndexListIsland | editorial の IndexList | 読む一覧の形（semantics="list"）を足した: ol／ul と li のまま、選ぶ動き（listbox・矢印キー・hover）を使わない。水和の前は隠さない。動きを減らす設定・水和のときもう画面にある一覧は動かさない |
+| `Counter` | 2026-12-18 | なし | CounterValueIsland | editorial の KeyFigure | 原本のまま（最初から最終の値・sr-only の読み上げ 1 回・動きを減らす設定では回らない、は原本） |
+| `Shuffle` | 2026-12-18 | なし（gsap・@gsap/react は既存） | ShuffleNumberIsland | editorial の ChapterHead の章番号 | 動く前も見せる（原本は invisible）。大文字化・4rem・既定の書体を外す |
+| `ScrollReveal` | 2026-12-18 | なし（gsap は既存） | ScrollRevealTextIsland | editorial の Pull | 置く要素（h2 固定 → p・blockquote）。語はサーバーの splitWords。見出し以外は sr-only で元の文 1 回。余白・大きさの既定を外す |
+| `MagicBento` | 2026-12-18 | なし（JSON から写した。図標は lucide-react） | BentoGalleryIsland | editorial の Gallery（トップの 03。スマホだけ） | 一覧（role=list・listitem）として読ませる。focus-visible でも光る。2026-12-18 19:25（Step 4c）: 見出しだけのパネル（2 列）にし、押すと shadcn/ui の Dialog（`@/components/ui/dialog`）で本文を開く。本文は HTML に 1 回だけ置き、開いている間だけモーダルの中へ移す |

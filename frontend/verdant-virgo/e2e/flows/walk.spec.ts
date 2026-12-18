@@ -33,7 +33,10 @@ type Armed = { walking: boolean; navOut: boolean; path: string };
 async function armDuringWalk(page: Page, path: string, action: string) {
   await page.addInitScript(
     ([path, action]) => {
-      const w = window as DebugWindow & { __armedAt?: Armed; __armed?: boolean };
+      const w = window as DebugWindow & {
+        __armedAt?: Armed;
+        __armed?: boolean;
+      };
       document.addEventListener("astro:before-preparation", (event) => {
         const to = (event as Event & { to: URL }).to;
         if (w.__armed || to.pathname !== path) return;
@@ -188,7 +191,17 @@ test.describe("3D の層を残したまま歩く", () => {
       for (let i = 0; i < 50; i++) {
         await go(page, route[i % route.length]);
         const rafMid = await rafMidWalk(page);
-        // 入れ替えの後の重ね合わせ・浮かび上がり（約 400ms）が終わってから、止まっている間の数を読む
+        // 入れ替えの後の重ね合わせ・浮かび上がり（約 400ms）が終わってから、止まっている間の数を読む。
+        // 2026-12-18（Task 10 の修正ラウンド 1）: 章は最初の描画の後の手の空いたとき（requestIdleCallback）に作るので、
+        // その一度きりの rAF（GSAP の ticker・計算し直し）を数えないよう、手の空いたときを 1 回待ってから 600ms 置く
+        await page.evaluate(
+          () =>
+            new Promise<void>((resolve) => {
+              if (typeof window.requestIdleCallback === "function")
+                window.requestIdleCallback(() => resolve(), { timeout: 2_000 });
+              else resolve();
+            }),
+        );
         await page.waitForTimeout(600);
         const s = {
           ...(await stats(page)),
@@ -205,10 +218,18 @@ test.describe("3D の層を残したまま歩く", () => {
         expect(s.textures).toBeLessThanOrEqual(base.textures);
         expect(s.rafIdle).toBeLessThanOrEqual(Math.max(base.rafIdle, 2));
         expect(s.rafMid).toBeLessThanOrEqual(Math.max(base.rafMid, 3));
-        // scrollTriggers は、章（story の client/chapter.ts）が読まれたページで ScrollTrigger.getAll().length（2026-12-17 の Task 7）。
-        // この 3 ページには章が無いので 0 のまま。章のあるページの往復は次のテスト
-        expect(s.scrollTriggers).toBeLessThanOrEqual(base.scrollTriggers);
       }
+      // scrollTriggers は、章（story の client/chapter.ts）が読まれたページで ScrollTrigger.getAll().length（2026-12-17 の Task 7）。
+      // 2026-12-18（Task 10）: トップが章立てになり、トップだけ章の数だけある（料金・ブログは 0）。ページごとに、
+      // 3〜5 回目（料金・ブログ・トップの 2 周目）を基準にして増えないこと
+      seen.forEach((s, i) => {
+        if (i < 3) return;
+        const pageBase = seen[3 + (i % route.length)];
+        expect(
+          s.scrollTriggers,
+          `${i} 回目（${route[i % route.length]}）`,
+        ).toBeLessThanOrEqual(pageBase.scrollTriggers);
+      });
       // 報告用（task-4-report.md）
       test.info().annotations.push({
         type: "stats",
@@ -233,14 +254,35 @@ test.describe("3D の層を残したまま歩く", () => {
           document.body.append(a);
         }, href);
         await page.locator("a[data-e2e-link]").last().click();
-        await expect(page).toHaveURL(new RegExp(`${href}$`), { timeout: 60_000 });
-        await expect(page.locator("html")).not.toHaveAttribute("data-nav-out", /.*/, {
-          timeout: 30_000,
+        await expect(page).toHaveURL(new RegExp(`${href}$`), {
+          timeout: 60_000,
         });
+        await expect(page.locator("html")).not.toHaveAttribute(
+          "data-nav-out",
+          /.*/,
+          {
+            timeout: 30_000,
+          },
+        );
         await expect(page.locator("main h1")).toBeVisible();
       };
+      /** 章は近づいたときに作る（2026-12-18 の Task 10 の修正ラウンド 1。story/lib/lazy.ts）。最下部まで運んで 3 章とも作らせる */
+      const buildAll = async () => {
+        await expect(
+          page.locator("#fixture-one .chapter-word").first(),
+        ).toBeAttached();
+        await page.evaluate(() =>
+          window.scrollTo({
+            top: document.documentElement.scrollHeight,
+            behavior: "instant",
+          }),
+        );
+        await expect(
+          page.locator("#fixture-three .chapter-word").first(),
+        ).toBeAttached();
+      };
       await page.goto(fixture);
-      await expect(page.locator("#fixture-one .chapter-word").first()).toBeAttached();
+      await buildAll();
       const first = (await stats(page)).scrollTriggers;
       expect(first).toBe(3);
       const counts: { onFixture: number; onPricing: number }[] = [];
@@ -248,7 +290,7 @@ test.describe("3D の層を残したまま歩く", () => {
         await routeTo("/pricing/");
         const onPricing = (await stats(page)).scrollTriggers;
         await routeTo(fixture);
-        await expect(page.locator("#fixture-one .chapter-word").first()).toBeAttached();
+        await buildAll();
         const onFixture = (await stats(page)).scrollTriggers;
         counts.push({ onFixture, onPricing });
       }

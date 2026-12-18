@@ -9,6 +9,7 @@
  * id="site-footer" は以前 page-transition の rel=expect の目印だった（2026-12-16 の ClientRouter への移行で使わなくなった。id は残す）。
  */
 import { NewTabNotice } from '@/modules/a11y';
+import { Separator } from '@/components/ui/separator';
 import { Logo } from '@/modules/brand';
 import { NEW_TAB_NOTICE } from '@/modules/site-content/a11y';
 import { contactHref, ctaDataAttributes } from '@/modules/site-content/cta';
@@ -74,7 +75,8 @@ const itemClass = 'type-ui-text text-text-link underline hover:text-text-link-ho
       }
     </div>
 
-    <hr class="border-border" />
+    {/* 罫線は shadcn/ui の Separator（2026-12-18 の Task 10C の Step 5。設計書 4.8 節） */}
+    <Separator />
 
     <p class="type-caption text-text-muted">{copyright}</p>
   </div>

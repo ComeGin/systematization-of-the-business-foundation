@@ -1,0 +1,23 @@
+---
+/**
+ * shadcn/ui の Card を Astro の部品から使う形（2026-12-18 の Task 10C の Step 5。設計書 4.8 節の「全ページの点検」）。
+ * class は card.tsx と同じ正本（../card-classes.ts）。part で Card・CardHeader・CardTitle・CardDescription・CardAction・CardContent・CardFooter を選ぶ。
+ * as は外側の要素（既定 div。カードを article・li にするときなど）。そのほかの属性（data-*・aria-*）はそのまま根に渡す。
+ * React の Card を Astro から静的に描くと、中身が <astro-static-slot>（display: contents）に包まれ、子の組み（> の選び方）が崩れるため、この形にした。
+ */
+import type { HTMLTag } from 'astro/types';
+import { cn } from '@/lib/utils';
+import { CARD_CLASSES, type CardPart } from '../card-classes';
+
+interface Props {
+  part?: CardPart;
+  as?: HTMLTag;
+  size?: 'default' | 'sm';
+  class?: string;
+  [attr: string]: unknown;
+}
+
+const { part = 'card', as: Tag = 'div', size = 'default', class: className, ...attrs } = Astro.props;
+---
+
+<Tag data-slot={part === 'card' ? 'card' : `card-${part}`} data-size={part === 'card' ? size : undefined} class={cn(CARD_CLASSES[part], className)} {...attrs}><slot /></Tag>

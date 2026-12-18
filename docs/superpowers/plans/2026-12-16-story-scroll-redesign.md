@@ -667,11 +667,388 @@ Expected: PASS。`pnpm lh` は e2e が終わってから単独で走らせ、SEO
 
 Run: `git status --short`
 
+### Task 10C: 誌面のような組み方の部品とトップ（2026-12-18 追加）
+
+**Spec:** `docs/superpowers/specs/2026-12-18-editorial-layout-design.md`（ユーザー承認 2026-12-18 16:18）。4 節の部品・4.4 節の章ごとの組み方・6 節の制約・9.1 節の判断は、このタスクの要件そのもの。
+
+**順番:** Task 10 の完了（レビューを通った後）に始める。Task 10B より前。
+
+**Files:**
+- Create:
+  - `src/modules/editorial/components/ChapterHead.astro`
+  - `src/modules/editorial/components/IndexList.astro`
+  - `src/modules/editorial/components/KeyFigure.astro`
+  - `src/modules/editorial/components/Pull.astro`
+  - `src/modules/editorial/components/Split.astro`
+  - `src/modules/editorial/lib/tone-blend.ts`
+  - `src/modules/editorial/styles/editorial.css`
+  - `src/modules/editorial/index.ts`
+  - `src/modules/editorial/README.md`
+- Modify:
+  - `src/modules/story/components/StoryChapter.astro`（章の頭を `ChapterHead` に。下の端の ToneBlend）
+  - `src/pages/index.astro`（全章を 4.4 節の組みに）
+  - `src/modules/site-content/top.ts`（TOP-38・39 の見出し）
+  - サービスのカードの部品（影と太い枠をやめ、上の罫線と地の色の差だけにする）
+  - フッターの部品（左上にロゴ）
+  - `src/styles/global.css`（導入文 20px／18px の段。§6.3 の範囲）
+- Test:
+  - `tests/modules/editorial/tone-blend.test.ts`
+  - `e2e/a11y/pages.spec.ts`（「レイアウト（トップ）」を足す）
+
+**Interfaces:**
+- Produces（Task 10B・11〜14 が使う）:
+  ```ts
+  // ChapterHead.astro（StoryChapter の pin の中で使う。章番号は pin と一緒に止まる。sticky は使わない）
+  interface Props { index: number; total: number; label: string; align: 'left' | 'right' | 'center' }
+  // slots: default（h2・つなぎの文・導入文）、photo（Task 10B の BleedPhoto。無ければ文の列が広がる）
+  // StoryChapter に足す props: align?: 'left' | 'right' | 'center'（既定 'left'）。photo の slot を ChapterHead へ渡す
+  // IndexList.astro（番号は aria-hidden。順番は <ol> で伝える）
+  interface IndexItem { title: string; body: string | readonly string[]; href?: string }
+  interface Props { items: readonly IndexItem[]; ordered?: boolean /* 既定 true */; columns?: 1 | 2; level?: 'h3' | 'h4' }
+  // KeyFigure.astro（比べる印は付けない）
+  interface Figure { value: string; unit?: string; label: string }
+  interface Props { figures: readonly Figure[]; notes?: readonly string[] }
+  // Pull.astro（文を複製しない。今ある文の要素を包む）
+  interface Props { as?: 'p' | 'blockquote' }
+  // Split.astro
+  interface Props { ratio: '7:5' | '5:7' }   // slots: start, end
+  ```
+  ```ts
+  // lib/tone-blend.ts
+  export type Tone = 'night' | 'deep' | 'dawn' | 'morning' | 'day';
+  export function blendFor(order: readonly { id: string; tone: Tone }[], id: string): { from: Tone; to: Tone } | null
+  ```
+
+**Task 10 から引き継ぐこと（2026-12-18 17:45。Task 10 の修正 1 回目のレビュー `task-10-r1-review.md` より）:**
+- **トップの LCP:** Task 10 の後で 8.37 秒（目標 4 秒未満）。残る原因は章の外にあると見られる。DepthText（592ms）・島の水和（400〜500ms）・SiteHeader・Pin3d。このタスクでトップを組み直すときに、次のことをする。
+  - 最初の画面より下の島（DepthText・Pin3d・ToolMarquee など）を `client:visible` か `client:idle` にして、水和を最初の描画の後に回す。
+  - 前と後を**同じ条件**で測る。同じ回の中で `snaps/t10-final` と今の作業ツリーのビルドを交互に、`/` を 3 回ずつ。benchmarkIndex も並べて報告する。
+  - 目標は LCP 4 秒未満。届かなければ、届いた値と残る原因を報告する。
+- **章の頭の予約:** Task 10 で、章が近づく前の場所取りのスクリプトと CSS を `StoryChapter.astro` に足した（margin で取る）。`ChapterHead` に替えても、この予約の条件が外れないようにする。
+  - 予約は margin ではなく padding か、専用の空の要素で取る。margin の相殺で長さがずれるため。
+  - 動きを減らす設定では予約が付かないことを、`pages.spec.ts` で確かめる。
+- **読み込み直後の速いスクロール:** 最初のスクロールを受けたら、章の組み立てを前倒しする（今は最長 1.5 秒後まで空白の帯が見えうる）。
+
+- [ ] **Step 1: 失敗するテストを書く**
+
+`tone-blend.test.ts`:
+- 正常系:
+  - `problems`（night）の次が `philosophy`（deep）なら、`{ from: 'night', to: 'deep' }` を返す。
+  - 最後の章は `null`。
+  - 次の章と同じ明るさなら `null`（グラデーションにしない）。
+- 空入力:
+  - `空入力: order が空なら null`
+- 異常系:
+  - `入力: order に無い id なら Error`
+
+`pages.spec.ts`「レイアウト（トップ）」（Desktop 1366×768。タスクの終わりに Mobile 390×844 も）:
+- `main` の本文の文字（`p`・`li`・`dd`）が 16px 以上。`[data-note]` の注記は 14px 以上。
+- 導入文（`[data-lead]`）の 1 行が 45 字以下。要素の幅 ÷ 文字の大きさで測る。
+- 各章の ToneBlend の範囲（章の下の端の `--blend-h`）に、文字の要素の矩形が入らない。
+- 章ごとの h2 が 1 つ（今の検査）。
+- トップの `[data-tone-surface]` を持つ白い箱が、サービスの 4 枚と無料 DL の 1 つ（とフォームの類）だけ。
+- 約束の章に、「IT 人材 1人の年収（平均）」と「ComeGin に 1年任せた場合の試算（税込）」が出ている。285万円の文字が、`pricing.ts` の定数から作った値と同じ。
+- IndexList は `ol`（または `ul`）の `li`。2 桁の番号の要素が `aria-hidden="true"`。
+- フッターに、alt が「ComeGin」のロゴの `img` がある。
+- 「アトリエの案内」に `img` が無く、8 つのリンクの文言が `ATELIER` の値と同じ。
+
+- [ ] **Step 2: 落ちることを確かめる**
+
+Run:
+- `pnpm test tests/modules/editorial`
+- `SITE_URL=https://comegin.com pnpm build`
+- `pnpm a11y e2e/a11y/pages.spec.ts -g "レイアウト（トップ）" --project=<Desktop の project 名>`
+
+Expected: FAIL
+
+- [ ] **Step 3: 部品を作り、困りごと（02）と約束（04）の 2 章だけを組む**
+
+- 設計書の 4.1〜4.3 節と 9.1 節のとおり。
+- 写真の場所は、地の色を少し替えた無地の面にする（9.1 節。Task 10B で `BleedPhoto` に替える）。
+- ToneBlend は `StoryChapter` の下の端に置く。色は `blendFor(CHAPTER_ORDER, id)` で決める。
+- KeyFigure の見出しは TOP-38・39。今の 1 文と出典の注記は、その下にそのまま置く。
+
+- [ ] **Step 4: 見本の確認（ユーザーの確認で止まる）**
+
+- 02 と 04 の画面を、Desktop（1366×768）と Mobile（390×844）で撮る。動きは止めた設定にし、遅れて読み込む画像は読み込ませてから撮る。
+- 今の画面（Task 10 の完了の時点の写し `snaps/t10-final`）と並べた 1 枚にまとめ、`.superpowers/sdd/2026-12-16-story-scroll-redesign/t10c-sample-*.png` に置く。
+- 報告に書いて止まる（NEEDS_CONTEXT）。直しの指示があれば直して、この Step をやり直す。
+
+- [ ] **Step 4b（2026-12-18 18:31 追加。見本へのユーザーの指示）: スマホでの並べ方**
+
+- 設計書の 4.6 節のとおり、`src/modules/editorial/components/Swipe.astro`（横スライド）と `Gallery.astro`（2 列）を作る。`IndexList` とカードの並びに、スマホでだけ効く形として組み込む。表を 1 行 1 枚のカードにする形も、`Swipe` の上に作る（使うのは Task 11）。
+- **形と操作は shadcn/ui（`src/components/ui/`）に乗せる**（設計書の 4.8 節。罫線＝`Separator`、カード＝`Card`、ボタン＝`Button`、表＝`Table`）。Step 3 で作った `IndexList` などもここで乗せ直す。
+- **動きは設計書の 4.7 節の React Bits を土台にする**（`Swipe`＝Carousel＋GradualBlur、`Gallery`＝MagicBento、`IndexList`＝AnimatedList、`KeyFigure`＝Counter、章番号＝Shuffle、`Pull`＝ScrollReveal）。Step 3 で自作した動きも、ここで置き換える。
+- 02 と 04 に当てる。体験の約束の ScrollStack は、スマホでは `Swipe` に替える。
+- 見本で気づいた 2 点も直す。
+  - h2 の折り返しを文節で切る（`word-break: auto-phrase`。効かないブラウザでも今と同じ）。
+  - 約束の章の終わりの CTA を、幅いっぱいの帯・高さ 56px 以上にする（4.4 節）。
+- テスト（`pages.spec.ts` の「レイアウト（トップ）」に足す）は、設計書の 8 節の「スマホ」の行。
+- 02 と 04 をもう一度撮り、見本の確認に出す（Step 4 と同じ。止まる）。
+
+- [ ] **Step 4c（2026-12-18 19:25 追加。ユーザーの指示）: ギャラリーのモーダル・03/05/08 のスマホ・見出しの見切れ**
+
+- 設計書 4.6 節の「19:25 のユーザー指示で改める」のとおり。
+  - ギャラリー＝見出しのパネル（MagicBento）→ 押すと shadcn/ui の `Dialog`（無ければ shadcn MCP の `@shadcn/dialog` を `src/components/ui/` に足す）。JS 無しは本文をそのまま出す。
+  - 03 はギャラリー、05・08 は横スライドにする（Step 5 の前に、この 3 章のスマホの形だけ先に組む）。
+  - 見出しの見切れを直す（ヘッダーの高さの分の pin と `scroll-margin-top`、h2 の分け方を文節に）。
+- テスト（`pages.spec.ts`）: 先に書いて落ちることを確かめる。
+  - 320・360・390・430px と 1366px で、全章の h2 と章の頭の矩形がヘッダーの矩形と重ならない。
+  - h2 の分けた `span` が文節の境で切れている（承認済みの見出しの文と、ビルドの分け方の結果を比べる単体テスト）。
+  - ギャラリー: パネルが `button`、押すと `role="dialog"` が開き、名前がパネルの見出し、Esc で閉じてフォーカスがパネルに戻る。JS 無しで本文が見える。本文が HTML に 1 回だけ。
+  - 03・05・08 がスマホで縦に並ばない（横スライドかギャラリー）。
+- 02・03・04・05・08 をスマホで、02・04 を Desktop で撮り直し、見本の確認に出す（止まる）。スナップショット `t10c-sample3`。
+- 見本 2 回目への設計者の判断（台帳の Ruling）も入れる: 体験の約束と表のカードを HTML に 2 回出さない（1 つの一覧を CSS で出し分け、Carousel はスマホの幅でだけ載せる）。CTA の StarBorder は画面に入ったとき 1 周だけ回って止める。横スライドの端のぼかしを弱める。Desktop の CTA を高さ 56px 以上の帯に見えるようにする。
+
+- [ ] **Step 5: 残りの章とフッター・アトリエの案内を組む**
+
+- **shadcn/ui に乗せ直す（設計書 4.8 節の「全ページの点検」）**: `marketing-ui` のカードの部品（IconCard・ServiceCard・PricingCard・StatCard・TestimonialCard・BlogCard・StepItem・CTABanner）を `Card` に、`index.astro`・`SiteFooter`・`PricingCard`・`MobileMenuSheet` の `<hr>` を `Separator` に替える。FAQItem は `<details>` のまま、見た目を `Accordion` のトークンにそろえる。見た目の差が出たページは、`pages.spec.ts` の既存の検査で崩れていないことを確かめる。
+
+- 4.4 節の表のとおり（01・03・05〜10）。
+- フッターの左上にロゴ（`comegin-logo-horizontal`。暗い地なら白い版）。
+- アトリエの案内は、サムネイルを外した 2 列の IndexList。
+
+- [ ] **Step 6: 通ることを確かめる**
+
+**修正のたび**（台帳の決まり）:
+- `pnpm test tests/modules/editorial`
+- build
+- `pages.spec.ts` の「トップの章」「レイアウト（トップ）」（Desktop だけ）
+- `pnpm lh -- --collect.url=http://127.0.0.1:4322/ --collect.numberOfRuns=3`
+
+**タスクの終わり**:
+- `pnpm test`
+- build
+- `pages.spec.ts`・`motion.spec.ts`・`motion-vivid.spec.ts`・`motion-calm.spec.ts`・`keyboard.spec.ts`（全 project）
+- `e2e/flows/navigation.spec.ts`・`story.spec.ts`
+- `pnpm lh`
+
+Expected:
+- 単体テストは既知の 2 件を除いて PASS。
+- e2e は PASS。
+- SEO は 1.0。
+- `/` の LCP と CLS は Task 10 の完了の時点より悪くならない。前後の値を報告に並べる。
+
+- [ ] **Step 7: 差分を確かめる**
+
+Run: `bash .superpowers/sdd/2026-12-16-story-scroll-redesign/snap.sh t10c-head`
+
+### Task 10B: 写真の仕組みとトップの 7 枚（2026-12-18 追加）
+
+**順番と置き場所（2026-12-18 16:18 追加）:** Task 10C の後に行う。写真の枠の動きは React Bits の **ScrollExpand** を使う（レイアウトの設計書 4.7 節）。`BleedPhoto` は、Task 10C の `ChapterHead` の `photo` の slot に入れる（無地の面を置き換える）。
+
+**Spec:** `docs/superpowers/specs/2026-12-18-site-photos-design.md`（ユーザー承認 2026-12-18 14:56）。5 節の写真の決まり、7 節の部品とスクリプト、8 節の制約、10.1 節の判断は、このタスクの要件そのもの。
+
+**Files:**
+- Create:
+  - `src/modules/media/tools/generate-photos.mjs`（生成と選択の CLI）
+  - `src/modules/media/tools/lib/photo-prompt.mjs`（純粋な関数）
+  - `src/modules/media/prompts/_common.md`（共通の前置き。設計書 5 節）
+  - `src/modules/media/prompts/scenes.json`（場面の表）
+  - `src/modules/media/prompts/<key>.md`（場面ごとの指示。トップの 7 つ）
+  - `src/modules/media/components/BleedPhoto.astro`
+  - `docs/superpowers/specs/2026-12-18-site-photos-list.md`（写真の一覧。承認の関門）
+- Modify:
+  - `src/modules/media/lib/photos.ts`・`index.ts`
+  - `src/pages/index.astro`（7 つの章の頭）
+  - `package.json`（devDependencies に `openai` `7.43.0`。control-plane と同じ版）
+  - `src/modules/media/README.md`（無ければ作る）
+- Test:
+  - `tests/modules/media/photo-prompt.test.ts`
+  - `tests/modules/media/photos.test.ts`
+  - `e2e/a11y/pages.spec.ts`（「トップの写真」を足す）
+
+**Interfaces:**
+- Produces（Task 11〜13 が使う）:
+  ```ts
+  // photos.ts
+  export interface PhotoAsset { readonly src: ImageMetadata; readonly alt: string; readonly focus?: string; readonly scene?: string /* prompts/<scene>.md。生成した写真だけ */ }
+  // BleedPhoto.astro（章の頭を包む。既定の slot が文の列）
+  interface Props { photo: PhotoKey; side: 'left' | 'right'; tone: 'night' | 'deep' | 'dawn' | 'morning' | 'day'; class?: string }
+  ```
+  ```js
+  // tools/lib/photo-prompt.mjs
+  export function buildPhotoPrompt(common, scene, { side, tone }) // => string。common・scene が空なら Error
+  export function classifyImageError(error) // => 'refused' | 'auth' | 'rate_limited' | 'timeout' | 'unreachable' | 'other'
+  // scenes.json: { "<key>": { "tone": "night", "side": "right", "page": "/" } }
+  ```
+  - CLI:
+    - `node src/modules/media/tools/generate-photos.mjs --scenes <key>[,<key>…] [--candidates 2]`: 候補の PNG を `assets-original/generated/<key>-<n>.png` に書く。
+    - `--select <key>=<n>[,…]`: 選んだ候補を sharp で長辺 2000px の WebP にして、`src/modules/media/assets/<key>.webp` に書く。
+    - `--list-models`: 使える gpt-image 系の id を出す。
+- トップの場面のキー（`scenes.json` と `PHOTOS` で同じ名前を使う）:
+
+  | キー | 明るさ | 空ける側 | 章 |
+  |---|---|---|---|
+  | `topProblems` | night | right | 02 困りごと |
+  | `topPhilosophy` | deep | left | 03 理念 |
+  | `topPromises` | dawn | right | 04 約束 |
+  | `topReasons` | morning | left | 05 解決できる理由 |
+  | `topScheme` | morning | right | 06 スキーム |
+  | `topServices` | day | left | 08 サービス |
+  | `topConsult` | day | right | 10 相談 |
+
+  - 写真の位置は、文の列の反対の側（`side` は写真の側）。
+
+- [ ] **Step 1: 使えるモデルを確かめる**
+
+Run: `node src/modules/media/tools/generate-photos.mjs --list-models`（最初は `--list-models` だけを持つ形で作る）
+
+Expected:
+- gpt-image 系の id が 1 つ以上出る。
+- 最新のもの（版の数が最も大きいもの。同じ版なら無印）を、スクリプトの定数 `IMAGE_MODEL` に書き、選んだ理由をコメントに書く。
+- `OPENAI_API_KEY` が無いときは、変数の名前と理由だけを出して終了コード 1。キーの値・エラーの本文は出さない。
+
+- [ ] **Step 2: 失敗するテストを書く**
+
+`photo-prompt.test.ts`:
+- 正常系:
+  - 前置き・場面・側・明るさが、この順で 1 つの文になる。
+  - `side: 'right'` のときは、「画面の左 40% 前後を空いた面（壁・窓・机の奥）にする」旨の句が入る。`left` はその逆。
+  - 5 つの `tone` が、それぞれ設計書 5 節の光の句になる（`night` → 「室内の暖かい明かりと暗い窓」 など）。
+  - 「読める文字・看板・ロゴを入れない」「顔をはっきり写さない」の句が、場面の文に関係なく必ず入る。
+- 空入力:
+  - `空入力: 場面の文が空なら Error`
+  - `空入力: 前置きが空なら Error`
+- 異常系:
+  - `入力: tone が 5 つ以外なら Error`
+  - `入力: 400 で code が moderation_blocked のエラーは 'refused'`
+  - `入力: 401 は 'auth'、429 は 'rate_limited'`
+
+`photos.test.ts`:
+- `scenes.json` のトップの 7 キーが、すべて `PHOTOS` にある。
+- 生成した写真（`scene` を持つもの）の `alt` が空でない。
+- alt に「施設」「事業所」の固有の名前らしい語（「〇〇園」「株式会社」）を含まない。
+
+- [ ] **Step 3: 落ちることを確かめる**
+
+Run: `pnpm test tests/modules/media`
+
+Expected: FAIL（関数とキーが無い）
+
+- [ ] **Step 4: スクリプトと指示を作り、テストを通す**
+
+- 生成: `images.generate({ model: IMAGE_MODEL, prompt, size: '1536x1024', quality: 'high', n: 1, output_format: 'png' })`。
+  - 候補ごとに 1 回ずつ呼ぶ。
+  - `maxRetries: 0`、タイムアウトは 180 秒。
+- 失敗: その場面を `classifyImageError` の分類と一緒に出して、次の場面へ進む。最後に失敗した場面の一覧を出し、終了コード 2。
+- `_common.md` と 7 つの `<key>.md`: 設計書 5 節・6 節から書く。
+
+Run: `pnpm test tests/modules/media`
+
+Expected: PASS
+
+- [ ] **Step 5: 試し刷り（ユーザーの確認で止まる）**
+
+Run: `node src/modules/media/tools/generate-photos.mjs --scenes topProblems,topPromises,topConsult --candidates 2`
+
+- 6 枚を 1 枚の一覧（コンタクトシート。`assets-original/generated/_sheet-trial.png`。sharp で並べる）にまとめ、報告に書いて止まる（NEEDS_CONTEXT）。
+- コントローラーがユーザーに見せる。直しの指示があれば `_common.md` か場面の指示を直して、この Step をやり直す。
+
+- [ ] **Step 6: 残りの 4 場面を生成し、写真の一覧を書く（ユーザーの承認で止まる）**
+
+Run: `node src/modules/media/tools/generate-photos.mjs --scenes topPhilosophy,topReasons,topScheme,topServices --candidates 2`
+
+- 7 場面それぞれで 2 枚から 1 枚を選ぶ（下書き）。
+- `2026-12-18-site-photos-list.md` に、トップの節として次をまとめる。承認の欄は `[ ]`。
+  - キー
+  - 章
+  - 選んだ候補の番号
+  - 画像のパス
+  - alt
+  - 選んだ理由（1 行）
+- 一覧を報告して止まる。ユーザーが承認したら `--select` で WebP を書く。
+
+- [ ] **Step 7: `BleedPhoto` の e2e を書いて落ちることを確かめる**
+
+`pages.spec.ts`「トップの写真」:
+- Desktop（1366×768）:
+  - 7 つの章の頭に `[data-bleed-photo]` の `img` がある。
+  - `alt` が `PHOTOS` の値と同じ。
+  - `loading="lazy"`。
+  - `width`・`height` の属性がある。
+- Desktop: `side="right"` の写真は右端が viewport の右端（±1px）、`left` は左端が 0（±1px）。
+- Desktop: 章の頭の文字の要素（章の名前・h2・つなぎの文・導入文）と写真の不透明な部分（写真の幅から、文の側のぼかしの幅を引いた範囲）が重ならない。
+- Desktop: 文字とぼかしが重なる所では、文字の色と章の地の色のコントラスト比が 4.5:1 以上（今の pages.spec のコントラストの検査の関数を使う）。
+- Mobile（390×844）:
+  - 写真は幅いっぱい（左端 0・右端 390 ±1px）。
+  - 高さは 844 × 0.4 以下。
+  - 文字と重ならない。
+- `prefers-reduced-motion: reduce` では、スクロールの前後で写真の `transform` が変わらない。
+- CLS: 写真の読み込みの前後で、章の h2 の位置が変わらない。
+
+Run: `pnpm a11y e2e/a11y/pages.spec.ts -g "トップの写真"`
+
+Expected: FAIL
+
+- [ ] **Step 8: `BleedPhoto` を作り、トップの 7 つの章に置く**
+
+- 設計書 7 節と 10.1 節のとおり。
+  - 章の頭だけを包む。カードの段組は、その下で全幅のまま。
+  - 文の列は 7/12、写真は 5/12 ＋はみ出し。
+  - ぼかしは `mask-image` で、写真の幅の 35〜45%。
+- 視差は CSS の scroll-driven animation（`animation-timeline: view()`）で、横へ 3% 以内。
+  - 対応しないブラウザでは動かさない。
+  - `prefers-reduced-motion: reduce` で止める。
+  - JS も WebGL も使わない。
+- 配信: Astro の `<Image>` で、`widths: [640, 960, 1280, 1600]`・`formats` は AVIF と WebP。
+- 今の `Photo` の `workOfficeWheelchair`（トップの理念の章）は外す。
+  - ほかのページがまだ使う写真は、`photos.ts` にも `assets/` にも残す。外すのは、最後に使っていたページのタスク。
+
+- [ ] **Step 9: 通ることを確かめる**
+
+Run:
+- `pnpm test`
+- `SITE_URL=https://comegin.com pnpm build`
+- `pnpm a11y e2e/a11y/pages.spec.ts`
+- `pnpm a11y e2e/a11y/motion-vivid.spec.ts e2e/a11y/motion-calm.spec.ts`
+- `pnpm lh`
+
+Expected:
+- 単体テストは既知の 2 件（faq-export）を除いて PASS。
+- e2e は PASS。
+- `/` の SEO は 1.0。
+- `/` の LCP と performance が、Task 10 の修正の後の値より悪くならない（3 回の中央値を報告に並べる）。
+
+- [ ] **Step 10: 差分を確かめる**
+
+Run: `bash .superpowers/sdd/2026-12-16-story-scroll-redesign/snap.sh t10b-head`
+
 ### Task 11: サービス一覧・詳細 4 本・料金
 
 **Files:**
 - Modify: `src/pages/services/index.astro`、`src/pages/services/[slug].astro`、`src/pages/pricing.astro`、`src/modules/site-content/services.ts`（文言だけ）、`01-content-spec.md` の該当の節
 - Test: `e2e/a11y/pages.spec.ts`（足す・書き直す）
+
+- [ ] **Step 0b（2026-12-18 追加）: 誌面のような組み方（設計書 `2026-12-18-editorial-layout-design.md` 4.5 節・Task 10C の部品）**
+
+- 冒頭は `ChapterHead` の形（章番号の代わりにページの名前）。
+- 「向いている方」「進め方」は `IndexList`。料金の大きな金額は `KeyFigure`（見出しは承認済みのプランの名前を使う。新しい文を足すなら文言の一覧で承認を取る）。
+- 料金の表は表のまま、罫線の組みに揃える。サービスのカードは Task 10C の新しい組み。
+- スマホでは、設計書の 4.6 節のとおりに並べる（Task 10C の `Swipe`・`Gallery`。表は 1 行 1 枚のカードにして横スライド）。
+- テスト: `pages.spec.ts` に、Task 10C の「レイアウト（トップ）」と同じ検査を、このタスクのページの分だけ足す（本文 16px 以上・導入文 45 字以下・ToneBlend の範囲に文字が無い・IndexList の番号が `aria-hidden`・スマホの横スライドの検査）。
+- 前と後の画面の写しを、Desktop と Mobile で報告に並べる。
+
+- [ ] **Step 0（2026-12-18 追加）: 写真（設計書 `2026-12-18-site-photos-design.md`・Task 10B の仕組み）**
+
+場面のキー:
+- `servicesIndex`（一覧。机を俯瞰。dawn から morning の光）
+- `svcEnvSetup`
+- `svcDevelopment`
+- `svcConsulting`
+- `svcPartnership`（詳細 4 本のヒーロー。今の 4:3 の角丸の写真を置き換える）
+- `galleryWelfare`・`galleryCare`・`galleryEducation`（業務提携の MorphGallery。承認済みの 3 分野のラベルのまま、写真だけを替える。福祉は就労継続支援、教育は児童発達支援）
+- `pricingDesk`（料金）
+
+手順:
+- `scenes.json` と `prompts/<key>.md` を足す。
+- 生成する（`--candidates 2`）。
+- `2026-12-18-site-photos-list.md` にこのタスクの節を書き、ユーザーの承認で止まる。
+- 承認の後、`--select` で WebP を書き、`BleedPhoto` で置く。
+- このタスクで使わなくなった今の写真は、`photos.ts` と `assets/` から外す。
+- 進め方（SVD-08〜12）の文言の反映も、このタスクで行う（`services.ts` の steps、`01-content-spec.md` の 3-6、§4.1 のカード 3 の注記の「効果測定」の参照）。
+
+テスト: `pages.spec.ts` に「写真」の検査を、Task 10B の Step 7 と同じ形で足す（ページごと）。
 
 - [ ] **Step 1: テストを書く**
 
@@ -751,6 +1128,25 @@ Expected: FAIL
 `period` は、値が null のあいだは表示しない。ユーザーに 3 件の期間を確かめ、返事があれば入れる。
 （2026-12-18 回答: keizu「2025年12月〜2026年9月」・egnity「2025年9月〜2026年9月」・sho-rise「2026年8月〜2026年11月」。3 件とも値を入れる）
 
+- [ ] **Step 0b（2026-12-18 追加）: 誌面のような組み方（設計書 `2026-12-18-editorial-layout-design.md` 4.5 節・Task 10C の部品）**
+
+- 一覧はロゴを大きくした `IndexList`。
+- 詳細は誌面の記事の組みにする。4 つの段落の見出しは大きな番号付き、お客さまのコメントは `Pull`（`as="blockquote"`）。
+- スマホでは、設計書の 4.6 節のとおりに並べる（Task 10C の `Swipe`・`Gallery`。表は 1 行 1 枚のカードにして横スライド）。
+- テスト: `pages.spec.ts` に、Task 10C の「レイアウト（トップ）」と同じ検査を、このタスクのページの分だけ足す（本文 16px 以上・導入文 45 字以下・ToneBlend の範囲に文字が無い・IndexList の番号が `aria-hidden`・スマホの横スライドの検査）。
+- 前と後の画面の写しを、Desktop と Mobile で報告に並べる。
+
+**トップの実績の章（2026-12-18 20:45 確認）:** 3 件を `granted` にすると、トップに実績の章（`#cases`）が現れ、全 10 章になる。この章を、レイアウトの設計書 4.4 節（ロゴを大きく、IndexList の形）・4.6 節（スマホは横スライド）・4.7 節（React Bits）・4.8 節（shadcn/ui）で組み、Task 10C と同じ「レイアウト（トップ）」の検査を通す。Task 10 で入れた「`/#cases` は章が無いときページの先頭のまま」の検査は、章がある前提に書き換える（`#cases` へ飛ぶと見出しが画面に入る）。
+
+**写真**（2026-12-18 追加。写真の設計書 6 節）: 一覧 `/cases/` の冒頭に写真を 1 枚（キー `casesIndex`。作業場の朝の光）置くかを、ロゴとカードを組んだ画面を見て決める。置くなら Task 11 の Step 0 と同じ手順で、承認を取ってから置く。決めたことは報告に書く。
+
+**展示の壁を 3 枠・実績だけにする**（2026-12-18 13:25 のユーザーの指示。設計書 §9.1）:
+- `atelier/lib/frames.ts`: `SELF_FRAMES` を外し、`FRAME_SLOTS = 3`。額は実績 3 件（掲載許可の出た件。足りなければ無地）、`href` は `/cases/<id>/`。
+- `atelier/tools/blender/build_atelier.py`: 額の板 `frame_00〜02` と木の枠を 3 つに。7 枠のときより大きく（縦横比 480:630 のまま）、`WALL_X` の中で等間隔。`cam_cases` の画面に 3 枠が入るかを確かめ、入らなければ `cam_cases` を直す。Blender で模型（`atelier.glb`・`atelier-mobile.glb`）を作り直し、`capture-stills.mjs` で静止画を撮り直す。三角形の数の予算（`PROP_TRIS` など）とファイルの大きさが前より増えないことを確かめる。
+- `atelier/lib/frame-art.ts`: ロゴがある件はロゴを描く（`media` の `case-logos`）。絵の解像度は額が大きくなった分だけ上げてよい（縦横比は 480:630）。
+- `site-content/atelier.ts` の `frames`（自社 4 つの文字）、`AtelierHero.astro` の自社の額の Tips と型、静止画の `accessibility` のうち額にしか使っていないものを外す。
+- テスト（`tests/modules/atelier/frames.test.ts`）: 正常系「`wallFrames` は長さ 3 で、3 件とも `kind: "case"`・`href` が `/cases/<id>/`」、異常系「`入力: pending が 1 件` のとき、その枠は null（無地）」。
+
 sitemap（`@astrojs/sitemap` と `sitemap.ts`）とフッターに、一覧を足す。
 
 - [ ] **Step 4: 通ることを確かめる**
@@ -764,9 +1160,37 @@ Run: `git status --short`
 
 ### Task 13: 会社概要・無料相談（と完了）・ブログ一覧・記事
 
+**shadcn/ui（2026-12-18 追加。レイアウトの設計書 4.8 節）:** `about.astro` の生の `<table>` を `Table` に、`contact/_InventoryCard`・問い合わせの横の枠・`blog/_ArticleCard` を `Card` に乗せる。
+
 **Files:**
 - Modify: `src/pages/about.astro`、`src/pages/contact/index.astro`・`thanks.astro`、`src/pages/blog/index.astro`・`[slug].astro`・`_BlogListing.astro`・`_ArticleCard.astro`、`src/pages/blog/category/`・`page/`、該当の `site-content/*.ts`
 - Test: `e2e/flows/consult.spec.ts`・`booking.spec.ts`・`blog.spec.ts`（書き直し）、`e2e/a11y/forms.spec.ts`
+
+- [ ] **Step 0b（2026-12-18 追加）: 誌面のような組み方（設計書 `2026-12-18-editorial-layout-design.md` 4.5 節・Task 10C の部品）**
+
+- 会社概要: 経歴（ABT-07）は年を左の列に置く年表、資格（ABT-08）は `IndexList`。
+- 無料相談・完了: フォームは今の組み（カード）のまま、冒頭と説明の文の組みだけを揃える。
+- ブログ: 一覧は大きな 1 本目と罫線の一覧。記事の本文（`prose`）は、4.2 節の大きさと 1 行 35〜45 字に揃える。
+- スマホでは、設計書の 4.6 節のとおりに並べる（Task 10C の `Swipe`・`Gallery`。表は 1 行 1 枚のカードにして横スライド）。
+- テスト: `pages.spec.ts` に、Task 10C の「レイアウト（トップ）」と同じ検査を、このタスクのページの分だけ足す（本文 16px 以上・導入文 45 字以下・ToneBlend の範囲に文字が無い・IndexList の番号が `aria-hidden`・スマホの横スライドの検査）。
+- 前と後の画面の写しを、Desktop と Mobile で報告に並べる。
+
+- [ ] **Step 0（2026-12-18 追加）: 写真（設計書 `2026-12-18-site-photos-design.md`・Task 10B の仕組み）**
+
+場面のキー:
+- `aboutHero`（会社概要のヒーロー。大阪の街の朝の光と事務所の窓辺。今の 4:3 の写真を置き換える。代表の写真は今のまま）
+- `contactOnline`（無料相談）
+- `blogIndex`（ブログ一覧）
+
+手順:
+- `scenes.json` と `prompts/<key>.md` を足す。
+- 生成する（`--candidates 2`）。
+- `2026-12-18-site-photos-list.md` にこのタスクの節を書き、ユーザーの承認で止まる。
+- 承認の後、`--select` で WebP を書き、`BleedPhoto` で置く。
+- このタスクで使わなくなった今の写真は、`photos.ts` と `assets/` から外す。
+- 記事のアイキャッチ（Strapi）と、完了画面（3D の茶の間）には足さない。
+
+テスト: `pages.spec.ts` に「写真」の検査を、Task 10B の Step 7 と同じ形で足す（ページごと）。
 
 - [ ] **Step 1: テストを書く**
 
@@ -785,9 +1209,18 @@ Run: `git status --short`
 
 ### Task 14: 404・方針・サイトマップ（`day`）と規約 2 本（静か）
 
+**shadcn/ui（2026-12-18 追加。レイアウトの設計書 4.8 節）:** `accessibility.astro` と `legal/LegalTable` の生の `<table>` を `Table` に替える（スマホの形は 4.6 節）。`LegalToc` は `<details>` のまま、見た目を `Accordion` のトークンにそろえる。
+
 **Files:**
 - Modify: `src/pages/404.astro`、`src/pages/accessibility.astro`、`src/pages/sitemap.astro`、`src/pages/legal/privacy.astro`・`tokushoho.astro`
 - Test: `e2e/a11y/pages.spec.ts`、`e2e/flows/walk.spec.ts`（足す）
+
+- [ ] **Step 0b（2026-12-18 追加）: 誌面のような組み方（設計書 `2026-12-18-editorial-layout-design.md` 4.5 節・Task 10C の部品）**
+
+- 文字の大きさ（4.2 節）と 12 列の格子だけを揃える（静かなページ）。部品は増やさない。
+- スマホでは、設計書の 4.6 節のとおりに並べる（Task 10C の `Swipe`・`Gallery`。表は 1 行 1 枚のカードにして横スライド）。
+- テスト: `pages.spec.ts` に、Task 10C の「レイアウト（トップ）」と同じ検査を、このタスクのページの分だけ足す（本文 16px 以上・導入文 45 字以下・ToneBlend の範囲に文字が無い・IndexList の番号が `aria-hidden`・スマホの横スライドの検査）。
+- 前と後の画面の写しを、Desktop と Mobile で報告に並べる。
 
 - [ ] **Step 1: テストを書く**
 
@@ -822,6 +1255,17 @@ Run: `git status --short`
 - [ ] **Step 1: 書く**
 
 設計書 §12 の表のとおりに書く。
+
+レイアウト（2026-12-18 追加。設計書 `2026-12-18-editorial-layout-design.md`）:
+- ADR-34 に、誌面のような組み方（12 列・カードを減らす・ToneBlend・KeyFigure）と、その理由を足す。
+- `01-content-spec.md` のレイアウトの記述を、`editorial` の部品に合わせる。
+- `src/modules/editorial/README.md` に、部品の使い分けを書く。
+
+写真（2026-12-18 追加。設計書 `2026-12-18-site-photos-design.md` 9 節）:
+- `~/ComeGin/comegin/documents/ブランドガイドライン.md` に、節「写真」を足す（5 節の決まり）。
+- `01-content-spec.md` の写真の記述を、`photos.ts` と写真の一覧に合わせる。
+- `src/modules/media/README.md` に、生成と選択の手順を書く。
+- どこからも使われていない写真が `assets/` に残っていないことを確かめる。
 
 ADR-34 に入れること:
 - 物語の構成。

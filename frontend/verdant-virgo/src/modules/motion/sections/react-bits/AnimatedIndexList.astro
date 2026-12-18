@@ -1,0 +1,15 @@
+---
+/**
+ * AnimatedIndexList（React Bits の AnimatedList。2026-12-18 の Task 10C。設計書 4.7 節）。editorial の IndexList の中身。
+ * 番号つきの罫線の一覧（<ol>／<ul> と <li>）。行が順に現れる。選ぶ動き（矢印キー・hover）は使わない。
+ * 中身は island（islands/AnimatedIndexListIsland.tsx）。最初の HTML に全件があり、水和の前・JS が無いときも見える。画面に入ってから水和する（client:visible）。
+ */
+import AnimatedIndexListIsland from '../../islands/AnimatedIndexListIsland';
+import type { AnimatedIndexListProps } from '../../lib/types';
+
+type Props = AnimatedIndexListProps;
+
+const { items, ordered = true, columns = 1, level = 'h3', galleryBody = false, class: className } = Astro.props;
+---
+
+{items.length > 0 && <AnimatedIndexListIsland client:visible items={items} ordered={ordered} columns={columns} level={level} galleryBody={galleryBody} className={className} />}

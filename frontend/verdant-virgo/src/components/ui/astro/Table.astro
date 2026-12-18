@@ -1,0 +1,30 @@
+---
+/**
+ * shadcn/ui の Table を Astro の部品から使う形（2026-12-18 の Task 10C の Step 5。設計書 4.8 節）。class は table.tsx と同じ正本（../table-classes.ts）。
+ * part で Table（外側の横スクロールの箱と <table>）・TableHeader・TableBody・TableFooter・TableRow・TableHead・TableCell・TableCaption を選ぶ。
+ * そのほかの属性（scope・colspan・data-* など）はそのまま要素に渡す。
+ */
+import { cn } from '@/lib/utils';
+import { TABLE_CLASSES, type TablePart } from '../table-classes';
+
+interface Props {
+  part?: TablePart;
+  class?: string;
+  [attr: string]: unknown;
+}
+
+const { part = 'table', class: className, ...attrs } = Astro.props;
+const TAGS = { table: 'table', header: 'thead', body: 'tbody', footer: 'tfoot', row: 'tr', head: 'th', cell: 'td', caption: 'caption' } as const;
+const Tag = TAGS[part];
+const slot = `table-${part === 'table' ? '' : part}`.replace(/-$/, '');
+---
+
+{
+  part === 'table' ? (
+    <div data-slot="table-container" class={TABLE_CLASSES.container}>
+      <table data-slot="table" class={cn(TABLE_CLASSES.table, className)} {...attrs}><slot /></table>
+    </div>
+  ) : (
+    <Tag data-slot={slot} class={cn(TABLE_CLASSES[part], className)} {...attrs}><slot /></Tag>
+  )
+}

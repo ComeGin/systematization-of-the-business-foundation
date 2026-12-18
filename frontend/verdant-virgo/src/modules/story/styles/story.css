@@ -33,29 +33,46 @@
     background-color: var(--tone-surface);
     padding-block: 96px 48px;
   }
+  /* まだ作っていない章の頭の下に、pin で止める長さを取っておく（client/chapter.ts の RESERVE_ATTR。JS が無い・動きを減らす設定では付かない）。
+     章を作るときに data-pin-live が付いて外れ、同じ長さの pin の枠と入れ替わる（下の中身が動かない）。
+     2026-12-18（Task 10C）: 頭の margin ではなく、頭の直後の空の要素（[data-pin-reserve]）の高さで取る（margin は次の要素の margin と相殺され、
+     枠〈padding〉と入れ替えたときに相殺の分だけずれるため）。pin の枠が頭を包んだ後は、この要素は頭の隣ではなくなり、高さ 0 に戻る */
+  .chapter-reserve {
+    height: 0;
+  }
+  :root[data-story-pin-reserve] .chapter-head[data-pin]:not([data-pin-live]) + .chapter-reserve {
+    height: var(--story-pin-reserve, 0px);
+  }
+  /* 写真の口（ChapterHead）が画面の端まではみ出すので、章の頭は横だけ切る（overflow: clip はスクロールの容器を作らないので、sticky と pin は効く）。
+     2026-12-18 19:25（Step 4c）: 切るのを章（section）から章の頭に移した。章の本文のカード（Tilt3d・Pin3d）のフォーカスリングを切る祖先を作らない（motion-vivid の検査） */
+  .chapter-head {
+    overflow-x: clip;
+  }
   @media (width < 48rem) {
     .chapter-head {
       padding-block: 64px 32px;
     }
   }
 
-  .chapter-count {
-    font-size: 14px;
-    line-height: 20px;
-    font-weight: 500;
-    letter-spacing: 0.08em;
-    color: var(--tone-muted);
-    margin-block-end: 16px;
-  }
-
+  /* 2026-12-18（Task 10C）: 章の番号と名前は editorial の ChapterHead（.ed-head__*）。h2 はレイアウトの設計書 4.2 節の段（36px／30px）にした */
   .chapter-heading {
-    font-size: clamp(28px, 1.25rem + 2vw, 48px);
+    font-size: 30px;
     line-height: 1.4;
     font-weight: 700;
     letter-spacing: 0;
     color: var(--tone-text);
     max-width: 24em;
     text-wrap: pretty;
+    /* 2026-12-18 19:25（Task 10C の Step 4c）: 和文の折り返しを文節の間にする。h2 はビルドのときに文節（BudouX）の span と <wbr> に組んである
+       （StoryChapter.astro）。keep-all で文字の間では折らず、<wbr> と空白の所だけで折る（どのブラウザでも同じ。auto-phrase は Chrome だけ）。
+       画面より長い文節だけは、はみ出さないよう文字の間で折る（overflow-wrap: anywhere。最後の手段） */
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  @media (width >= 48rem) {
+    .chapter-heading {
+      font-size: 36px;
+    }
   }
 
   /* 一語ずつの見た目の層を作った後は、h2 を見た目だけ隠す（読み上げには残す。Tailwind の sr-only と同じ） */
@@ -71,17 +88,18 @@
     border-width: 0;
   }
 
+  /* 文節。折り返すのは文節の間（<wbr> と空白）だけにし、文節の中の空白（「ComeGin は」「10 の」）では折らない。
+     - h2 の span は inline のまま white-space: nowrap（inline-block にすると、Chrome が読み上げの名前で span の間に空白を足す。e2e/flows/story.spec.ts）。
+       h2 が見えるのは JS が無い・動きを減らす設定のときだけ。文節は短い（いちばん長いもので 8 字ほど）ので、320px の幅でもはみ出さない（e2e の「見出しの見切れ」）。
+     - 見た目の層の浮かぶ単位（client/chapter.ts。aria-hidden）は inline-block。画面より長い文節だけは、箱の中で文字の間で折る（overflow-wrap: anywhere を受け継ぐ） */
+  .chapter-heading:not(.chapter-heading--visual) .chapter-phrase {
+    white-space: nowrap;
+  }
   .chapter-word {
     display: inline-block;
+    max-width: 100%;
   }
 
-  .chapter-bridge {
-    font-size: 18px;
-    line-height: 1.75;
-    max-width: 40em;
-    color: var(--tone-text);
-    padding-block-end: 48px;
-  }
 
   .chapter-body {
     padding-block-end: 96px;

@@ -1,0 +1,49 @@
+---
+/**
+ * ChapterHead（章の頭の組み。2026-12-18 の Task 10C。設計書 docs/superpowers/specs/2026-12-18-editorial-layout-design.md の 4.1 節・9.1 節）。
+ *
+ * StoryChapter の pin（[data-pin]）の中で使う。章番号は pin と一緒に止まる（position: sticky は使わない。pin の transform の内側では効かないため）。
+ * - 左（align="left"）か右（"right"）の 2 列に、大きな章番号（Poppins 60px／40px。太さ 400 の細めの線）・「CHAPTER 0n / 0m」・章の名前。
+ *   残りの列に default の slot（h2・つなぎの文・導入文）。"center" は番号と文を中央寄りの 8 列に重ねる（文は左揃えのまま）。
+ * - photo の slot（Task 10B の BleedPhoto）があれば、文の列 7/12（番号 2 ＋ 文 5）と写真 5/12 ＋はみ出し。番号は写真の反対の側。
+ *   無ければ文の列が広がる。
+ * - 大きな章番号は飾り（aria-hidden）。読み上げは「CHAPTER 0n / 0m」と章の名前の 2 行（今の章の頭と同じ情報）。
+ * - Mobile は番号を小さく（40px）、名前と横に並べる（貼り付けない）。
+ */
+interface Props {
+  /** 章の番号（1 始まり） */
+  index: number;
+  /** そのページの章の数 */
+  total: number;
+  /** 章の名前 */
+  label: string;
+  /** 章番号の列の位置（写真があるときは写真の反対の側） */
+  align: 'left' | 'right' | 'center';
+}
+
+const { index, total, label, align } = Astro.props;
+import { ShuffleNumber } from '@/modules/motion';
+
+const two = (n: number) => String(n).padStart(2, '0');
+const hasPhoto = Astro.slots.has('photo');
+---
+
+<div class="ed-head ed-grid" data-align={align} data-photo={hasPhoto ? '' : undefined}>
+  <div class="ed-head__no">
+    <span class="ed-head__number" aria-hidden="true"><ShuffleNumber text={two(index)} /></span>
+    <div class="ed-head__meta">
+      <p class="ed-head__count" data-note>CHAPTER {two(index)} / {two(total)}</p>
+      <p class="ed-head__label">{label}</p>
+    </div>
+  </div>
+  <div class="ed-head__text">
+    <slot />
+  </div>
+  {
+    hasPhoto && (
+      <div class="ed-head__photo">
+        <slot name="photo" />
+      </div>
+    )
+  }
+</div>

@@ -1,0 +1,18 @@
+---
+/**
+ * StarOnce（React Bits の StarBorder を 1 周だけ。2026-12-18 19:25 の Task 10C の Step 4c）。
+ * 包んだ CTA の縁を、画面に入ったときに星が 1 周（3.2 秒）だけ巡って止まる。5 秒より短いので一時停止のボタンは置かない（台帳の判断。2.2.2）。
+ * 置き方: 縁を巡らせたい箱（position: relative・角丸）の中に置く。中身は island（islands/StarOnceIsland.tsx）。飾り（aria-hidden）。
+ * 動きを減らす設定・JS が無いときは何も描かない。
+ */
+import StarOnceIsland from '../../islands/StarOnceIsland';
+
+interface Props {
+  /** 縁の角丸（px） */
+  radius?: number;
+}
+
+const { radius = 8 } = Astro.props;
+---
+
+<StarOnceIsland client:visible radius={radius} />

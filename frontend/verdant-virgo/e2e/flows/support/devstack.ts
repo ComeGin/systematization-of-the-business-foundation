@@ -105,13 +105,18 @@ async function contentManager<T>(
   suffix: string,
   init: { method?: string; body?: unknown } = {},
 ) {
-  return http<T>(
-    `${DEV.strapi}/content-manager/collection-types/${uid}${suffix}`,
-    {
+  const send = async () =>
+    http<T>(`${DEV.strapi}/content-manager/collection-types/${uid}${suffix}`, {
       ...init,
       headers: { authorization: `Bearer ${await strapiAdminJwt()}` },
-    },
-  );
+    });
+  const res = await send();
+  if (res.status !== 401) return res;
+  // 管理者の鍵は 30 分で切れる（Strapi 5 の admin.auth.sessions.accessTokenLifespan の既定）。
+  // E2E の全体はそれより長く流れるため、最後の後片付けで 401 になっていた（2026-12-18）。
+  // 切れていたら 1 回だけログインし直す（ログインは 5 分に 5 回までなので、くり返さない）
+  strapiJwt = undefined;
+  return send();
 }
 
 /** 公開サイトのビルドと同じ読み取り専用トークンで Content API を読む */
@@ -163,6 +168,25 @@ export async function publishArticle(documentId: string): Promise<void> {
     throw new Error(
       `Strapi の記事 ${documentId} を公開できない（HTTP ${res.status}）`,
     );
+}
+
+/**
+ * 前の回が途中で止まって残した E2E の記事（slug が e2e- で始まる。support/env.ts の e2eName）を消す。
+ * 止めた回は後片付けが走らないため、次の回の始めに消す（Chatwoot のコンタクトと同じ考え方）。
+ * 本物の記事の slug は e2e- で始まらない。消した件数を返す
+ */
+export async function deleteLeftoverE2eArticles(): Promise<number> {
+  const res = await contentManager<{ results?: { documentId: string }[] }>(
+    ARTICLE,
+    "?page=1&pageSize=100&filters[$and][0][slug][$startsWith]=e2e-",
+  );
+  if (res.status !== 200 || !Array.isArray(res.json?.results))
+    throw new Error(
+      `Strapi の E2E の記事の一覧を読めない（HTTP ${res.status}）`,
+    );
+  for (const { documentId } of res.json.results)
+    await deleteArticle(documentId);
+  return res.json.results.length;
 }
 
 /** 後片付け。既に無ければ何もしない */

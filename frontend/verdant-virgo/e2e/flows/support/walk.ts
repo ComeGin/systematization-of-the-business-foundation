@@ -79,6 +79,9 @@ export async function recordNavModes(page: Page) {
  * requestAnimationFrame を包み、待っている callback の数を数える（漏れの検査。島・部品の rAF も含めて数える）。
  * - pending(): 今、次のフレームを待っている callback の数（呼ばれた・取り消されたものは数えない）
  * - midWalk: 移動が始まって 300ms 後（歩いている途中）の pending を、移るたびに控える
+ * - 2026-12-18（Task 10）: GSAP 3.15.0 の ScrollTrigger の空回り（_rafBugFix。自分をもう一度頼むだけの rAF）は、章のあるページ（[data-chapter]）でだけ数えない。
+ *   章のあるページでは ScrollTrigger が動いている間 1 つ待ち続ける（漏れではない）。章の無いページでは数える（chapter.ts が離れるときに止める。
+ *   止め忘れはここで見える）。見分け方は e2e/support/motion.ts と同じ（GSAP を上げて形が変わると数える側に倒れる）
  */
 export async function countRaf(page: Page) {
   await page.addInitScript(() => {
@@ -86,7 +89,11 @@ export async function countRaf(page: Page) {
     const pending = new Set<number>();
     const raf = window.requestAnimationFrame.bind(window);
     const caf = window.cancelAnimationFrame.bind(window);
+    const idleLoop =
+      /^function\s*[\w$]*\s*\(\)\s*\{\s*return\s+[\w$]+\s*&&\s*requestAnimationFrame\(\s*[\w$]+\s*\);?\s*\}$/;
     window.requestAnimationFrame = (cb: FrameRequestCallback) => {
+      if (idleLoop.test(String(cb)) && document.querySelector("[data-chapter]"))
+        return raf(cb);
       const id = raf((now) => {
         pending.delete(id);
         cb(now);
@@ -162,7 +169,10 @@ export async function expectSettled(page: Page, timeout = 5_000) {
   // 溶かした中身は opacity 0（Playwright は opacity 0 も「見える」とみなすので、値を読む）
   await expect
     .poll(
-      () => page.evaluate(() => getComputedStyle(document.getElementById("main")!).opacity),
+      () =>
+        page.evaluate(
+          () => getComputedStyle(document.getElementById("main")!).opacity,
+        ),
       { timeout },
     )
     .toBe("1");

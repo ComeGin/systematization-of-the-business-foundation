@@ -15,6 +15,8 @@ export { default as GlobeOsaka } from "./sections/globe3d/GlobeOsaka.astro";
 export { default as Reveal } from "./sections/reveal/Reveal.astro";
 export { default as CountUp } from "./sections/stats/CountUp.astro";
 export { default as CtaGlow } from "./sections/cta/CtaGlow.astro";
+// 2026-12-18 19:25（Task 10C の Step 4c）: CTA の帯の縁を星が 1 周だけ巡る（StarBorder。5 秒より短い）
+export { default as StarOnce } from "./sections/cta/StarOnce.astro";
 export { default as ReadingProgress } from "./sections/blog-content/ReadingProgress.astro";
 export { default as TocTracker } from "./sections/blog-content/TocTracker.astro";
 // React Bits の部品の包み（2026-12-17 の Task 9。採否と理由は vendor/react-bits/README.md）
@@ -24,6 +26,13 @@ export { default as Magnet } from "./sections/react-bits/Magnet.astro";
 export { default as ClickSpark } from "./sections/react-bits/ClickSpark.astro";
 export { default as BlurText } from "./sections/react-bits/BlurText.astro";
 export { default as LogoLoop } from "./sections/react-bits/LogoLoop.astro";
+// 2026-12-18（Task 10C。設計書 4.7 節）: editorial の部品（Swipe・IndexList・KeyFigure・ChapterHead・Pull・Gallery）が使う包み
+export { default as SwipeCarousel } from "./sections/react-bits/SwipeCarousel.astro";
+export { default as AnimatedIndexList } from "./sections/react-bits/AnimatedIndexList.astro";
+export { default as CounterValue } from "./sections/react-bits/CounterValue.astro";
+export { default as ShuffleNumber } from "./sections/react-bits/ShuffleNumber.astro";
+export { default as ScrollRevealText } from "./sections/react-bits/ScrollRevealText.astro";
+export { default as BentoGallery } from "./sections/react-bits/BentoGallery.astro";
 // 2026-12-18（Task 9B）: 以前の見せ物（2026-10-19 に別の部品集から写したもの）を React Bits に替えた（対応表は vendor/react-bits/README.md）
 export { default as DepthText } from "./sections/react-bits/DepthText.astro";
 // 2026-12-18（Task 9C）: 20 組の技法を網羅する部品（対応表は vendor/react-bits/README.md）。自作の 2 つは techniques/ に置く
@@ -69,5 +78,14 @@ export type {
   MotionPathProps,
   WipeProps,
   MatchCutProps,
+  SwipeCard,
+  SwipeCarouselProps,
+  AnimatedIndexItem,
+  AnimatedIndexListProps,
+  CounterValueProps,
+  ShuffleNumberProps,
+  ScrollRevealTextProps,
+  BentoGalleryItem,
+  BentoGalleryProps,
 } from "./lib/types";
 export type { MotionZone } from "./lib/zone";

@@ -1,0 +1,41 @@
+---
+/**
+ * Gallery（スマホのギャラリー。2026-12-18 の Task 10C。設計書 4.6・4.7 節。19:25 のユーザーの指示で作り直した〈Step 4c〉）。
+ * スマホ（幅 767px 以下）で、見出しだけのパネルを 2 列に並べ、パネルを押すとモーダル（shadcn/ui の Dialog）で本文を出す。パネルの見た目は MagicBento。
+ * 2 段で作る:
+ *   1. 静的な中身（slot）。今の組みのまま（Desktop の見た目・JS が無いときのスマホ）。本文の要素には data-gallery-body を付ける（items のうち href の無いものと同じ順・同じ数）。
+ *   2. その上にスマホでだけ motion の BentoGallery を載せる。水和してスマホと分かったら [data-gallery-enhanced] が付き、静的な中身は隠れる。
+ *      モーダルは静的な中身の本文の要素を移して見せる（本文は HTML に 1 回だけ。SEO・読み上げ）。
+ * - JIS: パネルは button（aria-haspopup="dialog"）。モーダルの名前はパネルの見出し。開くと中へフォーカス、Esc と閉じるボタンで閉じ、押したパネルへ戻る。
+ * - 中身がリンクだけのもの（href。アトリエの案内）は、パネルそのものをリンクにする（モーダルを使わない）。
+ * - Desktop では静的な中身のまま（ギャラリーはスマホの形）。
+ * Props:
+ *   items … パネルの見出し（と href）
+ *   label … 一覧の名前（見出しと同じ言葉）
+ */
+import { BentoGallery, type BentoGalleryItem } from '@/modules/motion';
+import { DIALOG_CLOSE } from '@/modules/site-content/a11y';
+
+interface Props {
+  items: readonly BentoGalleryItem[];
+  /** 一覧の名前（見出しと同じ言葉） */
+  label: string;
+  level?: 'h3' | 'h4';
+  class?: string;
+}
+
+const { items, label, level = 'h3', class: className } = Astro.props;
+if (!label.trim()) throw new Error('Gallery: label（見出しと同じ言葉）が空');
+const html = await Astro.slots.render('default');
+// 本文は items（モーダルを使うもの）と 1 対 1。数が合わないと、押したパネルと違う本文が出る
+const bodies = (html.match(/data-gallery-body/g) ?? []).length;
+const dialogs = items.filter((item) => !item.href).length;
+if (bodies !== dialogs) throw new Error(`Gallery「${label}」: 本文（data-gallery-body）が ${bodies} 個で、モーダルのパネル ${dialogs} 枚と合わない`);
+---
+
+<div class:list={['ed-gallery', className]} data-gallery>
+  <div class="ed-gallery__static" data-gallery-static>
+    <Fragment set:html={html} />
+  </div>
+  <BentoGallery items={items} label={label} level={level} closeLabel={DIALOG_CLOSE} />
+</div>

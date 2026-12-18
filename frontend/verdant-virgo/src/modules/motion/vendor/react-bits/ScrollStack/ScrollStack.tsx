@@ -82,8 +82,9 @@ export const ScrollStackItem = ({ children, itemClassName = '', style, tone }: S
   <div
     data-tone-surface={tone}
     // token: 地と文字は段階（data-tone / data-tone-surface）の色。light-dark() の固定色は使わない
-    // a11y: 高さは固定（h-80）ではなく最小の高さにする（文字を大きくしても本文が切れない。WCAG 1.4.4）
-    className={`relative box-border min-h-80 w-full origin-top rounded-[var(--radius-lg)] p-10 [background:var(--tone-surface,var(--color-background))] [color:var(--tone-text,var(--color-foreground))] will-change-transform ${itemClassName}`.trim()}
+    // a11y: 高さは固定（h-80）にしない（文字を大きくしても本文が切れない。WCAG 1.4.4）
+    // token: 最小の高さ（min-h-80）も外し、中身の高さに合わせる（箱の下の空きを無くす。2026-12-18 の Task 10C。レイアウトの設計書 4.3 節）
+    className={`relative box-border w-full origin-top rounded-[var(--radius-lg)] p-10 [background:var(--tone-surface,var(--color-background))] [color:var(--tone-text,var(--color-foreground))] will-change-transform ${itemClassName}`.trim()}
     style={{ boxShadow: CARD_SHADOW, ...style }}
   >
     {children}

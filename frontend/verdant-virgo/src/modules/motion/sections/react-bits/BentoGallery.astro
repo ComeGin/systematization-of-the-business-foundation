@@ -1,0 +1,19 @@
+---
+/**
+ * BentoGallery（React Bits の MagicBento ＋ shadcn/ui の Dialog。2026-12-18 の Task 10C。設計書 4.6・4.7 節）。editorial の Gallery の中身。
+ * スマホでだけ、見出しのパネルを 2 列に並べ、押すとモーダルで本文を出す（本文は Gallery の静的な中身の [data-gallery-body] を移して見せる）。
+ * 中身は island（islands/BentoGalleryIsland.tsx）。最初の HTML には高さ 0 の箱だけ（静的な中身が全件）。画面の少し手前で水和する（client:visible）。
+ */
+import BentoGalleryIsland from '../../islands/BentoGalleryIsland';
+import type { BentoGalleryProps } from '../../lib/types';
+
+type Props = BentoGalleryProps;
+
+const { items, label, level = 'h3', closeLabel, class: className } = Astro.props;
+---
+
+{
+  items.length > 0 && (
+    <BentoGalleryIsland client:visible={{ rootMargin: '400px' }} items={items} label={label} level={level} closeLabel={closeLabel} className={className} />
+  )
+}

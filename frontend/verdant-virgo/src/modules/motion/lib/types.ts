@@ -360,3 +360,92 @@ export interface MatchCutProps {
   nodes?: number;
   class?: string;
 }
+
+// ---- 2026-12-18（Task 10C。設計書 4.7 節）: editorial の部品が使う React Bits の包み ----
+
+/** 横スライド（SwipeCarousel）の 1 枚。index は IndexList の 1 行、table は表の 1 行（見出しと、ラベルと値を縦に） */
+export type SwipeCard =
+  | { kind: "index"; no: string; title: string; body: readonly string[]; href?: string; level: "h3" | "h4" }
+  | { kind: "table"; title: string; level: "h3" | "h4"; rows: readonly { label: string; value: string }[] };
+
+/**
+ * スマホ（幅 767px 以下）の横スライド（React Bits の Carousel ＋ GradualBlur）。下に置いた scroll-snap の静的な一覧
+ * （editorial の Swipe）の上に載せる。JS が無いとき・Desktop では何も描かない。自動送りはしない。
+ */
+export interface SwipeCarouselProps {
+  /**
+   * 1 枚ずつの中身（データから Card を描く）。無いときは count 枚の枠を描き、下の静的な一覧の li の中身をそのまま枠へ移す
+   * （2026-12-18 19:25。Task 10C の Step 4c。料金・リンク・計測の印の付いたカード〈ServiceCard など〉を、HTML に 2 回出さずに送るため）
+   */
+  items?: readonly SwipeCard[];
+  /** items が無いときの枚数（静的な一覧の li の数と同じ） */
+  count?: number;
+  /** 領域の名前（見出しと同じ言葉） */
+  label: string;
+  class?: string;
+}
+
+/** IndexList の 1 行（行が順に現れる。React Bits の AnimatedList） */
+export interface AnimatedIndexItem {
+  no: string;
+  title: string;
+  body: readonly string[];
+  href?: string;
+  /** 見出しの前に置く飾りの画像（実績のロゴ。alt は空。社名は見出しにある。2026-12-18 の Step 5） */
+  image?: { src: string; width: number; height: number };
+}
+
+/** 番号つきの罫線の一覧。行が順に現れる（React Bits の AnimatedList。選ぶ動きは使わない）。<ol>／<ul> と <li> のまま */
+export interface AnimatedIndexListProps {
+  items: readonly AnimatedIndexItem[];
+  ordered?: boolean;
+  columns?: 1 | 2;
+  level?: "h3" | "h4";
+  /** 本文の箱に data-gallery-body を付ける（editorial の Gallery の中に置くとき。モーダルがその箱を移して見せる。2026-12-18 の Step 5） */
+  galleryBody?: boolean;
+  class?: string;
+}
+
+/** 数字が回って値に止まる（React Bits の Counter。1 回だけ）。最終の値は最初から HTML にあり、読み上げは最終の値を 1 回 */
+export interface CounterValueProps {
+  /** 最終の値（"516.6"・"285"） */
+  value: string;
+  /** 単位（"万円"。数字に密着し、読み上げも続けて 1 回） */
+  unit?: string;
+  unitClass?: string;
+  class?: string;
+}
+
+/** 章番号が入れ替わって止まる（React Bits の Shuffle。章に入ったとき 1 回だけ、0.6 秒以内） */
+export interface ShuffleNumberProps {
+  text: string;
+  class?: string;
+}
+
+/** 要の一文のぼかしがスクロールで取れる（React Bits の ScrollReveal）。元の文は 1 回だけ読ませる */
+export interface ScrollRevealTextProps {
+  text: string;
+  as?: "p" | "blockquote";
+  class?: string;
+}
+
+/** スマホの 2 列の並び（React Bits の MagicBento）。縁の光と押したときの波。focus-visible でも光る */
+/**
+ * Gallery の 1 枚のパネル（2026-12-18 19:25 に改めた。Task 10C の Step 4c）。見出しだけを出す。
+ * href があるものはパネルそのものをリンクにする（モーダルを使わない。アトリエの案内）。無いものは押すとモーダルで本文を出す。
+ * 本文は HTML に 1 回だけ（editorial の Gallery の静的な中身の [data-gallery-body]。モーダルはその要素を移して見せる）
+ */
+export interface BentoGalleryItem {
+  title: string;
+  href?: string;
+}
+export interface BentoGalleryProps {
+  items: readonly BentoGalleryItem[];
+  /** 一覧の名前（見出しと同じ言葉） */
+  label: string;
+  /** パネルの見出しの段 */
+  level?: "h3" | "h4";
+  /** モーダルの閉じるボタンの名前（site-content/a11y.ts の DIALOG_CLOSE） */
+  closeLabel: string;
+  class?: string;
+}

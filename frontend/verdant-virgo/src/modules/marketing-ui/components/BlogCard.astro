@@ -6,9 +6,11 @@
  * 横に並べたとき要約の行数が違っても、日付はカードの下端にそろえる（本文の枠を伸ばし、日付を mt-auto）。
  * カード全体を押せるようにタイトルのリンクを広げる。値は Strapi の記事から渡す（blog モジュール）。
  * ページ移動の形のつながり（カード → 記事）は持たない（2026-12-17 の Task 5 で決めた。page-transition の README）。
+ * 2026-12-18（Task 10C の Step 5。設計書 4.8 節）: 根を shadcn/ui の Card（components/ui/astro/Card.astro。class は card.tsx と同じ正本）に乗せ直した。
  */
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import Card from '@/components/ui/astro/Card.astro';
 import type { HeadingLevel } from '../lib/types';
 
 interface Props {
@@ -29,9 +31,10 @@ const Heading = level;
 const hasImage = Astro.slots.has('image');
 ---
 
-<article
+<Card
+  as="article"
   class={cn(
-    'not-typeset relative flex flex-col overflow-hidden rounded-md border border-border bg-surface',
+    'not-typeset text-base relative gap-0 overflow-hidden rounded-md py-0',
     className,
   )}
 >
@@ -52,4 +55,4 @@ const hasImage = Astro.slots.has('image');
     {excerpt && <p class="type-small phrase text-text-muted">{excerpt}</p>}
     <p class="type-caption mt-auto text-text-muted"><time datetime={dateTime}>{date}</time></p>
   </div>
-</article>
+</Card>

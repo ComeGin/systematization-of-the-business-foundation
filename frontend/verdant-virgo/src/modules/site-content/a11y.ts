@@ -14,6 +14,9 @@ export const detailLinkTarget = (cardHeading: string) => `：${cardHeading}`;
 export const LOADING_LABEL = "読み込み中";
 
 /** S-11 MotionPause（トップの 1-11 の CTA バナーの右下）の見える文字（＝名前） */
+/** モーダル（editorial の Gallery の Dialog）の閉じるボタンの名前（2026-12-18 の Task 10C の Step 4c。sr-only。shadcn/ui の Sheet と同じ言葉） */
+export const DIALOG_CLOSE = "閉じる";
+
 export const MOTION_PAUSE = {
   pause: "動きを止める",
   resume: "動きを再開する",

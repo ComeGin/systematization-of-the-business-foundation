@@ -8,9 +8,11 @@
  * standard は data-surface="dark" を付け、中のフォーカスリングを白にする（blue.500 は navy.700 の上で 2.91:1。global.css）。
  * standard だけ slot="decoration" に装飾（motion の MotionBlobs）を置ける。aside 全体に absolute で広がり、文字とボタンの列は上に重ねる。
  * 装飾は最後の子なので、中の一時停止ボタンは DOM の順で CTA の後にフォーカスされる。
+ * 2026-12-18（Task 10C の Step 5。設計書 4.8 節）: 根を shadcn/ui の Card（as="aside"）に乗せ直した。standard は縁（ring）を消し、反転面の地のまま。
  * id は aside に付ける（A のページの CtaGlow の一時停止のボタンが、止める対象として aside の id を指す。standard だけ）。
  */
 import { cn } from '@/lib/utils';
+import Card from '@/components/ui/astro/Card.astro';
 
 interface Props {
   title: string;
@@ -32,15 +34,16 @@ for (const ch of title) hash = Math.imul(hash ^ (ch.codePointAt(0) ?? 0), 0x0100
 const headingId = `cta-banner-${(hash >>> 0).toString(36)}`;
 ---
 
-<aside
+<Card
+  as="aside"
   id={id}
   aria-labelledby={headingId}
   data-surface={standard ? 'dark' : undefined}
   class={cn(
-    'not-typeset flex flex-col items-start gap-4 md:flex-row md:items-center md:gap-8',
+    'not-typeset text-base items-start gap-4 md:flex-row md:items-center md:gap-8',
     standard
-      ? 'relative isolate overflow-hidden rounded-xl bg-surface-brand-strong p-6 text-text-inverse md:p-12'
-      : 'rounded-md border border-border bg-surface p-6',
+      ? 'relative isolate overflow-hidden rounded-xl bg-surface-brand-strong p-6 text-text-inverse ring-0 md:p-12'
+      : 'overflow-visible rounded-md p-6',
     className,
   )}
 >
@@ -52,4 +55,4 @@ const headingId = `cta-banner-${(hash >>> 0).toString(36)}`;
     <slot name="cta" />
   </div>
   {standard && <slot name="decoration" />}
-</aside>
+</Card>

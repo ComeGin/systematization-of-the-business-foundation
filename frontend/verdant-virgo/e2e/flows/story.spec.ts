@@ -89,13 +89,16 @@ async function pinStart(page: Page, id: string) {
       ? head.parentElement!
       : head;
     const header = document.querySelector<HTMLElement>("[data-site-header]")!;
-    return frame.getBoundingClientRect().top + window.scrollY - header.offsetHeight;
+    return (
+      frame.getBoundingClientRect().top + window.scrollY - header.offsetHeight
+    );
   }, id);
 }
 
 const nextFrames = (page: Page) =>
   page.evaluate(
-    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+    () =>
+      new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
   );
 
 test.describe("章（StoryChapter）とヘッダーの進み具合", () => {
@@ -126,14 +129,14 @@ test.describe("章（StoryChapter）とヘッダーの進み具合", () => {
         );
       expect(words.length).toBeGreaterThan(1);
       expect(words.every((w) => w.hidden && !w.inHeading)).toBe(true);
-      // 語をつなぐと見出しの文に戻る（「ComeGin」は 1 語）
+      // 語をつなぐと見出しの文に戻る。2026-12-18 19:25（Task 10C の Step 4c）: 浮かぶ単位は語から文節（ビルドのときの BudouX）に替えた（「ComeGin の」は 1 つの文節）
       expect(
         words
           .map((w) => w.text)
           .join("")
           .replace(/\s/g, ""),
       ).toBe(FIRST_HEADING.replace(/\s/g, ""));
-      expect(words.map((w) => w.text)).toContain("ComeGin");
+      expect(words.map((w) => w.text)).toContain("ComeGin の");
       // 見出しは 1 回だけ読む（h2 は見た目だけ隠れ、読み上げの木には 1 つだけ）
       await expect(
         page.getByRole("heading", { name: FIRST_HEADING }),
@@ -198,7 +201,9 @@ test.describe("章（StoryChapter）とヘッダーの進み具合", () => {
       expect(ratio).toBeLessThan(0.9);
       // 章の名前は読み上げの木に出ない（章の h2 と二重にしない）
       // （ariaSnapshot は読み上げの木。aria-hidden の中は出ない）
-      expect(await page.getByRole("banner").ariaSnapshot()).not.toContain("道具");
+      expect(await page.getByRole("banner").ariaSnapshot()).not.toContain(
+        "道具",
+      );
       // ヘッダーの地は、下にある章（dawn）の段階
       await expect(page.locator("html")).toHaveAttribute(
         "data-header-tone",
@@ -316,13 +321,19 @@ test.describe("章（StoryChapter）とヘッダーの進み具合", () => {
     }) => {
       await page.goto("/pricing/");
       await routeTo(page, `${STORY}#fixture-three`);
-      await expect(page.locator("#fixture-one .chapter-word").first()).toBeAttached();
+      await expect(
+        page.locator("#fixture-one .chapter-word").first(),
+      ).toBeAttached();
       await expect.poll(() => sectionNearTop(page, "fixture-three")).toBe(true);
     });
 
-    test("# 付きで直接開いても、的の章がヘッダーの下に来る", async ({ page }) => {
+    test("# 付きで直接開いても、的の章がヘッダーの下に来る", async ({
+      page,
+    }) => {
       await page.goto(`${STORY}#fixture-three`);
-      await expect(page.locator("#fixture-one .chapter-word").first()).toBeAttached();
+      await expect(
+        page.locator("#fixture-one .chapter-word").first(),
+      ).toBeAttached();
       await expect.poll(() => sectionNearTop(page, "fixture-three")).toBe(true);
     });
 
@@ -330,9 +341,14 @@ test.describe("章（StoryChapter）とヘッダーの進み具合", () => {
       page,
     }) => {
       await page.goto(STORY);
-      await expect(page.locator("#fixture-one .chapter-word").first()).toBeAttached();
+      await expect(
+        page.locator("#fixture-one .chapter-word").first(),
+      ).toBeAttached();
       await page.evaluate(() =>
-        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }),
+        window.scrollTo({
+          top: document.documentElement.scrollHeight,
+          behavior: "instant",
+        }),
       );
       // Astro が履歴に位置を残す（scrollend）のを待つ
       await page.waitForTimeout(500);
@@ -340,13 +356,23 @@ test.describe("章（StoryChapter）とヘッダーの進み具合", () => {
       expect(saved).toBeGreaterThan(2000);
       await routeTo(page, "/pricing/");
       await page.goBack();
-      await expect(page).toHaveURL(new RegExp(`${STORY}$`), { timeout: 60_000 });
-      await expect(page.locator("html")).not.toHaveAttribute("data-nav-out", /.*/, {
-        timeout: 30_000,
+      await expect(page).toHaveURL(new RegExp(`${STORY}$`), {
+        timeout: 60_000,
       });
-      await expect(page.locator("#fixture-one .chapter-word").first()).toBeAttached();
+      await expect(page.locator("html")).not.toHaveAttribute(
+        "data-nav-out",
+        /.*/,
+        {
+          timeout: 30_000,
+        },
+      );
+      await expect(
+        page.locator("#fixture-one .chapter-word").first(),
+      ).toBeAttached();
       await expect
-        .poll(() => page.evaluate((saved) => Math.abs(window.scrollY - saved), saved))
+        .poll(() =>
+          page.evaluate((saved) => Math.abs(window.scrollY - saved), saved),
+        )
         .toBeLessThanOrEqual(2);
     });
 
@@ -354,9 +380,16 @@ test.describe("章（StoryChapter）とヘッダーの進み具合", () => {
       page,
     }) => {
       await page.goto(STORY);
-      await expect(page.locator("#fixture-two .chapter-word").first()).toBeAttached();
+      // 章は近づいたときに作る（2026-12-18 の Task 10 の修正ラウンド 1。story/lib/lazy.ts）。下の章を画面に入れて作らせる
+      await page.locator("#fixture-two").scrollIntoViewIfNeeded();
+      await expect(
+        page.locator("#fixture-two .chapter-word").first(),
+      ).toBeAttached();
       await page.locator("[data-fixture-details] summary").click();
-      await expect(page.locator("[data-fixture-details]")).toHaveAttribute("open", "");
+      await expect(page.locator("[data-fixture-details]")).toHaveAttribute(
+        "open",
+        "",
+      );
       await nextFrames(page);
       const start = await pinStart(page, "fixture-two");
       const head = page.locator("#fixture-two [data-pin]");
@@ -364,28 +397,42 @@ test.describe("章（StoryChapter）とヘッダーの進み具合", () => {
         .locator("[data-site-header]")
         .evaluate((el) => el.getBoundingClientRect().bottom);
       // 始まりの 50px 手前ではまだ止まらない（古い始まりのままだと、開いた高さの分だけ早く止まる）
-      await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), start - 50);
+      await page.evaluate(
+        (y) => window.scrollTo({ top: y, behavior: "instant" }),
+        start - 50,
+      );
       await expect
         .poll(() => head.evaluate((el) => getComputedStyle(el).position))
         .not.toBe("fixed");
       expect(
-        Math.abs((await head.evaluate((el) => el.getBoundingClientRect().top)) - (headerBottom + 50)),
+        Math.abs(
+          (await head.evaluate((el) => el.getBoundingClientRect().top)) -
+            (headerBottom + 50),
+        ),
       ).toBeLessThanOrEqual(3);
       // 始まりを過ぎると、ヘッダーの下で止まる
-      await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), start + 100);
+      await page.evaluate(
+        (y) => window.scrollTo({ top: y, behavior: "instant" }),
+        start + 100,
+      );
       await expect
         .poll(() => head.evaluate((el) => getComputedStyle(el).position))
         .toBe("fixed");
       expect(
-        Math.abs((await head.evaluate((el) => el.getBoundingClientRect().top)) - headerBottom),
+        Math.abs(
+          (await head.evaluate((el) => el.getBoundingClientRect().top)) -
+            headerBottom,
+        ),
       ).toBeLessThanOrEqual(2);
     });
 
-    test("暗い章の中の白いカード（data-tone-surface=\"day\"）は、見出し・リンク・フォーカスリングが白地で読め、ヘッダーの段階は変えない", async ({
+    test('暗い章の中の白いカード（data-tone-surface="day"）は、見出し・リンク・フォーカスリングが白地で読め、ヘッダーの段階は変えない', async ({
       page,
     }) => {
       await page.goto(STORY);
-      await expect(page.locator("#fixture-one .chapter-word").first()).toBeAttached();
+      await expect(
+        page.locator("#fixture-one .chapter-word").first(),
+      ).toBeAttached();
       const card = page.locator("[data-fixture-card]");
       await card.scrollIntoViewIfNeeded();
       const colors = await card.evaluate((el) => {
@@ -400,30 +447,43 @@ test.describe("章（StoryChapter）とヘッダーの進み具合", () => {
           text: style(el.querySelector("p")!).color,
           link: style(link).color,
           ring: style(link).outlineColor,
-          chapterSurface: style(document.getElementById("fixture-one")!).backgroundColor,
+          chapterSurface: style(document.getElementById("fixture-one")!)
+            .backgroundColor,
           outsideRing: style(outside).outlineColor,
         };
       });
       expect(colors.surface).toBe("rgb(255, 255, 255)");
-      expect(contrast(colors.heading, colors.surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(colors.heading, colors.surface)).toBeGreaterThanOrEqual(
+        4.5,
+      );
       expect(contrast(colors.text, colors.surface)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(colors.link, colors.surface)).toBeGreaterThanOrEqual(4.5);
       // フォーカスリング（2.4.7・1.4.11）は地と 3:1 以上
       expect(contrast(colors.ring, colors.surface)).toBeGreaterThanOrEqual(3);
       // カードの外（章の地の文）のリンクは、章の段階のリング（白）のまま
-      expect(contrast(colors.outsideRing, colors.chapterSurface)).toBeGreaterThanOrEqual(3);
+      expect(
+        contrast(colors.outsideRing, colors.chapterSurface),
+      ).toBeGreaterThanOrEqual(3);
       // Tab でカードのリンクに移ったときも同じ（:focus-visible で outline が出る）
       await card.locator("a").focus();
       await expect(card.locator("a")).toBeFocused();
       // カードがヘッダーの下端の帯にあっても、ヘッダーの段階は章（night）のまま（カードは章の面として拾わない）
       await page.evaluate(() => {
-        const header = document.querySelector<HTMLElement>("[data-site-header]")!;
+        const header =
+          document.querySelector<HTMLElement>("[data-site-header]")!;
         const el = document.querySelector<HTMLElement>("[data-fixture-card]")!;
-        const y = el.getBoundingClientRect().top + window.scrollY - header.offsetHeight + 10;
+        const y =
+          el.getBoundingClientRect().top +
+          window.scrollY -
+          header.offsetHeight +
+          10;
         window.scrollTo({ top: y, behavior: "instant" });
       });
       await nextFrames(page);
-      await expect(page.locator("html")).toHaveAttribute("data-header-tone", "night");
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-header-tone",
+        "night",
+      );
       expect(await axeViolations(page)).toEqual([]);
     });
   });

@@ -1,0 +1,55 @@
+---
+/**
+ * KeyFigure（特大の数字。2026-12-18 の Task 10C。設計書 4.3 節）。売りの数字を、ページで一番大きな字の一つにする。
+ * - 数字（Poppins 60px／40px）と単位（数字に密着）、短い見出し（dt）。2 つなら Desktop で横に並べる。
+ * - 比べる印（矢印・「→」・差額など）は付けない（統計の平均と料金表からの試算を、「安くなる」と言い切る形にしないため）。
+ * - default の slot に今の文（承認済みの文をそのまま）、notes に出典・税込などの注記（14px。[data-note]）。
+ * - 金額は呼ぶ側が pricing.ts の定数から作って渡す（このファイルに金額を書かない）。
+ */
+import { CounterValue } from '@/modules/motion';
+
+export interface Figure {
+  value: string;
+  unit?: string;
+  label: string;
+}
+
+interface Props {
+  figures: readonly Figure[];
+  notes?: readonly string[];
+  class?: string;
+}
+
+const { figures, notes = [], class: className } = Astro.props;
+const hasBody = Astro.slots.has('default');
+---
+
+<div class:list={['ed-figures phrase', className]} data-key-figures>
+  <dl class="ed-figures__list">
+    {
+      figures.map((figure) => (
+        <div class="ed-figure" data-key-figure>
+          <dt class="ed-figure__label">{figure.label}</dt>
+          {/* 数字と単位の間に空白を入れない（単位は数字に密着。§6.4-4） */}
+          <dd class="ed-figure__value" data-key-figure-value><CounterValue value={figure.value} unit={figure.unit} unitClass="ed-figure__unit" /></dd>
+        </div>
+      ))
+    }
+  </dl>
+  {
+    hasBody && (
+      <div class="ed-figures__body">
+        <slot />
+      </div>
+    )
+  }
+  {
+    notes.length > 0 && (
+      <ul class="ed-figures__notes" role="list" data-note>
+        {notes.map((note) => (
+          <li>{note}</li>
+        ))}
+      </ul>
+    )
+  }
+</div>

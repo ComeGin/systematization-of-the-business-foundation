@@ -1,0 +1,29 @@
+---
+/**
+ * Pull（引き出しの一文。2026-12-18 の Task 10C。設計書 4.3・4.7 節・9.1 節）。章の要の一文を、導入文より大きい 24〜30px（太さ 600）で、
+ * 罫線を左に置いて見せる。文を足さない・複製しない: 今ある文の要素を、この部品で包む（移す）。as は外側の要素（既定 p）。
+ * 動きは React Bits の ScrollReveal（motion の ScrollRevealText）。スクロールに合わせてぼかしが取れる。元の文は 1 回だけ読ませる。
+ * 中身は文字だけ（slot の文字。タグは使わない）。
+ */
+import { ScrollRevealText } from '@/modules/motion';
+
+interface Props {
+  as?: 'p' | 'blockquote';
+  class?: string;
+}
+
+const { as = 'p', class: className } = Astro.props;
+const html = await Astro.slots.render('default');
+if (/<[a-z]/i.test(html)) throw new Error('Pull: 中身は文字だけにする（タグは使わない）');
+const text = html
+  .replace(/&lt;/g, '<')
+  .replace(/&gt;/g, '>')
+  .replace(/&quot;/g, '"')
+  .replace(/&#39;|&#x27;/g, "'")
+  .replace(/&amp;/g, '&')
+  .trim();
+---
+
+<div class="ed-pull-wrap" data-pull>
+  <ScrollRevealText text={text} as={as} class:list={['ed-pull phrase', className]} />
+</div>
