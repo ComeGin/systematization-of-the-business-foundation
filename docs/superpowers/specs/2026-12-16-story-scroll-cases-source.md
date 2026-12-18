@@ -2,6 +2,7 @@
 
 - 設計書 `2026-12-16-story-scroll-redesign-design.md` §9.1 の正本。ユーザーが会話に貼った文を、改行の位置だけ整えて写した（言葉は一字も変えていない）。
 - 掲載の許可は 3 件とも取れている（ユーザーの言葉: 「3つの実績を載せれるようになりました」）。
+- 表示の社名（2026-12-18 にユーザーが指示）: 下の原文の「SHO-RISE MOTOR PROJECT」は、画面では「SHO-RISE」と書く。原文の言葉は記録のために残す。
 - ロゴ: ケイズ＝`frontend/verdant-virgo/assets-original/Achievements/keizu_logo.svg`、SHO-RISE＝`frontend/verdant-virgo/assets-original/Achievements/sho-rise_logo.svg`、エグニティー＝提供待ち。
 
 ---

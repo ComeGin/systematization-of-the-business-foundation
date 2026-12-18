@@ -21,8 +21,8 @@ export function wallFrames(
   const caseFrames: FrameDef[] = publishedCases(cases).map((c) => ({
     id: `case:${c.id}`,
     kind: "case",
-    // トップの 1-8（実績）の見出し（index.astro の SectionHeading id="top-cases"）
-    href: "/#top-cases",
+    // トップの「ComeGin が支援した現場」の章（index.astro の StoryChapter id="cases"。2026-12-18 の Task 10 で章にした。旧 #top-cases）
+    href: "/#cases",
     still: null,
   }));
   const frames = [...SELF_FRAMES, ...caseFrames].slice(0, FRAME_SLOTS);

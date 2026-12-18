@@ -57,7 +57,8 @@ const two = (n: number) => String(n).padStart(2, '0');
       {/* 見た目の層（aria-hidden）: 一語ずつの span は JS（client/chapter.ts）が h2 の後ろに作る */}
     </div>
   </div>
-  {bridge && <p class="site-container chapter-bridge">{bridge}</p>}
+  {/* 2026-12-18（Task 10）: 段落の幅（40em）は内側の p に付ける。site-container に付けると箱ごと中央に寄り、本文が中央揃えに見えた */}
+  {bridge && <div class="site-container"><p class="chapter-bridge">{bridge}</p></div>}
   <div class="chapter-body">
     <slot />
   </div>
@@ -66,7 +67,10 @@ const two = (n: number) => String(n).padStart(2, '0');
 <script>
   import { onPage } from '@/modules/page-transition/client';
   import { initChapters } from '../client/chapter';
+  import { watchChapterViews } from '../client/chapter-view';
 
   // 章のあるページでだけ読まれる（GSAP もここから読む）。移るたびに作り直し、移る前に外す（ScrollTrigger・pin の枠・見た目の層）
   onPage(() => initChapters(document));
+  // 章を読んだ記録（GTM-10。PostHog の story_chapter_view。同意した方だけ）。1 ページの表示ごとに作り直す
+  onPage(() => watchChapterViews(document));
 </script>

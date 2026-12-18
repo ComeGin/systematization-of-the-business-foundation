@@ -26,7 +26,7 @@ type Props = GlobeOsakaProps;
 const { pauseLabel, resumeLabel, pauseTarget, class: className } = Astro.props;
 ---
 
-<div data-motion="globe" id="globe-osaka" class:list={['globe-osaka relative mx-auto aspect-square w-full max-w-[260px] md:max-w-[360px]', className]} style={`--globe-land: url(${landMask.src})`}>
+<div data-motion="globe" data-autoplay id="globe-osaka" class:list={['globe-osaka relative mx-auto aspect-square w-full max-w-[260px] md:max-w-[360px]', className]} style={`--globe-land: url(${landMask.src})`}>
   <div aria-hidden="true" class="globe-osaka__halo"></div>
   <div aria-hidden="true" class="globe-osaka__still">
     <div class="globe-osaka__sphere"></div>

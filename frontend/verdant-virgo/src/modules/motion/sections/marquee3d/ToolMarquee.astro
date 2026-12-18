@@ -19,6 +19,10 @@
  * - 5 秒を超えて自動で動くので、一時停止のボタンを置く（MotionPauseFor。target は #tool-marquee、storageKey は motion:marquee）。ボタンの名前に対象名（pauseTarget）が付く。
  * - 読みやすさ: 傾けるのは奥行きの浅い 40 度まで（原本は 55 度＋45 度回転で画像向き）。バッジは 16px・nowrap・うすい面に濃い文字（outline）。左右の端は地の色へ消える。
  * - 高さは固定（面の高さ。帯の前の <ul> の箱も同じ 15rem）で、帯との入れ替えでレイアウトがずれない。<ul> と面は同時には出ない。
+ * - 2026-12-18（Task 10。Task 9B の持ち越し）: 狭い画面（Mobile）では、水和の前の一覧の箱（折り返して約 370px）が面（15rem）より高く、
+ *   一覧から帯へ入れ替わるときに下の中身がずれていた（CLS）。動く端末では、一覧と面を同じ格子の 1 つの升（grid-area 1 / 1）に重ね、
+ *   根の高さを「一覧の箱と面の高い方」にする。帯が描かれた後も一覧の箱は升に残し（見た目だけ透明。読み上げには 1 回だけ残る）、
+ *   面は升の高さいっぱいに伸びる。入れ替えの前後で根の高さが変わらない。
  * 文言（MOTION_PAUSE・対象名）は site-content から渡す（既定値を持たない。H-16）。
  */
 import { Badge } from '@/components/ui/badge';
@@ -32,7 +36,7 @@ const { items, pauseLabel, resumeLabel, pauseTarget, class: className } = Astro.
 
 ---
 
-<div id="tool-marquee" data-motion="marquee" class:list={['tool-marquee relative', className]}>
+<div id="tool-marquee" data-motion="marquee" data-autoplay class:list={['tool-marquee relative', className]}>
   {/* 読み上げ用の一覧（1 つだけ）。動かない端末・水和の前・帯の JS が失敗したときは、これを見せる。
       a11y: role="list" を明示する（Safari は list-style を消した <ul> を一覧として読まないため） */}
   <ul role="list" class="tool-marquee__list flex flex-wrap gap-2">
@@ -89,19 +93,17 @@ const { items, pauseLabel, resumeLabel, pauseTarget, class: className } = Astro.
     .tool-marquee__pause {
       display: inline-flex;
     }
-    /* 帯（MarqueeLanesIsland）が描かれる前（水和の前・JS の失敗）: 面は出さず、一覧を面と同じ 15rem の箱で見せる（ツールの名前が必ず見える）。
-       帯が描かれると根に data-marquee-ready が付き、面（15rem）と入れ替わる。高さが同じなので入れ替えでレイアウトがずれない。
-       文字の間隔を広げて 15rem に収まらないときは、一覧の箱が伸びる（切らない。1.4.12） */
-    /* 面は display:none にしない（client:visible は面の中の island の箱が画面に入るのを待つので、箱が要る）。
-       一覧の箱の上に重ねて見えなくする（visibility: hidden はポインターも受けない。流れの場所を取らない） */
-    .tool-marquee:not([data-marquee-ready]) .tool-marquee__stage {
-      position: absolute;
-      top: 0;
-      right: 0;
-      left: 0;
-      visibility: hidden;
+    /* 一覧と面を同じ升に重ねる（根の高さ ＝ 高い方。入れ替えで変わらない） */
+    .tool-marquee {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
     }
-    .tool-marquee:not([data-marquee-ready]) .tool-marquee__list {
+    .tool-marquee__list,
+    .tool-marquee__stage {
+      grid-area: 1 / 1;
+    }
+    /* 一覧の箱は、帯の前も後も同じ形（面と同じ 15rem 以上。文字の間隔を広げて収まらないときは伸びる。切らない。1.4.12） */
+    .tool-marquee__list {
       min-height: 15rem;
       align-content: center;
       justify-content: center;
@@ -110,23 +112,26 @@ const { items, pauseLabel, resumeLabel, pauseTarget, class: className } = Astro.
       border-radius: var(--radius-xl);
       background-color: var(--color-surface-subtle);
     }
-    /* a11y: 帯が描かれた後、読み上げ用の一覧は視覚的にだけ隠す（display:none にしない。アクセシビリティツリーに 1 回だけ残る） */
+    /* 帯（MarqueeLanesIsland）が描かれる前（水和の前・JS の失敗）: 面は出さず、一覧を面と同じ 15rem の箱で見せる（ツールの名前が必ず見える）。
+       帯が描かれると根に data-marquee-ready が付き、面（15rem）と入れ替わる。高さが同じなので入れ替えでレイアウトがずれない。
+       文字の間隔を広げて 15rem に収まらないときは、一覧の箱が伸びる（切らない。1.4.12） */
+    /* 面は display:none にしない（client:visible は面の中の island の箱が画面に入るのを待つので、箱が要る）。
+       一覧の箱の上に重ねて見えなくする（visibility: hidden はポインターも受けない。流れの場所を取らない） */
+    .tool-marquee:not([data-marquee-ready]) .tool-marquee__stage {
+      visibility: hidden;
+    }
+    /* a11y: 帯が描かれた後、読み上げ用の一覧は見た目だけ透明にする（display:none・visibility:hidden にしない。アクセシビリティツリーに 1 回だけ残る）。
+       箱は升に残すので、根の高さは変わらない（CLS 0）。面が上に重なり、ポインターは面が受ける */
     .tool-marquee[data-marquee-ready] .tool-marquee__list {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      margin: -1px;
-      padding: 0;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-      border: 0;
+      opacity: 0;
+      pointer-events: none;
     }
 
-    /* 面: 高さを固定（レイアウトが動かない）。奥行きは perspective。左右の端は地の色へ消える */
+    /* 面: 升の高さいっぱい（15rem 以上。一覧の箱が高い狭い画面では、その高さ）。奥行きは perspective。左右の端は地の色へ消える */
     .tool-marquee__stage {
       position: relative;
-      height: 15rem;
+      min-height: 15rem;
+      align-self: stretch;
       overflow: hidden;
       perspective: 1100px;
       border: 1px solid var(--color-border);

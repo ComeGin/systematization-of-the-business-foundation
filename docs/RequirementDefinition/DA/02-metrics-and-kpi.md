@@ -212,6 +212,7 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 | `form_submit_failed` | エラー応答・通信断・10 秒の無応答のとき（`I-08` のタイムアウトは DD-01 の 7.2） | 上と同じ ＋ `error_kind`（`timeout` / `network` / `http_4xx` / `http_5xx` / `duplicate`） | `FORM-failure` の分子 |
 | `booking_viewed` | 無料相談の完了画面の予約枠が画面内に 50% 以上入ったとき（1 ページの表示につき 1 回） | `cta_id`（`booking_thanks_embed`） `cta_type`（`booking`） `cta_role`（`primary`） `page_path` | 商談プロセスの段 2 の歩留まり（下記） |
 | `booking_scheduled` | Cal.com の埋め込みから「予約が完了した」通知を受けたとき（`I-25`） | 上と同じ | 同上 |
+| `story_chapter_view` | 物語の章の上端が画面の真ん中より上に来たとき（1 ページの表示につき 1 つの章で 1 回。2026-12-18 に新設。GTM-10） | `page` `chapter_id` | 接点 → 相談の間で、どの章で読むのをやめたか（集計値として analytics-reporter が読む） |
 
 - **`cta_viewed` / `cta_clicked` の 2 つは 4.2 の `CTR-cta` の行で既に名前が決まっていたもの**で、ここで足したのはプロパティである。**フォームの 4 つは新規**であり、どちらも 2026-09-20 の G2 で承認された（`docs/BasicDesign/DesignSpec/website/01-content-spec.md` の 6.2。同 10.3 の F8' がこの表への取り込みを残していた。**2026-10-01 に反映**）。
 - **予約の 2 つ（`booking_*`）も 2026-10-01 に足した**（同文書の 10.3 の F11）。商談プロセスの段 2（BA-04）を測るためのもので、**既存のイベントでは表せない**（予約は自前のフォームの送信でもリンクの遷移でもなく、**第三者の埋め込みの中で完了する**）。`form_submitted` を流用すると Mautic のフォーム送信と Cal.com の予約が同じ名前に混ざり、「CV の正本は Mautic のフォーム送信」（1.2）が曖昧になる。

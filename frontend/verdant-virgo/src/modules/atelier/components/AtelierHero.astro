@@ -80,7 +80,7 @@ const frameItems: AtelierTouchItem[] = slots.flatMap((f, i) => {
 const touch = { close: tips.close, groupLabel: tips.listHeading, items: [...propItems, ...frameItems] };
 ---
 
-<section data-surface="dark" data-atelier-hero data-place="top" class="atelier-hero text-text-inverse">
+<section data-surface="dark" data-atelier-hero data-place="top" data-autoplay class="atelier-hero text-text-inverse">
   {/* 3D の枠（2026-12-17 の Task 4）。3D は全ページで 1 つの層（AtelierStage）が持ち、live の間はその canvas がこの中に移ってくる（stage/layout.ts） */}
   <div data-motion="atelier" data-atelier-page="top" data-stage-frame class="atelier atelier--hero">
     <picture class="atelier__poster" aria-hidden="true">

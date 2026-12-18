@@ -38,6 +38,8 @@ export const CTAS = {
   dl_top_card: dl('トップ', false),
   dl_top_section: dl('トップ', true),
   consult_top_banner: consult('トップ'),
+  // 約束の章の終わり（GTM-06。2026-12-18 の Task 10。Ghost の小さいボタン「約束の中身を、無料相談で確かめる」）
+  consult_top_promises: consult('トップ'),
   // サービス一覧（11〜13）
   dl_services_card: dl('サービス一覧', false),
   consult_services_banner: consult('サービス一覧'),

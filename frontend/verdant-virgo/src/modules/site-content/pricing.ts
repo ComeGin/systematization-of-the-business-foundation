@@ -31,6 +31,10 @@ export const ENVIRONMENT_SETUP_PRICE = '23,000円';
 export const ENVIRONMENT_SETUP_PERIOD = '1日';
 /** 要件定義〜運用保守の月額。文中（3-7 の Q2、1-4c の注記）でも使う */
 export const DEVELOPMENT_FULL_PRICE = '500,000円／月';
+/** コンサルの 1 回の金額（「／回」を付けない形）。文中（トップの よくある質問 GTM-09「1回 31,250円のコンサル」）でも使う */
+export const CONSULTING_PRICE_PER_SESSION = '31,250円';
+/** コンサルの最少の回数（備考）。文中でも使う */
+export const CONSULTING_MIN_SESSIONS = '4回から';
 /** 保守のみの月額。§2 の備考の中の値で、文中（2-4 カード 2、3-6 の 5、1-4c の注記）でも使う */
 export const MAINTENANCE_PRICE = '150,000円／月';
 
@@ -60,9 +64,9 @@ export const PRICING: Readonly<Record<PricingKey, PricingRow>> = {
   consulting: {
     key: 'consulting',
     product: 'コンサル',
-    price: '31,250円／回',
+    price: `${CONSULTING_PRICE_PER_SESSION}／回`,
     period: '4時間／回',
-    note: '4回から',
+    note: CONSULTING_MIN_SESSIONS,
   },
   partnership: {
     key: 'partnership',

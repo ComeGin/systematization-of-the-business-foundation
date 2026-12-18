@@ -45,12 +45,12 @@ describe("wallFrames", () => {
       }
     });
 
-    it("granted の会社が 1 件あると、その額（kind case・href '/#top-cases'。トップの 1-8 の見出しの id・still null）が自社の額の後に入り、null が 1 つ減る", () => {
+    it("granted の会社が 1 件あると、その額（kind case・href '/#cases'。トップの「ComeGin が支援した現場」の章の id・still null）が自社の額の後に入り、null が 1 つ減る", () => {
       const out = wallFrames([kase("keizu", "pending"), kase("egnity")]);
       expect(out[4]).toEqual({
         id: "case:egnity",
         kind: "case",
-        href: "/#top-cases",
+        href: "/#cases",
         still: null,
       });
       expect(out.filter((f) => f === null)).toHaveLength(2);

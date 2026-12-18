@@ -16,6 +16,11 @@ export interface NavGenerations {
   enter(signal: AbortSignal): void;
   /** 移動が終わらずに今のページへ戻した（Router の取り戻し）。画面の中身を最後の移動の世代とみなす */
   settle(): void;
+  /**
+   * その移動の番号（begin を通った signal だけ。通っていなければ undefined）。
+   * 2026-12-18（Task 10）: 移るはずの位置（scroll-intent）が、どの移動のものかを確かめるために足した
+   */
+  seqOf(signal: AbortSignal): number | undefined;
   /** 最後に始まった移動の番号（まだ無ければ 0） */
   readonly latest: number;
   /** 画面の中身の世代（最初の文書は 0） */
@@ -43,6 +48,9 @@ export function createNavGenerations(): NavGenerations {
     },
     settle() {
       shown = latest;
+    },
+    seqOf(signal) {
+      return seqOf.get(signal);
     },
     get latest() {
       return latest;

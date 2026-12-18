@@ -11,6 +11,13 @@
 // - 最初の文書（直接開いた・再読み込み）は、Router のモジュールを読んだ時点で決める（再読み込み・履歴での来訪は残った位置、ほかは #）。
 // - 受け取る側が無いページ（章の無いページ）では、次の移動で上書きされるだけ。
 // Router.astro が trackScrollIntent() を 1 回呼ぶ（全ページに Router があるので、最初の文書から見張れる）。
+//
+// 2026-12-18（Task 10。Task 7 の持ち越し ①）: 控えた位置に、どの移動のものか（その移動の AbortSignal）を添える。
+// 移動が重なると（歩いている途中にもう一度リンクを押す）、前の移動の astro:page-load が次の移動の始まりの後に届き、
+// 前のページの initChapters が次の移動の位置を受け取って消してしまう。受け取る側は、画面の中身の世代（navGenerations.shown）と
+// 控えた位置の移動の番号が同じで、新しい移動の途中でない（superseded() が偽）ときだけ受け取る。
+
+import { navGenerations, type NavGenerations } from "./generation";
 
 export type ScrollIntent =
   | { kind: "restore"; y: number }
@@ -50,7 +57,47 @@ export function decideScrollIntent({
   return { kind: "hash", id };
 }
 
-let current: ScrollIntent = { kind: "none" };
+/** 控えた位置と、その移動の AbortSignal（最初の文書は null。世代 0） */
+interface Pending {
+  intent: ScrollIntent;
+  signal: AbortSignal | null;
+}
+
+export interface ScrollIntentStore {
+  /** 移るはずの位置を控える（signal はその移動のもの。最初の文書は null） */
+  set(intent: ScrollIntent, signal: AbortSignal | null): void;
+  /**
+   * 今の画面の中身の移動の位置を受け取る（受け取った後は「何もしない」に戻す）。
+   * 控えた位置が別の移動のもの・新しい移動の途中なら { kind: "none" } を返し、控えは残す（後の移動の page-load が受け取る）
+   */
+  take(): ScrollIntent;
+}
+
+const NONE: ScrollIntent = { kind: "none" };
+
+/** 世代を見て受け渡す控え（純粋に近い形。テストでは createNavGenerations() を渡す） */
+export function createScrollIntentStore(gens: NavGenerations): ScrollIntentStore {
+  let pending: Pending = { intent: NONE, signal: null };
+  return {
+    set(intent, signal) {
+      pending = { intent, signal };
+    },
+    take() {
+      if (gens.superseded()) return NONE;
+      const seq = pending.signal === null ? 0 : gens.seqOf(pending.signal);
+      if (seq === undefined || seq !== gens.shown) {
+        // 画面より古い移動の控えは、もう受け取る側が来ないので捨てる（新しい移動のものは残す）
+        if (seq === undefined || seq < gens.shown) pending = { intent: NONE, signal: null };
+        return NONE;
+      }
+      const { intent } = pending;
+      pending = { intent: NONE, signal: null };
+      return intent;
+    },
+  };
+}
+
+const store = createScrollIntentStore(navGenerations);
 let tracking = false;
 
 const savedScrollY = () =>
@@ -63,26 +110,34 @@ export function trackScrollIntent(): void {
   const entry = performance.getEntriesByType?.("navigation")[0] as
     PerformanceNavigationTiming | undefined;
   const traverse = entry?.type === "back_forward" || entry?.type === "reload";
-  current = decideScrollIntent({
-    traverse,
-    hash: location.hash,
-    savedY: traverse ? savedScrollY() : undefined,
-  });
+  store.set(
+    decideScrollIntent({
+      traverse,
+      hash: location.hash,
+      savedY: traverse ? savedScrollY() : undefined,
+    }),
+    null,
+  );
   document.addEventListener("astro:before-preparation", (event) => {
     const traverse = event.navigationType === "traverse";
-    current = decideScrollIntent({
-      traverse,
-      hash: event.to.hash,
-      savedY: traverse ? savedScrollY() : undefined,
-    });
+    // この見張りは Router の begin より先に呼ばれる（Router が trackScrollIntent() を先に呼ぶ）。番号は受け取るときに引く
+    store.set(
+      decideScrollIntent({
+        traverse,
+        hash: event.to.hash,
+        savedY: traverse ? savedScrollY() : undefined,
+      }),
+      event.signal,
+    );
   });
 }
 
-/** 今のページで移るはずの位置を受け取る（受け取った後は「何もしない」に戻す。1 ページで 1 回だけ移り直す） */
+/**
+ * 今のページで移るはずの位置を受け取る（受け取った後は「何もしない」に戻す。1 ページで 1 回だけ移り直す）。
+ * 画面の中身の移動のものでなければ { kind: "none" }（前の移動の遅れた page-load が、次の移動の位置を消さない）
+ */
 export function takeScrollIntent(): ScrollIntent {
-  const intent = current;
-  current = { kind: "none" };
-  return intent;
+  return store.take();
 }
 
 /** 移るはずの位置へ移る。移った縦の位置を返す（移らなかったら null） */

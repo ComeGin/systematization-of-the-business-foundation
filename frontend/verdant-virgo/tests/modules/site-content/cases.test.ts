@@ -59,7 +59,7 @@ describe("publishedCases", () => {
         },
         {
           id: "sho-rise",
-          company: "SHO-RISE Drift Simulator Studio",
+          company: "SHO-RISE",
           summary:
             "ドリフトシミュレータ内で使用する、オリジナルコースMODの作成",
           url: null,

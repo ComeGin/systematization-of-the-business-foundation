@@ -722,7 +722,7 @@ Run: `git status --short`
 `cases.test.ts`:
 - 正常系:
   - 3 件がすべて `granted`。
-  - `sho-rise` の `company` は `SHO-RISE MOTOR PROJECT`。
+  - `sho-rise` の `company` は `SHO-RISE`（2026-12-18 にユーザーが指示。原文の「SHO-RISE MOTOR PROJECT」は使わない）。本文の段落の中の社名も「SHO-RISE 様」にする。
   - **言葉を変えていないこと:** 原文のファイル（`docs/superpowers/specs/2026-12-16-story-scroll-cases-source.md`）を読む。和文と英数字の間の半角スペースを取り除く正規化（`/(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー（）「」、。]) | (?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー（）「」、。])/gu` を空にする）をしたうえで、各段落が原文と一致する。
   - `caseArticleJsonLd` の `@type` は `Article`。`Review`・`AggregateRating` を含まない（Google の方針で、自社サイトの自分についてのレビューはリッチリザルトの対象にならず、誤った構造化データになるため）。
 - 空入力: 原文のファイルの段落が 0 なら失敗する。
@@ -749,6 +749,7 @@ Expected: FAIL
 見せる側の文言で「ComeGin の基盤を使っている会社」と読まれないようにする。章の名前は「ComeGin が支援した現場」のように、個別の支援の実績であることが分かるものにする（案は Task 8 で承認を取る）。
 
 `period` は、値が null のあいだは表示しない。ユーザーに 3 件の期間を確かめ、返事があれば入れる。
+（2026-12-18 回答: keizu「2025年12月〜2026年9月」・egnity「2025年9月〜2026年9月」・sho-rise「2026年8月〜2026年11月」。3 件とも値を入れる）
 
 sitemap（`@astrojs/sitemap` と `sitemap.ts`）とフッターに、一覧を足す。
 

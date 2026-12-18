@@ -29,7 +29,7 @@ type Props = CtaGlowProps;
 const { pauseLabel, resumeLabel, pauseTarget, bannerId = 'cta-banner', class: className } = Astro.props;
 ---
 
-<div data-motion="cta-glow" class:list={['cta-glow pointer-events-none absolute inset-0', className]}>
+<div data-motion="cta-glow" data-autoplay class:list={['cta-glow pointer-events-none absolute inset-0', className]}>
   <div aria-hidden="true" class="cta-glow__live absolute inset-0">
     <StarBorderIsland client:idle />
   </div>

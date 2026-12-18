@@ -164,7 +164,8 @@ test.describe("A（vivid）の動き", () => {
 function describe_feature_3d() {
   test.describe("Feature・3D Card", () => {
     test.describe("正常系", () => {
-      test("トップに GlowGrid（BorderGlow）が 4 つ（5 方法 3＋2・選ばれる理由 6・体験 3）で、子はすべて [data-glow-card]。サービス詳細に 1 つ", async ({
+      // 2026-12-18（Task 10）: トップの約束の 6 枚は SpotlightCard、体験の 3 枚は ScrollStack に替えたので、光の縁は理念の 5 枚（3＋2）だけ
+      test("トップに GlowGrid（BorderGlow）が 2 つ（理念の 5 方法 3＋2）で、子はすべて [data-glow-card]。サービス詳細に 1 つ", async ({
         page,
       }) => {
         await open(page, "/");
@@ -180,8 +181,6 @@ function describe_feature_3d() {
         expect(counts).toEqual([
           { children: 3, cards: 3, rb: "border-glow" },
           { children: 2, cards: 2, rb: "border-glow" },
-          { children: 6, cards: 6, rb: "border-glow" },
-          { children: 3, cards: 3, rb: "border-glow" },
         ]);
         await open(page, "/services/development/");
         const detail = await page
@@ -628,6 +627,8 @@ function describe_feature_3d() {
 //   - Pin3d: hover と focus-visible で、ピン（[data-pin3d-pin]）が opacity 1 になり、カードが奥へ倒れる（CSS だけ）。中のカードは TiltedCard でポインターに傾く。
 //     倒れるのは動きを減らす設定でなく細かいポインターのとき（フォーカスは常に）。ピンの出現（静止）は reduced-motion でも出す
 //   - StatRow: カードが画面に入ると順に現れ（transform だけ。opacity は触らない）、値の下の罫が引かれる（scroll-driven animation）。値は「—」のまま
+// 2026-12-18（Task 10。トップの章立て）: 導入事例のダミー（数値カードの StatRow・ロゴ枠・お客さまの声）を外し、Pin3d は無料 DL の 1 つだけになった。
+//   StatRow の検査は「トップに置かない」の 1 件にした。ToolMarquee のずれの検査は Mobile でも回す（一覧の箱から帯の面への入れ替わり。Task 9/9B の持ち越し）
 const MARQUEE = "#tool-marquee";
 const MARQUEE_KEY = "motion:marquee";
 /** 読み上げ用の一覧（根の直下の <ul>。流れる面の中の LogoLoop の <ul> は数えない） */
@@ -827,10 +828,9 @@ function describe_marquee_pin_stats() {
         expect(await movingLanes(page)).toBe(0);
       });
 
-      test("トップの ToolMarquee: 読み込みと、流れを画面に入れて水和し、一覧の箱から帯の面へ入れ替わるまでの間に、レイアウトがずれない（入力の直後でないずれの合計が 0.01 未満）", async ({
+      test("トップの ToolMarquee: 読み込みと、流れを画面に入れて水和し、一覧の箱から帯の面へ入れ替わるまでの間に、レイアウトがずれない（入力の直後でないずれの合計が 0.01 未満。Desktop・Mobile とも）", async ({
         page,
-      }, testInfo) => {
-        desktopOnly(testInfo.project.name);
+      }) => {
         // 流れを画面に入れ始めてからのずれだけを数える（読み込みの初めのフォントの差し替えは、R-17 のとおり motion の判定に入れない）
         await page.addInitScript(() => {
           const w = window as unknown as { __marqueeShift: number; __watchMarquee: boolean };
@@ -858,18 +858,19 @@ function describe_marquee_pin_stats() {
         expect((await cls(page)).motion, "motion のずれ").toBeLessThan(0.01);
       });
 
-      test("Pin3d: 導入事例の 3 枚と無料 DL に付き、静止時は見えない。hover でピン（brand.sky）が立ち、カードが奥へ倒れる。離すと戻る", async ({
+      test("Pin3d: 無料 DL（章 09 相談の中）に 1 つだけ付き、静止時は見えない。hover でピン（brand.sky）が立ち、カードが奥へ倒れる。離すと戻る", async ({
         page,
       }, testInfo) => {
         desktopOnly(testInfo.project.name);
         await open(page, "/");
-        await expect(page.locator("[data-pin3d]")).toHaveCount(4);
+        await expect(page.locator("[data-pin3d]")).toHaveCount(1);
+        await expect(page.locator("[data-pin3d]:has(#source-dl)")).toHaveCount(1);
         // 中のカードは TiltedCard（React Bits）。ポインターで傾くのは中の面で、ピンと倒れは自作の層
-        await expect(page.locator('[data-pin3d] [data-rb="tilted-card"]')).toHaveCount(4);
-        await expect(page.locator("[data-pin3d] [data-pin3d-pin]")).toHaveCount(4);
+        await expect(page.locator('[data-pin3d] [data-rb="tilted-card"]')).toHaveCount(1);
+        await expect(page.locator("[data-pin3d] [data-pin3d-pin]")).toHaveCount(1);
         const pin = page.locator("[data-pin3d-pin]");
         // ピンは装飾（aria-hidden）で、操作を受けない
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < 1; i++) {
           await expect(pin.nth(i)).toHaveAttribute("aria-hidden", "true");
           expect(
             await pin.nth(i).evaluate((el) => getComputedStyle(el).pointerEvents),
@@ -886,7 +887,7 @@ function describe_marquee_pin_stats() {
         expect(sky.line).toContain("rgb(18, 152, 232)");
         await expect(page.locator("[data-pin3d] img")).toHaveCount(0);
 
-        for (const n of [0, 3]) {
+        for (const n of [0]) {
           const card = page.locator("[data-pin3d]").nth(n);
           expect(
             await card.locator("[data-pin3d-body]").evaluate((el) => getComputedStyle(el).transform),
@@ -907,36 +908,27 @@ function describe_marquee_pin_stats() {
         }
       });
 
-      test("Pin3d: キーボード。無料 DL のボタンに Tab で届くとピンが立つ。カードに操作できる要素が入った導入事例でも同じ（5 秒以内に戻らない）", async ({
+      test("Pin3d: キーボード。無料 DL の中の操作できる要素に Tab で届くとピンが立ち、カードが倒れる（5 秒以内に戻らない）", async ({
         page,
       }, testInfo) => {
         desktopOnly(testInfo.project.name);
         await open(page, "/");
-        // 導入事例のカード（ダミー）には操作できる要素が無いので、規則を確かめるためにボタンを差し込む（Task 4 と同じ方法）
-        await page.locator("[data-pin3d]").first().evaluate((el) => {
-          const b = document.createElement("button");
-          b.textContent = "差し込み";
-          el.querySelector("article")!.append(b);
-        });
-        await tabInto(page, "[data-pin3d]");
+        // 1-9（無料 DL）の CTA・リンクに Tab で届き、ピンが立つ
+        await tabInto(page, "#source-dl");
         expect(
           await page.evaluate(() => !!document.activeElement?.matches(":focus-visible")),
         ).toBe(true);
-        const first = page.locator("[data-pin3d]").first();
-        await expect.poll(() => pinOpacity(first.locator("[data-pin3d-pin]"))).toBe(1);
+        const dl = page.locator("[data-pin3d]:has(#source-dl)");
+        await expect.poll(() => pinOpacity(dl.locator("[data-pin3d-pin]"))).toBe(1);
         // 倒れる
         await expect
           .poll(async () => {
             const m = matrix3d(
-              await first.locator("[data-pin3d-body]").evaluate((el) => getComputedStyle(el).transform),
+              await dl.locator("[data-pin3d-body]").evaluate((el) => getComputedStyle(el).transform),
             );
             return m ? m[6] : 0;
           })
           .toBeGreaterThan(0.05);
-        // 実際の 1-9（無料 DL）の CTA にも Tab で届き、ピンが立つ
-        await tabInto(page, "#source-dl");
-        const dl = page.locator("[data-pin3d]:has(#source-dl)");
-        await expect.poll(() => pinOpacity(dl.locator("[data-pin3d-pin]"))).toBe(1);
         // リングが欠けない: フォーカスしている要素の中心にその要素がある
         const ring = await focusRing(page);
         expect(ring.focusVisible).toBe(true);
@@ -948,69 +940,16 @@ function describe_marquee_pin_stats() {
         await expect.poll(() => pinOpacity(dl.locator("[data-pin3d-pin]"))).toBe(0);
       });
 
-      test("StatRow: 導入事例の数値カード 3 枚。値は「—」のまま（数え上げない）で、値の下に罫がある", async ({
+      test("トップに数値カード（StatRow）・ロゴ枠・お客さまの声のダミーを置かない（「—」や「準備中」を出さない。TOP-27・29）", async ({
         page,
       }) => {
         await open(page, "/");
-        await expect(page.locator("[data-stat-row]")).toHaveCount(1);
-        const cards = page.locator("[data-stat-row] > *");
-        await expect(cards).toHaveCount(3);
-        const values = page.locator("[data-stat-row] [data-stat-value]");
-        await expect(values).toHaveCount(3);
-        for (let i = 0; i < 3; i++) {
-          await expect(values.nth(i)).toHaveText("—");
-          // 罫（::after）の高さ。静止の状態でも場所を取っている（引かれるときに高さが動かない）
-          expect(
-            await values.nth(i).evaluate((el) => getComputedStyle(el, "::after").height),
-          ).toBe("2px");
-        }
+        await expect(page.locator("[data-stat-row]")).toHaveCount(0);
+        await expect(page.locator("[data-stat-value]")).toHaveCount(0);
+        await expect(page.locator("main")).not.toContainText("準備中");
       });
 
-      test("StatRow: 画面に入ると順に現れる（scroll-driven animation。transform だけで opacity は触らない）。罫が引かれて 1 になる", async ({
-        page,
-      }, testInfo) => {
-        desktopOnly(testInfo.project.name);
-        await open(page, "/");
-        const supported = await page.evaluate(() =>
-          CSS.supports("animation-timeline: view()"),
-        );
-        test.skip(!supported, "scroll-driven animation に対応していないブラウザは静止");
-        const cards = page.locator("[data-stat-row] > *");
-        const timeline = await cards.evaluateAll((els) =>
-          els.map((el) => {
-            const s = getComputedStyle(el);
-            return {
-              timeline: s.animationTimeline,
-              start: s.animationRangeStart,
-              opacity: s.opacity,
-            };
-          }),
-        );
-        for (const t of timeline) {
-          expect(t.timeline).toContain("view");
-          expect(t.opacity, "opacity は触らない").toBe("1");
-        }
-        // 順に現れる: 範囲の始まりが後ろのカードほど遅い
-        // "entry"（＝ entry 0%）のように数が無いときは 0
-        const starts = timeline.map(
-          (t) => Number.parseFloat(t.start.replace(/[^\d.]/g, "")) || 0,
-        );
-        expect(starts[0]).toBeLessThan(starts[1]);
-        expect(starts[1]).toBeLessThan(starts[2]);
-        // まだ入っていない（画面の下）: 下げられ、罫は引かれていない
-        await page.evaluate(() => window.scrollTo(0, 0));
-        expect(await translateY(cards.first()), "入る前").toBeGreaterThan(5);
-        expect(await afterScaleX(page.locator("[data-stat-value]").first()), "入る前の罫").toBeLessThan(0.5);
-        // 画面の中ほどまで運ぶと、位置が戻り、罫が引かれる
-        await cards.nth(1).evaluate((el) => el.scrollIntoView({ block: "center" }));
-        await expect.poll(() => translateY(cards.first())).toBeCloseTo(0, 0);
-        await expect
-          .poll(() => afterScaleX(page.locator("[data-stat-value]").first()))
-          .toBeCloseTo(1, 1);
-        await expect(page.locator("[data-stat-value]").first()).toHaveText("—");
-      });
-
-      test("axe の違反が 0（静止・流れている間・ポインターを載せた Pin・フォーカスした Pin・StatRow が入った後）", async ({
+      test("axe の違反が 0（静止・流れている間・ポインターを載せた Pin・フォーカスした Pin）", async ({
         page,
       }, testInfo) => {
         await open(page, "/");
@@ -1022,7 +961,7 @@ function describe_marquee_pin_stats() {
         if (testInfo.project.name === "desktop") {
           await marqueeReady(page);
           await run("流れている間");
-          await moveInto(page, page.locator("[data-pin3d]").nth(3), 0.5, 0.6);
+          await moveInto(page, page.locator("[data-pin3d]").first(), 0.5, 0.6);
           await page.waitForTimeout(500);
           await run("Pin hover");
           await page.mouse.move(2, 2);
@@ -1030,9 +969,6 @@ function describe_marquee_pin_stats() {
           await page.waitForTimeout(500);
           await run("Pin focus");
         }
-        await page.locator("[data-stat-row]").evaluate((el) => el.scrollIntoView({ block: "center" }));
-        await page.waitForTimeout(500);
-        await run("StatRow");
       });
     });
 
@@ -1086,18 +1022,13 @@ function describe_marquee_pin_stats() {
         ).toBe("wrap");
 
         // Pin3d: 倒れない。ピンは静止のまま出る（hover・フォーカス）
-        const card = page.locator("[data-pin3d]").nth(3);
+        const card = page.locator("[data-pin3d]").first();
         await moveInto(page, card, 0.5, 0.6);
         await page.waitForTimeout(400);
         await expect.poll(() => pinOpacity(card.locator("[data-pin3d-pin]"))).toBe(1);
         expect(
           await card.locator("[data-pin3d-body]").evaluate((el) => getComputedStyle(el).transform),
         ).toBe("none");
-        // StatRow: animation が無く、位置はそのまま、罫は引かれている
-        const stat = page.locator("[data-stat-row] > *").first();
-        expect(await stat.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
-        expect(await translateY(stat)).toBe(0);
-        expect(await afterScaleX(page.locator("[data-stat-value]").first())).toBe(1);
       });
 
       test("入力: Mobile（hover も細かいポインターも無い）でも流れる面が動き、一時停止のボタンが出る。押している間は流れが止まり、Pin は押している間だけ立って倒れる（2026-10-20 から。§8.4）", async ({
@@ -1127,11 +1058,9 @@ function describe_marquee_pin_stats() {
         await releasePin();
         await expect.poll(() => pinOpacity(card.locator("[data-pin3d-pin]"))).toBe(0);
         await expect.poll(() => body.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
-        // 数値カードは読める
-        await expect(page.locator("[data-stat-value]").first()).toHaveText("—");
       });
 
-      test("入力: JS が無くても、ツールは折り返しの並びで 1 回ずつ全部見え、流れる面は描かれない。Pin は hover で立つ（CSS だけ）。数値カードも読める", async ({
+      test("入力: JS が無くても、ツールは折り返しの並びで 1 回ずつ全部見え、流れる面は描かれない。Pin は hover で立つ（CSS だけ）", async ({
         browser,
         baseURL,
       }, testInfo) => {
@@ -1154,11 +1083,8 @@ function describe_marquee_pin_stats() {
           await expect(items.nth(i)).toBeVisible();
           await expect(items.nth(i)).toHaveText(TOP.tools.badges[i]);
         }
-        // 数値カードの値と罫
-        await expect(page.locator("[data-stat-value]")).toHaveCount(3);
-        await expect(page.locator("[data-stat-value]").first()).toBeVisible();
         // hover で Pin が立つ（JS に頼らない）
-        const card = page.locator("[data-pin3d]").nth(3);
+        const card = page.locator("[data-pin3d]").first();
         await moveInto(page, card, 0.5, 0.6);
         await expect.poll(() => pinOpacity(card.locator("[data-pin3d-pin]"))).toBe(1);
         await context.close();

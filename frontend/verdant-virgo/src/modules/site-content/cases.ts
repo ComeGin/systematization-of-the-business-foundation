@@ -30,7 +30,8 @@ export const CASES: readonly CaseStudy[] = [
   },
   {
     id: "sho-rise",
-    company: "SHO-RISE Drift Simulator Studio",
+    // 2026-12-18（Task 10）: 画面の社名は「SHO-RISE」（ユーザーの指示。原文の「SHO-RISE MOTOR PROJECT」・旧「SHO-RISE Drift Simulator Studio」は使わない）
+    company: "SHO-RISE",
     summary: "ドリフトシミュレータ内で使用する、オリジナルコースMODの作成",
     url: null,
     permission: "pending",
