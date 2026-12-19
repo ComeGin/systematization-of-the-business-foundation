@@ -5,58 +5,65 @@
  * 2 段で作る:
  *   1. 静的な一覧（slot。<ol>／<ul> のまま全件）を scroll-snap の帯に入れる。JS が無くても指で送れる。1 枚は画面の幅の約 85%、次の 1 枚の端が見える。
  *   2. その上に React Bits の Carousel ＋ GradualBlur（motion の SwipeCarousel）を載せる。水和してスマホと分かったら [data-swipe-enhanced] が付き、
- *      静的な帯は隠れる（同じ文を 2 回読ませない）。自動送りはしない。位置「2 / 6」、前後のボタン（44×44px。JS があるときだけ）、
+ *      静的な帯は隠れる（同じ文を 2 回読ませない）。Carousel の 1 枚は、静的な一覧の li（[data-swipe-item]）の中身をそのまま移して見せる。
+ *      自動送りはしない。位置「2 / 6」、前後のボタン（44×44px。JS があるときだけ）、
  *      role="region"・aria-label（見出しと同じ言葉）・tabindex="0"・矢印キー。動きを減らす設定ではボタン・キーで送るときに滑らせない。
  * 静的な帯にも、JS があってスマホのときだけ role="region"・aria-label・tabindex="0" を付ける（水和の前に Tab と矢印キーで送れる。下の script）。
+ *
+ * 2026-12-19（Task 10C の修正 1。レビューの Important 1・Minor 1）:
+ * - items（Carousel に渡す 1 枚ずつの中身）をやめた。島の props に本文が JSON で入り、同じ文が HTML に 2〜3 回出ていたため。
+ *   いつも slot の一覧の li の中身を移して見せる。li に data-swipe-item を付ける（無いとビルドで止める）。
+ * - card … 移した中身を shadcn/ui の Card で包む（罫線の一覧〈IndexList〉。中身が箱を持たないもの）。カードを持つ中身（ServiceCard・TableCards）では付けない。
+ * - 帯の属性を付ける script を onPage で包んだ（ClientRouter でページを移ったときも付け直す。前は最初のページでだけ動いた）。
  * Props:
  *   label … 領域の名前（見出しと同じ言葉）
- *   items … Carousel に渡す 1 枚ずつの中身（slot の一覧と同じ並び・同じ文）。省くと、Carousel の 1 枚は slot の一覧の li の中身をそのまま移して見せる
- *           （2026-12-18 19:25。Step 4c。料金・リンク・計測の印の付いたカード〈05 の理由・08 のサービス〉を HTML に 2 回出さずに送る）。
- *           省くときは、slot の一覧（<ol>／<ul>）を帯の直下に置き、li に class="ed-swipe__item"、一覧に class="ed-swipe__list" を付ける
+ *   card … 移した中身を Card で包む
  */
-import { SwipeCarousel, type SwipeCard } from '@/modules/motion';
+import { SwipeCarousel } from '@/modules/motion';
 
 interface Props {
   label: string;
-  items?: readonly SwipeCard[];
+  card?: boolean;
   class?: string;
 }
 
-const { label, items, class: className } = Astro.props;
+const { label, card = false, class: className } = Astro.props;
 if (!label.trim()) throw new Error('Swipe: label（見出しと同じ言葉）が空');
-// items を省いたときは、slot の一覧の li の数が Carousel の枚数
-let count = items?.length ?? 0;
-let html: string | null = null;
-if (!items) {
-  html = await Astro.slots.render('default');
-  count = (html.match(/<li\b[^>]*\bed-swipe__item\b/g) ?? []).length;
-  if (count === 0) throw new Error(`Swipe「${label}」: items を省くときは、一覧の li に class="ed-swipe__item" を付ける`);
-}
+// slot の一覧の li の数が Carousel の枚数
+const html = await Astro.slots.render('default');
+const count = (html.match(/<li\b[^>]*\bdata-swipe-item\b/g) ?? []).length;
+if (count === 0) throw new Error(`Swipe「${label}」: 一覧の li に data-swipe-item を付ける`);
 ---
 
 <div class:list={['ed-swipe', className]} data-swipe>
   <div class="ed-swipe__track" data-swipe-track data-swipe-label={label}>
-    {html === null ? <slot /> : <Fragment set:html={html} />}
+    <Fragment set:html={html} />
   </div>
-  <SwipeCarousel items={items} count={count} label={label} />
+  <SwipeCarousel count={count} label={label} card={card} />
 </div>
 
 <script>
-  // 静的な帯（水和の前・Carousel を載せないとき）に、スマホでだけ region・aria-label・tabindex を付ける。Desktop では外す（一覧は帯にならない）
-  const query = window.matchMedia('(width < 48rem)');
-  const sync = () => {
-    for (const track of document.querySelectorAll<HTMLElement>('[data-swipe-track]')) {
-      if (query.matches) {
-        track.setAttribute('role', 'region');
-        track.setAttribute('aria-label', track.dataset.swipeLabel ?? '');
-        track.tabIndex = 0;
-      } else {
-        track.removeAttribute('role');
-        track.removeAttribute('aria-label');
-        track.removeAttribute('tabindex');
+  // 静的な帯（水和の前・Carousel を載せないとき）に、スマホでだけ region・aria-label・tabindex を付ける。Desktop では外す（一覧は帯にならない）。
+  // ページ移動（page-transition の Router）で要素が入れ替わるので、ページごとに付け直し、入れ替えの前に見張りを外す
+  import { onPage } from '@/modules/page-transition/client';
+
+  onPage(() => {
+    const query = window.matchMedia('(width < 48rem)');
+    const sync = () => {
+      for (const track of document.querySelectorAll<HTMLElement>('[data-swipe-track]')) {
+        if (query.matches) {
+          track.setAttribute('role', 'region');
+          track.setAttribute('aria-label', track.dataset.swipeLabel ?? '');
+          track.tabIndex = 0;
+        } else {
+          track.removeAttribute('role');
+          track.removeAttribute('aria-label');
+          track.removeAttribute('tabindex');
+        }
       }
-    }
-  };
-  sync();
-  query.addEventListener('change', sync);
+    };
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  });
 </script>

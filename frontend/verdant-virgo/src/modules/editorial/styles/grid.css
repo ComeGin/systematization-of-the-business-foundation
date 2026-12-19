@@ -1,0 +1,32 @@
+/* 格子・導入文・本文の列（editorial.css から分けた。2026-12-19 の Task 10C の修正 1。レビューの Minor 6。読む順は editorial.css の @import の順） */
+@layer components {
+  /* 4.1 格子: 12 列・最大 1280px・列の間 24px（Mobile は 4 列・16px）。左右の余白は site-container と同じ（16px／32px 以上） */
+  .ed-container {
+    margin-inline: auto;
+    width: min(100% - 32px, 1280px);
+  }
+  .ed-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: 16px;
+  }
+  @media (width >= 48rem) {
+    .ed-container {
+      width: min(100% - 64px, 1280px);
+    }
+    .ed-grid {
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      column-gap: 24px;
+    }
+  }
+
+  /* 導入文の列（最大 40em。20px で 40 字） */
+  .ed-lead {
+    max-width: 40em;
+    color: var(--tone-text, var(--color-role-text-body));
+  }
+  /* 本文の列（最大 42em） */
+  .ed-body {
+    max-width: 42em;
+  }
+}

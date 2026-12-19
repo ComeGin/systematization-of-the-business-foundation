@@ -190,6 +190,20 @@ import './router.css';
     // 前の移動の入れ替えが、次の移動の途中に届いた: 次の移動は中身を溶かしている最中なので、溶かす印も持ち越す
     // （入れ替えは <html> の属性を行き先のものに丸ごと替える。持ち越さないと、前の移動の行き先の中身が見えたまま歩く）
     if (navGenerations.superseded() && document.documentElement.hasAttribute('data-nav-out')) next.setAttribute('data-nav-out', '');
+    // 去るページの中身は、入れ替えの直前に display: none にする（2026-12-19。Task 10C の修正 2）。
+    // 入れ替え（swap()）は、<head> を行き先のものに替えた後、持ち越す要素（transition:persist）を moveBefore で動かす。
+    // その時点で去るページ全体の style が無効になっていて、moveBefore が捨てる直前のページ全体（トップは約 1,100 要素）の
+    // style の計算を強いていた（約 30〜40ms）。隠した部分木は計算しない。後始末（onPage）がすべて済んだ後（Astro が swap を呼ぶ時）に隠すので、
+    // 後始末の読み取りには影響しない。入れ替えは同じタスクの中で続くので、隠した姿が描かれることはない（View Transitions でも、古い姿の写しは先に撮られている）。
+    const swap = event.swap;
+    event.swap = () => {
+      for (const el of Array.from(document.body.children)) {
+        if (el instanceof HTMLElement && !el.hasAttribute('data-astro-transition-persist') && el.localName !== 'script') {
+          el.style.setProperty('display', 'none', 'important');
+        }
+      }
+      swap();
+    };
   });
 
   document.addEventListener('astro:page-load', () => {

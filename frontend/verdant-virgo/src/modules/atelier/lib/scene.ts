@@ -10,6 +10,7 @@ import type * as Three from "three";
 // motion の client.ts は React の部品も出すので、three の描画（と書き出しの道具）からはトークンだけを直接読む
 import { DURATION, easing } from "@/modules/motion/lib/tokens";
 import type { AvatarFigure, AvatarFigureOptions } from "@/modules/avatar/lib/figure";
+import { PORTRAIT_STILL_ASPECT, portraitLensOf } from "./pages";
 import { PROPS } from "./props";
 import { createRail, LEFT_LANE_DX, type Rail } from "./route";
 import { PHASE_LIGHTS } from "./sky";
@@ -381,7 +382,29 @@ export async function createAtelierScene(
     const pos = new THREE.Vector3();
     const quat = new THREE.Quaternion();
     c.matrixWorld.decompose(pos, quat, new THREE.Vector3());
-    return { pos, quat, fov: c.fov, aspect: c.aspect || 16 / 9 };
+    let fov = c.fov;
+    let aspect = c.aspect || 16 / 9;
+    // 2026-12-19（Task 12 の修正 1。I1）: 縦長の直し（lib/pages.ts の portrait）。枠が設計より縦長のときだけ、
+    // 視線を右へ yaw 度回し、縦の画角を広げて横の画角を hfov にする。横の画角は「いまの枠と 3:4 の広いほう」の比で決めるので、
+    // 3:4 より縦長の枠は 3:4 の画角のまま左右を切る（縦長の静止画〈ポスター〉の object-fit: cover と同じ構図。ポスターから立体へ替わっても跳ばない）
+    const lens = portraitLensOf(name);
+    const cur = currentAspect();
+    if (lens && cur < aspect) {
+      const ref = Math.max(cur, PORTRAIT_STILL_ASPECT);
+      const need = vfovForHfov(lens.hfov, ref);
+      if (need > fov) {
+        fov = need;
+        aspect = ref;
+      }
+      if (lens.yaw)
+        quat.premultiply(
+          new THREE.Quaternion().setFromAxisAngle(
+            new THREE.Vector3(0, 1, 0),
+            (-lens.yaw * Math.PI) / 180,
+          ),
+        );
+    }
+    return { pos, quat, fov, aspect };
   };
   /** レールの t・視線・道の一人称の、位置と見ている点 */
   const walkPose = (t: number, look: number, lane: number) => {
@@ -409,9 +432,13 @@ export async function createAtelierScene(
   let width = 1;
   let height = 1;
   let view: SceneView | null = null;
+  const currentAspect = () => (view ? view.w / view.h : width / height);
+  /** 横の画角 hfov（度）を横縦比 aspect で保つための縦の画角（度） */
+  const vfovForHfov = (hfov: number, aspect: number) =>
+    (2 * Math.atan(Math.tan((hfov * Math.PI) / 360) / aspect) * 180) / Math.PI;
   const applyProjection = () => {
     // 枠があれば、枠の横縦比で画角を決め（構図は枠に合わせる）、canvas の残りは同じ投影のまま外側へ広げる（setViewOffset）
-    camera.aspect = view ? view.w / view.h : width / height;
+    camera.aspect = currentAspect();
     // cover: 枠が設計より横長なら横の画角を保ち（上下を切る）、縦長なら縦の画角を保つ（左右を切る）。ポスターの object-fit: cover と同じ
     camera.fov =
       camera.aspect >= designAspect
@@ -446,6 +473,11 @@ export async function createAtelierScene(
     applyProjection();
   };
   setCamera(cameraName);
+  /** 枠の大きさが変わったとき。カメラの場所（cam_*）で止まっていれば、縦長の直し（視線・画角）ごと置き直す */
+  const refreshProjection = () => {
+    if (mode !== "walk" && mode !== "free" && fly.t >= 1) setCamera(mode);
+    else applyProjection();
+  };
 
   const raycaster = new THREE.Raycaster();
   const pickables: [PickId, Three.Object3D][] = [
@@ -526,7 +558,7 @@ export async function createAtelierScene(
       renderer.setPixelRatio(dpr);
       renderer.setSize(width, height, false);
       if (stars) stars.material.uniforms.pixelRatio.value = dpr;
-      applyProjection();
+      refreshProjection();
     },
     setWalk(t, look, lane = 0) {
       walk.t = Math.min(1, Math.max(0, Number.isFinite(t) ? t : 0));
@@ -554,6 +586,7 @@ export async function createAtelierScene(
       }
       const p = poseOf(name);
       const target = new THREE.Vector3(0, 0, -1).applyQuaternion(p.quat).add(p.pos);
+      // 縦長の直し（portrait）は内部の poseOf が当てたもの（歩き〈setPose〉の終わりと setCamera の構図・画角がそろい、着いたときに跳ばない）
       return {
         position: p.pos.toArray() as [number, number, number],
         target: target.toArray() as [number, number, number],
@@ -581,7 +614,7 @@ export async function createAtelierScene(
     },
     setView(next) {
       view = next && next.w > 0 && next.h > 0 ? { ...next } : null;
-      applyProjection();
+      refreshProjection();
     },
     info() {
       const { geometries, textures } = renderer.info.memory;

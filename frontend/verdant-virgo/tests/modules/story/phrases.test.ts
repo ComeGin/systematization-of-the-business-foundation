@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitPhrases } from "@/modules/story/lib/phrases";
+import { LONG_PHRASE_EM, isLongPhrase, phraseWidthEm, splitPhrases } from "@/modules/story/lib/phrases";
 import { TOP } from "@/modules/site-content/top";
 
 // 章の見出し（h2）を文節に分ける（2026-12-18 19:25 のユーザーの指示。レイアウトの設計書 4.6 節の「見出しの見切れ」の 2）。
@@ -87,6 +87,30 @@ describe("splitPhrases", () => {
 
     it("入力: 空白だけの文 → 空白 1 つの要素", () => {
       expect(splitPhrases("  ")).toEqual(["  "]);
+    });
+  });
+});
+
+// 2026-12-19（Task 12 の修正 1。I2）: 狭い画面の 1 行に入らない長い文節だけ nowrap を外す（.chapter-phrase--long）
+describe("isLongPhrase（長い文節）", () => {
+  describe("正常系", () => {
+    it("入力: 8 字以下の和文・和欧混じりの短い文節 → 長くない（今までどおり 1 かたまり）", () => {
+      expect(isLongPhrase("ComeGin の")).toBe(false);
+      expect(isLongPhrase("IT 人材が")).toBe(false);
+      expect(isLongPhrase("あ".repeat(LONG_PHRASE_EM))).toBe(false);
+      expect(isLongPhrase("あ".repeat(LONG_PHRASE_EM + 1))).toBe(true);
+    });
+
+    it("入力: 実績の見出しの長い文節（「支援内容：GAS×Google サービスに」など） → 長い", () => {
+      expect(isLongPhrase("支援内容：GAS×Google サービスに")).toBe(true);
+      expect(isLongPhrase("支援内容：地図サービスからの")).toBe(true);
+    });
+  });
+
+  describe("異常系", () => {
+    it("空入力: 空の文節 → 幅 0 で長くない", () => {
+      expect(phraseWidthEm("")).toBe(0);
+      expect(isLongPhrase("")).toBe(false);
     });
   });
 });

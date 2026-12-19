@@ -1,3 +1,5 @@
+import type { CaseStudy } from "./cases";
+
 // 画面ごとの SEO メタ情報。01-content-spec.md §7 の表を一字一句写す（表の `\|` は半角の「|」）。
 // og:title / og:description は title・description と同じ（§7.1）。
 // description が「（設定しない）」の画面は description を持たない。
@@ -79,6 +81,11 @@ export const SEO = {
     "ウェブアクセシビリティ方針 | ComeGin",
     "ComeGin のウェブアクセシビリティ方針です。このサイトは、JIS X 8341-3:2016 の適合レベル AA に一部準拠しています。対象のページ、試験の日付と方法、達成基準ごとの試験の結果と、外部のサービスについての注記を掲載しています。",
   ),
+  // 2026-12-19（物語の作り直し Task 12。文言の一覧 §8 の CAS-01・02）: 実績の一覧（/cases/）。詳細 3 本は caseSeo
+  cases: page(
+    "導入事例｜出品の自動化から道路の 3D 再現まで | ComeGin",
+    "ComeGin の導入事例です。就労継続支援B型事業所の出品のシステム化、物販事業のブラウザ操作の自動化、ドリフトシミュレーター施設の道路の 3D 再現の 3件を、課題・支援内容・成果・お客さまのコメントの順に掲載しています。",
+  ),
   sitemap: page(
     "サイトマップ | ComeGin",
     "ComeGin のサイトマップです。サービス一覧と各サービスの詳細、料金、会社概要、ブログのカテゴリ、無料相談、規約とポリシーまで、このサイトのページへのリンクを 1 ページにまとめて掲載しています。目的のページが見つからないときにお使いください。",
@@ -124,4 +131,30 @@ export function blogCategorySeo(label: string, page: number): PageSeo {
     ...SEO.blog,
     title: SEO.blog.title.replace(/^ブログ/, `ブログ（${suffix}）`),
   };
+}
+
+/** 実績の詳細（/cases/<id>/）の title・description（文言の一覧 §8 の CAS-05〜10。2026-12-19 の Task 12） */
+const CASE_SEO: Readonly<Record<CaseStudy["id"], { title: string; description: string }>> = {
+  keizu: {
+    title: "導入事例：就労継続支援B型事業所の出品をシステム化 | ComeGin",
+    description:
+      "合同会社ケイズ様（就労継続支援B型事業所の運営）の導入事例です。GAS と Google のサービスで、Yahoo!オークションの商品ページ作成から出品までをシステム化しました。",
+  },
+  egnity: {
+    title: "導入事例：物販事業のリサーチと出品のブラウザ操作を自動化 | ComeGin",
+    description:
+      "株式会社エグニティー様（三重県・物販事業）の導入事例です。商品リサーチ・仕入れ・出品のブラウザ操作を自動化し、環境構築の段階から一緒に進めました。",
+  },
+  "sho-rise": {
+    title: "導入事例：実在の道路を Assetto Corsa の MOD に再現 | ComeGin",
+    description:
+      "SHO-RISE 様（ドリフトシミュレーター体験施設の運営）の導入事例です。地図の情報から Blender で実在の道路を作り、Assetto Corsa の MOD にして施設に導入しました。",
+  },
+};
+
+/** 実績の詳細の SEO。og:type は §7.1 のとおり website（article はブログ記事だけ） */
+export function caseSeo(c: Pick<CaseStudy, "id">): PageSeo {
+  const found = CASE_SEO[c.id];
+  if (!found) throw new Error(`site-content/seo: 実績「${c.id}」の title・description がありません。`);
+  return { ...found, noindex: false, ogType: "website" };
 }

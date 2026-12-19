@@ -9,6 +9,8 @@
  * - size:
  *   full … 画面いっぱい（ヒーローと同じ高さ）。文字は左下の覆いの板に重ねる（白い文字。data-surface="dark"。slot は白い文字の色で書く）
  *   band … 高さ 4 割ほどの細い帯（ブログ記事・無料相談のフォーム。設計書 §5 の例外）。文字は帯の下に、いつもの地で続ける
+ * - slim（band のときだけ。2026-12-20 の Task 13）: 帯をさらに低く（画面の高さの 26%。160〜260px）。無料相談と記事は、最初の画面（1366×768・390×844）に
+ *   h1 と最初の入力欄・本文の最初の段落を入れる（Task 13 の Step 1）。40% の帯では入らないため
  * - 見た目の作り込み（章の面・明るさの段階）は第 3〜6 段階で行う。この段階は各ページの冒頭を置き換えるだけ。
  */
 import type { PageKey } from '../lib/types';
@@ -18,13 +20,15 @@ import './atelier.css';
 interface Props {
   place: PageKey;
   size?: 'full' | 'band';
+  slim?: boolean;
 }
 
-const { place, size = 'full' } = Astro.props;
+const { place, size = 'full', slim = false } = Astro.props;
+if (slim && size !== 'band') throw new Error('AtelierPlace: slim は size="band" のときだけ');
 const full = size === 'full';
 ---
 
-<section data-place={place} data-place-size={size} data-surface={full ? 'dark' : undefined} class={`atelier-place atelier-place--${size}`}>
+<section data-place={place} data-place-size={size} data-surface={full ? 'dark' : undefined} class={`atelier-place atelier-place--${size}${slim ? ' atelier-place--slim' : ''}`}>
   <div class="atelier-place__frame" data-stage-frame>
     <AtelierStill page={place} variant="place" />
   </div>

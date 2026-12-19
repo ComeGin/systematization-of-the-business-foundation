@@ -6,7 +6,8 @@
  * 文言は site-content から渡す（既定値を持たない。H-16）。
  * 2026-12-18（Task 10C の Step 5。レイアウトの設計書 4.4・4.6 節）: サムネイルの格子をやめ、番号つきの罫線の一覧（editorial の IndexList）2 列にした。
  *   移り先は見出しのリンク（文言は置き物の見出し。押せる範囲は項目の全体）。スマホは 2 列のパネル（ギャラリー。パネルそのものがリンクで、モーダルは使わない）。
- *   images・cta は Tips（3D の中の札）では使うので、型には残す。
+ *   images は Tips（3D の中の札）では使うので、型には残す。
+ * 2026-12-19（Task 10C の修正 1。レビューの Minor 5）: スマホのパネルでも説明（body）と移り先の言葉（cta）を出す（前はパネルを名前とリンクだけにして文を減らしていた）。
  */
 import { IndexList } from '@/modules/editorial';
 import type { Phase } from '../lib/types';
@@ -31,6 +32,6 @@ const { heading, items } = Astro.props;
 <section data-atelier-list aria-labelledby="atelier-list-heading" class="atelier-list">
   <div class="site-container py-12 md:py-16">
     <h2 id="atelier-list-heading" class="type-h3 text-text-heading">{heading}</h2>
-    <IndexList class="mt-6" columns={2} mobile="gallery" items={items.map((item) => ({ title: item.heading, body: item.body, href: item.href }))} />
+    <IndexList class="mt-6" columns={2} mobile="gallery" items={items.map((item) => ({ title: item.heading, body: item.body, href: item.href, more: item.cta }))} />
   </div>
 </section>

@@ -9,7 +9,11 @@
  *   無ければ文の列が広がる。
  * - 大きな章番号は飾り（aria-hidden）。読み上げは「CHAPTER 0n / 0m」と章の名前の 2 行（今の章の頭と同じ情報）。
  * - Mobile は番号を小さく（40px）、名前と横に並べる（貼り付けない）。
+ * - compact（2026-12-19。Task 10C の修正 1。レビューの Important 3。設計書 4.4 節の 07「章の頭を 1 行に詰めて軽く見せる」）:
+ *   列に分けず、番号（40px）・「CHAPTER 0n / 0m」と名前・h2 を 1 行に並べる（幅が足りなければ折り返す）。つなぎの文は h2 の下。
  */
+import { ShuffleNumber } from '@/modules/motion';
+
 interface Props {
   /** 章の番号（1 始まり） */
   index: number;
@@ -19,16 +23,17 @@ interface Props {
   label: string;
   /** 章番号の列の位置（写真があるときは写真の反対の側） */
   align: 'left' | 'right' | 'center';
+  /** 章の頭を 1 行に詰める（列に分けない） */
+  compact?: boolean;
 }
 
-const { index, total, label, align } = Astro.props;
-import { ShuffleNumber } from '@/modules/motion';
+const { index, total, label, align, compact = false } = Astro.props;
 
 const two = (n: number) => String(n).padStart(2, '0');
 const hasPhoto = Astro.slots.has('photo');
 ---
 
-<div class="ed-head ed-grid" data-align={align} data-photo={hasPhoto ? '' : undefined}>
+<div class="ed-head ed-grid" data-align={align} data-photo={hasPhoto ? '' : undefined} data-compact={compact ? '' : undefined}>
   <div class="ed-head__no">
     <span class="ed-head__number" aria-hidden="true"><ShuffleNumber text={two(index)} /></span>
     <div class="ed-head__meta">

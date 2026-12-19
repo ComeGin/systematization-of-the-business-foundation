@@ -14,7 +14,7 @@
 // - 暗い章（night・deep・dawn）の中の白いカードには data-tone-surface="day" を付ける（見出し・リンク・フォーカスリングが白地に白にならない）。
 //   地の文に色の utility（text-text-body など昼の色）を使わず、段階の変数（--tone-text・--tone-muted）で書く。
 // - 動きの部品（motion）: 03 Wipe・ScrollReveal（Pull）／04 Magnet・StarOnce／06 TrimPath／07 ToolMarquee（LogoLoop 3 本）／
-//   05 Wipe／08 TiltedCard（Tilt3d）／10 Pin3d（無料 DL）・Magnet・ClickSpark・StarBorder（CtaGlow）・MetaBalls（MotionBlobs）。罫線の一覧は AnimatedList（editorial の IndexList）。
+//   05 Wipe／08 TiltedCard（Tilt3dList）／10 Pin3d（無料 DL）・Magnet・ClickSpark・StarBorder（CtaGlow）・MetaBalls（MotionBlobs）。罫線の一覧は AnimatedList（editorial の IndexList）。
 //   2026-12-18（Task 10C。レイアウトの設計書 4.3・4.4 節）: 白いカードは、サービスの 4 枚と無料 DL だけにした（理念の BorderGlow〈GlowGrid〉・約束の SpotlightCard・
 //   体験の ScrollStack・解決できる理由と実績のカード・スキームの手順は、罫線の一覧〈IndexList〉に替えた）。
 //   本文の WebGL は MetaBalls の 1 つだけ（LiquidEther は置かない。vendor/react-bits/README.md の上限）。
@@ -25,7 +25,7 @@ import { buttonVariants } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { SourceDlBlock } from '@/modules/source-dl';
 import { AnnouncementBanner, BaseLayout } from '@/modules/layout';
-import { caseLogo, Photo } from '@/modules/media';
+import { BleedPhoto, caseLogo, Photo } from '@/modules/media';
 import {
   ClickSpark,
   CtaGlow,
@@ -34,7 +34,7 @@ import {
   MotionBlobs,
   Pin3d,
   StarOnce,
-  Tilt3d,
+  Tilt3dList,
   ToolMarquee,
   TrimPath,
   Wipe,
@@ -45,6 +45,7 @@ import { blendFor, Gallery, IndexList, KeyFigure, Pull, Split, Swipe } from '@/m
 import { ATELIER } from '@/modules/site-content/atelier';
 import { detailLinkTarget, MOTION_PAUSE, MOTION_PAUSE_TARGETS } from '@/modules/site-content/a11y';
 import { CASES, publishedCases } from '@/modules/site-content/cases';
+import { caseIndexItems } from '@/modules/cases';
 import { CTABanner, CTAButton, FAQItem, ServiceCard } from '@/modules/marketing-ui';
 import { TAX_NOTE } from '@/modules/site-content/pricing';
 import { homeJsonLd, JsonLd } from '@/modules/seo';
@@ -125,7 +126,7 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
       pauseTarget={MOTION_PAUSE_TARGETS.atelier}
       walk={{ forward: ATELIER.forward, back: ATELIER.back, hint: ATELIER.hint }}
       avatarName={ATELIER.avatarName}
-      tips={{ props: ATELIER.props, frames: ATELIER.frames, caseCta: ATELIER.caseCta, close: ATELIER.close, listHeading: ATELIER.listHeading, cases: CASES }}
+      tips={{ props: ATELIER.props, caseCta: ATELIER.caseCta, close: ATELIER.close, listHeading: ATELIER.listHeading, cases: CASES }}
     >
       <Fragment slot="copy">
         <p class="type-body text-text-on-hero-accent">{hero.tagline}</p>
@@ -150,7 +151,8 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
       hasCases && (
         <div data-case-proof class="phrase border-b border-border">
           <div class="site-container flex flex-col gap-4 py-8 md:flex-row md:items-center md:justify-between md:gap-8">
-            <p class="type-label">{hero.proof.text(caseStudies.length)}</p>
+            {/* 2026-12-19（Task 12）: 3 件の許可が出て帯が出るようになった。本文の 16px の決まり（レイアウトの設計書 4.2 節）に合わせ、14px のラベルの字から上げた */}
+            <p class="type-body font-semibold">{hero.proof.text(caseStudies.length)}</p>
             <ul role="list" class="flex flex-wrap items-center gap-x-8 gap-y-4">
               {caseStudies.map((study) => {
                 const logo = caseLogo(study.id);
@@ -159,7 +161,7 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
                     {logo ? (
                       <img src={logo.src.src} width={logo.src.width} height={logo.src.height} alt={study.company} loading="lazy" decoding="async" class="h-12 w-auto" />
                     ) : (
-                      <span class="type-label">{study.company}</span>
+                      <span class="type-body font-semibold">{study.company}</span>
                     )}
                   </li>
                 );
@@ -176,9 +178,11 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
   </div>
 
   {/* 章 02 困りごと（1-4b）。2026-12-18（Task 10C。レイアウトの設計書 4.4 節）: 章番号は左、写真は右。白いカードをやめ、
-      暗い地に白い文字だけの罫線の一覧（IndexList）で 3 つ。写真は Task 10B で入れる（見本では地の色を少し替えた無地の面） */}
+      暗い地に白い文字だけの罫線の一覧（IndexList）で 3 つ。
+      2026-12-19（Task 10B。写真の設計書 7 節・写真の一覧のトップ）: 章の頭の写真は BleedPhoto（右の画面の端まで。文の側をぼかす）。
+      7 枚の写真は左右を入れ替えながら流れる（02 右・03 左・04 右・05 左・06 右・08 左・10 右。章番号は写真の反対の側） */}
   <StoryChapter {...chapter('problems')} align="left">
-    <div slot="photo" class="ed-photo-slot" data-photo-slot aria-hidden="true"></div>
+    <BleedPhoto slot="photo" photo="topProblems" side="right" tone="night" />
     <div class="ed-container phrase">
       <IndexList items={problems.cards.map(({ title, body }) => ({ title, body }))} label={problems.chapter.heading} />
     </div>
@@ -189,13 +193,12 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
       5 つの方法は 2 列の罫線の一覧（IndexList。白いカードと BorderGlow をやめた）。
       スマホではギャラリー（editorial の Gallery。見出しのパネルを 2 列 → 押すとモーダルで本文。2026-12-18 19:25 のユーザーの指示）。
       本文は一覧の中に 1 回だけ（data-gallery-body。モーダルはそれを移して見せる）。Desktop と JS が無いときは一覧のまま */}
-  <StoryChapter {...chapter('philosophy')}>
+  <StoryChapter {...chapter('philosophy')} align="right">
+    {/* 2026-12-19（Task 10B）: 写真は章の頭の左（BleedPhoto）。Pull の横の 4:3 の写真（workOfficeWheelchair）は外した */}
+    <BleedPhoto slot="photo" photo="topPhilosophy" side="left" tone="deep" />
     <div class="ed-container phrase">
       <Wipe>
-        <div class="grid gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,400px)] md:items-center md:gap-12">
-          <Pull class="mx-auto">{philosophy.lead}</Pull>
-          <Photo photo={hero.photo} sizes="(min-width: 768px) 400px, 100vw" class="aspect-[4/3] w-full rounded-lg" />
-        </div>
+        <Pull class="mx-auto">{philosophy.lead}</Pull>
       </Wipe>
       <Gallery class="mt-12 md:mt-16" label={philosophy.chapter.heading} items={philosophy.cards.map(({ title }) => ({ title }))}>
         <IndexList columns={2} mobile="stack" galleryBody items={philosophy.cards.map(({ title, body }) => ({ title, body }))} />
@@ -208,8 +211,9 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
       その下にカード 1 の文と出典の注記をそのまま置く（比べる印は付けない）。お約束の 6 つは罫線の一覧（IndexList。1 つ目の文は数字の下にあるので、
       一覧では見出しだけにして、同じ文を 2 回出さない）。体験の 3 枚も罫線の一覧（Step 4c で ScrollStack から替えた）。
       最後に幅いっぱいの CTA の帯（Magnet。高さ 56px。GTM-06 の CTA） */}
-  <StoryChapter {...chapter('promises')} align="right">
-    <div slot="photo" class="ed-photo-slot" data-photo-slot aria-hidden="true"></div>
+  {/* 2026-12-19（Task 10B）: 写真は右（写真の設計書 6 節・写真の一覧。10C の「章番号は右・写真は左」から入れ替えた。左右が章ごとに交互になる） */}
+  <StoryChapter {...chapter('promises')} align="left">
+    <BleedPhoto slot="photo" photo="topPromises" side="right" tone="dawn" />
     <div class="ed-container phrase flex flex-col gap-16 md:gap-24">
       <KeyFigure figures={promises.figures} notes={promises.cards[0].caption}>
         <p>{promises.cards[0].body}</p>
@@ -253,26 +257,30 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
   {/* 章 05 解決できる理由（2026-12-18 09:31 のユーザーの指示で新設。RSN-02〜08。09:37 に承認）。
       2026-12-18（Task 10C の Step 5。レイアウトの設計書 4.4 節）: Split（7:5）。左に導入文と罫線の一覧（IndexList。3 つ）、右に写真（Task 10B で入れる。
       それまでは地の色を少し替えた無地の面）。スマホでは一覧が横スライド（Swipe。2026-12-18 19:25 のユーザーの指示）。左の列を Wipe で 1 回拭い出す */}
-  <StoryChapter {...chapter('reasons')}>
+  {/* 2026-12-19（Task 10B。コーディネーターの判断）: 写真は章の頭の左（BleedPhoto）。Split の右の無地の面は外し、文と一覧は 1 列にした */}
+  <StoryChapter {...chapter('reasons')} align="right">
+    <BleedPhoto slot="photo" photo="topReasons" side="left" tone="morning" />
     <div class="ed-container phrase">
-      <Split ratio="7:5">
-        <Wipe slot="start">
-          <p class={TONE_LEAD}>{reasons.lead}</p>
-          <IndexList class="mt-8 md:mt-12" label={reasons.chapter.heading} items={reasons.cards.map(({ title, body }) => ({ title, body }))} />
-        </Wipe>
-        <div slot="end" class="ed-photo-slot" data-photo-slot aria-hidden="true"></div>
-      </Split>
+      <Wipe>
+        <p class={TONE_LEAD}>{reasons.lead}</p>
+        <IndexList class="mt-8 md:mt-12" label={reasons.chapter.heading} items={reasons.cards.map(({ title, body }) => ({ title, body }))} />
+      </Wipe>
     </div>
   </StoryChapter>
 
   {/* 章 06 スキーム（1-5 仕組み）。つなぎの文は h2 の下（TOP-18。StoryChapter の bridge）。輪の図は TrimPath（スクロールで閉じる。飾り）。
       2026-12-18（Task 10C の Step 5。レイアウトの設計書 4.4 節）: 輪の図を大きく中央に置き、5 つのステップは番号つきの罫線の一覧（IndexList。輪の節と同じ 01〜05）。
       スマホは縦の一覧のまま（順に進む流れのため。2026-12-18 19:25 のユーザーの指示の表）。人が決めることの約束（guardrails）は箱をやめ、罫線（Separator）の下に置く */}
-  <StoryChapter {...chapter('loop')}>
+  <StoryChapter {...chapter('loop')} align="left">
+    <BleedPhoto slot="photo" photo="topScheme" side="right" tone="morning" />
     <div class="ed-container phrase">
       <p class={TONE_LEAD}>{loop.lead}</p>
-      <TrimPath nodes={loop.steps.length} class="mx-auto mt-12 w-full max-w-[360px] md:mt-16" />
-      <IndexList class="mt-12 md:mt-16" mobile="stack" items={loop.steps.map(({ title, body }) => ({ title, body }))} />
+      {/* 2026-12-19（Task 10C の修正 1。レビューの Important 3）: 幅の広い画面では、輪を真ん中に、5 つのステップを輪の周りに時計回りで置く（editorial.css の .ed-loop）。
+          スマホ・動きを減らす設定では、輪の下に縦の一覧のまま */}
+      <div class="ed-loop mt-12 md:mt-16">
+        <TrimPath nodes={loop.steps.length} class="max-w-[360px]" />
+        <IndexList mobile="stack" items={loop.steps.map(({ title, body }) => ({ title, body }))} />
+      </div>
       <Separator className="my-12 md:my-16" />
       <section aria-labelledby="top-loop-guardrails">
         <h3 id="top-loop-guardrails" class="type-h3 text-[var(--tone-text)]">{loop.guardrails.heading}</h3>
@@ -284,8 +292,9 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
   </StoryChapter>
 
   {/* 章 07 システム（1-6 使うツール）。ToolMarquee（今の文字のバッジを傾いた面に LogoLoop 3 本で流す。ロゴは足さない。
-      読み上げ用の一覧は 1 つだけで、動かない端末ではそれが折り返しの並びで見える） */}
-  <StoryChapter {...chapter('tools')}>
+      読み上げ用の一覧は 1 つだけで、動かない端末ではそれが折り返しの並びで見える）。
+      2026-12-19（Task 10C の修正 1。レビューの Important 3。設計書 4.4 節の 07）: 章の頭を 1 行に詰める（StoryChapter の compact） */}
+  <StoryChapter {...chapter('tools')} compact>
     <div class="site-container phrase">
       <p class={TONE_LEAD}>{tools.lead}</p>
       <ToolMarquee
@@ -298,41 +307,39 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
     </div>
   </StoryChapter>
 
-  {/* 章 08 サービス（1-7。1 枚ずつ Tilt3d〈TiltedCard〉で包む。ポインターで傾き、キーボードのフォーカスでは浮く）。
+  {/* 章 08 サービス（1-7。1 枚ずつ TiltedCard で傾ける〈一覧ごと 1 つの島の Tilt3dList〉。ポインターで傾き、キーボードのフォーカスでは浮く）。
       2026-12-18 19:25（ユーザーの指示。Step 4c。設計書 4.6 節）: スマホでは横スライド（料金とリンクをモーダルの奥に隠さないため。1 枚は今のカードを移して見せる）。Desktop は 2 列のまま */}
   <StoryChapter {...chapter('services')} align="right">
-    {/* 写真（左。Task 10B で入れる。それまでは無地の面） */}
-    <div slot="photo" class="ed-photo-slot" data-photo-slot aria-hidden="true"></div>
+    {/* 写真（左。2026-12-19 の Task 10B） */}
+    <BleedPhoto slot="photo" photo="topServices" side="left" tone="day" />
     <div class="ed-container phrase">
       <p class={TONE_LEAD}>{services.lead}</p>
       <Swipe class="mt-8 md:mt-12" label={services.chapter.heading}>
-        <ul class="ed-swipe__list gap-4 md:grid md:grid-cols-2 md:gap-6" role="list">
+        {/* 2026-12-19（Task 10C の修正 1。レビューの Important 1）: 4 枚の Tilt3d（島 4 つ）を、一覧ごと 1 つの島の Tilt3dList にまとめた。li に data-swipe-item（Swipe が数えて移す） */}
+        <Tilt3dList class="ed-swipe__list gap-4 md:grid md:grid-cols-2 md:gap-6" itemClass="ed-swipe__item" swipeItem>
           {
             serviceCards.map(({ card, prices, note }) => (
-              <li class="ed-swipe__item">
-                <Tilt3d>
-                  <ServiceCard
-                    data-tone-surface="day"
-                    title={card.title}
-                    badge={card.badge ?? undefined}
-                    body={card.body}
-                    prices={prices}
-                    note={note}
-                    detailHref={card.detailLink.href}
-                    detailLabel={card.detailLink.label}
-                    detailTarget={detailLinkTarget(card.title)}
-                  >
-                    {card.sourceDlLinkLabel && (
-                      <CTAButton slot="sub-link" ctaId={services.sourceDlCtaId} href="#source-dl" variant="link" icon="download">
-                        {card.sourceDlLinkLabel}
-                      </CTAButton>
-                    )}
-                  </ServiceCard>
-                </Tilt3d>
-              </li>
+              <ServiceCard
+                data-tilt3d-item
+                data-tone-surface="day"
+                title={card.title}
+                badge={card.badge ?? undefined}
+                body={card.body}
+                prices={prices}
+                note={note}
+                detailHref={card.detailLink.href}
+                detailLabel={card.detailLink.label}
+                detailTarget={detailLinkTarget(card.title)}
+              >
+                {card.sourceDlLinkLabel && (
+                  <CTAButton slot="sub-link" ctaId={services.sourceDlCtaId} href="#source-dl" variant="link" icon="download">
+                    {card.sourceDlLinkLabel}
+                  </CTAButton>
+                )}
+              </ServiceCard>
             ))
           }
-        </ul>
+        </Tilt3dList>
       </Swipe>
       <div class="mt-8 flex flex-col items-start gap-3 md:mt-12">
         <p data-note class={TONE_NOTE}>{TAX_NOTE}</p>
@@ -352,19 +359,13 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
         <div class="ed-container phrase">
           <p class={TONE_LEAD}>{cases.lead(caseStudies.length)}</p>
           {/* 2026-12-18（Task 10C の Step 5。レイアウトの設計書 4.4 節）: カードをやめ、ロゴを大きく置いた罫線の一覧（IndexList）。見出しは実績の詳しいページへのリンク。
-              スマホは横スライド（3 件以上のとき）。会社のサイトの URL は、実績の詳しいページに載せる（一覧では持たない） */}
+              スマホは横スライド（3 件以上のとき）。会社のサイトの URL は、実績の詳しいページに載せる（一覧では持たない）。
+              2026-12-19（Task 12）: 項目は cases モジュールの caseIndexItems（/cases/ と同じ形）。本文は導入事例の見出し（原文）、
+              下に「導入事例の全文を読む」（TOP-30）。期間は注記の数を増やさないよう一覧のページだけに出す */}
           <IndexList
             class="mt-8 md:mt-12"
             label={cases.chapter(caseStudies.length).heading}
-            items={caseStudies.map((study) => {
-              const logo = caseLogo(study.id);
-              return {
-                title: study.company,
-                body: study.summary,
-                href: `/cases/${study.id}/`,
-                image: logo ? { src: logo.src.src, width: logo.src.width, height: logo.src.height } : undefined,
-              };
-            })}
+            items={caseIndexItems(caseStudies, { more: cases.readMoreLabel })}
           />
           <a href={cases.listLink.href} class:list={[buttonVariants({ variant: 'link', size: 'default' }), 'mt-8 md:mt-12']}>
             {cases.listLink.label}
@@ -376,7 +377,8 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
   }
 
   {/* 章 10 相談（1-9 無料 DL・1-10 よくある質問・1-11 CTA バナー）。最初に代表のカード（GTM-11）。3 つの見出しは h3 に下げた（TOP-35） */}
-  <StoryChapter {...chapter('consult')}>
+  <StoryChapter {...chapter('consult')} align="left">
+    <BleedPhoto slot="photo" photo="topConsult" side="right" tone="day" />
     <div class="ed-container flex flex-col gap-16 md:gap-24">
       {/* 代表（GTM-11）。写真は会社概要と同じ memberKamegin。経歴へのリンクは /about/#about-career。
           2026-12-18（Task 10C の Step 5。レイアウトの設計書 4.4 節）: 箱をやめ、写真と要の一文（Pull。1 行目の文を移す）を Split（5:7）で組む */}
@@ -418,20 +420,22 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
           }
         </div>
       </section>
-
-      {/* 1-11 CTA バナー（主 CTA）。主 CTA は Magnet（指に寄る）と ClickSpark（押した所から火花） */}
-      <CTABanner id="cta-banner" title={banner.title} body={banner.body} level="h3">
-        <Magnet slot="cta">
-          <ClickSpark>
-            <CTAButton ctaId={banner.cta.ctaId} href={hrefOf(banner.cta)} size="lg" fullWidth="mobile">
-              {banner.cta.label}
-            </CTAButton>
-          </ClickSpark>
-        </Magnet>
-        {/* 光の縁と粒（CtaGlow）が一時停止のボタンを 1 つだけ持ち、MotionBlobs の粒もまとめて止める（externalPause） */}
-        <CtaGlow slot="decoration" pauseLabel={MOTION_PAUSE.pause} resumeLabel={MOTION_PAUSE.resume} pauseTarget={MOTION_PAUSE_TARGETS.cta} />
-        <MotionBlobs slot="decoration" pauseLabel={MOTION_PAUSE.pause} resumeLabel={MOTION_PAUSE.resume} pauseTarget={MOTION_PAUSE_TARGETS.cta} externalPause />
-      </CTABanner>
     </div>
+
+    {/* 1-11 CTA バナー（主 CTA）。主 CTA は Magnet（指に寄る）と ClickSpark（押した所から火花）。
+        2026-12-19（Task 10C の修正 1。レビューの Important 3。設計書 4.4 節の 10）: 帯を画面の幅いっぱいに（editorial の cta-band.css の .ed-cta-bleed）。
+        修正 2: 帯は ed-container の外（章の中身の幅＝スクロールバーを除いた画面の幅）に置く。100vw で広げると、スクロールバーのある環境で横にはみ出した */}
+    <CTABanner id="cta-banner" title={banner.title} body={banner.body} level="h3" class="ed-cta-bleed">
+      <Magnet slot="cta">
+        <ClickSpark>
+          <CTAButton ctaId={banner.cta.ctaId} href={hrefOf(banner.cta)} size="lg" fullWidth="mobile">
+            {banner.cta.label}
+          </CTAButton>
+        </ClickSpark>
+      </Magnet>
+      {/* 光の縁と粒（CtaGlow）が一時停止のボタンを 1 つだけ持ち、MotionBlobs の粒もまとめて止める（externalPause） */}
+      <CtaGlow slot="decoration" pauseLabel={MOTION_PAUSE.pause} resumeLabel={MOTION_PAUSE.resume} pauseTarget={MOTION_PAUSE_TARGETS.cta} />
+      <MotionBlobs slot="decoration" pauseLabel={MOTION_PAUSE.pause} resumeLabel={MOTION_PAUSE.resume} pauseTarget={MOTION_PAUSE_TARGETS.cta} externalPause />
+    </CTABanner>
   </StoryChapter>
 </BaseLayout>

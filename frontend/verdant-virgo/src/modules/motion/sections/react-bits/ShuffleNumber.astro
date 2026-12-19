@@ -2,9 +2,11 @@
 /**
  * ShuffleNumber（React Bits の Shuffle。2026-12-18 の Task 10C。設計書 4.7 節）。editorial の ChapterHead の章番号。
  * 章に入ったとき 1 回だけ、0.6 秒以内で入れ替わって止まる。明るさは変えない。動く前も見えている。飾りなので置く側が aria-hidden にする。
- * 中身は island（islands/ShuffleNumberIsland.tsx）。画面に入ってから水和する（client:visible）。
+ *
+ * 2026-12-19（Task 10C の修正 1。レビューの Important 1）: island をやめた（トップで 8 つあり、TBT とページの入れ替えを重くしていた）。
+ * サーバーの HTML は文字だけ。動きは Shuffle の原本から写した DOM の関数（vendor/react-bits/Shuffle/shuffle-number.ts）を、
+ * ページに 1 本の script（onPage）が全部の番号に当てる（見張りの IntersectionObserver も 1 つ）。写した動きと違いは shuffle-number.ts の冒頭。
  */
-import ShuffleNumberIsland from '../../islands/ShuffleNumberIsland';
 import type { ShuffleNumberProps } from '../../lib/types';
 
 type Props = ShuffleNumberProps;
@@ -12,4 +14,12 @@ type Props = ShuffleNumberProps;
 const { text, class: className } = Astro.props;
 ---
 
-<ShuffleNumberIsland client:visible text={text} className={className} />
+<span class:list={['inline-block', className]} data-shuffle-number>{text}</span>
+
+<script>
+  // ページ移動（page-transition の Router）で要素が入れ替わるので、ページごとに付けて、入れ替えの前に外す
+  import { onPage } from '@/modules/page-transition/client';
+  import { mountShuffleNumbers } from '../../vendor/react-bits/Shuffle/shuffle-number';
+
+  onPage(() => mountShuffleNumbers([...document.querySelectorAll<HTMLElement>('[data-shuffle-number]')]));
+</script>

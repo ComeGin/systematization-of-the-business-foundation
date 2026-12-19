@@ -1,0 +1,20 @@
+/* 引き出しの一文（Pull）（editorial.css から分けた。2026-12-19 の Task 10C の修正 1。レビューの Minor 6。読む順は editorial.css の @import の順） */
+@layer components {
+  /* Pull（引き出しの一文）。導入文より大きい 24〜30px・太さ 600・左に罫。今ある文の要素の見せ方を変える（文を複製しない） */
+  .ed-pull {
+    margin: 0;
+    max-width: 24em;
+    padding-inline-start: 24px;
+    border-inline-start: 3px solid
+      var(--tone-muted, var(--color-role-text-muted));
+    font-size: 24px;
+    line-height: 1.5;
+    font-weight: 600;
+    color: var(--tone-text, var(--color-role-text-heading));
+  }
+  @media (width >= 48rem) {
+    .ed-pull {
+      font-size: 30px;
+    }
+  }
+}

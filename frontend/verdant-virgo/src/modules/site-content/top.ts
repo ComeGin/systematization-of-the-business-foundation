@@ -121,8 +121,6 @@ export const TOP = {
     } satisfies CtaCopy,
     /** ボタンの下の小さい文字 */
     note: "相談は無料です。しつこい営業はいたしません。",
-    /** 写真（右側。4:3）。Mobile は本文の下。写真と alt は media モジュールの PHOTOS（2026-10-14 に画像枠から差し替え） */
-    photo: "workOfficeWheelchair" satisfies PhotoKey,
     /** 章の名前（TOP-02）。入口はアトリエの場所で、h2 を持たない（h1 がこの章の見出し） */
     chapterLabel: "入口",
     /**

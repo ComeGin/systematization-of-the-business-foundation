@@ -1,0 +1,49 @@
+/* 章に分けないページの節の頭（PhotoHead。2026-12-20 の Task 13）。ChapterHead の写真ありと同じ 7/12 と 5/12 ＋画面の端までのはみ出し（chapter-head.css） */
+@layer components {
+  /* 写真を画面の端まで伸ばす長さ（ed-container の外の余白。負の値）。幅は根の幅（100cqw。スクロールバーを含まない） */
+  .ed-photohead {
+    container-type: inline-size;
+    overflow-x: clip;
+  }
+  .ed-photohead__grid {
+    --ed-bleed: calc((min(100cqw - 32px, 1280px) - 100cqw) / 2);
+    row-gap: 24px;
+    align-items: center;
+  }
+  .ed-photohead__text {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+    min-width: 0;
+  }
+  .ed-photohead__photo {
+    grid-column: 1 / -1;
+    min-width: 0;
+    margin-inline: var(--ed-bleed);
+  }
+  @media (width >= 48rem) {
+    .ed-photohead__grid {
+      --ed-bleed: calc((min(100cqw - 64px, 1280px) - 100cqw) / 2);
+    }
+    .ed-photohead__text,
+    .ed-photohead__photo {
+      grid-row: 1;
+    }
+    .ed-photohead__grid[data-side="right"] .ed-photohead__text {
+      grid-column: 1 / span 7;
+    }
+    .ed-photohead__grid[data-side="right"] .ed-photohead__photo {
+      grid-column: 8 / -1;
+      margin-inline: 0 var(--ed-bleed);
+    }
+    .ed-photohead__grid[data-side="left"] .ed-photohead__photo {
+      grid-column: 1 / span 5;
+      margin-inline: var(--ed-bleed) 0;
+    }
+    .ed-photohead__grid[data-side="left"] .ed-photohead__text {
+      grid-column: 6 / -1;
+    }
+  }
+}

@@ -1,0 +1,60 @@
+/* 2 列の並びとモーダル（Gallery）（editorial.css から分けた。2026-12-19 の Task 10C の修正 1。レビューの Minor 6。読む順は editorial.css の @import の順） */
+@layer components {
+  /* 2 列の並び（Gallery。MagicBento の 1 枚に shadcn/ui の Card。面と枠は MagicBento が描くので Card の面と枠は消す） */
+  .ed-bento-card {
+    height: 100%;
+    background: transparent;
+    box-shadow: none;
+    --tw-ring-shadow: 0 0 #0000;
+  }
+  .ed-bento-card__title {
+    font-size: 16px;
+    line-height: 1.5;
+    font-weight: 600;
+  }
+  /* 2026-12-18 19:25（Step 4c）: ギャラリーは見出しだけのパネル。見出しの中のボタン（またはリンク）が、パネル全体を押せる大きさに広がる */
+  .ed-gallery[data-gallery-enhanced] > .ed-gallery__static {
+    display: none;
+  }
+  .ed-bento-panel {
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .ed-bento-panel::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  /* モーダル（shadcn/ui の Dialog）。文字はブランドの決まり（見出し 20px・本文 16px）。閉じるボタンは 44×44px */
+  .ed-gallery-dialog {
+    padding: 24px;
+    gap: 12px;
+    font-size: 16px;
+  }
+  .ed-gallery-dialog__title {
+    font-size: 20px;
+    line-height: 1.5;
+    font-weight: 600;
+    padding-inline-end: 44px;
+  }
+  .ed-gallery-dialog__body p {
+    font-size: 16px;
+    line-height: 1.75;
+  }
+  .ed-gallery-dialog__close {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 44px;
+    height: 44px;
+  }
+}

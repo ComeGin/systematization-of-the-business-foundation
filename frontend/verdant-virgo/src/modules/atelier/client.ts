@@ -1,7 +1,7 @@
 // atelier モジュールのブラウザ用の公開口（.astro を含まない）。island・素の <script>・単体テストはここから import する。
 // three を使う描画（lib/scene.ts）はここから出さない（島が出すと決めたときだけ動的 import する）。
 export { PROPS, assertPropsOneToOne } from "./lib/props";
-export { SELF_FRAMES, FRAME_SLOTS, wallFrames } from "./lib/frames";
+export { FRAME_SLOTS, wallFrames } from "./lib/frames";
 export { STILL_VIEWS, pageKeyForPath } from "./lib/pages";
 export { createRail, LANE_SWITCH_MAX_GAP, LEFT_LANE_DX, type Rail } from "./lib/route";
 export { createWalker, type Walker } from "./lib/walk";

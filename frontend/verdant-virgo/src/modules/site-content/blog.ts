@@ -20,7 +20,8 @@ export const blogIndex = {
   // 7-3 導入ヒーロー（HERO）。3 段落・6 文。出典は Caption・role/text-muted で、その数字の段落の直下に置く。
   // 段落 1 と出典 1 は 1 つのまとまりとして組む（03-handoff §0.3）
   hero: {
-    h1: "ブログ",
+    // 文言の一覧 BLG-01（2026-12-20 の Task 13）: 何が書いてあるかを h1 で言う。カテゴリ別・2 ページ目以降の一覧も同じ h1
+    h1: "ブログ：現場の困りごとと、その直し方",
     paragraphs: [
       {
         sentences: [

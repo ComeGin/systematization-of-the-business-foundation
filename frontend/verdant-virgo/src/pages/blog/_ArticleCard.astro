@@ -1,7 +1,13 @@
 ---
-// 記事 1 本の BlogCard（ブログ一覧 7-4・記事の関連記事 8-9）。カバーがあれば取り込んだ画像、無ければ BlogCard の「画像（準備中）」の枠。
+// 記事 1 本のカード（ブログ一覧 7-4・記事の関連記事 8-9）。カバーがあれば取り込んだ画像、無ければ「画像（準備中）」の枠。
 // slot="image" は中身が空でも「あり」と判定されるので、カバーの有無で BlogCard ごと出し分ける。
+// 2026-12-20（Task 13。レイアウトの設計書 4.5 節「ブログ一覧は先頭の 1 本を大きく、残りを罫線の一覧」）: variant を足した。
+//   card    … これまでの BlogCard（shadcn/ui の Card。関連記事）
+//   feature … 一覧の先頭の 1 本。shadcn/ui の Card（Astro の形）に、Desktop は画像 7/12・文 5/12 の横組み、スマホは縦組み
+//   row     … 一覧の 2 本目以降。箱を持たない罫線の行（カテゴリ・タイトル・要約・日付）。画像は出さない（同じ絵の枠を並べない）
 // ファイル名の先頭の _ でページにならない（Astro のルーティングの対象外）。
+import { Badge } from '@/components/ui/badge';
+import Card from '@/components/ui/astro/Card.astro';
 import { formatJstDate, StrapiImage, type Article } from '@/modules/blog';
 import { BlogCard, type HeadingLevel } from '@/modules/marketing-ui';
 
@@ -11,9 +17,10 @@ interface Props {
   context: string;
   /** カードの見出しの段。ブログ一覧は h1 の直下なので h2、関連記事は h2「関連する記事」の下なので h3 */
   level?: HeadingLevel;
+  variant?: 'card' | 'feature' | 'row';
 }
 
-const { article, context, level = 'h3' } = Astro.props;
+const { article, context, level = 'h3', variant = 'card' } = Astro.props;
 const card = {
   href: `/blog/${article.slug}/`,
   title: article.title,
@@ -24,21 +31,66 @@ const card = {
   class: 'w-full',
   level,
 };
+const Heading = level;
 ---
 
 {
-  article.cover ? (
-    <BlogCard {...card}>
-      <StrapiImage
-        slot="image"
-        media={article.cover}
-        context={context}
-        sizes="(min-width: 768px) 368px, 100vw"
-        widths={[368, 736]}
-        class="h-full w-full object-cover"
-      />
-    </BlogCard>
-  ) : (
-    <BlogCard {...card} />
+  variant === 'card' &&
+    (article.cover ? (
+      <BlogCard {...card}>
+        <StrapiImage
+          slot="image"
+          media={article.cover}
+          context={context}
+          sizes="(min-width: 768px) 368px, 100vw"
+          widths={[368, 736]}
+          class="h-full w-full object-cover"
+        />
+      </BlogCard>
+    ) : (
+      <BlogCard {...card} />
+    ))
+}
+{
+  variant === 'feature' && (
+    <Card as="article" class="not-typeset relative w-full gap-0 overflow-hidden rounded-md py-0 text-base md:grid md:grid-cols-12" data-article-feature>
+      <div class="aspect-video w-full overflow-hidden bg-surface-subtle md:col-span-7 md:aspect-auto md:min-h-[320px]">
+        {article.cover ? (
+          <StrapiImage
+            media={article.cover}
+            context={context}
+            sizes="(min-width: 768px) 720px, 100vw"
+            widths={[720, 1440]}
+            class="h-full w-full object-cover"
+          />
+        ) : (
+          <div class="type-ui-text flex h-full min-h-[200px] items-center justify-center p-4 text-text-body">画像（準備中）</div>
+        )}
+      </div>
+      <div class="flex flex-col items-start gap-3 p-6 md:col-span-5 md:justify-center md:p-8">
+        {card.category && <Badge variant="secondary">{card.category}</Badge>}
+        <Heading class="type-h3 text-text-heading">
+          <a href={card.href} class="after:absolute after:inset-0 hover:underline">{card.title}</a>
+        </Heading>
+        {card.excerpt && <p class="type-body phrase ed-body text-text-body">{card.excerpt}</p>}
+        <p class="type-small text-text-muted" data-note><time datetime={card.dateTime}>{card.date}</time></p>
+      </div>
+    </Card>
+  )
+}
+{
+  variant === 'row' && (
+    <article class="not-typeset relative flex w-full flex-col items-start gap-2 md:grid md:grid-cols-12 md:items-baseline md:gap-x-6" data-article-row>
+      <div class="flex flex-wrap items-center gap-3 md:col-span-3 md:flex-col md:items-start md:gap-2">
+        <p class="type-small text-text-muted" data-note><time datetime={card.dateTime}>{card.date}</time></p>
+        {card.category && <Badge variant="secondary">{card.category}</Badge>}
+      </div>
+      <div class="flex flex-col gap-2 md:col-span-9">
+        <Heading class="type-card-title text-text-heading">
+          <a href={card.href} class="after:absolute after:inset-0 hover:underline">{card.title}</a>
+        </Heading>
+        {card.excerpt && <p class="type-body phrase ed-body text-text-body">{card.excerpt}</p>}
+      </div>
+    </article>
   )
 }

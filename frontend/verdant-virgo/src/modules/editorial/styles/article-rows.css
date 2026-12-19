@@ -1,0 +1,23 @@
+/* ブログ一覧の 2 本目以降の罫線の一覧（2026-12-20 の Task 13。設計書 4.5 節「大きな 1 本目と、罫線の一覧」）。
+   行は上の罫で区切り、最後の行の下にも罫。箱は無し。スマホは Swipe の横スライド（1 枚は Card で包む。罫は消す） */
+@layer components {
+  .ed-article-rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .ed-article-rows__item {
+    padding-block: 24px;
+    border-top: 1px solid var(--tone-border, var(--color-neutral-200));
+  }
+  .ed-article-rows__item:last-child {
+    border-bottom: 1px solid var(--tone-border, var(--color-neutral-200));
+  }
+  @media (width < 48rem) {
+    .ed-swipe__track .ed-article-rows__item {
+      border: 1px solid var(--tone-border, var(--color-neutral-200));
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+  }
+}

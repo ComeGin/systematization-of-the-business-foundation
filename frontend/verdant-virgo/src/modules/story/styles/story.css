@@ -40,7 +40,9 @@
   .chapter-reserve {
     height: 0;
   }
-  :root[data-story-pin-reserve] .chapter-head[data-pin]:not([data-pin-live]) + .chapter-reserve {
+  :root[data-story-pin-reserve]
+    .chapter-head[data-pin]:not([data-pin-live])
+    + .chapter-reserve {
     height: var(--story-pin-reserve, 0px);
   }
   /* 写真の口（ChapterHead）が画面の端まではみ出すので、章の頭は横だけ切る（overflow: clip はスクロールの容器を作らないので、sticky と pin は効く）。
@@ -95,11 +97,16 @@
   .chapter-heading:not(.chapter-heading--visual) .chapter-phrase {
     white-space: nowrap;
   }
+  /* 2026-12-19（Task 12 の修正 1。I2）: 長い文節（8 字を超えるもの。lib/phrases.ts の isLongPhrase）は nowrap を外す。
+     h2 の overflow-wrap: anywhere が効き、1 行に入らないときだけ文節の中（空白、それでも入らなければ文字の間）で折れる。
+     実績の「支援内容：GAS×Google サービスに」が 390px で右へはみ出して切れていた（1.4.10。e2e/a11y/pages.spec.ts の見出しの右端） */
+  .chapter-heading:not(.chapter-heading--visual) .chapter-phrase--long {
+    white-space: normal;
+  }
   .chapter-word {
     display: inline-block;
     max-width: 100%;
   }
-
 
   .chapter-body {
     padding-block-end: 96px;

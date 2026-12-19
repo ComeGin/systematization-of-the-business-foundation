@@ -1,0 +1,72 @@
+/* 仕組みの輪（.ed-loop）（editorial.css から分けた。2026-12-19 の Task 10C の修正 1。レビューの Minor 6。読む順は editorial.css の @import の順） */
+/*
+ * 仕組みの輪（2026-12-19。Task 10C の修正 1。レビューの Important 3。設計書 4.4 節の 06「輪の図〈TrimPath〉を大きく中央に、5 つのステップを輪の周りに」）。
+ * 包み .ed-loop の中に TrimPath と罫線の一覧（IndexList。<ol>）を置く。幅の広い画面（80rem 以上）で、動きを減らす設定でないときだけ、
+ * 3 列 × 3 行の格子の真ん中に輪、その周りに 1〜5 を時計回り（輪の節と同じ順。1 は真上）に置く。<ol> は subgrid で包みの格子に載せ、
+ * 読む順（DOM の順）は 1〜5 のまま。Mobile・幅の狭い画面・動きを減らす設定では、輪の下に縦の一覧（順に進む流れ）。
+ */
+@layer components {
+  .ed-loop {
+    display: flex;
+    flex-direction: column;
+    gap: 48px;
+  }
+  .ed-loop > .trim-path {
+    margin-inline: auto;
+    width: 100%;
+  }
+  @media (width >= 80rem) and (prefers-reduced-motion: no-preference) {
+    .ed-loop {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 22.5rem) minmax(0, 1fr);
+      /* 輪の高さ（列の幅 22.5rem の正方形）を、輪のまたぐ 2 行で必ず受ける（輪の高さは列の幅で決まるので、行の自動の高さに入らない） */
+      grid-template-rows: auto minmax(11.25rem, auto) minmax(11.25rem, auto);
+      grid-template-areas:
+        "s1 s1 s1"
+        "s5 ring s2"
+        "s4 ring s3";
+      column-gap: 40px;
+      row-gap: 8px;
+    }
+    .ed-loop > .trim-path {
+      grid-area: ring;
+      align-self: center;
+    }
+    .ed-loop > .ed-index {
+      grid-area: 1 / 1 / -1 / -1;
+      grid-template-columns: subgrid;
+      grid-template-rows: subgrid;
+      column-gap: 40px;
+    }
+    /* 狭い列なので、番号の横に見出し、その下に本文（1 列の一覧の「番号・見出し・本文」の横並びにしない） */
+    .ed-loop .ed-index[data-columns] .ed-index__item {
+      grid-template-columns: 2.5em minmax(0, 1fr);
+      column-gap: 16px;
+    }
+    .ed-loop .ed-index[data-columns] .ed-index__body {
+      grid-column: 2;
+      grid-row: auto;
+    }
+    .ed-loop .ed-index__item:nth-child(1) {
+      grid-area: s1;
+      justify-self: center;
+      width: min(100%, 36rem);
+    }
+    .ed-loop .ed-index__item:nth-child(2) {
+      grid-area: s2;
+    }
+    .ed-loop .ed-index__item:nth-child(3) {
+      grid-area: s3;
+    }
+    .ed-loop .ed-index__item:nth-child(4) {
+      grid-area: s4;
+    }
+    .ed-loop .ed-index__item:nth-child(5) {
+      grid-area: s5;
+    }
+    /* 周りに置いたので、どの項目にも下の罫を引く（縦の一覧の「最後の項目だけ」をやめる） */
+    .ed-loop .ed-index__item > .ed-index__rule--end {
+      display: block;
+    }
+  }
+}

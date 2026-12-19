@@ -4,7 +4,7 @@
 // 色はページの章の並び（index.astro の CHAPTER_ORDER など。出す章だけ）から、ビルドのときに決める。DOM に触れない純粋な関数。
 // - 最後の章は null（次の章が無い）。
 // - 次の章と同じ明るさなら null（グラデーションにしない。地の色が同じなので境目が無い）。
-import type { Tone } from "@/modules/story/client";
+import type { Tone } from "@/modules/story/lib/tones";
 
 export type { Tone };
 

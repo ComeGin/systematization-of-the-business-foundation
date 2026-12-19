@@ -28,6 +28,18 @@ const careerSentences = [
   "担当したのは、業務課題の特定から、設計、実装、デプロイ、現場への定着までです。",
 ] as const;
 
+/** 略歴の年表の 1 行（文言の一覧 ABT-07。2026-12-20 の Task 13）。period は左の列（年）、body は右の列 */
+export interface CareerEvent {
+  readonly period: string;
+  readonly body: string;
+}
+
+/** 資格（文言の一覧 ABT-08。2026-12-20 の Task 13）。href は Credly のバッジ（創業計画書 第2項のもの。第三者が確かめられる） */
+export interface Credential {
+  readonly name: string;
+  readonly href?: string;
+}
+
 export const about = {
   path: "/about/",
 
@@ -63,8 +75,6 @@ export const about = {
         "工賃は事業所の収益から支払われます。だから、先に事業所の収益力を上げます。",
       ],
     },
-    // Desktop のみ右側。Mobile は置かない。写真と alt は media モジュールの PHOTOS（2026-10-14 に画像枠から差し替え）
-    photo: "workRemoteWheelchair" satisfies PhotoKey,
   },
 
   // 5-4 運営方針（CONTENT）。Desktop 2 列 ×2 段、Mobile 1 列。並びは GL の番号順（1・2・3・6）
@@ -103,6 +113,31 @@ export const about = {
       "職種はフォワードデプロイドエンジニア（FDE）、現場に入って作る技術者です。",
     ],
     note: "事業者名は、掲載の許可をいただいたものから順に公開します。",
+    // 得意なことの 1 文（ABT-09）
+    strength: "業務の要件を決めるところから、運用と保守の設計までを、1人で担います。",
+    // 略歴の年表（ABT-07。勤め先の社名は出さない。出典はスキルシートと創業計画書 第2項）
+    timeline: [
+      { period: "2019年3月", body: "九州工業大学 情報工学部 機械情報工学科を卒業" },
+      { period: "2019年4月〜2021年4月", body: "システム開発会社のシステムエンジニア。信託の業務システムで、基本設計と SQL の調整を担当" },
+      {
+        period: "2021年5月〜2025年4月",
+        body: "システム開発会社のシステムエンジニア・PL。航空管制のシステムの詳細設計、NVIDIA Jetson で動く画像解析 AI、画像認識 AI の学習データを作る基盤（要件定義から運用保守まで）を担当",
+      },
+      {
+        period: "2025年5月〜2026年11月",
+        body: "介護事業者のフォワードデプロイドエンジニア（FDE）・PM。介護の現場に入り、サービスの記録を声で残すシステム、介護報酬の請求のシステム、ケアプランの作成を支える AI エージェントを、要件定義から作る",
+      },
+      { period: "2026年11月", body: "ComeGin を開業" },
+    ] satisfies readonly CareerEvent[],
+    // 資格の一覧（ABT-08。創業計画書 第2項の 4 つ）
+    credentials: [
+      { name: "基本情報技術者" },
+      { name: "AWS Certified Cloud Practitioner", href: "https://www.credly.com/badges/9cc26bd8-174e-40cc-b9d4-b2bfcb528a22" },
+      { name: "AWS Certified Solutions Architect – Associate", href: "https://www.credly.com/badges/5bd13dc8-9b9e-4085-a705-8beb3943a328" },
+      { name: "AWS Certified Solutions Architect – Professional", href: "https://www.credly.com/badges/494c4a02-6498-42d1-a718-2329b0414a9e" },
+    ] satisfies readonly Credential[],
+    // 構造化データ（ABT-10）の alumniOf。年表の 1 行目に出している大学の名前
+    alumniOf: "九州工業大学",
   },
 
   // 5-5b 自社での運用（TRUST）。「運用しています」とは書かない（C7）
@@ -159,6 +194,15 @@ export const about = {
         body: [...careerSentences],
       },
     ],
+  },
+
+  // 章の名前（文言の一覧 ABT-02〜06。2026-12-20 の Task 13）。h2 は各節の heading のまま
+  chapters: {
+    values: "大切にしていること",
+    career: "経歴",
+    self: "この基盤のこと",
+    company: "会社情報",
+    members: "メンバー",
   },
 
   // 5-8 CTA バナー（CONV、主）。§6.3 の #21 consult_about_banner

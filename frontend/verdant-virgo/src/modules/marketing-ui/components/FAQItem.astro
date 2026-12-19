@@ -6,8 +6,10 @@
  * 回答に【要記入】【要確認】を含む項目は marker で質問の行の右端にバッジを出す（文言は仕様書の回答のまま）。
  * 回答にリンクなどを含めるときは既定のスロットで渡す（answer は省く）。
  * 2026-12-18（Task 10C の Step 5。設計書 4.8 節）: <details> のまま、見た目を shadcn/ui の Accordion（base-nova）のトークンにそろえた
- *   （項目ごとの下の罫・押す行は rounded-lg と py-4・hover で下線・focus-visible は ring-3 ring-ring/50・山形は muted-foreground・答えは pb-4）。
+ *   （項目ごとの下の罫・押す行は rounded-lg と py-4・hover で下線・山形は muted-foreground・答えは pb-4）。
  *   Accordion は JS が無いと中身が開かないので使わない（FAQ は JS 無しで読む。構造化データの FAQ と一致させる）。
+ * 2026-12-19（Task 10C の修正 1。レビューの Minor 2）: summary の focus-visible の ring-3 ring-ring/50 を外した。global.css の層の外の :focus-visible
+ *   （ブランドのリング 2px・offset 2px）と 2 重に出ていたため。半透明で色を薄めない決まりにも合わせ、ブランドのリングだけにする。
  */
 import { ChevronDown } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -25,7 +27,7 @@ const { question, answer, open = false, marker, class: className } = Astro.props
 ---
 
 <details open={open} data-slot="accordion-item" class={cn('group border-b border-border', className)}>
-  <summary data-slot="accordion-trigger" class="flex cursor-pointer list-none items-start gap-3 rounded-lg py-4 text-left outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+  <summary data-slot="accordion-trigger" class="flex cursor-pointer list-none items-start gap-3 rounded-lg py-4 text-left outline-none hover:underline [&::-webkit-details-marker]:hidden">
     <span class="phrase flex-1 text-base leading-normal font-medium text-text-heading">{question}</span>
     <ChevronDown className="mt-1 size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
     {marker && <Badge variant="outline">{marker}</Badge>}

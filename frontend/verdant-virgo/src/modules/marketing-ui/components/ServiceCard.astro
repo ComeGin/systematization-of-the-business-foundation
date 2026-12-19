@@ -11,6 +11,10 @@
  * 「詳しく見る：環境構築」と読ませる（2.4.4。見える文字で始まるので 2.5.3 も満たす）。区切りの文字は部品に持たせない（H-16・H-31）。
  * ページ移動の形のつながり（カード → サービス詳細）は持たない（2026-12-17 の Task 5 で決めた。page-transition の README）。
  * 2026-12-18（Task 10C の Step 5。設計書 4.8 節）: 根を shadcn/ui の Card（components/ui/astro/Card.astro。class は card.tsx と同じ正本）に乗せ直した。
+ * 2026-12-19（Task 10C の修正 1。レビューの Important 2。設計書 4.3 節「影と太い枠をやめ、上の罫線と地の色の差だけにする」）:
+ *   Card の 4 辺の枠（card-classes.ts の ring-1 ring-border。shadcn の原本なので変えない）をこちらで ring-0 にし、上の罫線（border-t）だけにした。角は丸めない。
+ *   地はページ・章の地（白。day）より一段暗い surface-subtle（#F5F7F9）にして、地の色の差で 1 枚を見せる。
+ *   価格の枠も 4 辺の枠をやめ、カードの地との差（白。surface）だけにした。
  */
 import { ArrowRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -41,14 +45,14 @@ const Heading = level;
 ---
 
 {/* data-service-card はサービスのカードの印（トップの「白い箱」の検査が数える）。ほかの属性（data-tone-surface など）は根に渡す */}
-<Card as="article" data-service-card class={cn('text-base justify-between gap-4 overflow-visible rounded-md p-6', className)} {...attrs}>
+<Card as="article" data-service-card class={cn('text-base justify-between gap-4 overflow-visible rounded-none p-6 ring-0 border-t border-border bg-surface-subtle', className)} {...attrs}>
   <div class="flex flex-col gap-4">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
       <Heading class="type-card-title text-text-heading">{title}</Heading>
       {badge && <Badge variant="secondary">{badge}</Badge>}
     </div>
     <p class="type-body phrase text-text-body">{body}</p>
-    <div data-tilt-lift class="flex flex-col gap-3 rounded-md border border-border bg-surface p-4">
+    <div data-tilt-lift class="flex flex-col gap-3 rounded-sm bg-surface p-4">
       <dl class="flex flex-col gap-3">
         {
           prices.map((row) => (

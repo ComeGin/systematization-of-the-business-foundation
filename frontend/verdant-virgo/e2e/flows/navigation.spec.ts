@@ -66,8 +66,9 @@ async function targetHeadingInView(page: Page, id: string) {
   }, id);
 }
 
-/** トップの章の id（# の的）。#top-faq は相談の章の中の h3（faq-export の URL のアンカー） */
-const TOP_TARGETS = ["promises", "consult", "top-faq"] as const;
+/** トップの章の id（# の的）。#top-faq は相談の章の中の h3（faq-export の URL のアンカー）。
+ * 2026-12-19（Task 12）: 実績 3 件の掲載の許可が出て、導入事例の章（#cases）はいつも出る。的に足した */
+const TOP_TARGETS = ["promises", "cases", "consult", "top-faq"] as const;
 
 test.describe("公開サイトの回遊", () => {
   test.describe("正常系", () => {
@@ -129,6 +130,36 @@ test.describe("公開サイトの回遊", () => {
       await page.goBack();
       await expect(page).toHaveURL(/^https?:\/\/[^/]+\/$/);
       await expectRouted(page, mark);
+    });
+
+    // 2026-12-19（Task 10C の修正 1。レビューの Minor 1）: editorial の Swipe の script（スマホの帯に region・aria-label・tabindex を付ける）は、
+    // 前は最初の文書で 1 回だけ動き、Router でページを移って戻ると付かなかった（2.1.1 のキーボードで送れる領域）。onPage で包んだので、戻っても付く
+    test("スマホの幅: トップから別のページへ移って戻っても、横スライドの帯に region・aria-label・tabindex が付く", async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto("/");
+      const tracks = () =>
+        page.locator("[data-swipe-track]").evaluateAll((els) =>
+          els.map((el) => ({
+            role: el.getAttribute("role"),
+            label: el.getAttribute("aria-label"),
+            tabindex: el.getAttribute("tabindex"),
+            expected: el.getAttribute("data-swipe-label"),
+          })),
+        );
+      const ok = (list: Awaited<ReturnType<typeof tracks>>) =>
+        list.length > 0 && list.every((t) => t.role === "region" && t.label === t.expected && !!t.label && t.tabindex === "0");
+      await expect.poll(async () => ok(await tracks())).toBe(true);
+      const mark = await markDocument(page);
+      await clickLink(page, "/pricing/");
+      await expect(page).toHaveURL(/\/pricing\/$/, { timeout: 60_000 });
+      await expectRouted(page, mark);
+      await page.goBack();
+      await expect(page).toHaveURL(/^https?:\/\/[^/]+\/$/);
+      await expectRouted(page, mark);
+      await expect.poll(async () => ok(await tracks()), { message: JSON.stringify(await tracks()) }).toBe(true);
+      // Desktop の幅に替えると外す（一覧は帯にならない）
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await expect.poll(async () => (await tracks()).every((t) => t.role === null && t.tabindex === null)).toBe(true);
     });
 
     // 2026-12-18（Task 10 の修正ラウンド 1）: トップが章立て（StoryChapter。pin の枠は最初の描画の後に、画面の近くの章から足す）になった。
@@ -202,25 +233,20 @@ test.describe("公開サイトの回遊", () => {
       ).toHaveCount(0);
     });
 
-    // 2026-12-18（Task 10 の修正ラウンド 1）: 導入事例の章（#cases）は、掲載の許可がある事例が 0 件の間は出さない。
-    // アトリエの額（atelier/lib/frames.ts）や外からのリンクの /#cases は的が無いので、ページの先頭のまま、エラーも出さない
-    test("入力: 導入事例の章が無い（掲載できる事例が 0 件）ときに /#cases を開くと、直接でも Router でも、ページの先頭のままでエラーが出ない", async ({
+    // 2026-12-19（Task 12）: 前は「導入事例の章が無い（0 件）ときの /#cases」を確かめていた。3 件の掲載の許可が出て章はいつも出るので、
+    // 直接 /#cases を開いたとき（読み込み直し・外からのリンク）に、章の見出しが固定のヘッダーの下に出て、エラーも出ないことを確かめる
+    test("入力: /#cases を直接開く（Router を通らない）と、導入事例の章の見出しが固定のヘッダーの下に出て、エラーが出ない", async ({
       page,
     }) => {
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto("/#cases");
-      await expect(page.locator("#cases")).toHaveCount(0);
-      await page.waitForTimeout(1_500);
-      expect(await page.evaluate(() => window.scrollY)).toBe(0);
-
-      await page.goto("/pricing/");
-      const mark = await markDocument(page);
-      await clickLink(page, "/#cases");
-      await expect(page).toHaveURL(/\/#cases$/, { timeout: 60_000 });
-      await expectRouted(page, mark);
-      await page.waitForTimeout(1_500);
-      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      await expect(page.locator("#cases")).toHaveCount(1);
+      await expect
+        .poll(() => targetHeadingInView(page, "cases"), { timeout: 10_000 })
+        .toBe("ok");
+      await page.waitForTimeout(1_000);
+      expect(await targetHeadingInView(page, "cases")).toBe("ok");
       expect(errors).toEqual([]);
     });
   });

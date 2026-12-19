@@ -139,7 +139,10 @@ function buildVisual(head: HTMLElement, heading: HTMLElement) {
   // 2026-12-18 19:25（Task 10C の Step 4c）: 分け方はビルドのときに決めた h2 の文節の span（.chapter-phrase。StoryChapter.astro が BudouX で分ける）を
   //       そのまま写す（ブラウザで分け直さない）。1 つの文節が 1 つの浮かぶ単位。文節の間の <wbr> と空白も写す（折り返す所が h2 と同じになる）
   for (const node of [...heading.childNodes]) {
-    if (node instanceof HTMLElement && node.classList.contains("chapter-phrase")) {
+    if (
+      node instanceof HTMLElement &&
+      node.classList.contains("chapter-phrase")
+    ) {
       const piece = document.createElement("span");
       piece.className = "chapter-word chapter-phrase";
       piece.dataset.piece = "";
@@ -203,7 +206,13 @@ function afterFirstPaint(run: () => void): () => void {
   let frame = 0;
   let idle = 0;
   let done = false;
-  const EARLY = ["scroll", "wheel", "touchstart", "pointerdown", "keydown"] as const;
+  const EARLY = [
+    "scroll",
+    "wheel",
+    "touchstart",
+    "pointerdown",
+    "keydown",
+  ] as const;
   const stopEarly = () => {
     for (const type of EARLY) window.removeEventListener(type, early, true);
   };
@@ -263,6 +272,11 @@ export function initChapters(root: ParentNode = document): () => void {
     // 動きを減らす設定では pin を作らないので、StoryChapter の最初の描画の前に取っておいた場所も外す
     document.documentElement.removeAttribute(RESERVE_ATTR);
     stopScrollTrigger();
+    // 2026-12-19（Task 11）: 読み込みの registerPlugin（enable）が頼んだ 0.5 秒の delayedCall（GSAP 3.15.0 の dist/ScrollTrigger.js の 2705 行。
+    // 起動中の印を外すだけ）のために、GSAP の ticker が読み込みの後 0.5 秒ほど rAF を回していた（動かすものは無い。料金〈B〉のスマホの
+    // 「reduced-motion で rAF の増分が 0」とトップの同じ検査が落ちていた）。章を作らないときは ticker を眠らせる。
+    // 新しい tween を作れば GSAP が自分で起こす（gsap.js の Animation の constructor の _ticker.wake()）ので、ほかの部品の動きは止めない
+    if (prefersReducedMotion()) gsap.ticker.sleep();
     return () => {};
   }
   const intent = takeScrollIntent();
@@ -332,19 +346,17 @@ function startChapters(
     for (let step = 0; step <= 4; step++) {
       const y = Math.min(top + ((height - top) * step) / 4, height - 2);
       if (mainBottom <= y) return () => main.getBoundingClientRect().bottom;
-      const hit = document
-        .elementsFromPoint(window.innerWidth / 2, y)
-        .find(
-          (el) =>
-            el !== main &&
-            main.contains(el) &&
-            !el.closest("[data-pin]") &&
-            !el.querySelector("[data-pin]") &&
-            // 2026-12-18 19:25（Task 10C の Step 4c。見出しの見切れの 1）: 取っておいた場所（[data-pin-reserve]）は基準にしない。
-            // 章を作ると、この空の要素は pin の枠の後ろへ押し出される（場所を枠と入れ替える）ので、これに合わせると止める長さの分だけ
-            // 余計に下へ送り、章の先頭へ跳んだ直後に頭がヘッダーの下に潜っていた（05・06。e2e の「見出しの見切れ」）
-            !el.closest("[data-pin-reserve]"),
-        );
+      const hit = document.elementsFromPoint(window.innerWidth / 2, y).find(
+        (el) =>
+          el !== main &&
+          main.contains(el) &&
+          !el.closest("[data-pin]") &&
+          !el.querySelector("[data-pin]") &&
+          // 2026-12-18 19:25（Task 10C の Step 4c。見出しの見切れの 1）: 取っておいた場所（[data-pin-reserve]）は基準にしない。
+          // 章を作ると、この空の要素は pin の枠の後ろへ押し出される（場所を枠と入れ替える）ので、これに合わせると止める長さの分だけ
+          // 余計に下へ送り、章の先頭へ跳んだ直後に頭がヘッダーの下に潜っていた（05・06。e2e の「見出しの見切れ」）
+          !el.closest("[data-pin-reserve]"),
+      );
       if (hit) return () => hit.getBoundingClientRect().top;
     }
     return null;

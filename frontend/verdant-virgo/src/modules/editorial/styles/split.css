@@ -1,0 +1,18 @@
+/* 左右の組み（Split）（editorial.css から分けた。2026-12-19 の Task 10C の修正 1。レビューの Minor 6。読む順は editorial.css の @import の順） */
+@layer components {
+  /* Split（左右の組み。7:5 か 5:7）。Mobile は縦に積む */
+  .ed-split {
+    display: grid;
+    gap: 32px;
+    align-items: start;
+  }
+  @media (width >= 48rem) {
+    .ed-split {
+      grid-template-columns: 7fr 5fr;
+      gap: 48px;
+    }
+    .ed-split[data-ratio="5:7"] {
+      grid-template-columns: 5fr 7fr;
+    }
+  }
+}

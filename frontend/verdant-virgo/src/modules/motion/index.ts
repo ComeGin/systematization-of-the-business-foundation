@@ -8,6 +8,7 @@ export { default as MotionPauseFor } from "./components/MotionPauseFor.astro";
 export { default as HeroHeading } from "./sections/hero/HeroHeading.astro";
 export { default as GlowGrid } from "./sections/feature/GlowGrid.astro";
 export { default as Tilt3d } from "./sections/card3d/Tilt3d.astro";
+export { default as Tilt3dList } from "./sections/card3d/Tilt3dList.astro";
 export { default as ToolMarquee } from "./sections/marquee3d/ToolMarquee.astro";
 export { default as Pin3d } from "./sections/pin3d/Pin3d.astro";
 export { default as StatRow } from "./sections/stats/StatRow.astro";
@@ -78,7 +79,6 @@ export type {
   MotionPathProps,
   WipeProps,
   MatchCutProps,
-  SwipeCard,
   SwipeCarouselProps,
   AnimatedIndexItem,
   AnimatedIndexListProps,

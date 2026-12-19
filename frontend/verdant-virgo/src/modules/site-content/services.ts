@@ -188,6 +188,13 @@ export const SERVICES_INDEX = {
   intro: [
     'ComeGin のサービスは 4つです。ソースコードを使ってご自身で立ち上げる、構築を任せる、自社向けに作り込む、DX の進め方を一緒に決める。いまの状況に合わせてお選びください。',
   ],
+  // 章の名前と見出し（2026-12-19 の Task 11。文言の一覧 SVC-03〜08。冒頭〈AtelierPlace〉の後の 3 章。つなぎの文は置かない）。
+  // 章 01 の h2 は新しい（SVC-04）。カードの見出しは h3 に下げる。章 02・03 の h2 は下の chooser.heading・flow.heading（今の見出しのまま）
+  chapters: {
+    cards: { label: 'サービス', heading: 'ComeGin のサービスは、4つです' },
+    chooser: { label: '選び方' },
+    flow: { label: '流れ' },
+  },
   // 2-4 サービスカード（中身は SERVICE_CARDS）
   cards: {
     sourceDlCtaId: 'dl_services_card' satisfies CtaId,
@@ -289,6 +296,19 @@ export interface ServiceDetailCopy {
   readonly banner: CtaBannerCopy;
 }
 
+/**
+ * サービス詳細の章の名前（2026-12-19 の Task 11。文言の一覧 SVD-02〜07。4 本で共通）。h2 は各節の heading（今の見出しのまま）。
+ * 章の番号は、業務提携が 01〜06（01 が提携する事業）、ほかの 3 本が 01〜05。つなぎの文は置かない
+ */
+export const SERVICE_DETAIL_CHAPTERS = {
+  gallery: '提携する事業',
+  plans: 'プラン',
+  fit: '向いている方',
+  steps: '進め方',
+  faq: 'よくある質問',
+  related: '関連する記事',
+} as const;
+
 const PLANS_HEADING = 'プラン';
 const FIT_SECTION = { heading: 'こんな方に向いています', headingBadge: '要確認' } as const;
 const FAQ_HEADING = 'よくある質問';
@@ -318,7 +338,7 @@ const ENVIRONMENT_SETUP_DETAIL: ServiceDetailCopy = {
       ctaId: 'consult_environment_setup_hero',
       target: { type: 'contact', service: 'environment-setup' },
     },
-    photo: 'techSmartwatch',
+    photo: 'svcEnvSetup',
   },
   plans: {
     heading: PLANS_HEADING,
@@ -420,7 +440,7 @@ const DEVELOPMENT_DETAIL: ServiceDetailCopy = {
       ctaId: 'consult_development_hero',
       target: { type: 'contact', service: 'development' },
     },
-    photo: 'techSmartglasses',
+    photo: 'svcDevelopment',
   },
   // 3-4。Desktop 2 列、Mobile 1 列。同じ cta_id を 2 枚で使い、cta_clicked の service で分ける（§6.3）
   plans: {
@@ -472,23 +492,24 @@ const DEVELOPMENT_DETAIL: ServiceDetailCopy = {
       {
         title: 'キックオフ',
         period: '契約〜1週間',
-        body: '棚卸しで測った業務時間を基準値として確定し、何をもって成功とするかを書面で取り決めます。',
+        // 2026-12-18 13:13 のユーザーの指示で改めた（SVD-08〜12。TOP-37 に揃える。現場での確かめ・ヒアリング・数字と声での評価・改善）
+        body: '業務時間などのいまの数字と、現場の困りごとを確かめ、何をもって成功とするかを書面で取り決めます。',
       },
-      { title: '導入', period: '〜30日', body: '最初の 1業務を稼働させ、現場で実際に使われる状態にします。' },
+      { title: '導入', period: '〜30日', body: '最初の 1業務を稼働させ、現場で実際に使って効果を確かめます。' },
       {
         title: '定着',
         period: '〜90日',
-        body: '現場の声を集めて改修します。研修を行い、担当の方が手順書だけで操作できるようにします。',
+        body: 'ヒアリングで使われ方を見守り、現場の声をもとに改修します。研修を行い、担当の方が手順書だけで操作できるようにします。',
       },
       {
-        title: '効果測定',
+        title: '効果の評価',
         period: '90日',
-        body: '基準値と同じ方法で測り直し、削減できた業務時間を経営者の方にご報告します。',
+        body: '業務時間などの数字と現場の声の両方で効果を評価し、経営者の方にご報告します。',
       },
       {
         title: '保守・拡大',
         period: '90日〜',
-        body: `保守契約（${MAINTENANCE_PRICE}）に移り、次の業務へ広げます。`,
+        body: `保守契約（${MAINTENANCE_PRICE}）に移り、評価をもとにシステムを改善しながら、次の業務へ広げます。`,
       },
     ],
   },
@@ -562,7 +583,7 @@ const CONSULTING_DETAIL: ServiceDetailCopy = {
       ctaId: 'consult_consulting_hero',
       target: { type: 'contact', service: 'consulting' },
     },
-    photo: 'techVr',
+    photo: 'svcConsulting',
   },
   plans: {
     heading: PLANS_HEADING,
@@ -673,14 +694,14 @@ const PARTNERSHIP_DETAIL: ServiceDetailCopy = {
       ctaId: 'consult_partnership_hero',
       target: { type: 'contact', service: 'partnership' },
     },
-    photo: 'careHands',
+    photo: 'svcPartnership',
   },
   gallery: {
     heading: '提携する事業',
     items: [
-      { photo: 'welfareWorkSupport', label: '福祉（障がい福祉・就労支援）' },
-      { photo: 'careRecreation', label: '介護' },
-      { photo: 'educationChildren', label: '教育（児童・放課後の支援）' },
+      { photo: 'galleryWelfare', label: '福祉（障がい福祉・就労支援）' },
+      { photo: 'galleryCare', label: '介護' },
+      { photo: 'galleryEducation', label: '教育（児童・放課後の支援）' },
     ],
   },
   plans: {

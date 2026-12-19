@@ -16,6 +16,7 @@
  */
 import TiltedCardIsland from '../../islands/TiltedCardIsland';
 import type { Tilt3dProps } from '../../lib/types';
+import './tilt3d.css';
 
 type Props = Tilt3dProps;
 
@@ -23,28 +24,3 @@ const { maxDeg = 8, class: className } = Astro.props;
 ---
 
 <TiltedCardIsland client:visible kind="tilt3d" maxDeg={maxDeg} className={className}><slot /></TiltedCardIsland>
-
-<style is:global>
-  /* 影の色はパレットの navy（TiltedCard の影の層。浮いている間だけ見える） */
-  [data-tilt3d] {
-    --tc-shadow-color: var(--color-brand-navy-900);
-  }
-
-  /* 動きを減らす設定でないときだけ奥行きを付ける（reduced-motion では TiltedCard も何もしない） */
-  @media (prefers-reduced-motion: no-preference) {
-    [data-tilt3d] {
-      perspective: 1000px;
-    }
-    /* preserve-3d の連鎖: 浮かせる枠（[data-tilt-lift]）の祖先すべてで 3D を平らにしない（浮いている間だけ。常時 3D の層を作らない） */
-    [data-tilt3d][data-active] [data-tilt3d-body] :has([data-tilt-lift]) {
-      transform-style: preserve-3d;
-    }
-    [data-tilt3d][data-active] [data-tilt-lift] {
-      transform: translate3d(
-        calc(var(--tc-px, 0) * 10px),
-        calc(var(--tc-py, 0) * 10px),
-        calc(var(--tc-lift, 0) * 24px)
-      );
-    }
-  }
-</style>

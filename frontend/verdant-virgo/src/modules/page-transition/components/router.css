@@ -10,6 +10,17 @@
  * 面は不透明度だけで下げる（transform を付けると、pin 中の章の頭〈position: fixed〉が面を基準に動いて跳ぶ）。
  * 章の無いページ（いまの全ページ）は、今まで通り中身（data-page-content）を溶かすだけ。
  */
+/*
+ * --nav-ms は継承しない（2026-12-19。Task 10C の修正 2）。移り始め（before-preparation）に <html> のインラインへ書くので、
+ * 継承するカスタムプロパティのままだと文書全体の style が無効になり、after-preparation の scrollX の読み取りで
+ * 去るページ全体（トップは約 1,300 要素）の style を計算し直していた（入れ替えの窓の中で約 25〜30ms）。
+ */
+@property --nav-ms {
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 0ms;
+}
+
 [data-page-content] {
   transition: opacity var(--motion-duration-small) var(--motion-ease-standard);
 }

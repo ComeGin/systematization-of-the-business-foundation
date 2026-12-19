@@ -17,6 +17,8 @@ Astro の `ClientRouter` に移した（設計書 `docs/superpowers/specs/2026-1
 
 - **バンドルする `<script>`（モジュール）は、文書ごとに 1 回だけ実行される。** 2 回目以降の移動では実行し直さない。
   - ページの要素に結びつく処理は `onPage` の中に書く。登録した時点で移動の途中でなければ setup をすぐ呼ぶ（最初の `astro:page-load` は window の load まで来ないので、それを待つとボタンが load まで反応しない。最初の page-load では二重に呼ばない）。移動の途中に登録したものは行き先の page-load で呼ぶ。要素へのイベント・`IntersectionObserver`・`ResizeObserver`・`setInterval`・rAF・WebGL が該当する。後始末の関数で外す。
+  - 後始末の関数は `{ leaving }` を受け取る（`PageCleanupInfo`。2026-12-19）。`before-swap` で去るときだけ `leaving: true`。去るページの DOM は捨てるので、元の姿に書き戻す処理（文字・style の復元）は飛ばしてよい（入れ替えの窓を短くするため。作り直し・聞くのをやめるときは `false` で、書き戻す）。
+  - Router は `before-swap` の `event.swap` を包み、入れ替えの直前に去るページの body の子（persist の印のあるものと script を除く）を `display: none` にする（2026-12-19）。行き先の head の CSS が入ったときに、去るページ全体の style を計算し直させないため。`--nav-ms` も `@property`（`inherits: false`）にした（`router.css`。`<html>` に書いた値が全要素へ受け継がれ、`doPreparation` の `scrollX` の読み取りで全体を計算し直していた）
   - `document`・`window` への委譲のイベントは、モジュールの最上位で 1 回だけ付けてよい。ページの要素を握らないものに限る。
 - **`is:inline` のスクリプトは、同じ中身のものを 2 回は実行しない**（Astro が中身の文字列で覚える）。
   - ページの要素を書き換えるものには `data-astro-rerun` を付ける。

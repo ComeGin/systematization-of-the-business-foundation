@@ -1,0 +1,29 @@
+---
+// 実績の一覧（/cases/）。2026-12-19（物語の作り直し Task 12。設計書 docs/superpowers/specs/2026-12-16-story-scroll-redesign-design.md §9.1、
+// レイアウトの設計書 2026-12-18-editorial-layout-design.md の 4.5・4.6 節、文言の一覧 §8 の CAS-01〜04）。
+// ページは組み立てだけ。文とデータは site-content/cases.ts、項目の形は cases モジュール、ロゴは media。
+// - 冒頭は全面の 3D の場所（AtelierPlace の full。live でない間は展示の壁の静止画）と h1・導入文（CAS-03・04）。
+// - その下に、ロゴを大きく置いた罫線の一覧（IndexList）。見出しは社名で、詳細（/cases/<id>/）へのリンク。期間（CAS-16）と担当範囲（支援形態）を添える。
+//   章の無いページなので見出しは h2。スマホは横スライド（3 件。設計書 4.6 節「実績 → 横スライド」）。
+// - 写真（写真の一覧の casesIndex）は置かない（写真の設計書 6 節「ロゴと全文が主役」。冒頭がもう全面の 3D の場所のため。Task 12 の判断）。
+import { AtelierPlace } from '@/modules/atelier';
+import { caseIndexItems } from '@/modules/cases';
+import { IndexList } from '@/modules/editorial';
+import { BaseLayout, PageIntro } from '@/modules/layout';
+import { CASES_PAGE, publishedCases } from '@/modules/site-content/cases';
+import { SEO } from '@/modules/site-content/seo';
+
+const seo = SEO.cases;
+const studies = publishedCases();
+const items = caseIndexItems(studies, { support: true, period: true, more: CASES_PAGE.readMoreLabel });
+---
+
+<BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} breadcrumb={[{ label: CASES_PAGE.h1 }]} breadcrumbTone="surface">
+  <AtelierPlace place="cases">
+    <PageIntro tone="place" title={CASES_PAGE.h1} body={CASES_PAGE.lead} />
+  </AtelierPlace>
+
+  <div class="ed-container phrase py-16 md:py-24" data-cases-index>
+    <IndexList class="ed-index--logo-lg" level="h2" label={CASES_PAGE.h1} items={items} />
+  </div>
+</BaseLayout>

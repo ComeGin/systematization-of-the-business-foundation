@@ -27,6 +27,7 @@
  *   bridgeAs … つなぎの一文の見せ方。'lead'（導入文。既定）か 'pull'（editorial の Pull。章の要の一文として大きく。理念の章）
  *   align   … 章の頭の章番号の列の位置（editorial の ChapterHead。既定 'left'。写真があるときは写真の反対の側）
  *   blend   … 章の下の端のグラデーション（editorial の blendFor(章の並び, id) の値。null・無しなら付けない）
+ *   compact … 章の頭を 1 行に詰める（editorial の ChapterHead の compact。2026-12-19。トップの 07 システム）
  *
  * slots: default（章の本文）、lead（章の頭の中、つなぎの一文の下に置く導入文など）、photo（章の頭の写真。Task 10B の BleedPhoto）
  *
@@ -40,7 +41,7 @@
  */
 import { ChapterHead, Pull } from '@/modules/editorial';
 import type { Tone } from '../lib/tones';
-import { isSpace, splitPhrases } from '../lib/phrases';
+import { isLongPhrase, isSpace, splitPhrases } from '../lib/phrases';
 
 interface Props {
   id: string;
@@ -53,9 +54,10 @@ interface Props {
   bridgeAs?: 'lead' | 'pull';
   align?: 'left' | 'right' | 'center';
   blend?: { from: Tone; to: Tone } | null;
+  compact?: boolean;
 }
 
-const { id, index, total, label, heading, tone, bridge, bridgeAs = 'lead', align = 'left', blend = null } = Astro.props;
+const { id, index, total, label, heading, tone, bridge, bridgeAs = 'lead', align = 'left', blend = null, compact = false } = Astro.props;
 const hasPhoto = Astro.slots.has('photo');
 // 2026-12-18 19:25（Task 10C の Step 4c）: h2 を文節（BudouX。lib/phrases.ts）の span に分け、文節の間に <wbr> を置く（ビルドのとき。ブラウザで分けない）。
 // h2 は word-break: keep-all なので、折り返すのは <wbr> と空白の所だけ（「IT｜人材」「辞め｜方」のように言葉の途中で折れない）
@@ -95,7 +97,7 @@ locals.storyPinReserve = true;
 >
   <div class="chapter-head" data-pin>
     <div class="ed-container">
-      <ChapterHead index={index} total={total} label={label} align={align}>
+      <ChapterHead index={index} total={total} label={label} align={align} compact={compact}>
         <h2 id={`${id}-h`} class="chapter-heading">
           {phrases.map((piece, i) =>
             isSpace(piece) ? (
@@ -103,7 +105,7 @@ locals.storyPinReserve = true;
             ) : (
               <>
                 {i > 0 && !isSpace(phrases[i - 1]) && <wbr />}
-                <span class="chapter-phrase">{piece}</span>
+                <span class:list={['chapter-phrase', { 'chapter-phrase--long': isLongPhrase(piece) }]}>{piece}</span>
               </>
             ),
           )}

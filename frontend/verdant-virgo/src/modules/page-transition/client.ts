@@ -1,5 +1,5 @@
 // page-transition モジュールのブラウザ用の公開口（.astro を含まない）。部品の <script> はここから onPage を import する。
-export { onPage, type PageCleanup } from "./lib/lifecycle";
+export { onPage, type PageCleanup, type PageCleanupInfo } from "./lib/lifecycle";
 export {
   navGenerations,
   createNavGenerations,

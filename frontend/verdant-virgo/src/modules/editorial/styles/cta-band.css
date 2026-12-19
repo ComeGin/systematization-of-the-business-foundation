@@ -1,0 +1,54 @@
+/* 章の終わりの CTA の帯・最後の CTA の幅いっぱい（editorial.css から分けた。2026-12-19 の Task 10C の修正 1。レビューの Minor 6。読む順は editorial.css の @import の順） */
+/* 章の終わりの CTA の帯（幅いっぱい。上下に罫線。押せる高さは 56px 以上。レイアウトの設計書 4.4 節の 04 約束・10 相談） */
+@layer components {
+  .ed-cta-band {
+    border-block: 1px solid var(--tone-border, var(--color-neutral-200));
+    padding-block: 24px;
+  }
+  /* 2026-12-18 19:25（Step 4c。見本 2 回目への判断）: Desktop でも幅いっぱいの帯に見せる（高さ 56px 以上。前は文字の幅の小さなボタンだった）。
+     縁を星が 1 周だけ巡る（motion の StarOnce。枠 .ed-cta-band__frame の角丸に沿う） */
+  .ed-cta-band__frame {
+    position: relative;
+    border-radius: 8px;
+  }
+  /* Magnet の外側は inline-block（原本の style）。幅だけ広げる */
+  .ed-cta-band__magnet {
+    width: 100%;
+  }
+  .ed-cta-band__link {
+    width: 100%;
+    min-height: 56px;
+    justify-content: space-between;
+    padding-inline: 24px;
+    border-radius: 8px;
+    font-size: 16px;
+  }
+  @media (width >= 48rem) {
+    .ed-cta-band__link {
+      min-height: 64px;
+      font-size: 18px;
+    }
+  }
+}
+
+/*
+ * 最後の CTA の帯を幅いっぱいに（2026-12-19。Task 10C の修正 1。レビューの Important 3。設計書 4.4 節の 10「最後の CTA の帯は幅いっぱい」）。
+ * marketing-ui の CTABanner（standard。shadcn/ui の Card）に class で付ける。角を丸めない。
+ * 修正 2（2026-12-19。再レビューの新しい Important）: 帯は ed-container の外（章の中身 .chapter-body の直下）に置き、幅は親の幅のまま。
+ * 前は ed-container の中から 100vw で両端へ広げていたが、100vw はスクロールバーの幅を含むので、スクロールバーが常に出る環境
+ * （Windows など）で帯が右へはみ出し、ページに 8px ほどの横スクロールが出た。
+ * 中の文字とボタンの列は、内側の余白で ed-container の端にそろえる。余白の % は親（.chapter-body＝スクロールバーを除いた幅）に対する値なので、
+ * ed-container の幅 min(100% − 32px|64px, 1280px) と同じ式で端が決まる。上の間は、相談の章の ed-container の gap（64px／96px）と同じ。
+ * CTABanner は Tailwind の utilities（p-6・md:p-12・rounded-xl）で余白と角を決めているので、この規則は @layer に入れない（層の無い規則は utilities に勝つ）。
+ */
+.ed-cta-bleed {
+  margin-top: 64px;
+  padding-inline: max(16px, (100% - 1280px) / 2);
+  border-radius: 0;
+}
+@media (width >= 48rem) {
+  .ed-cta-bleed {
+    margin-top: 96px;
+    padding-inline: max(32px, (100% - 1280px) / 2);
+  }
+}

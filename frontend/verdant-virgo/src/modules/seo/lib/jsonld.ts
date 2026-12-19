@@ -10,7 +10,8 @@
 //      https://developers.google.com/search/docs/appearance/structured-data/organization
 //      https://developers.google.com/search/docs/appearance/structured-data/sd-policies
 
-import { author } from "@/modules/site-content/about";
+import { about, author } from "@/modules/site-content/about";
+import type { CaseStudy } from "@/modules/site-content/cases";
 import {
   ORGANIZATION,
   SITE_NAME,
@@ -138,7 +139,24 @@ export function blogPostingJsonLd(site: URL | string, input: BlogPostingInput) {
   };
 }
 
-/** 会社概要（/about/）に置く JSON-LD（AboutPage。主題は会社、代表を Person として結ぶ） */
+/**
+ * 会社概要の代表の Person（文言の一覧 ABT-10。2026-12-20 の Task 13）。会社概要に出している値（年表の大学・資格の一覧）だけを足す。
+ * ほかのページ（トップ・記事）は画面に略歴が無いので、足さない形（representativePerson）のまま。
+ */
+export function aboutRepresentativePerson(site: URL | string) {
+  const { alumniOf, credentials } = about.career;
+  return {
+    ...representativePerson(site),
+    alumniOf: { "@type": "CollegeOrUniversity", name: alumniOf },
+    hasCredential: credentials.map((c) => ({
+      "@type": "EducationalOccupationalCredential",
+      name: c.name,
+      ...("href" in c && c.href ? { url: c.href } : {}),
+    })),
+  };
+}
+
+/** 会社概要（/about/）に置く JSON-LD（AboutPage。主題は会社、代表を Person として結ぶ。Person は略歴と資格を持つ形。ABT-10） */
 export function aboutPageJsonLd(site: URL | string) {
   const ids = schemaIds(site);
   return {
@@ -153,8 +171,36 @@ export function aboutPageJsonLd(site: URL | string) {
         mainEntity: { "@id": ids.organization },
         about: { "@id": ids.organization },
       },
-      representativePerson(site),
+      aboutRepresentativePerson(site),
     ],
+  };
+}
+
+/**
+ * 実績の詳細（/cases/<id>/）に置く JSON-LD（Article。2026-12-19 の Task 12）。
+ * - 書いたのは ComeGin（author・publisher は Organization の @id）。主題（about）は支援した会社（画面に出ている社名と、あれば会社のサイト）。
+ * - Review・AggregateRating は置かない。お客さまのコメントは自社のサイトに載せた自社についての声で、Google の方針では
+ *   レビューのリッチリザルトの対象にならない（self-serving reviews）。置くと誤った構造化データになる。
+ * - 日付は画面に出していないので書かない（画面に無いことは書かない）。
+ * url は詳細ページの canonical（末尾スラッシュ付きの絶対 URL）。サイトの根はその origin。
+ */
+export function caseArticleJsonLd(c: CaseStudy, url: URL) {
+  const ids = schemaIds(new URL("/", url));
+  return {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "@id": `${url.href}#article`,
+    mainEntityOfPage: url.href,
+    headline: c.title,
+    inLanguage: "ja",
+    about: {
+      "@type": "Organization",
+      name: c.company,
+      ...(c.url ? { url: c.url } : {}),
+    },
+    author: { "@id": ids.organization, "@type": "Organization", name: SITE_NAME },
+    publisher: { "@id": ids.organization, "@type": "Organization", name: SITE_NAME },
+    isPartOf: { "@id": ids.website },
   };
 }
 

@@ -47,7 +47,12 @@ export function restStage(next: HTMLElement | null) {
     next.insertBefore(host, poster ? poster.nextSibling : next.firstChild);
   }
   setMode(host, "frame");
-  getStage().resize(next.clientWidth, next.clientHeight, null);
+  // perf（2026-12-19。Task 10C の修正 2）: ここで clientWidth を読むと、入れ替えの直後（after-swap の中）に行き先のページ全体の
+  // style と layout を強いる（料金で約 450 要素・35〜65ms。CPU を 3 倍に絞ると 100ms を超える。walk:312 の窓の中）。
+  // 大きさは watchFrame の ResizeObserver の最初の知らせで渡す（描く前の layout の後に届くので、最初の描画には間に合う）。
+  // ResizeObserver が無い環境だけ、ここで読む
+  if (typeof ResizeObserver === "undefined")
+    getStage().resize(next.clientWidth, next.clientHeight, null);
 }
 
 /** 歩く間の置き場所（画面に固定）。歩き出す前の枠の構図を保つ */

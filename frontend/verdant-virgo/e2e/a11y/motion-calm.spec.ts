@@ -209,8 +209,8 @@ test.describe("B（calm）の動き", () => {
         const context = await browser.newContext({ javaScriptEnabled: false });
         const page = await context.newPage();
         await page.goto("/pricing/");
-        // 料金カードの見出し（Reveal の中）が読める
-        const cardHeading = page.locator("[data-reveal] article h2").first();
+        // 料金カードの見出し（Reveal の中）が読める。2026-12-19（Task 11）: カードは章「料金」の h2 の下に入ったので h3
+        const cardHeading = page.locator("[data-reveal] article h3").first();
         await expect(cardHeading).toBeVisible();
         expect(((await cardHeading.textContent()) ?? "").trim().length).toBeGreaterThan(0);
         expect(

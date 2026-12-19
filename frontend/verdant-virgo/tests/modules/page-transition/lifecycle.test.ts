@@ -113,6 +113,22 @@ describe("onPage", () => {
       expect(setup).toHaveBeenCalledTimes(2);
       expect(cleanup).toHaveBeenCalledTimes(1);
     });
+
+    it("後始末には、before-swap（去るとき）だけ leaving: true を渡す（作り直し・聞くのをやめるときは false）", () => {
+      const target = new EventTarget();
+      const cleanup = vi.fn();
+      const stop = onPage(() => cleanup, target);
+      load(target);
+      load(target);
+      expect(cleanup).toHaveBeenLastCalledWith({ leaving: false });
+      prepare(target);
+      swap(target);
+      expect(cleanup).toHaveBeenLastCalledWith({ leaving: true });
+      load(target);
+      stop();
+      expect(cleanup).toHaveBeenLastCalledWith({ leaving: false });
+      expect(cleanup).toHaveBeenCalledTimes(3);
+    });
   });
 
   describe("異常系", () => {

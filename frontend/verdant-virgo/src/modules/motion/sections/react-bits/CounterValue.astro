@@ -3,6 +3,7 @@
  * CounterValue（React Bits の Counter。2026-12-18 の Task 10C。設計書 4.7 節）。editorial の KeyFigure の数字。
  * 数字が 1 回だけ回って値に止まる。最終の値は最初の HTML にあり、読み上げは最終の値を 1 回。動きを減らす設定では回らない。
  * 中身は island（islands/CounterValueIsland.tsx）。画面に入ってから水和する（client:visible）。
+ * 最初の HTML・JS が無いとき・動きを減らす設定のときは、最終の値の文字だけ（数字の帯を描かない。2026-12-19 の修正 1。島の注釈を参照）。
  */
 import CounterValueIsland from '../../islands/CounterValueIsland';
 import type { CounterValueProps } from '../../lib/types';

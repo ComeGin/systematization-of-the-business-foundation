@@ -117,13 +117,17 @@ export function browserEnv(): StageEnv {
     dropCanvas: (canvas) => canvas.remove(),
     async loadScene(canvas, camera) {
       const config = readConfig();
-      const [three, { createAtelierScene }, { drawFrameArt }] =
+      const [three, { createAtelierScene }, { renderFrameArt }] =
         await Promise.all([
           loadThree(),
           import("../lib/scene"),
           import("../lib/frame-art"),
         ]);
       const font = getComputedStyle(document.body).fontFamily;
+      // 額の絵はロゴ（画像）を読んでから描く（2026-12-19 の Task 12）。並べて読む
+      const frameTextures = await Promise.all(
+        config.frames.map((art) => (art ? renderFrameArt(art, font) : null)),
+      );
       return createAtelierScene(three, canvas, {
         glbUrl: window.matchMedia(MOBILE_QUERY).matches
           ? config.mobileGlbUrl
@@ -133,9 +137,7 @@ export function browserEnv(): StageEnv {
         camera,
         avatar: config.avatar,
         // 額の文字は site-content が正本。描く書体はサイトの和文（書き出しの道具も同じ関数）
-        frameTextures: config.frames.map((art) =>
-          art ? drawFrameArt(art, font) : null,
-        ),
+        frameTextures,
       });
     },
     raf: (cb) => requestAnimationFrame(cb),

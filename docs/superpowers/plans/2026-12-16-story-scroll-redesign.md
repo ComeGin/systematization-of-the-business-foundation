@@ -1207,6 +1207,71 @@ Expected: PASS
 
 Run: `git status --short`
 
+### Task 13B: トップ CHAPTER 06「輪の上を光が回る」（2026-12-20 追加）
+
+設計: `docs/superpowers/specs/2026-12-20-loop-orbit-design.md`（2026-12-20 02:19 承認）。文言は今の `TOP.loop` だけ（新しい文は足さない。要るなら止まって承認を取る）。shadcn/ui・React Bits を優先する（ユーザーの指示）。
+
+**Files:**
+- Create:
+  - `src/modules/motion/vendor/react-bits/CometDial/`（shadcn CLI で `@react-bits/CometDial-TS-TW`。ADR-28 の印）
+  - Stepper の動きを使うなら `src/modules/motion/vendor/react-bits/Stepper/`（同じ手順）
+  - `src/modules/editorial/components/LoopOrbit.astro`
+  - `src/modules/editorial/client/loop-orbit.ts`
+  - `src/modules/editorial/styles/loop.css`（書き直し）
+  - `motion/index.ts` に入口を足す
+  - 島が要るなら `src/modules/motion/islands/LoopOrbitIsland.tsx`
+- Modify:
+  - `src/pages/index.astro` の章 `loop`。TrimPath・IndexList を LoopOrbit に替え、約束の枠を shadcn `Card` に載せる。
+  - `src/modules/editorial/index.ts`
+  - `astro.config.mjs`（`optimizeDeps.include`。新しい依存を島で import したとき）
+- Test:
+  - `tests/modules/editorial/loop-orbit.test.ts`
+  - `e2e/a11y/pages.spec.ts`
+  - `e2e/a11y/motion-vivid.spec.ts`
+  - `e2e/a11y/motion-calm.spec.ts`
+
+**Interfaces:**
+- Produces:
+  - `LoopOrbit.astro` の props は `{ steps: readonly { title: string; body: string }[]; label: string; class?: string }`。
+  - `loop-orbit.ts` は `export function stepAt(progress: number, count: number): number`。進み 0〜1 を 0〜count−1 の段に写す。1 は最後の段で、輪が閉じた形にする。
+  - 同じ `loop-orbit.ts` に、`export function nodeAngle(index: number, count: number): number`（ラジアン。0 番が真上で、時計回り）。
+
+- [ ] **Step 1: 失敗するテストを書く**
+  - `loop-orbit.test.ts`
+    - 正常系:
+      - `stepAt(0,5)=0`、`stepAt(0.99,5)=4`、`stepAt(1,5)=4`。
+      - `nodeAngle(0,5)=-π/2`。
+      - `nodeAngle(1,5)` は `nodeAngle(0,5)+2π/5`。
+    - 空入力: `stepAt(0.5,0)` は −1。
+    - 異常系: `入力: progress が範囲外（-0.2・1.3）` のときは 0〜4 に丸める。
+  - `pages.spec.ts`（「CHAPTER 06」の節）
+    - 最初の HTML（JS 無し）に、輪の上の 5 つの名前と、`<ol>` の 5 つの説明がすべてある。
+    - 輪の上の名前は `aria-hidden`。読み上げは `<ol>` の 1 回だけ。
+    - axe の違反が 0。
+    - 薄い段の文字のコントラストが 4.5:1 以上（`e2e/support/contrast.ts`）。
+    - 390px で、輪と一覧が横にはみ出さない（Task 12 の見出しの右端の検査と同じ形）。
+  - `motion-vivid.spec.ts`
+    - 1366×768 で章までスクロールすると、章が留まる。
+    - 進み 0.5 の位置で、`data-step` が 2 で、輪の上の 3 番目の名前と `<ol>` の 3 段目が灯る。
+    - 最後まで進むと輪が閉じる（`data-closed`）。
+    - スクロールを止めると、光の位置が止まる（時間では進まない）。
+  - `motion-calm.spec.ts`
+    - 動きを減らす設定では、章を留めない。
+    - 5 つの名前がすべて灯り、rAF が回らない。
+- [ ] **Step 2: 落ちることを確かめる。** `pnpm test tests/modules/editorial/loop-orbit.test.ts`。続けて build と、上の spec を Desktop で流す。Expected: FAIL
+- [ ] **Step 3: 作る**
+  - 設計書の「決まったこと」のとおりに作る。
+  - 留めるのは幅 80rem 以上だけ。スマホは各段の `view()` で光を進める。
+  - 進み具合はスクロールの位置で決める（scrub）。GSAP の ScrollTrigger は、章を組むときだけ登録する。
+  - CLS 0。最初の HTML の大きさのまま動かす。
+- [ ] **Step 4: 通ることを確かめる（1 回）**
+  - `pnpm test`
+  - build
+  - `pnpm a11y` を pages・motion-vivid・motion-calm に絞り、全 project で流す。
+  - Lighthouse `/` ×3（SEO 1.0・CLS 0）
+  - 前と後の写しを Desktop と Mobile で撮る。動いている途中の画面も入れる。
+- [ ] **Step 5: 差分を確かめる。** `git status --short`
+
 ### Task 14: 404・方針・サイトマップ（`day`）と規約 2 本（静か）
 
 **shadcn/ui（2026-12-18 追加。レイアウトの設計書 4.8 節）:** `accessibility.astro` と `legal/LegalTable` の生の `<table>` を `Table` に替える（スマホの形は 4.6 節）。`LegalToc` は `<details>` のまま、見た目を `Accordion` のトークンにそろえる。

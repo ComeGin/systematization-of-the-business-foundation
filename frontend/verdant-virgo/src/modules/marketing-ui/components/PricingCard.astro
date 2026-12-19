@@ -7,6 +7,7 @@
  * それより狭い枠〈幅 320px の画面〉では見出しも縮める。最小幅にすると横にはみ出す。WCAG 1.4.10）。
  * 値は §2 の表から一字一句写す。既定値は持たない（H-16）。カード群の直下に「表示価格はすべて税込です。」を別に置く。
  * 2026-12-18（Task 10C の Step 5。設計書 4.8 節）: 根を shadcn/ui の Card（components/ui/astro/Card.astro。class は card.tsx と同じ正本）に乗せ直した。
+ * 2026-12-19（Task 11。設計書 4 節の文字の大きさ）: 説明は本文なので 16px（type-body）。備考は金額の注記なので 14px のまま data-note を付ける。
  */
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -38,7 +39,7 @@ const Heading = level;
         {badge && <Badge variant="secondary">{badge}</Badge>}
         <Heading class="type-card-title min-w-0 flex-[1_1_260px] text-text-heading">{product}</Heading>
       </div>
-      {description && <p class="type-small phrase text-text-muted">{description}</p>}
+      {description && <p class="type-body phrase text-text-muted">{description}</p>}
     </div>
     <div class="flex flex-col gap-1">
       <p class="type-price text-text-body">{price}</p>
@@ -47,7 +48,7 @@ const Heading = level;
         <span class="type-label text-text-body">{period}</span>
       </p>
     </div>
-    {note && <p class="type-small phrase text-text-body">{note}</p>}
+    {note && <p class="type-small phrase text-text-body" data-note>{note}</p>}
     <Separator />
   </div>
   <div class="flex flex-col items-center gap-4">

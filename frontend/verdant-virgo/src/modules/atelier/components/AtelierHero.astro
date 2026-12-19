@@ -13,12 +13,12 @@
  *   Tips の画像＝移り先の冒頭の静止画（stillSet）。他社の額は掲載許可の出た件だけ（wallFrames・publishedCases。spec §8）。
  * 文言（MOTION_PAUSE・MOTION_PAUSE_TARGETS・ATELIER）は site-content から渡す（既定値を持たない。H-16）。
  */
-import type { AtelierTipCopy, AtelierFrameCopy } from '@/modules/site-content/atelier';
+import type { AtelierTipCopy } from '@/modules/site-content/atelier';
 import type { CaseStudy } from '@/modules/site-content/cases';
 import AtelierHeroControls, { type AtelierWalkCopy } from '../islands/AtelierHeroControls';
 import type { AtelierTouchItem } from '../islands/AtelierTouch';
 import AtelierList from './AtelierList.astro';
-import { wallFrames } from '../lib/frames';
+import { wallFrameArts, wallFrames } from '../lib/frames';
 import { PROPS } from '../lib/props';
 import type { FrameArt } from '../lib/frame-art';
 import { stillSet } from '../lib/stills';
@@ -36,7 +36,6 @@ interface Props {
   /** 置き物・額の Tips と一覧の文言（site-content/atelier.ts）と、実績（cases.ts の CASES。許可の無い件はここで落とす） */
   tips: {
     props: Record<string, AtelierTipCopy>;
-    frames: Record<'experience' | 'jis' | 'lighthouse' | 'agents', AtelierFrameCopy>;
     caseCta: string;
     close: string;
     listHeading: string;
@@ -59,23 +58,14 @@ const propItems: AtelierTouchItem[] = Object.values(PROPS)
     const copy = tips.props[p.id];
     return { id: p.id, heading: copy.heading, body: copy.body, cta: copy.cta, href: p.href!, images: desktopOf(p.still!) };
   });
-// 展示の壁の 7 枠。額の文字（自社＝ATELIER.frames、他社＝会社名と内容）と、移り先のある額の Tips
+// 展示の壁の 3 枠（実績だけ。2026-12-19 の Task 12・設計書 §9.1）。額の文字は社名と導入事例の見出し。
+// 額の Tips は「導入事例を見る」で、その会社の実績の詳細（/cases/<id>/）へ。Tips の画像は展示の壁の静止画（cases）
 const slots = wallFrames(tips.cases);
-const frameArts: (FrameArt | null)[] = slots.map((f) => {
-  if (!f) return null;
-  if (f.kind === 'case') {
-    const c = tips.cases.find((x) => `case:${x.id}` === f.id);
-    return c ? { title: c.company, body: c.summary } : null;
-  }
-  const copy = tips.frames[f.id as keyof typeof tips.frames];
-  return { title: copy.title, body: copy.body };
-});
+const frameArts: (FrameArt | null)[] = wallFrameArts(tips.cases);
 const frameItems: AtelierTouchItem[] = slots.flatMap((f, i) => {
-  if (!f?.href) return [];
-  const art = frameArts[i]!;
-  const cta = f.kind === 'case' ? tips.caseCta : (tips.frames[f.id as keyof typeof tips.frames].cta ?? tips.caseCta);
-  // 他社の額の移り先はトップの 1-8（静止画は無いので、壁の静止画を Tips の画像にする）
-  return [{ id: `frame:${i}` as const, heading: art.title, body: art.body, cta, href: f.href, images: desktopOf(f.still ?? 'accessibility') }];
+  const art = frameArts[i];
+  if (!f?.href || !art) return [];
+  return [{ id: `frame:${i}` as const, heading: art.title, body: art.body, cta: tips.caseCta, href: f.href, images: desktopOf(f.still ?? 'cases') }];
 });
 const touch = { close: tips.close, groupLabel: tips.listHeading, items: [...propItems, ...frameItems] };
 ---

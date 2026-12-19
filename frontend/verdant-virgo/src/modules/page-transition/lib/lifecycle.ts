@@ -19,8 +19,17 @@
 //   以前はここで呼ばず、最初のページで setup が走らないままになっていた（1 回目の移動で後始末が呼ばれない）。
 // - 移動が始まった後（astro:before-preparation の後）に登録したときは、行き先の page-load を待つ。
 
+/**
+ * 後始末に渡す情報（2026-12-19。Task 10C の修正 2）。
+ * leaving が true なのは、ページを去るとき（astro:before-swap）。要素はこの後すぐ捨てられるので、
+ * 見張り・タイマー・rAF・アニメーションを止めるだけでよく、要素の style や文字を元に戻す必要はない
+ * （戻すと、入れ替えの窓〈after-preparation → after-swap〉の中で捨てる要素への書き込みが増える）。
+ * false は、同じ要素のまま setup をやり直すとき（before-swap を挟まない page-load の連続）。このときは元に戻す。
+ */
+export type PageCleanupInfo = { leaving: boolean };
+
 /** setup の返す後始末（無くてもよい） */
-export type PageCleanup = () => void;
+export type PageCleanup = (info: PageCleanupInfo) => void;
 
 /** 文書（target）ごとの状態。最初の page-load が済んだか、移動が始まったか */
 type PageState = { initialPending: boolean; navigating: boolean };
@@ -68,19 +77,19 @@ export function onPage(
   // すぐ setup を呼んだので、来るはずの最初の page-load は飛ばす（1 回だけ）
   let skipInitial = false;
 
-  const teardown = () => {
+  const teardown = (leaving: boolean) => {
     const done = cleanup;
     cleanup = undefined;
     if (!done) return;
     try {
-      done();
+      done({ leaving });
     } catch (error) {
       console.error("[page-transition] ページの後始末で失敗しました", error);
     }
   };
   const setupNow = () => {
-    // before-swap を挟まずに page-load が続いたとき（戻る・進むの中断など）も、二重に作らない
-    teardown();
+    // before-swap を挟まずに page-load が続いたとき（戻る・進むの中断など）も、二重に作らない（要素は同じままなので元に戻す）
+    teardown(false);
     try {
       const result = setup();
       if (typeof result === "function") cleanup = result;
@@ -99,7 +108,7 @@ export function onPage(
   const swap = () => {
     // 入れ替えの後の page-load は新しいページのもの（最初の page-load の前に移動が始まったときも、飛ばさない）
     skipInitial = false;
-    teardown();
+    teardown(true);
   };
 
   target.addEventListener("astro:page-load", load);
@@ -111,6 +120,6 @@ export function onPage(
   return () => {
     target.removeEventListener("astro:page-load", load);
     target.removeEventListener("astro:before-swap", swap);
-    teardown();
+    teardown(false);
   };
 }

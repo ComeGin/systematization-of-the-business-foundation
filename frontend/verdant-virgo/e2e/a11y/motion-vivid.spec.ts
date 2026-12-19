@@ -23,6 +23,7 @@ import {
 import { notFound } from "../../src/modules/site-content/system";
 import { TOP } from "../../src/modules/site-content/top";
 import { open } from "./axe";
+import { contrast } from "../support/contrast";
 import { AXE_TAGS, NOT_FOUND_ROUTE } from "./routes";
 
 /**
@@ -43,8 +44,28 @@ function matrix3d(transform: string): number[] | null {
 }
 
 const SERVICE_ROUTES = ["/", "/services/"];
-/** 光の縁（BorderGlow）のあるページ。2026-12-18（Task 10C の Step 5）にトップから外したので、サービス詳細で確かめる */
-const GLOW_ROUTE = "/services/development/";
+/**
+ * 光の縁（BorderGlow）のあるページ。2026-12-18（Task 10C の Step 5）にトップから外し、サービス詳細で確かめていた。
+ * 2026-12-19（Task 11。サービス詳細の作り直し）: サービス詳細の「向いている方」も罫線の一覧（IndexList）にしたので、GlowGrid を使うページは無くなった。
+ * 部品（motion/sections/feature/GlowGrid.astro）は残してあり、また使うページができたらここにそのページを書けば、光の縁の検査が戻る
+ */
+const GLOW_ROUTE: string | null = null;
+const GLOW_SKIP = "2026-12-19（Task 11）: GlowGrid（BorderGlow）を使うページが無い";
+
+/**
+ * Mobile のトップのサービス（08）の 3D カードのうち、いま見えている 1 枚（2026-12-19 の Task 10B の修正 1。レビューの Minor 11）。
+ * スマホでは editorial の Swipe の Carousel が載ると、静的な帯（[data-swipe-track]）は display: none になり、カードの中身（[data-tilt3d] の根）は
+ * Carousel の 1 枚へ移る。帯の中の [data-tilt3d] を先につかむと、移った後に「見えない」まま待ち続ける（通しで 1/4 ほど落ちた）。
+ * Carousel が載るのを待ってから、見えている [data-tilt3d] を選ぶ
+ */
+async function visibleMobileTiltCard(page: Page) {
+  const swipe = page.locator("#services [data-swipe]");
+  await swipe.scrollIntoViewIfNeeded();
+  await expect(swipe).toHaveAttribute("data-swipe-enhanced", "");
+  const card = swipe.locator("[data-tilt3d]").filter({ visible: true }).first();
+  await card.scrollIntoViewIfNeeded();
+  return card;
+}
 
 /** ページ上の n 番目の Tilt3d の面の transform（computed） */
 const tiltTransform = (page: Page, n: number) =>
@@ -168,12 +189,15 @@ function describe_feature_3d() {
     test.describe("正常系", () => {
       // 2026-12-18（Task 10C の Step 5。レイアウトの設計書 4.3・4.4 節）: トップの理念の 5 方法は罫線の一覧（IndexList）に替え、白いカードと光の縁（BorderGlow）をやめた。
       // 光の縁の検査はサービス詳細（GLOW_ROUTE）で行う
-      test("トップに GlowGrid（BorderGlow）は無い。サービス詳細に 1 つで、子はすべて [data-glow-card]", async ({
+      test("トップとサービス詳細に GlowGrid（BorderGlow）は無い（2026-12-19 の Task 11 から）。使うページ（GLOW_ROUTE）があれば 1 つで、子はすべて [data-glow-card]", async ({
         page,
       }) => {
-        await open(page, "/");
-        await expect(page.locator("[data-glow-grid]")).toHaveCount(0);
-        await open(page, "/services/development/");
+        for (const route of ["/", "/services/", "/services/development/", "/services/partnership/"]) {
+          await open(page, route);
+          await expect(page.locator("[data-glow-grid]"), route).toHaveCount(0);
+        }
+        if (!GLOW_ROUTE) return;
+        await open(page, GLOW_ROUTE);
         const detail = await page
           .locator("[data-glow-grid]")
           .evaluateAll((grids) =>
@@ -223,7 +247,8 @@ function describe_feature_3d() {
         page,
       }, testInfo) => {
         desktopOnly(testInfo.project.name);
-        await open(page, GLOW_ROUTE);
+        test.skip(!GLOW_ROUTE, GLOW_SKIP);
+        await open(page, GLOW_ROUTE!);
         const card = page.locator("[data-glow-card]").first();
         await card.scrollIntoViewIfNeeded();
         await expect(page.locator("[data-glow-grid]").first()).toHaveAttribute("data-glow-ready", "");
@@ -265,7 +290,8 @@ function describe_feature_3d() {
         page,
       }, testInfo) => {
         desktopOnly(testInfo.project.name);
-        await open(page, GLOW_ROUTE);
+        test.skip(!GLOW_ROUTE, GLOW_SKIP);
+        await open(page, GLOW_ROUTE!);
         const card = page.locator("[data-glow-card]").first();
         await moveInto(page, card, 0.05, 0.5);
         const pe = await card.evaluate((el) => [
@@ -279,7 +305,8 @@ function describe_feature_3d() {
         page,
       }, testInfo) => {
         desktopOnly(testInfo.project.name);
-        await open(page, GLOW_ROUTE);
+        test.skip(!GLOW_ROUTE, GLOW_SKIP);
+        await open(page, GLOW_ROUTE!);
         // 5 方法のカードには操作できる要素が無い（Tab でフォーカスが来ない）。規則を確かめるため、ボタンを差し込む
         await page.keyboard.press("Tab");
         await page.evaluate(() => {
@@ -482,21 +509,23 @@ function describe_feature_3d() {
         ).toBe("none");
         expect(await rafDuring(page, 1_000), "rAF").toBe(0);
 
-        await open(page, GLOW_ROUTE);
-        const glow = page.locator("[data-glow-card]").first();
-        await glow.scrollIntoViewIfNeeded();
-        await moveInto(page, glow, 0.03, 0.5);
-        await page.waitForTimeout(400);
-        expect(
-          await glow.evaluate((el) => getComputedStyle(el, "::before").opacity),
-          "光の縁",
-        ).toBe("0");
-        expect(
-          await glow.evaluate((el) =>
-            (el as HTMLElement).style.getPropertyValue("--bg-angle"),
-          ),
-          "script は角度を書かない",
-        ).toBe("");
+        if (GLOW_ROUTE) {
+          await open(page, GLOW_ROUTE);
+          const glow = page.locator("[data-glow-card]").first();
+          await glow.scrollIntoViewIfNeeded();
+          await moveInto(page, glow, 0.03, 0.5);
+          await page.waitForTimeout(400);
+          expect(
+            await glow.evaluate((el) => getComputedStyle(el, "::before").opacity),
+            "光の縁",
+          ).toBe("0");
+          expect(
+            await glow.evaluate((el) =>
+              (el as HTMLElement).style.getPropertyValue("--bg-angle"),
+            ),
+            "script は角度を書かない",
+          ).toBe("");
+        }
 
         // キーボードのフォーカスでも浮かない（傾くカードはトップにある。光の縁のページから戻る）
         await open(page, "/");
@@ -511,28 +540,30 @@ function describe_feature_3d() {
       }, testInfo) => {
         test.skip(testInfo.project.name !== "mobile", "Mobile の project だけ");
         await open(page, "/");
-        const card = page.locator("[data-tilt3d]").first();
-        await card.scrollIntoViewIfNeeded();
+        const card = await visibleMobileTiltCard(page);
         await expect(card).toHaveAttribute("data-rb-ready", "");
-        expect(await tiltTransform(page, 0), "押す前").toBe("none");
+        const bodyTransform = () => card.locator("[data-tilt3d-body]").evaluate((el) => getComputedStyle(el).transform);
+        expect(await bodyTransform(), "押す前").toBe("none");
         // 右上を押す → 押した側が沈む
         const releaseCard = await touchPress(card, 0.9, 0.1);
         await expect(card).toHaveAttribute("data-active", "");
-        await expect.poll(() => tiltTransform(page, 0)).not.toBe("none");
+        await expect.poll(bodyTransform).not.toBe("none");
         expect(await card.evaluate((el) => getComputedStyle(el).perspective)).toBe("1000px");
         await releaseCard();
-        await expect.poll(() => tiltTransform(page, 0), { timeout: 5_000 }).toBe("none");
+        await expect.poll(bodyTransform, { timeout: 5_000 }).toBe("none");
         await expect(card).not.toHaveAttribute("data-active");
         // カードの文字とリンクはそのまま読める（光の縁のページへ移る前に。2026-12-18 にトップから GlowGrid を外した）
         await expect(card.locator("a[href]").first()).toBeVisible();
 
-        await open(page, GLOW_ROUTE);
-        const glow = page.locator("[data-glow-card]").first();
-        await glow.scrollIntoViewIfNeeded();
-        const releaseGlow = await touchPress(glow, 0.03, 0.5);
-        await expect.poll(() => glow.evaluate((el) => Number(getComputedStyle(el, "::before").opacity))).toBeGreaterThan(0.6);
-        await releaseGlow();
-        await expect.poll(() => glow.evaluate((el) => getComputedStyle(el, "::before").opacity)).toBe("0");
+        if (GLOW_ROUTE) {
+          await open(page, GLOW_ROUTE);
+          const glow = page.locator("[data-glow-card]").first();
+          await glow.scrollIntoViewIfNeeded();
+          const releaseGlow = await touchPress(glow, 0.03, 0.5);
+          await expect.poll(() => glow.evaluate((el) => Number(getComputedStyle(el, "::before").opacity))).toBeGreaterThan(0.6);
+          await releaseGlow();
+          await expect.poll(() => glow.evaluate((el) => getComputedStyle(el, "::before").opacity)).toBe("0");
+        }
         // 押していない間は何も回らない（落ち着くまで待ってから数える）
         await expect.poll(() => rafDuring(page, 500), { timeout: 5_000 }).toBe(0);
       });
@@ -542,13 +573,14 @@ function describe_feature_3d() {
       }, testInfo) => {
         test.skip(testInfo.project.name !== "mobile", "Mobile の project だけ");
         await open(page, "/");
-        const card = page.locator("[data-tilt3d]").first();
-        await card.scrollIntoViewIfNeeded();
+        const card = await visibleMobileTiltCard(page);
         await expect(card).toHaveAttribute("data-rb-ready", "");
         await touchPress(card, 0.9, 0.1);
         await expect(card).toHaveAttribute("data-active", "");
         await card.dispatchEvent("pointercancel", { pointerType: "touch", isPrimary: true, bubbles: true });
-        await expect.poll(() => tiltTransform(page, 0), { timeout: 2_000 }).toBe("none");
+        await expect
+          .poll(() => card.locator("[data-tilt3d-body]").evaluate((el) => getComputedStyle(el).transform), { timeout: 2_000 })
+          .toBe("none");
         await expect(card).not.toHaveAttribute("data-active");
       });
 
@@ -583,14 +615,12 @@ function describe_feature_3d() {
           expect(hidden, `${route} の見えない要素`).toEqual([]);
           await expect(page.locator("[data-glow-ready]")).toHaveCount(0);
           await expect(page.locator("[data-tilt3d][data-rb-ready]")).toHaveCount(0);
-          // 部品があること（無いまま通らない）。サービス詳細にはカードの傾きが無く、光の縁だけ
+          // 部品があること（無いまま通らない）。サービス詳細にはカードの傾きが無い。
+          // 2026-12-19（Task 11）: サービス詳細の光の縁（GlowGrid）も外したので、どのページにも光の縁のカードは無い
           const tilts = route === "/services/development/" ? 0 : 4;
           await expect(page.locator("[data-tilt3d]")).toHaveCount(tilts);
           const glows = await page.locator("[data-glow-card]").count();
-          expect(
-            route === "/services/development/" ? glows > 0 : glows === 0,
-            `${route} の光の縁のカード ${glows}`,
-          ).toBe(true);
+          expect(glows, `${route} の光の縁のカード`).toBe(0);
           if (tilts > 0) {
             const card = page.locator("[data-tilt3d]").first();
             await moveInto(page, card, 0.9, 0.1);
@@ -1493,19 +1523,6 @@ function describe_globe() {
 //   - 自分では回り続けない（autoOrbit なし。5 秒を超える動きが無いので一時停止のボタンは要らない）。細かいポインターのときだけ、ポインターの向きへ傾く。
 //     止まると rAF も止まる。reduced-motion では傾かず、押し出しは静止のまま
 const HERO_H1 = "h1[data-depth-text]";
-
-/** "rgb(r, g, b)" の相対輝度 */
-function luminance(rgb: string) {
-  const [r, g, b] = /\d+(\.\d+)?/g[Symbol.match](rgb)!.slice(0, 3).map(Number).map((v) => {
-    const c = v / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-const contrast = (a: string, b: string) => {
-  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
-  return (x + 0.05) / (y + 0.05);
-};
 
 const stageTransform = (page: Page, root = HERO_H1) =>
   page.locator(`${root} [data-depth-stage]`).evaluate((el) => getComputedStyle(el).transform);

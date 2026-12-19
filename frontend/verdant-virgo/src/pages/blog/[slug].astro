@@ -85,9 +85,10 @@ const jsonLd = blogPostingJsonLd(site, {
 >
   <JsonLd slot="head" data={jsonLd} />
   {/* 2026-12-17: 冒頭を 3D の場所の帯（AtelierPlace の band。高さ 4 割ほど）に置き換えた（設計書 §5。見た目の作り込みは第 3〜6 段階）。live でない間は同じ場所の静止画（記事の本棚。記事は読むページなので帯にする） */}
-  <AtelierPlace place="blog" size="band" />
-  <div class="site-container flex items-start gap-12 pt-8 pb-16 md:pb-24">
-    <article class="flex w-full max-w-[720px] min-w-0 flex-col gap-8 md:gap-12">
+  {/* 2026-12-20（Task 13）: 帯を低くし（slim）、アイキャッチとスマホの目次を本文のリード文の後へ移した。最初の画面（1366×768・390×844）に h1 と本文の最初の段落を入れる */}
+  <AtelierPlace place="blog" size="band" slim />
+  <div class="site-container flex items-start gap-12 pt-6 pb-16 md:pt-8 md:pb-24">
+    <article class="flex w-full max-w-[720px] min-w-0 flex-col gap-6 md:gap-8">
       <ReadingProgress />
       {/* 8-3 記事ヘッダー */}
       <header class="flex flex-col items-start gap-3">
@@ -102,21 +103,22 @@ const jsonLd = blogPostingJsonLd(site, {
       </header>
       {/* 8-3b 記事の要点（2026-12-10）。meta description と同じ要約を、着地の最初の 1 画面に出す（動かさない） */}
       <ArticleSummary summary={article.description} label={blogArticle.summaryLabel} />
-      <div>
-        {
-          article.cover ? (
-            <StrapiImage media={article.cover} context="記事のアイキャッチ" loading="eager" class="aspect-video w-full rounded-md object-cover" />
-          ) : (
-            <ImagePlaceholder label={blogArticle.imagePlaceholder} class="aspect-video w-full" />
-          )
-        }
-      </div>
-
-      {/* 8-4 目次（Mobile は本文の前の Accordion。閉じた状態） */}
-      {tocItems.length > 0 && <LegalToc items={tocItems} label={blogArticle.tocLabel} variant="accordion" trackCurrent class="md:hidden" />}
-
       {/* 8-5 本文。8-6 記事中 CTA は最初の h2 の直前（h2 が無い記事では本文の後）に入る */}
-      <ArticleBlocks body={body} slug={article.slug}>
+      <ArticleBlocks body={body} slug={article.slug} class="typeset--article">
+        <Fragment slot="after-lead">
+        <div>
+          {
+            article.cover ? (
+              <StrapiImage media={article.cover} context="記事のアイキャッチ" loading="eager" class="aspect-video w-full rounded-md object-cover" />
+            ) : (
+              <ImagePlaceholder label={blogArticle.imagePlaceholder} class="aspect-video w-full" />
+            )
+          }
+        </div>
+
+        {/* 8-4 目次（Mobile はリード文の後の Accordion。閉じた状態。2026-12-20 に本文の前から移した） */}
+        {tocItems.length > 0 && <LegalToc items={tocItems} label={blogArticle.tocLabel} variant="accordion" trackCurrent class="md:hidden" />}
+        </Fragment>
         <Fragment slot="inline-cta">
           {
             explicit ? (

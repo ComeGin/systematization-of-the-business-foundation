@@ -135,6 +135,16 @@ export interface PricingPageCopy {
   readonly breadcrumb: readonly { readonly label: string; readonly href?: string }[];
   /** 4-3 導入ヒーロー */
   readonly intro: readonly string[];
+  /**
+   * 章の名前（2026-12-19 の Task 11。文言の一覧 PRC-02〜06）。章 01 の h2 だけ新しい（PRC-03）。カードの見出しと「料金一覧」は h3 に下げる。
+   * 章 02〜04 の h2 は estimate・paymentAndContract・faq の heading（今の見出しのまま）
+   */
+  readonly chapters: {
+    readonly cards: { readonly label: string; readonly heading: string };
+    readonly estimate: { readonly label: string };
+    readonly payment: { readonly label: string };
+    readonly faq: { readonly label: string };
+  };
   /** 4-4 料金カード。Desktop は 3 列 ＋ 2 列（上段 1〜3、下段 4〜5）、Mobile は 1 列 */
   readonly cards: {
     /** 期間のラベル。金額のラベルは付けない */
@@ -187,6 +197,12 @@ export const PRICING_PAGE: PricingPageCopy = {
   breadcrumb: [{ label: 'ホーム', href: '/' }, { label: '料金' }],
   // 4-3
   intro: ['すべてのサービスの金額と期間です。表示価格はすべて税込です。'],
+  chapters: {
+    cards: { label: '料金', heading: 'サービスごとの料金と期間' },
+    estimate: { label: '見積もり' },
+    payment: { label: 'お支払いと契約' },
+    faq: { label: 'よくある質問' },
+  },
   // 4-4
   cards: {
     periodLabel: '期間',

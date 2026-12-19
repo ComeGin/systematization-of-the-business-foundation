@@ -363,36 +363,36 @@ export interface MatchCutProps {
 
 // ---- 2026-12-18（Task 10C。設計書 4.7 節）: editorial の部品が使う React Bits の包み ----
 
-/** 横スライド（SwipeCarousel）の 1 枚。index は IndexList の 1 行、table は表の 1 行（見出しと、ラベルと値を縦に） */
-export type SwipeCard =
-  | { kind: "index"; no: string; title: string; body: readonly string[]; href?: string; level: "h3" | "h4" }
-  | { kind: "table"; title: string; level: "h3" | "h4"; rows: readonly { label: string; value: string }[] };
-
 /**
  * スマホ（幅 767px 以下）の横スライド（React Bits の Carousel ＋ GradualBlur）。下に置いた scroll-snap の静的な一覧
  * （editorial の Swipe）の上に載せる。JS が無いとき・Desktop では何も描かない。自動送りはしない。
+ * 1 枚は、静的な一覧の li（[data-swipe-item]）の中身をそのまま移して見せる（2026-12-19 の修正 1。本文を props で受けない）。
  */
 export interface SwipeCarouselProps {
-  /**
-   * 1 枚ずつの中身（データから Card を描く）。無いときは count 枚の枠を描き、下の静的な一覧の li の中身をそのまま枠へ移す
-   * （2026-12-18 19:25。Task 10C の Step 4c。料金・リンク・計測の印の付いたカード〈ServiceCard など〉を、HTML に 2 回出さずに送るため）
-   */
-  items?: readonly SwipeCard[];
-  /** items が無いときの枚数（静的な一覧の li の数と同じ） */
-  count?: number;
+  /** 枚数（静的な一覧の li の数と同じ） */
+  count: number;
   /** 領域の名前（見出しと同じ言葉） */
   label: string;
+  /** 移した中身を shadcn/ui の Card で包む（罫線の一覧など、中身が箱を持たないとき） */
+  card?: boolean;
   class?: string;
 }
 
 /** IndexList の 1 行（行が順に現れる。React Bits の AnimatedList） */
 export interface AnimatedIndexItem {
   no: string;
-  title: string;
+  /** 見出し。無い項目は見出しの段を持たない行（本文だけ。2026-12-19 の Task 11 の修正 1。条件の 1 文を見出しにしない） */
+  title?: string;
   body: readonly string[];
+  /** 本文の下の箇条（<ul><li>。受託開発のプランのまとまりなど。2026-12-19 の Task 11 の修正 1） */
+  bullets?: readonly string[];
   href?: string;
   /** 見出しの前に置く飾りの画像（実績のロゴ。alt は空。社名は見出しにある。2026-12-18 の Step 5） */
   image?: { src: string; width: number; height: number };
+  /** 本文の下に添える移り先の言葉（アトリエの一覧の「見る」。リンクは見出しが持ち、押せる範囲は項目の全体。2026-12-19 の修正 1） */
+  more?: string;
+  /** 本文の上に添える小さな注記（サービス詳細の進め方の期間「〜30日」など。[data-note]。2026-12-19 の Task 11） */
+  meta?: string;
 }
 
 /** 番号つきの罫線の一覧。行が順に現れる（React Bits の AnimatedList。選ぶ動きは使わない）。<ol>／<ul> と <li> のまま */
@@ -400,9 +400,12 @@ export interface AnimatedIndexListProps {
   items: readonly AnimatedIndexItem[];
   ordered?: boolean;
   columns?: 1 | 2;
-  level?: "h3" | "h4";
+  /** 見出しの段。h2 は章の無いページの一覧（実績の一覧 /cases/。2026-12-19 の Task 12） */
+  level?: "h2" | "h3" | "h4";
   /** 本文の箱に data-gallery-body を付ける（editorial の Gallery の中に置くとき。モーダルがその箱を移して見せる。2026-12-18 の Step 5） */
   galleryBody?: boolean;
+  /** li に data-swipe-item を付ける（editorial の Swipe の中。スマホの Carousel が li の中身を移して見せる。2026-12-19 の修正 1） */
+  swipeItem?: boolean;
   class?: string;
 }
 

@@ -8,12 +8,16 @@
  *   スマホは今のカードの帯にする。このときだけ、同じ中身が表とカードの 2 つで HTML に出る（表は表として読ませたい所に限って使う）。
  *   Card と Table は Astro の形（components/ui/astro。class は card.tsx・table.tsx と同じ正本）。React の部品を静的に描くと、中身が <astro-static-slot> に包まれ、
  *   表の中に置けない要素になるため。
+ * 2026-12-19（Task 10C の修正 1）: スマホの Carousel は、この一覧の li（data-swipe-item）の中身（Card）を移して見せる（同じ中身を島の props に渡さない）。
  * 使う所: 料金の表・サービスの比べ方・進め方の段（Task 11 から）。
  * Props:
  *   caption … 表の名前（<caption> と、横スライドの領域の名前）
  *   columns … 列の見出し（先頭は行の見出しの列）
  *   rows … 行（title が行の見出し、cells が残りの列の値。columns と数を合わせる）
  *   desktop … Desktop の形（'cards' 既定＝カードの格子・'table'＝表）
+ *   captionHidden … 表の名前を見た目に出さない（読み上げの <caption> と横スライドの領域の名前には使う）。名前が章の h2 と同じ言葉のとき（2026-12-19 の Task 11）
+ *   mobile … スマホの形（'cards' 既定＝1 行 1 枚のカードの横スライド・'none'＝出さない。desktop="table" のときだけ。
+ *            料金一覧の表のように、同じ中身をスマホでは別の部品〈料金のカード〉が持つとき。2026-12-19 の Task 11）
  */
 import Card from '@/components/ui/astro/Card.astro';
 import Table from '@/components/ui/astro/Table.astro';
@@ -30,29 +34,26 @@ interface Props {
   rows: readonly Row[];
   level?: 'h3' | 'h4';
   desktop?: 'cards' | 'table';
+  captionHidden?: boolean;
+  mobile?: 'cards' | 'none';
   class?: string;
 }
 
-const { caption, columns, rows, level = 'h3', desktop = 'cards', class: className } = Astro.props;
+const { caption, columns, rows, level = 'h3', desktop = 'cards', captionHidden = false, mobile = 'cards', class: className } = Astro.props;
+if (mobile === 'none' && desktop !== 'table') throw new Error('TableCards: mobile="none" は desktop="table" のときだけ');
 for (const row of rows) {
   if (row.cells.length !== columns.length - 1) throw new Error(`TableCards: 「${row.title}」の値の数（${row.cells.length}）が列（${columns.length - 1}）と合わない`);
 }
 const labels = columns.slice(1);
 const Heading = level;
-const cards = rows.map((row) => ({
-  kind: 'table' as const,
-  title: row.title,
-  level,
-  rows: row.cells.map((value, i) => ({ label: labels[i], value })),
-}));
 ---
 
-<div class:list={['ed-table', className]} data-table-cards data-desktop={desktop}>
+<div class:list={['ed-table', className]} data-table-cards data-desktop={desktop} data-mobile={mobile}>
   {
     desktop === 'table' && (
       <div class="ed-table__table">
         <Table>
-          <Table part="caption" class="ed-table__caption mt-0 mb-3">{caption}</Table>
+          <Table part="caption" class={`ed-table__caption mt-0 mb-3${captionHidden ? ' sr-only' : ''}`}>{caption}</Table>
           <Table part="header">
             <Table part="row">
               {columns.map((column) => <Table part="head" scope="col">{column}</Table>)}
@@ -70,12 +71,13 @@ const cards = rows.map((row) => ({
       </div>
     )
   }
-  <p class="ed-table__caption ed-table__cards-caption" data-note>{caption}</p>
-  <Swipe class="ed-table__cards" label={caption} items={cards}>
+  {mobile === 'cards' && !captionHidden && <p class="ed-table__caption ed-table__cards-caption" data-note>{caption}</p>}
+  {mobile === 'cards' && (
+  <Swipe class="ed-table__cards" label={caption}>
     <ul class="ed-table__list" role="list" aria-label={caption}>
       {
         rows.map((row) => (
-          <li class="ed-table__card">
+          <li class="ed-table__card" data-swipe-item>
             <Card class="ed-swipe-card">
               <Card part="header">
                 <Card part="title" class="ed-swipe-card__title">
@@ -98,4 +100,5 @@ const cards = rows.map((row) => ({
       }
     </ul>
   </Swipe>
+  )}
 </div>

@@ -94,7 +94,9 @@ const SIZER = 'invisible';
 const WINDOW =
   'pointer-events-none absolute top-[calc(var(--counter-fade,0em)*-1)] right-0 bottom-[calc(var(--counter-fade,0em)*-1)] left-0 overflow-hidden';
 const STRIP = 'absolute inset-0';
-const NUMERAL = 'absolute inset-0 flex items-center justify-center will-change-transform';
+// perf: 原本は数字ごと（0〜9 × 桁）に常に will-change: transform を付ける。トップの 2 つの数字で合成の層が 70 枚になり、
+// ページを離れるときの入れ替え（ビュー遷移の古い画面の取り込み）が重くなっていた（2026-12-19。Task 10C の修正 1）。回っている間だけ付ける（paint で切り替える）
+const NUMERAL = 'absolute inset-0 flex items-center justify-center';
 const SYMBOL =
   'relative inline-flex justify-center mx-[calc(var(--counter-gap,0px)/2*var(--counter-shown,1))] opacity-[var(--counter-shown,1)] [clip-path:inset(-0.5em_0)]';
 const SYMBOL_TEXT = 'inline-block whitespace-pre';
@@ -286,6 +288,8 @@ function Counter({
     if (item.kind === 'digit') {
       item.numerals?.forEach((numeral, n) => {
         numeral.style.transform = `translateY(${(wrap(n - item.pos) * 100).toFixed(3)}%)`;
+        // perf: 回っている間だけ層にする（止まったら外す）
+        numeral.style.willChange = resting ? '' : 'transform';
       });
       if (shown >= 1 && (s.tabular || resting)) {
         el.style.width = '';

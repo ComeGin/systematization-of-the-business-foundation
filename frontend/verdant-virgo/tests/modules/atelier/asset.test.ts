@@ -66,7 +66,7 @@ describe.each(GLBS)("$file", ({ file, max }) => {
       );
     });
 
-    it("frame_00〜frame_06・avatar_spot・skylight_glass・lamp_00 がある", () => {
+    it("frame_00〜frame_02（実績の 3 枠。2026-12-19 の Task 12）・avatar_spot・skylight_glass・lamp_00 がある", () => {
       const n = names(file);
       for (let i = 0; i < FRAME_SLOTS; i++)
         expect(n).toContain(`frame_${String(i).padStart(2, "0")}`);
@@ -126,6 +126,31 @@ describe("stills の一覧", () => {
             }
       },
     );
+  });
+});
+
+// 2026-12-19（Task 12 の修正 1。I1）: 実績の展示の壁の額 3 枚（FRAME_SLOTS）が、横長でも縦長（-mobile）でも静止画に入り、押せる。
+// 縦長は cam_cases の縦の画角のままだと左右が切れて額が 1 枚（frame:1）しか入らなかった（lib/pages.ts の portrait で視線を寄せ、横の画角を保つ）。
+// 押せるものの位置（anchors）は額の中心なので、額の枠まで入るよう、中心が左右の端から 15% より内にあることを見る（背の高いスマホでポスターの左右が 4% ずつ切れても枠が欠けない）
+describe("stills の実績の額", () => {
+  describe("正常系", () => {
+    it.each(
+      ["morning", "day", "dusk", "night"].flatMap((phase) =>
+        ["", "-mobile"].map((suffix) => `cases-${phase}${suffix}`),
+      ),
+    )("%s の押せるものに frame:0〜2 がそろい、どれも画像の左右 15〜85%・上下 0〜100% にある", (name) => {
+      const anchors = JSON.parse(
+        fs.readFileSync(path.join(ASSETS, "stills", `${name}.anchors.json`), "utf8"),
+      ) as Record<string, { x: number; y: number }>;
+      for (let i = 0; i < FRAME_SLOTS; i++) {
+        const at = anchors[`frame:${i}`];
+        expect(at, `frame:${i}`).toBeDefined();
+        expect(at.x, `frame:${i}`).toBeGreaterThanOrEqual(15);
+        expect(at.x, `frame:${i}`).toBeLessThanOrEqual(85);
+        expect(at.y, `frame:${i}`).toBeGreaterThanOrEqual(0);
+        expect(at.y, `frame:${i}`).toBeLessThanOrEqual(100);
+      }
+    });
   });
 });
 

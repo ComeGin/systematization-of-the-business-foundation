@@ -12,7 +12,7 @@
 //   外側の [data-gallery] に data-gallery-enhanced を付ける（CSS が静的な中身を隠す）。Desktop・JS が無いときは静的な中身のまま（本文はパネルの下にそのまま）。
 // - 動きを減らす設定では、光・波を出さない（disableAnimations）。最初に順に現れる動き（intro）・星（canvas）・傾き・磁石は使わない。
 // - 色は shadcn/ui の変数（--card・--border など。editorial.css が章の段階に合わせる）。
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { XIcon } from "lucide-react";
 import { useReducedMotion } from "@/modules/a11y/client";
 import { Button } from "@/components/ui/button";
@@ -38,7 +38,7 @@ export interface BentoGalleryIslandProps {
   className?: string;
 }
 
-/** 静的な中身の本文に付ける番号（水和したときに付ける。モーダルを開いている間に本文を移しても、番号で引けるように） */
+/** 静的な中身の本文の印（サーバーが付ける。値は空のまま。2026-12-19 の修正 1〈レビューの Minor 8〉で、水和のときに番号を書き込むのをやめた） */
 const BODY_ATTR = "data-gallery-body";
 
 // token: 原本の面・文字・罫線の色を shadcn/ui の変数に
@@ -54,12 +54,13 @@ const TOKENS = {
 /** 1 枚のパネル。モーダルを開いている間だけ、番号 index の本文をモーダルの中へ移す */
 function GalleryPanel({
   item,
-  index,
+  getBody,
   level,
   closeLabel,
 }: {
   item: BentoGalleryItem;
-  index: number;
+  /** この項目の本文（静的な中身の [data-gallery-body]）を返す。水和したときに順に集めて覚えておいたもの */
+  getBody: () => HTMLElement | undefined;
   level: "h3" | "h4";
   closeLabel: string;
 }) {
@@ -68,9 +69,7 @@ function GalleryPanel({
   // React 19 の ref の後片付け: モーダルの中身の箱ができたら本文を移し、箱が消えるとき元の場所（目印のコメント）へ戻す
   const adopt = useCallback((slot: HTMLDivElement | null) => {
     if (!slot) return undefined;
-    const body = document.querySelector<HTMLElement>(
-      `[${BODY_ATTR}="${index}"]`,
-    );
+    const body = getBody();
     if (!body) return undefined;
     const mark = document.createComment("gallery-body");
     body.before(mark);
@@ -78,7 +77,7 @@ function GalleryPanel({
     return () => {
       mark.replaceWith(body);
     };
-  }, [index]);
+  }, [getBody]);
   if (item.href) {
     return (
       <Card className="ed-bento-card">
@@ -143,27 +142,34 @@ export default function BentoGalleryIsland({
   const hydrated = useHydrated();
   const mobile = useMedia(MOBILE_QUERY);
   const rootRef = useRef<HTMLDivElement>(null);
+  // 静的な中身の本文（items のうち href の無いものと同じ順）。水和したときに集めて覚える（属性は書き換えない。移した後も同じ要素を引ける）
+  const bodiesRef = useRef<HTMLElement[]>([]);
   const on = mobile && items.length > 0;
 
   useEffect(() => {
     const host = rootRef.current?.closest<HTMLElement>("[data-gallery]");
     if (!host || !on) return undefined;
-    // 本文に番号を付ける（モーダルのないリンクのパネルは数えない。静的な中身の本文の順 ＝ items のうち href の無いものの順）
-    const bodies = [
+    // 本文を順に集めて覚える（モーダルのないリンクのパネルは数えない。静的な中身の本文の順 ＝ items のうち href の無いものの順）
+    bodiesRef.current = [
       ...host.querySelectorAll<HTMLElement>(
         `[data-gallery-static] [${BODY_ATTR}]`,
       ),
     ];
-    let n = 0;
-    items.forEach((item, i) => {
-      if (item.href) return;
-      bodies[n++]?.setAttribute(BODY_ATTR, String(i));
-    });
     host.dataset.galleryEnhanced = "";
     return () => {
       delete host.dataset.galleryEnhanced;
     };
   }, [on, items]);
+
+  // 項目ごとの本文の引き方（href の無い項目の何番目か。リンクのパネルは本文を持たない）
+  const bodyGetters = useMemo(() => {
+    let n = 0;
+    return items.map((item) => {
+      if (item.href) return () => undefined;
+      const order = n++;
+      return () => bodiesRef.current[order];
+    });
+  }, [items]);
 
   // 水和の目印（client:visible は island の子を見張るので、描かないときも高さ 0 の箱を置く）
   if (!on) return <div ref={rootRef} data-rb="bento" />;
@@ -193,7 +199,7 @@ export default function BentoGalleryIsland({
           content: (
             <GalleryPanel
               item={item}
-              index={i}
+              getBody={bodyGetters[i]}
               level={level}
               closeLabel={closeLabel}
             />

@@ -4,14 +4,19 @@
 // ヘッダーの「無料相談」は Outline（F2）。主 CTA は無料 DL（強調版。§6.3 の #26 dl_blog_section）。
 // カテゴリのタブとページ送りは JS を使わないリンク（計画 P-4）。ページ間の移動なので計測しない。
 // 動き（B〈calm〉）: 導入 7-3 の 72.2%・53.8%・50.8% は画面に入ったとき 1 回だけ 0 から数え上がる（motion の CountUp。最終値は最初の HTML にあり、読み上げはそれだけ）。
-// 記事のカードは画面に入るとき下から静かに上がる（motion の Reveal）。
+// 記事の一覧は罫線が左から右へ引かれる（editorial の罫線の動きは使わず、静かな組み）。2026-12-20 に Reveal をやめた（先頭の 1 本は最初の画面の近くに出るため）。
+// 2026-12-20（Task 13。レイアウトの設計書 4.5・4.6 節。章には分けない〈文言の一覧 BLG-02〉。h1 は BLG-01）:
+// - 記事の一覧の頭を、写真（blogIndex。左）と文の組み（editorial の PhotoHead）にした。文の列は導入の 3 段落目（3 つの段階の案内。カテゴリのタブの説明）とタブ。
+// - 一覧は先頭の 1 本を大きく（_ArticleCard の feature。shadcn/ui の Card）、残りを罫線の一覧（row）にした。スマホは残りを横スライド（Swipe。設計書 4.6 節）。
 // ファイル名の先頭の _ でページにならない（Astro のルーティングの対象外）。
 import { ALL_CATEGORIES_LABEL, BLOG_CATEGORIES, type Article } from '@/modules/blog';
 import { BaseLayout, PageIntro, type BreadcrumbItem } from '@/modules/layout';
 import { AtelierPlace } from '@/modules/atelier';
 import { Section } from '@/modules/marketing-ui';
+import { PhotoHead, Swipe } from '@/modules/editorial';
+import { BleedPhoto } from '@/modules/media';
 import { SourceDlBlock } from '@/modules/source-dl';
-import { CountUp, Reveal } from '@/modules/motion';
+import { CountUp } from '@/modules/motion';
 import { blogIndex } from '@/modules/site-content/blog';
 import type { PageSeo } from '@/modules/site-content/seo';
 import { cn } from '@/lib/utils';
@@ -50,6 +55,10 @@ const breadcrumb: BreadcrumbItem[] = blogIndex.breadcrumb.slice(1).map((crumb) =
 const PERCENT = /(\d+(?:\.\d+)?%)/;
 const segmentsOf = (sentence: string) => sentence.split(PERCENT).filter((part) => part !== '');
 const isPercent = (part: string) => /^\d+(?:\.\d+)?%$/.test(part);
+// 導入の段落: 冒頭の板には数字の 2 段落、3 段落目（3 つの段階の案内）は記事の一覧の頭（タブの前）に置く
+const introParagraphs = hero.paragraphs.slice(0, -1);
+const listLead = hero.paragraphs.at(-1)!;
+const [feature, ...rest] = articles;
 const pageLinkClass = (current: boolean) =>
   cn(buttonVariants({ variant: current ? 'outline' : 'ghost', size: 'sm' }), 'min-w-8 px-2.5 text-sm font-medium text-text-body', current && 'border-border');
 ---
@@ -61,7 +70,7 @@ const pageLinkClass = (current: boolean) =>
   <PageIntro tone="place" title={hero.h1}>
     <div slot="body" class="phrase flex max-w-[720px] flex-col gap-4">
       {
-        hero.paragraphs.map((paragraph) => (
+        introParagraphs.map((paragraph) => (
           <>
             <p class="type-body-lg text-text-on-hero-muted">
               {paragraph.sentences.map((sentence) =>
@@ -76,41 +85,63 @@ const pageLinkClass = (current: boolean) =>
   </PageIntro>
   </AtelierPlace>
 
-  {/* 7-4 カテゴリと記事一覧（Desktop 3 列 ×3 行、Mobile 1 列） */}
-  <Section>
-    {/* 狭い幅ではタブを折り返す（§4.7 の 7-4 の「Mobile は横スクロール」から変えた。2026-10-18）。
-        横スクロールの枠では、幅 320px で最後のタブ「導入を検討する」が枠から 76px はみ出し、Tab でフォーカスしても
-        Chromium は枠を送らなかった（一部が見えているため）。フォーカスしたタブが欠けて見えるので折り返す（2.4.7・2.4.11） */}
-    <nav aria-label="カテゴリ">
-      <ul class="flex flex-wrap gap-2">
-        {
-          tabs.map((tab) => (
-            <li>
-              <a
-                href={tab.href}
-                aria-current={tab.active ? 'page' : undefined}
-                class={cn(
-                  'type-label flex min-h-8 items-center rounded-md px-2 py-1 whitespace-nowrap text-text-body',
-                  tab.active ? 'bg-surface shadow-sm ring-1 ring-border' : 'hover:bg-surface-subtle',
-                )}
-              >
-                {tab.label}
-              </a>
-            </li>
-          ))
-        }
-      </ul>
-    </nav>
+  {/* 7-4 カテゴリと記事一覧。頭は写真（左）と文（右）。先頭の 1 本は大きく、残りは罫線の一覧（スマホは横スライド） */}
+  <section aria-labelledby="blog-list-lead" class="phrase pt-12 md:pt-16" data-blog-head>
+    <PhotoHead side="left">
+      <p id="blog-list-lead" class="type-body-lg ed-lead text-text-body" data-lead>{listLead.sentences.join('')}</p>
+      {/* 狭い幅ではタブを折り返す（§4.7 の 7-4 の「Mobile は横スクロール」から変えた。2026-10-18）。
+          横スクロールの枠では、幅 320px で最後のタブ「導入を検討する」が枠から 76px はみ出し、Tab でフォーカスしても
+          Chromium は枠を送らなかった（一部が見えているため）。フォーカスしたタブが欠けて見えるので折り返す（2.4.7・2.4.11） */}
+      <nav aria-label="カテゴリ">
+        <ul class="flex flex-wrap gap-2">
+          {
+            tabs.map((tab) => (
+              <li>
+                <a
+                  href={tab.href}
+                  aria-current={tab.active ? 'page' : undefined}
+                  class={cn(
+                    'type-label flex min-h-8 items-center rounded-md px-2 py-1 whitespace-nowrap text-text-body',
+                    tab.active ? 'bg-surface shadow-sm ring-1 ring-border' : 'hover:bg-surface-subtle',
+                  )}
+                >
+                  {tab.label}
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </nav>
+      <BleedPhoto slot="photo" photo="blogIndex" side="left" tone="morning" />
+    </PhotoHead>
+  </section>
 
-    <ul class="mt-8 grid gap-4 md:grid-cols-3 md:gap-8">
-      {
-        articles.map((article, i) => (
-          <Reveal as="li" class="flex" step={(i % 3) as 0 | 1 | 2}>
-            <ArticleCard article={article} context="ブログ一覧のカバー" level="h2" />
-          </Reveal>
-        ))
-      }
-    </ul>
+  <Section class="pt-8 md:pt-12">
+    {feature && <ArticleCard article={feature} context="ブログ一覧のカバー" level="h2" variant="feature" />}
+
+    {
+      rest.length >= 3 ? (
+        <Swipe label={hero.h1} card class="mt-8 md:mt-12">
+          <ul class="ed-swipe__list ed-article-rows" data-article-rows>
+            {rest.map((article) => (
+              <li class="ed-swipe__item ed-article-rows__item" data-swipe-item>
+                <ArticleCard article={article} context="ブログ一覧のカバー" level="h2" variant="row" />
+              </li>
+            ))}
+          </ul>
+        </Swipe>
+      ) : (
+        rest.length > 0 && (
+          <ul class="ed-article-rows mt-8 md:mt-12" data-article-rows>
+            {rest.map((article) => (
+              <li class="ed-article-rows__item">
+                <ArticleCard article={article} context="ブログ一覧のカバー" level="h2" variant="row" />
+              </li>
+            ))}
+          </ul>
+        )
+      )
+    }
 
     {
       totalPages > 1 && (

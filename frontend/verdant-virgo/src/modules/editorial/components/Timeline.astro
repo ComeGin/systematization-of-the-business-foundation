@@ -1,0 +1,49 @@
+---
+/**
+ * Timeline（年表。2026-12-20 の Task 13。設計書 docs/superpowers/specs/2026-12-18-editorial-layout-design.md の 4.5 節「経歴は年を左の列に置く年表」）。
+ * - Desktop: 左の列（3/12）に年、右の列に内容。行は細い罫線で区切る（IndexList と同じ罫。shadcn/ui の Separator と同じ色の線）。箱は無し。
+ * - スマホ（幅 767px 以下）: 3 行以上なら横スライド（Swipe。設計書 4.6 節の「経歴」）。1 枚に年と内容を縦に積む。label は領域の名前（章の名前と同じ言葉）。
+ * - 一覧は <ol>（時の順）。年は内容の前に読む（同じ li の中。読み上げは「年、内容」の順で 1 回）。
+ * - 動きは付けない（B のページ。目を引く動きは 1 画面に 1 つまで）。
+ */
+import Swipe from './Swipe.astro';
+
+export interface TimelineEvent {
+  period: string;
+  body: string;
+}
+
+interface Props {
+  events: readonly TimelineEvent[];
+  /** 横スライドの領域の名前（見出し・章の名前と同じ言葉） */
+  label: string;
+  class?: string;
+}
+
+const { events, label, class: className } = Astro.props;
+const swipe = events.length >= 3;
+---
+
+{
+  swipe ? (
+    <Swipe label={label} card class={className}>
+      <ol class="ed-swipe__list ed-timeline" data-timeline>
+        {events.map((event) => (
+          <li class="ed-swipe__item ed-timeline__item" data-swipe-item>
+            <p class="ed-timeline__period">{event.period}</p>
+            <p class="ed-timeline__body">{event.body}</p>
+          </li>
+        ))}
+      </ol>
+    </Swipe>
+  ) : (
+    <ol class:list={['ed-timeline', className]} data-timeline>
+      {events.map((event) => (
+        <li class="ed-timeline__item">
+          <p class="ed-timeline__period">{event.period}</p>
+          <p class="ed-timeline__body">{event.body}</p>
+        </li>
+      ))}
+    </ol>
+  )
+}

@@ -186,7 +186,11 @@ test.describe("3D の層を残したまま歩く", () => {
       await page.goto("/");
       await waitLive(page);
       const route = ["/pricing/", "/blog/", "/"];
-      type Sample = StageStats & { rafIdle: number; rafMid: number };
+      type Sample = StageStats & {
+        rafIdle: number;
+        rafMid: number;
+        liveChapters: number;
+      };
       const seen: Sample[] = [];
       for (let i = 0; i < 50; i++) {
         await go(page, route[i % route.length]);
@@ -207,6 +211,10 @@ test.describe("3D の層を残したまま歩く", () => {
           ...(await stats(page)),
           rafIdle: await rafPending(page),
           rafMid,
+          // 作った章の頭（story の client/chapter.ts の LIVE_ATTR）。章 1 つに ScrollTrigger 1 つ
+          liveChapters: await page.evaluate(
+            () => document.querySelectorAll("[data-pin-live]").length,
+          ),
         };
         seen.push(s);
         expect(s.canvases).toBe(1);
@@ -220,15 +228,14 @@ test.describe("3D の層を残したまま歩く", () => {
         expect(s.rafMid).toBeLessThanOrEqual(Math.max(base.rafMid, 3));
       }
       // scrollTriggers は、章（story の client/chapter.ts）が読まれたページで ScrollTrigger.getAll().length（2026-12-17 の Task 7）。
-      // 2026-12-18（Task 10）: トップが章立てになり、トップだけ章の数だけある（料金・ブログは 0）。ページごとに、
-      // 3〜5 回目（料金・ブログ・トップの 2 周目）を基準にして増えないこと
+      // 2026-12-19（Task 11）: 料金にも章が入った。章は最初の描画の後の手の空いたときに近い章から作る（lib/lazy.ts）ので、読む時点で
+      // 作った章の数は揺れる（トップで 0 と 1。前の版の「3〜5 回目を基準に増えない」はその揺れで落ちた）。そこで、どの回も
+      // 「今のページで作った章の数（[data-pin-live]）を超えない」＝前のページの ScrollTrigger が残っていないことを見る
       seen.forEach((s, i) => {
-        if (i < 3) return;
-        const pageBase = seen[3 + (i % route.length)];
         expect(
           s.scrollTriggers,
           `${i} 回目（${route[i % route.length]}）`,
-        ).toBeLessThanOrEqual(pageBase.scrollTriggers);
+        ).toBeLessThanOrEqual(s.liveChapters);
       });
       // 報告用（task-4-report.md）
       test.info().annotations.push({
@@ -237,11 +244,12 @@ test.describe("3D の層を残したまま歩く", () => {
       });
     });
 
-    test("章のあるページ（作業用のページ）と料金を 20 回行き来しても、GSAP の ScrollTrigger は章の数（3）より増えず、章の無いページでは 0", async ({
+    test("章のあるページ（作業用のページ）と会社概要を 20 回行き来しても、GSAP の ScrollTrigger は章の数（3）より増えず、章の無いページでは 0", async ({
       page,
     }) => {
       // 章（story の StoryChapter）は移るたびに ScrollTrigger（pin と浮かび）を作り直し、移る前に外す（client/chapter.ts。2026-12-17 の Task 7）。
       // 3D の層は fixtures の既定（一時停止）で静止画の段階のまま（ScrollTrigger の数だけを見る）
+      // 2026-12-19（Task 11）: 料金にも章が入ったので、章の無いページの側を会社概要（/about/）にした
       test.setTimeout(900_000);
       const fixture = "/dev-fixtures/story/";
       /** 文書を読み直さずに移る（作業用のページはヘッダーのナビに無いので、リンクを置いて押す） */
@@ -285,17 +293,17 @@ test.describe("3D の層を残したまま歩く", () => {
       await buildAll();
       const first = (await stats(page)).scrollTriggers;
       expect(first).toBe(3);
-      const counts: { onFixture: number; onPricing: number }[] = [];
+      const counts: { onFixture: number; onAbout: number }[] = [];
       for (let i = 0; i < 20; i++) {
-        await routeTo("/pricing/");
-        const onPricing = (await stats(page)).scrollTriggers;
+        await routeTo("/about/");
+        const onAbout = (await stats(page)).scrollTriggers;
         await routeTo(fixture);
         await buildAll();
         const onFixture = (await stats(page)).scrollTriggers;
-        counts.push({ onFixture, onPricing });
+        counts.push({ onFixture, onAbout });
       }
       for (const c of counts) {
-        expect(c.onPricing).toBe(0);
+        expect(c.onAbout).toBe(0);
         expect(c.onFixture).toBe(3);
       }
       // 作った見た目の層・pin の枠も残らない（章ごとに 1 つ）

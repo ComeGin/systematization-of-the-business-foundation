@@ -6,22 +6,25 @@
 // - 領域は role="region"・aria-label（見出しと同じ言葉）・tabindex="0"・矢印キーで送る（原本のまま）。中のリンクは Tab で届き、見切れたカードのリンクに来たらそのカードへ送る。
 // - 動きを減らす設定では、ボタン・キーで送るときに滑らせない（原本が matchMedia を見る）。
 // - 端の 1 枚の見切れに GradualBlur（右端。飾りなので aria-hidden・pointer-events: none。原本のまま）。
-// - 形と操作はサイトの土台 shadcn/ui に乗せる（設計書 4.8 節）。1 枚は Card（CardHeader・CardTitle・CardContent）、前後のボタンは buttonVariants（outline。44×44px）。
+// - 形と操作はサイトの土台 shadcn/ui に乗せる（設計書 4.8 節）。罫線の一覧の 1 枚は Card、前後のボタンは buttonVariants（outline。44×44px）。
+// - 2026-12-19（Task 10C の修正 1。レビューの Important 1）: 1 枚の中身を props（データ）で受けて描くのをやめた（本文が島の props に JSON で入り、HTML に 2〜3 回出ていた）。
+//   いつも静的な一覧の li（[data-swipe-item]）の中身を移して見せる（AdoptedSlide）。
 // - 色は shadcn/ui の変数（--card・--border など。editorial.css が章の段階〈--tone-*〉に合わせる）。Carousel の原本の色の変数もそれに向ける。
-import { useCallback, useEffect, useRef, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { cn } from "cn";
 import { buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import Carousel from "../vendor/react-bits/Carousel/Carousel";
 import GradualBlur from "../vendor/react-bits/GradualBlur/GradualBlur";
 import { readyAttribute, useHydrated } from "../lib/use-hydrated";
+import { waitForBandReady, type BandReadyResult } from "../lib/band-ready";
 import { MOBILE_QUERY, useMedia } from "../lib/use-media";
-import type { SwipeCard } from "../lib/types";
 
 export interface SwipeCarouselIslandProps {
-  /** データから描く 1 枚ずつ。無いときは count 枚の枠に、静的な一覧の li の中身を移す（下の AdoptedSlide） */
-  items?: readonly SwipeCard[];
+  /** 枚数。count 枚の枠に、静的な一覧の li（[data-swipe-item]）の中身を移す（下の AdoptedSlide） */
   count: number;
+  /** 移した中身を Card で包む（罫線の一覧など、中身が箱を持たないとき） */
+  card?: boolean;
   label: string;
   className?: string;
 }
@@ -41,60 +44,19 @@ const TOKENS = {
   "--carousel-press": "none",
 } as CSSProperties;
 
-function SwipeCardView({ card }: { card: SwipeCard }) {
-  const Heading = card.level;
-  if (card.kind === "table") {
-    return (
-      <Card className="ed-swipe-card" data-carousel-fit="">
-        <CardHeader>
-          <CardTitle className="ed-swipe-card__title">
-            <Heading>{card.title}</Heading>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <dl className="ed-swipe-card__rows">
-            {card.rows.map((row) => (
-              <div key={row.label} className="ed-swipe-card__row">
-                <dt>{row.label}</dt>
-                <dd>{row.value}</dd>
-              </div>
-            ))}
-          </dl>
-        </CardContent>
-      </Card>
-    );
-  }
-  return (
-    <Card className="ed-swipe-card" data-carousel-fit="">
-      <CardHeader>
-        <span className="ed-swipe-card__no" aria-hidden="true">
-          {card.no}
-        </span>
-        <CardTitle className="ed-swipe-card__title">
-          <Heading>{card.href ? <a href={card.href}>{card.title}</a> : card.title}</Heading>
-        </CardTitle>
-      </CardHeader>
-      {card.body.length > 0 && (
-        <CardContent className="ed-swipe-card__body">
-          {card.body.map((text, i) => (
-            <p key={i}>{text}</p>
-          ))}
-        </CardContent>
-      )}
-    </Card>
-  );
-}
+/** 帯の中の island の水和を待つ上限（帯が画面に入ってから。過ぎたら静的な帯のまま。lib/band-ready.ts） */
+const BAND_READY_TIMEOUT_MS = 5_000;
 
 /**
  * 静的な一覧の index 番目の li の中身を、そのまま移して見せる 1 枚（2026-12-18 19:25。Task 10C の Step 4c）。
  * 料金・リンク・計測の印（data-cta-*）・sr-only の付いたカード（ServiceCard・IconCard）を、データから描き直さず、HTML にも 2 回出さないため。
  * 箱が消えるとき（Desktop の幅に替わった・ページを移る）は、中身を元の li へ戻す（React 19 の ref の後片付け）
  */
-function AdoptedSlide({ index }: { index: number }) {
+function AdoptedSlide({ index, card }: { index: number; card: boolean }) {
   const adopt = useCallback(
     (slot: HTMLDivElement | null) => {
       if (!slot) return undefined;
-      const item = slot.closest("[data-swipe]")?.querySelectorAll<HTMLElement>("[data-swipe-track] .ed-swipe__item")[index];
+      const item = slot.closest("[data-swipe]")?.querySelectorAll<HTMLElement>("[data-swipe-track] [data-swipe-item]")[index];
       if (!item) return undefined;
       const nodes = [...item.childNodes];
       slot.append(...nodes);
@@ -104,14 +66,38 @@ function AdoptedSlide({ index }: { index: number }) {
     },
     [index],
   );
+  // 罫線の一覧の行（番号・見出し・本文）は箱を持たないので、Card（shadcn/ui）で包む。2026-12-19 の修正 1 の前に、データから描いていた 1 枚と同じ形
+  if (card)
+    return (
+      <Card className="ed-swipe-card ed-swipe-card--adopted" data-carousel-fit="">
+        <div ref={adopt} className="ed-swipe-adopted ed-swipe-card__inner" />
+      </Card>
+    );
   return <div ref={adopt} className="ed-swipe-adopted" data-carousel-fit="" />;
 }
 
-export default function SwipeCarouselIsland({ items, count, label, className }: SwipeCarouselIslandProps) {
+export default function SwipeCarouselIsland({ count, card = false, label, className }: SwipeCarouselIslandProps) {
   const hydrated = useHydrated();
   const mobile = useMedia(MOBILE_QUERY);
   const rootRef = useRef<HTMLDivElement>(null);
-  const on = mobile && count > 0;
+  // 静的な一覧の中の island（Tilt3dList など）が水和を終えてから中身を移す（2026-12-19。Task 10B の修正 1）。
+  // 前は astro:hydrate を待っていたが、それは React の水和が済む前に来ることがあり、移した中身が水和していない古い写しになった
+  // （スマホのサービスのカードが傾かない）。帯の中の包みの根（[data-rb]）がすべて data-rb-ready になるのを待つ（lib/band-ready.ts）。
+  // 待つのはスマホのときだけ。上限（帯が画面に入ってから 5 秒）を過ぎたら static にして、静的な帯のまま見せる（空の Carousel を出さない）。
+  // ページを去る（astro:before-swap）・島が外れるときは、待つのをやめる。動きを減らす設定・JS が無いときの振る舞いは変えない
+  // （JS が無ければ島が動かず静的な帯。動きを減らす設定でも Carousel は載り、滑らせないだけ）。
+  const [band, setBand] = useState<"waiting" | BandReadyResult>("waiting");
+  useEffect(() => {
+    if (!mobile || band !== "waiting") return undefined;
+    const track = rootRef.current?.closest<HTMLElement>("[data-swipe]")?.querySelector<HTMLElement>("[data-swipe-track]");
+    if (!track) {
+      setBand("static");
+      return undefined;
+    }
+    return waitForBandReady(track, { timeoutMs: BAND_READY_TIMEOUT_MS, onDone: setBand });
+  }, [mobile, band]);
+  const hostReady = band === "ready";
+  const on = mobile && count > 0 && hostReady;
 
   useEffect(() => {
     const host = rootRef.current?.closest<HTMLElement>("[data-swipe]");
@@ -127,11 +113,7 @@ export default function SwipeCarouselIsland({ items, count, label, className }: 
   return (
     <div ref={rootRef} data-rb="swipe" {...readyAttribute(hydrated)} className={["ed-swipe__carousel", className].filter(Boolean).join(" ")}>
       <Carousel
-        items={
-          items
-            ? items.map((card, i) => <SwipeCardView key={i} card={card} />)
-            : Array.from({ length: count }, (_, i) => <AdoptedSlide key={i} index={i} />)
-        }
+        items={Array.from({ length: count }, (_, i) => <AdoptedSlide key={i} index={i} card={card} />)}
         effect="slide"
         // 2026-12-18（Task 10C の Step 5）: 1 枚を画面の幅の約 85% にする（設計書 4.6 節）。帯は親の幅いっぱい（baseWidth 100%）、両脇の見切れは 8px
         baseWidth="100%"

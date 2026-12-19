@@ -331,9 +331,10 @@ test.describe("アトリエ（JS なし）", () => {
   }) => {
     await page.goto(TOP_ROUTE);
     const hero = page.locator("[data-atelier-hero]");
-    for (const frame of Object.values(ATELIER.frames)) {
-      await expect(hero).toContainText(frame.title);
-      await expect(hero).toContainText(frame.body);
+    // 2026-12-19（Task 12・設計書 §9.1）: 額は実績だけの 3 枠（社名と導入事例の見出し）
+    for (const c of CASES.filter((x) => x.permission === "granted")) {
+      await expect(hero).toContainText(c.company);
+      await expect(hero).toContainText(c.title);
     }
   });
 
@@ -1353,24 +1354,24 @@ test.describe("アトリエ（置き物と Tips）", () => {
         );
     });
 
-    test("展示の壁: 額は 7 枚、許可の無い会社の名前はページのどこにも無い。jis の額だけが Tips に「見る」を持ち /accessibility/ へ移る", async ({
+    // 2026-12-19（Task 12・設計書 §9.1）: 額は実績だけの 3 枠。自社の額（JIS → /accessibility/ など）は外した
+    test("展示の壁: 額は 3 枚、許可の無い会社の名前はページのどこにも無い。額の Tips は社名を見出しに持ち、その会社の実績の詳細（/cases/<id>/）へ移る", async ({
       page,
     }, testInfo) => {
       const root = await openLive(page, testInfo.project.name);
-      expect(await root.getAttribute("data-atelier-frames")).toBe("7");
+      expect(await root.getAttribute("data-atelier-frames")).toBe("3");
       const html = await page.content();
       for (const c of CASES.filter((x) => x.permission !== "granted"))
         expect(html).not.toContain(c.company);
+      const granted = CASES.filter((x) => x.permission === "granted");
       const frames = root.locator("[data-atelier-frame]");
-      await expect(frames).toHaveCount(1);
+      await expect(frames).toHaveCount(granted.length);
       await frames.first().click();
       const tips = page.locator("[data-atelier-tips]");
-      await expect(tips.getByRole("heading")).toHaveText(
-        ATELIER.frames.jis.title,
-      );
+      await expect(tips.getByRole("heading")).toHaveText(granted[0]!.company);
       await expect(tips.getByRole("link")).toHaveAttribute(
         "href",
-        "/accessibility/",
+        `/cases/${granted[0]!.id}/`,
       );
     });
 

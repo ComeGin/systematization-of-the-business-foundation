@@ -206,3 +206,16 @@
     margin-block-start: 0;
   }
 }
+
+/* 記事の本文（ブログの記事。2026-12-20 の Task 13。レイアウトの設計書 4.2 節の文字の段）: h2 は章の見出しと同じ 36px／30px。
+   本文 16px・行送り 1.75 と 1 行 720px（16px で 45 字）は .typeset のまま。法務のページ（規約 2 本）の .typeset は変えない */
+@layer components {
+  .typeset.typeset--article
+    :where(h2):not(:where(.not-typeset, [data-not-typeset], .not-typeset *, [data-not-typeset] *)) {
+    font-size: 30px;
+    line-height: 1.3;
+    @media (width >= 48rem) {
+      font-size: 36px;
+    }
+  }
+}

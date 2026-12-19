@@ -2,11 +2,23 @@
 // 画面 2 サービス一覧（/services）。01-content-spec.md §4.2。Figma は Services / Desktop 1440（46:8030）・Mobile 390（46:8876）。
 // ページは組み立てだけ。文言は site-content/services.ts（料金は pricing.ts）、部品は layout・marketing-ui・forms から読む。
 // 短い文が並ぶセクションには phrase（文節で折り返す）を付ける（H-18。トップと同じ）。
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { BaseLayout, PageIntro } from '@/modules/layout';
-import { CtaGlow, GlobeOsaka, Tilt3d } from '@/modules/motion';
+//
+// 2026-12-19（Task 11。物語の作り直し。レイアウトの設計書 docs/superpowers/specs/2026-12-18-editorial-layout-design.md の 4.5〜4.7 節、
+// 文言の一覧 docs/superpowers/specs/2026-12-16-story-scroll-copy.md の §2）: 冒頭（全面の 3D の場所〈AtelierPlace〉と PageIntro）は残し、
+// その後を ChapterHead で始まる 3 つの章（story の StoryChapter）にした。章の番号は冒頭を数えない（01〜03）。つなぎの文は置かない。
+//   01 サービス（morning。写真 servicesIndex は右）→ 02 選び方（morning）→ 03 流れ（day。最後に地球儀と CTA バナー）
+// - 01: 4 枚のサービスのカード（Task 10C の組み。上の罫線と地の色の差）。カードの見出しは h3（SVC-04）。一覧ごと 1 つの島の Tilt3dList で傾ける。
+//   スマホでは横スライド（editorial の Swipe。料金とリンクをモーダルの奥に隠さない。設計書 4.6 節）。
+// - 02: 比べる表（editorial の TableCards）。Desktop は表（shadcn/ui の Table）、スマホは 1 行 1 枚のカードの横スライド。表の名前は h2 と同じ言葉なので見た目には出さない。
+//   スマホのカードは「おすすめ」の列の名前をラベルにする（前の「おすすめ：」の前置きは要らなくなった）。
+// - 03: 5 つの段階は番号つきの罫線の一覧（IndexList。スマホは横スライド）。
 import { AtelierPlace } from '@/modules/atelier';
-import { CTABanner, CTAButton, IconCard, Section, SectionHeading, ServiceCard, Steps } from '@/modules/marketing-ui';
+import { IndexList, Swipe, TableCards, blendFor } from '@/modules/editorial';
+import { BaseLayout, PageIntro } from '@/modules/layout';
+import { BleedPhoto } from '@/modules/media';
+import { CtaGlow, GlobeOsaka, Tilt3dList } from '@/modules/motion';
+import { CTABanner, CTAButton, ServiceCard } from '@/modules/marketing-ui';
+import { StoryChapter, type Tone } from '@/modules/story';
 import { TAX_NOTE } from '@/modules/site-content/pricing';
 import { detailLinkTarget, MOTION_PAUSE, MOTION_PAUSE_TARGETS } from '@/modules/site-content/a11y';
 import { SEO } from '@/modules/site-content/seo';
@@ -20,105 +32,96 @@ import {
 
 const seo = SEO.services;
 const from = Astro.url.pathname;
-const { h1, breadcrumb, intro, cards, chooser, flow, banner } = SERVICES_INDEX;
+const { h1, breadcrumb, intro, chapters, cards, chooser, flow, banner } = SERVICES_INDEX;
 
 // 2-4 のサービスカード。金額・期間・備考は §2（pricing.ts）から引く
 const serviceCards = SERVICE_ORDER.map((slug) => ({ card: SERVICE_CARDS[slug], ...serviceCardPrices(SERVICE_CARDS[slug]) }));
+
+// 章の並びと明るさ（文言の一覧 §2: 冒頭の後は morning／day）。番号は冒頭を数えない
+const ORDER: readonly { id: string; tone: Tone; label: string; heading: string }[] = [
+  { id: 'services-cards', tone: 'morning', label: chapters.cards.label, heading: chapters.cards.heading },
+  { id: 'services-chooser', tone: 'morning', label: chapters.chooser.label, heading: chooser.heading },
+  { id: 'services-flow', tone: 'day', label: chapters.flow.label, heading: flow.heading },
+];
+const chapter = (id: string) => {
+  const index = ORDER.findIndex((c) => c.id === id);
+  const found = ORDER[index];
+  if (!found) throw new Error(`services/index.astro: 章「${id}」がありません。`);
+  return { id, index: index + 1, total: ORDER.length, label: found.label, heading: found.heading, tone: found.tone, blend: blendFor(ORDER, id) };
+};
+
+const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
 ---
 
 <BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} breadcrumb={breadcrumb.slice(1)} breadcrumbTone="surface">
-  {/* 2-3 導入ヒーロー（ボタンなし。主 CTA はページ下部に集める）。A（vivid）なので地は navy。背景はアトリエのサービスの置き物が並ぶ通り道の静止画（AtelierStill。spec §5.2・§7）。パンくずの帯は白（surface） */}
-  {/* 2026-12-17: 冒頭を 3D の場所の画面（AtelierPlace）に置き換えた（設計書 §5。見た目の作り込みは第 3〜6 段階）。live でない間は同じ場所の静止画（サービスの置き物が並ぶ通り道） */}
+  {/* 2-3 導入ヒーロー（ボタンなし。主 CTA はページ下部に集める）。2026-12-17: 冒頭を 3D の場所の画面（AtelierPlace）に置き換えた（設計書 §5）。
+      live でない間は同じ場所の静止画（サービスの置き物が並ぶ通り道）。パンくずの帯は白（surface） */}
   <AtelierPlace place="services">
     <PageIntro tone="place" title={h1} body={intro.join('')} />
   </AtelierPlace>
 
-
-  {/* 2-4 サービスカード（Desktop 2×2、Mobile 1 列）。見出しの上に h2 が無いので、カードの見出しを h2 にする（見た目は変えない。1.3.1） */}
-  <Section class="phrase">
-    <div class="grid gap-4 md:grid-cols-2 md:gap-6">
-      {
-        serviceCards.map(({ card, prices, note }) => (
-          <Tilt3d>
-            <ServiceCard
-              level="h2"
-              title={card.title}
-              badge={card.badge ?? undefined}
-              body={card.body}
-              prices={prices}
-              note={note}
-              detailHref={card.detailLink.href}
-              detailLabel={card.detailLink.label}
-              detailTarget={detailLinkTarget(card.title)}
-            >
-              {card.sourceDlLinkLabel && (
-                <CTAButton slot="sub-link" ctaId={cards.sourceDlCtaId} href="/#source-dl" variant="link" icon="download">
-                  {card.sourceDlLinkLabel}
-                </CTAButton>
-              )}
-            </ServiceCard>
-          </Tilt3d>
-        ))
-      }
-    </div>
-    <p class="type-small mt-8 text-text-muted md:mt-12">{TAX_NOTE}</p>
-  </Section>
-
-  {/* 2-5 どれを選べばよいか（Desktop は表、Mobile は行ごとのカードで「おすすめ：」を前置） */}
-  <Section labelledby="services-chooser" class="phrase">
-    <SectionHeading id="services-chooser" title={chooser.heading} />
-    <div class="mt-8 hidden md:mt-12 md:block">
-      <Table>
-        <TableHeader>
-          <TableRow className="border-border hover:bg-transparent">
-            <TableHead className="type-label h-9 w-[672px] px-2 text-text-body">{chooser.columns[0]}</TableHead>
-            <TableHead className="type-label h-9 px-2 text-text-body">{chooser.columns[1]}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
+  {/* 章 01 サービス（2-4 サービスカード）。写真は右（BleedPhoto。servicesIndex） */}
+  <StoryChapter {...chapter('services-cards')} align="left">
+    <BleedPhoto slot="photo" photo="servicesIndex" side="right" tone="morning" />
+    <div class="ed-container phrase">
+      <Swipe label={chapters.cards.heading}>
+        <Tilt3dList class="ed-swipe__list gap-4 md:grid md:grid-cols-2 md:gap-6" itemClass="ed-swipe__item" swipeItem>
           {
-            chooser.rows.map((row) => (
-              <TableRow className="border-border bg-surface-subtle hover:bg-surface-subtle">
-                <TableCell className="type-body px-2 py-2 whitespace-normal text-text-body">{row.situation}</TableCell>
-                <TableCell className="type-body px-2 py-2 whitespace-normal text-text-body">{row.recommend}</TableCell>
-              </TableRow>
+            serviceCards.map(({ card, prices, note }) => (
+              <ServiceCard
+                data-tilt3d-item
+                data-tone-surface="day"
+                level="h3"
+                title={card.title}
+                badge={card.badge ?? undefined}
+                body={card.body}
+                prices={prices}
+                note={note}
+                detailHref={card.detailLink.href}
+                detailLabel={card.detailLink.label}
+                detailTarget={detailLinkTarget(card.title)}
+              >
+                {card.sourceDlLinkLabel && (
+                  <CTAButton slot="sub-link" ctaId={cards.sourceDlCtaId} href="/#source-dl" variant="link" icon="download">
+                    {card.sourceDlLinkLabel}
+                  </CTAButton>
+                )}
+              </ServiceCard>
             ))
           }
-        </TableBody>
-      </Table>
+        </Tilt3dList>
+      </Swipe>
+      <p data-note class:list={[TONE_NOTE, 'mt-8 md:mt-12']}>{TAX_NOTE}</p>
     </div>
-    <ul class="mt-8 flex flex-col gap-4 md:hidden">
-      {
-        chooser.rows.map((row) => (
-          <li>
-            <IconCard title={row.situation}>
-              <p slot="body" class="type-small text-text-muted">
-                {chooser.mobileRecommendPrefix}
-                {row.recommend}
-              </p>
-            </IconCard>
-          </li>
-        ))
-      }
-    </ul>
-  </Section>
+  </StoryChapter>
 
-  {/* 2-6 ご利用の流れ（Desktop 3 列 ＋ 2 列、Mobile 縦 1 列） */}
-  <Section labelledby="services-flow" class="phrase">
-    <SectionHeading id="services-flow" title={flow.heading} />
-    <Steps items={[...flow.items]} columns={3} class="mt-8 md:mt-12" />
-  </Section>
-
-  {/* 2-8 CTA バナー（主 CTA）。2026-10-28: 左に、ヒーローから移した地球儀（「大阪の現場から」の飾り。置き場所はユーザーが決めた。新しい文言は足していない） */}
-  <Section>
-    <div class="grid gap-8 md:grid-cols-[minmax(0,320px)_minmax(0,1fr)] md:items-center md:gap-12">
-    <GlobeOsaka pauseLabel={MOTION_PAUSE.pause} resumeLabel={MOTION_PAUSE.resume} pauseTarget={MOTION_PAUSE_TARGETS.globe} />
-    <CTABanner id="cta-banner" title={banner.title} body={banner.body}>
-      <CTAButton slot="cta" ctaId={banner.cta.ctaId} href={ctaHref(banner.cta, from)} size="lg" fullWidth="mobile">
-        {banner.cta.label}
-      </CTAButton>
-      <CtaGlow slot="decoration" pauseLabel={MOTION_PAUSE.pause} resumeLabel={MOTION_PAUSE.resume} pauseTarget={MOTION_PAUSE_TARGETS.cta} />
-    </CTABanner>
+  {/* 章 02 選び方（2-5 どれを選べばよいか）。Desktop は表、スマホは 1 行 1 枚のカードの横スライド */}
+  <StoryChapter {...chapter('services-chooser')}>
+    <div class="ed-container phrase">
+      <TableCards
+        caption={chooser.heading}
+        captionHidden
+        desktop="table"
+        columns={chooser.columns}
+        rows={chooser.rows.map((row) => ({ title: row.situation, cells: [row.recommend] }))}
+      />
     </div>
-  </Section>
+  </StoryChapter>
+
+  {/* 章 03 流れ（2-6 ご利用の流れ）。番号つきの罫線の一覧。最後に 2-8 の CTA バナー（章にしない。左に地球儀） */}
+  <StoryChapter {...chapter('services-flow')}>
+    <div class="ed-container phrase">
+      <IndexList label={flow.heading} items={flow.items.map(({ title, body }) => ({ title, body }))} />
+      {/* 2-8 CTA バナー（主 CTA）。2026-10-28: 左に地球儀（「大阪の現場から」の飾り。置き場所はユーザーが決めた） */}
+      <div class="mt-16 grid gap-8 md:mt-24 md:grid-cols-[minmax(0,320px)_minmax(0,1fr)] md:items-center md:gap-12">
+        <GlobeOsaka pauseLabel={MOTION_PAUSE.pause} resumeLabel={MOTION_PAUSE.resume} pauseTarget={MOTION_PAUSE_TARGETS.globe} />
+        <CTABanner id="cta-banner" title={banner.title} body={banner.body} level="h3">
+          <CTAButton slot="cta" ctaId={banner.cta.ctaId} href={ctaHref(banner.cta, from)} size="lg" fullWidth="mobile">
+            {banner.cta.label}
+          </CTAButton>
+          <CtaGlow slot="decoration" pauseLabel={MOTION_PAUSE.pause} resumeLabel={MOTION_PAUSE.resume} pauseTarget={MOTION_PAUSE_TARGETS.cta} />
+        </CTABanner>
+      </div>
+    </div>
+  </StoryChapter>
 </BaseLayout>
