@@ -2,6 +2,10 @@
 /**
  * パンくず（01-content-spec.md §1.5）。先頭の「ホーム」は自動で足す。トップと 404 には置かない。
  * 現在のページ（最後の段）はリンクにしない。長い題名は「…」で省かず折り返す（拡大・狭い幅でも全文を読めるように。WCAG 1.4.4・1.4.10）。
+ * 例外（2026-12-21）: 最後の段に truncate を付けたとき（ブログの記事。文が同じページの h1 と同じで、h1 に全文がある）は、
+ *   「ホーム / ブログ」と同じ行に置き、1 行で「…」に省く。記事の最初の画面に h1 と要点の枠を入れるため（Mobile で題名が 2 行に折り返すと 20px 以上取る）。
+ *   省くのは CSS の見た目だけで、読み上げ・構造化データは全文のまま。残りの幅が 8em を切るときは次の行に回る（拡大しても 1 文字も見えない、にはしない）。
+ *   省いた要素には data-same-as-h1 を付ける。e2e の clippedText（1.4.4・1.4.10）は、この印があり文が h1 と同じときだけ除く。
  * 見た目は Figma の PageIntro の中の Breadcrumb（UI/Text 14px、リンク role/text-muted、現在のページ role/text-body、区切り chevron-right 14px）。
  * リンクには下線を付ける（Figma の kit は下線なし。押せる文字は下線で示す規則に合わせた）。
  */
@@ -24,6 +28,7 @@ const crumbs: BreadcrumbItem[] = [HOME_CRUMB, ...items];
     {
       crumbs.map((crumb, i) => {
         const isLast = i === crumbs.length - 1;
+        const truncate = isLast && crumb.truncate === true;
         return (
           <>
             {i > 0 && (
@@ -31,9 +36,13 @@ const crumbs: BreadcrumbItem[] = [HOME_CRUMB, ...items];
                 <ChevronRight className="size-3.5" />
               </li>
             )}
-            <li class={cn('inline-flex', isLast ? 'min-w-0' : 'shrink-0')}>
+            <li class={cn('inline-flex', truncate ? 'min-w-[8em] flex-1 basis-0' : isLast ? 'min-w-0' : 'shrink-0')}>
               {isLast || !crumb.href ? (
-                <span aria-current={isLast ? 'page' : undefined} class="text-text-body">
+                <span
+                  aria-current={isLast ? 'page' : undefined}
+                  data-same-as-h1={truncate ? '' : undefined}
+                  class={cn('text-text-body', truncate && 'block min-w-0 truncate')}
+                >
                   {crumb.label}
                 </span>
               ) : (

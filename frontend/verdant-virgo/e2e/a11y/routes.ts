@@ -72,7 +72,10 @@ export function distRoutes(): string[] {
 
 /** 記事のビルド済みの HTML の、最初の目次（nav[data-toc-track]）の中のリンクの数 */
 export function tocLinkCount(route: string): number {
-  const html = fs.readFileSync(path.join(DIST_DIR, route, "index.html"), "utf8");
+  const html = fs.readFileSync(
+    path.join(DIST_DIR, route, "index.html"),
+    "utf8",
+  );
   const nav = /<nav\b[^>]*data-toc-track[^>]*>([\s\S]*?)<\/nav>/.exec(html);
   return nav ? (nav[1].match(/<a\b/g) ?? []).length : 0;
 }
@@ -82,12 +85,86 @@ export function tocLinkCount(route: string): number {
  * 開発の Strapi に残った E2E の記事（slug が e2e- で始まる。目次の項目が 1 つ）は除く。minToc を渡すと、目次のリンクがその数以上ある記事だけ。
  * 2026-12-20（最終レビューの直し 20）: pages.spec・forms.spec・motion-calm.spec がそれぞれ別の式で記事を選び、e2e- の記事に当たるものがあったので、ここにまとめた
  */
-export function articleRoute(options: { minToc?: number } = {}): string | undefined {
+export function articleRoute(
+  options: { minToc?: number } = {},
+): string | undefined {
   return distRoutes().find(
     (route) =>
       /^\/blog\/(?!category\/|page\/|e2e-)[^/]+\/$/.test(route) &&
       (options.minToc === undefined || tocLinkCount(route) >= options.minToc),
   );
+}
+
+/** 記事の冒頭の高さの見積もりの材料（dist の HTML から読む） */
+export interface ArticleOpening {
+  route: string;
+  /** h1 の文字数（空白を除く） */
+  titleLength: number;
+  /** h1 の上にカテゴリーのバッジがある（約 36px 下がる） */
+  hasBadge: boolean;
+  /** 要点の枠（[data-article-summary]）の文字数。枠が無ければ 0 */
+  summaryLength: number;
+}
+
+const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/\s+/g, "");
+
+/** 記事の 1 本の、冒頭（h1・バッジ・要点の枠）の材料 */
+export function articleOpening(route: string): ArticleOpening {
+  const html = fs.readFileSync(
+    path.join(DIST_DIR, route, "index.html"),
+    "utf8",
+  );
+  // 記事ヘッダー（<header> の直下）の h1 より前に要素があれば、それがカテゴリーのバッジ
+  const header =
+    /<article\b[\s\S]*?<header\b[^>]*>([\s\S]*?)<h1\b[^>]*>([\s\S]*?)<\/h1>/.exec(
+      html,
+    );
+  const summary =
+    /<section\b[^>]*data-article-summary[^>]*>([\s\S]*?)<\/section>/.exec(html);
+  return {
+    route,
+    titleLength: header ? text(header[2]).length : 0,
+    hasBadge: header ? /<[a-z]/i.test(header[1]) : false,
+    summaryLength: summary ? text(summary[1]).length : 0,
+  };
+}
+
+/**
+ * 冒頭が高くなりやすい記事（最初の画面の検査に使う最悪の場合。重なりを除いて最大 3 本。記事が無ければ空）。
+ * 高さは題名の折り返し・カテゴリーのバッジ（約 36px）・要点の行数で決まり、字数から 1 つの値には見積もれないので、性質の違う最悪を並べて全部測る:
+ *   ① 題名が最も長い ② バッジがある記事の中で題名が最も長い ③ 要点が最も長い（同じなら題名の長さ → 名前順）
+ * 対象は articleRoute と同じ（e2e- の記事は除く）。
+ * 2026-12-21: 名前順の先頭の 1 本で測っていたため、開発の dist（題名が 20 字に満たない検証用の記事）では通り、
+ * 本番の題名（30 字を超える）の main のチェックアウトで初めて落ちた。開発と本番で同じ条件の記事を選ぶようにした。
+ * 本番で実測して最も高かったのは「バッジあり・32 字」の記事で、「34 字・バッジなし」より 64px 高かった（題名の長さだけでは選べない）
+ */
+export function tallOpeningArticleRoutes(): string[] {
+  const candidates = distRoutes()
+    .filter((route) =>
+      /^\/blog\/(?!category\/|page\/|e2e-)[^/]+\/$/.test(route),
+    )
+    .map(articleOpening);
+  const top = (
+    list: ArticleOpening[],
+    by: (a: ArticleOpening, b: ArticleOpening) => number,
+  ) =>
+    [...list].sort((a, b) => by(a, b) || a.route.localeCompare(b.route))[0]
+      ?.route;
+  const longestTitle = (a: ArticleOpening, b: ArticleOpening) =>
+    b.titleLength - a.titleLength || b.summaryLength - a.summaryLength;
+  const picked = [
+    top(candidates, longestTitle),
+    top(
+      candidates.filter((c) => c.hasBadge),
+      longestTitle,
+    ),
+    top(
+      candidates,
+      (a, b) =>
+        b.summaryLength - a.summaryLength || b.titleLength - a.titleLength,
+    ),
+  ];
+  return [...new Set(picked.filter((r): r is string => r !== undefined))];
 }
 
 /**

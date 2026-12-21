@@ -322,12 +322,21 @@ export function horizontalOverflow(page: Page): Promise<number> {
 /**
  * 文字が切れている要素（overflow が hidden・clip で、中身が箱より大きい。sr-only の 1px の箱は除く）。
  * text-overflow: ellipsis・line-clamp の切り詰めもここで見つかる。
+ * 例外: data-same-as-h1 の印があり、文がページの h1 と同じ要素（記事のパンくずの現在地。全文は直下の h1 にある。2026-12-21）。
+ * 印があっても文が h1 と違えば、切れている文字として返す。
  */
 export function clippedText(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const out: string[] = [];
     for (const el of document.querySelectorAll<HTMLElement>("body *")) {
       if (!el.checkVisibility({ visibilityProperty: true })) continue;
+      const squash = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, "");
+      if (
+        el.hasAttribute("data-same-as-h1") &&
+        squash(el.textContent) !== "" &&
+        squash(el.textContent) === squash(document.querySelector("h1")?.textContent)
+      )
+        continue;
       if (
         el.closest(
           '[aria-hidden="true"], dialog:not([open]), [hidden], iframe, svg, canvas',

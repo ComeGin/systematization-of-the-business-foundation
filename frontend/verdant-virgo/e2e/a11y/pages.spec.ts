@@ -3,7 +3,7 @@
 // 結果は期待の前に .a11y/pages/ へ書き、globalTeardown（merge.ts）が summary.json にまとめる。
 import { expect, test } from "../support/fixtures";
 import { audit, brief, open } from "./axe";
-import { AXE_TAGS, NOT_FOUND_ROUTE, articleRoute, distRoutes, sitemapPaths } from "./routes";
+import { AXE_TAGS, NOT_FOUND_ROUTE, articleRoute, distRoutes, sitemapPaths, tallOpeningArticleRoutes } from "./routes";
 import { CASES_PAGE, COMMENT_HEADING, caseCompanyLine, caseSiteLinkName, publishedCases } from "../../src/modules/site-content/cases";
 import { ATELIER } from "../../src/modules/site-content/atelier";
 import { DEVELOPMENT_FULL_PRICE, MAINTENANCE_PRICE, PRICING, PRICING_PAGE, PRICING_ROWS } from "../../src/modules/site-content/pricing";
@@ -1539,7 +1539,7 @@ test.describe("実績（一覧・詳細）", () => {
 // レイアウト（会社概要・無料相談・ブログ）。2026-12-20 の Task 13（設計書 docs/superpowers/specs/2026-12-18-editorial-layout-design.md の 4.5〜4.8 節、
 // 文言の一覧 §5〜7 の ABT・CNT・BLG）。会社概要は冒頭の後を 5 つの章にし、無料相談・完了・ブログ一覧・記事は章に分けない。
 // トップの「レイアウト」と同じ決まり（文字の大きさ・行長・章の境目・罫線の一覧の番号）に加え、年表・資格・会社情報の表・構造化データ、
-// 低い帯の最初の画面（h1 と最初の入力欄・本文の最初の段落）、ブログ一覧の組み（大きな 1 本目と罫線の一覧）を確かめる
+// 低い帯の最初の画面（h1 と最初の入力欄・記事の要点の枠）、ブログ一覧の組み（大きな 1 本目と罫線の一覧）を確かめる
 const ABOUT_CHAPTERS = [
   { id: "about-values", tone: "morning" },
   { id: "about-career", tone: "day" },
@@ -1549,6 +1549,8 @@ const ABOUT_CHAPTERS = [
 ];
 /** 記事の 1 本（routes.ts の articleRoute。カテゴリ・ページ送りの一覧と、開発の Strapi に残った e2e- の記事は除く） */
 const ARTICLE_ROUTE = articleRoute();
+/** 冒頭が高くなりやすい記事（題名が最も長い・バッジ付きで最も長い・要点が最も長い。最大 3 本）。最初の画面の検査は最悪の場合で測る（routes.ts。2026-12-21） */
+const TALL_ARTICLE_ROUTES = tallOpeningArticleRoutes();
 const T13_ROUTES = ["/about/", "/contact/", "/contact/thanks/", "/blog/", ...(ARTICLE_ROUTE ? [ARTICLE_ROUTE] : [])];
 
 test.describe("レイアウト（会社概要・無料相談・ブログ）", () => {
@@ -1695,12 +1697,21 @@ test.describe("レイアウト（会社概要・無料相談・ブログ）", ()
       }
     });
 
-    for (const route of ["/contact/", ...(ARTICLE_ROUTE ? [ARTICLE_ROUTE] : [])]) {
-      test(`${route}: 冒頭は低い帯（band）。最初の画面に h1 と${route === "/contact/" ? "最初の入力欄" : "本文の最初の段落"}が入る（1366×768・390×844）`, async ({ page }, testInfo) => {
+    // 2026-12-21: 記事は「h1 と本文の最初の段落」から「h1 と要点の枠」に改めた。本番の 30 字を超える題名では、390×844 で段落まで入らない
+    // （6 本中 4 本。要点の枠〈12-10〉が h1 と本文の間にある）。要点が冒頭の答えを担う。記事は冒頭が高くなりやすい記事（最大 3 本）で測る（最悪の場合）
+    for (const route of ["/contact/", ...TALL_ARTICLE_ROUTES]) {
+      const isContact = route === "/contact/";
+      const label = isContact ? "最初の入力欄" : "要点の枠";
+      test(`${route}: 冒頭は低い帯（band）。最初の画面に h1 と${label}が入る（1366×768・390×844）`, async ({ page }, testInfo) => {
         if (testInfo.project.name === "desktop") await page.setViewportSize({ width: 1366, height: 768 });
         await open(page, route);
         await expect(page.locator("main [data-place]")).toHaveAttribute("data-place-size", "band");
-        const target = route === "/contact/" ? "main form :is(input, select, textarea):not([type=hidden])" : "main .typeset > p";
+        // 要点の枠が無い記事（要約が空）は、本文の最初の段落で測る
+        const target = isContact
+          ? "main form :is(input, select, textarea):not([type=hidden])"
+          : (await page.locator("main [data-article-summary]").count()) > 0
+            ? "main [data-article-summary]"
+            : "main .typeset > p";
         const box = await page.evaluate((selector) => {
           const h1 = document.querySelector("h1")!.getBoundingClientRect();
           const first = document.querySelector(selector)!.getBoundingClientRect();
@@ -1708,7 +1719,15 @@ test.describe("レイアウト（会社概要・無料相談・ブログ）", ()
         }, target);
         expect(box.h1Top).toBeGreaterThanOrEqual(0);
         expect(box.h1Bottom).toBeLessThanOrEqual(box.vh);
-        expect(box.firstBottom, `${route}: 最初の${route === "/contact/" ? "入力欄" : "段落"}の下端`).toBeLessThanOrEqual(box.vh);
+        expect(box.firstBottom, `${route}: ${label}の下端`).toBeLessThanOrEqual(box.vh);
+        if (!isContact) {
+          // パンくずの現在地は 1 行で「…」に省く（Breadcrumb の truncate）。省くのは見た目だけで、文（読み上げ）は h1 と同じ全文
+          const current = page.getByRole("navigation", { name: "パンくずリスト" }).locator('[aria-current="page"]');
+          await expect(current).toHaveText((await page.getByRole("heading", { level: 1 }).textContent())!.trim());
+          // 1 行の高さは文字の 2 倍未満（line-height が normal でも測れるよう、文字の大きさを基準にする）
+          const crumb = await current.evaluate((el) => ({ height: el.getBoundingClientRect().height, font: parseFloat(getComputedStyle(el).fontSize) }));
+          expect(crumb.height, `${route}: パンくずの現在地は 1 行`).toBeLessThan(crumb.font * 2);
+        }
       });
     }
   });

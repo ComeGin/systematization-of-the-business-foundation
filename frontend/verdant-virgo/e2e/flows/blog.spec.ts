@@ -1,7 +1,7 @@
 // ブログ（I-09 Strapi → Astro）。global-setup.ts が開発の Strapi に作った記事（本物）が、一覧・カテゴリ・記事のページに出るか。
 // dev サーバーは表示のたびに Strapi から取り直すので、作った記事は再起動なしで出る（blog/lib/articles.ts）。
 // 2026-12-20（Task 13）: 一覧は先頭の 1 本を大きく（[data-article-feature]）、残りを罫線の一覧（[data-article-rows]）にした。h1 は BLG-01。
-// 記事は冒頭の帯を低くし、最初の画面に h1 と本文の最初の段落が入る組みにした（アイキャッチはリード文の後）。
+// 記事は冒頭の帯を低くし、最初の画面に h1 と要点の枠が入る組みにした（アイキャッチはリード文の後。2026-12-21 に「本文の最初の段落」から改めた）。
 import { expect, test } from "./support/fixtures";
 import { BLOG_CATEGORIES } from "../../src/modules/blog/lib/categories";
 import { blogArticle, blogIndex } from "../../src/modules/site-content/blog";
@@ -44,10 +44,10 @@ test.describe("ブログ", () => {
         page.getByRole("heading", { level: 1, name: seed.adoption.title }),
       ).toBeVisible();
       await expect(page.getByText(seed.adoption.paragraph)).toBeVisible();
-      // 最初の画面（flows の 1440×900）に、h1 と本文の最初の段落の下端が入る
+      // 最初の画面（flows の 1440×900）に、h1 と要点の枠の下端が入る（2026-12-21 に本文の最初の段落から改めた。種の記事は要約を持つ）
       const box = await page.evaluate(() => ({
         h1: document.querySelector("h1")!.getBoundingClientRect().bottom,
-        first: document.querySelector("main .typeset > p")!.getBoundingClientRect().bottom,
+        first: document.querySelector("main [data-article-summary]")!.getBoundingClientRect().bottom,
         vh: innerHeight,
       }));
       expect(box.h1).toBeLessThanOrEqual(box.vh);

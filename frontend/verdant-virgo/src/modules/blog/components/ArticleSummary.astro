@@ -17,6 +17,9 @@
 // - 1.4.3 文字は text-text-heading / text-text-body（surface-subtle の上で 4.5:1 以上。デザイントークンの組み合わせの検査済みの組）
 // - 1.4.12 行間・字間を固定しない（type-* のユーティリティだけを使う）。1.4.10 幅は親（本文 720px）に従い、横スクロールを作らない
 // - 要約が空の記事では何も出さない（空の見出しを作らない）
+//
+// 最初の画面（2026-12-21 に改めた）: 記事の最初の画面（1366×768・390×844）には、h1 とこの要点の枠が入る（data-article-summary。
+// e2e/a11y/pages.spec.ts が確かめる）。本文の最初の段落までは求めない（本番の 30 字を超える題名では Mobile で入らないため）。
 interface Props {
   /** Strapi の要約欄（80 字まで）。空なら描画しない */
   summary: string;
@@ -34,6 +37,7 @@ const text = summary.trim();
   text && (
     <section
       aria-labelledby={headingId}
+      data-article-summary
       class="flex flex-col gap-2 rounded-md border-l-4 border-border-brand bg-surface-subtle px-5 py-4 md:px-6 md:py-5"
     >
       <h2 id={headingId} class="type-label text-text-heading">

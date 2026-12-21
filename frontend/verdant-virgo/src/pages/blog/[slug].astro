@@ -53,7 +53,8 @@ const related = await getRelatedArticles(article, 3);
 const tocItems = body.toc.map((item) => ({ id: item.id, label: item.text }));
 const { meta, inlineCta, endCta } = blogArticle;
 // パンくず「ホーム / ブログ / 記事タイトル」（ホームは部品が先頭に足す。Mobile は 1 行で省略）
-const breadcrumb = [...blogArticle.breadcrumbParents.slice(1).map((crumb) => ({ ...crumb })), { label: article.title }];
+// 現在地は h1 と同じ題名なので 1 行で省く（truncate。2026-12-21。Breadcrumb.astro の例外）
+const breadcrumb = [...blogArticle.breadcrumbParents.slice(1).map((crumb) => ({ ...crumb })), { label: article.title, truncate: true }];
 // 構造化データ（BlogPosting）と OGP（2026-11-04）。著者・公開日・更新日・アイキャッチは画面に出している値と同じものを渡す（seo モジュール）
 const site = Astro.site ?? Astro.url;
 const canonical = new URL(Astro.url.pathname, site).href;
@@ -85,7 +86,8 @@ const jsonLd = blogPostingJsonLd(site, {
 >
   <JsonLd slot="head" data={jsonLd} />
   {/* 2026-12-17: 冒頭を 3D の場所の帯（AtelierPlace の band。高さ 4 割ほど）に置き換えた（設計書 §5。見た目の作り込みは第 3〜6 段階）。live でない間は同じ場所の静止画（記事の本棚。記事は読むページなので帯にする） */}
-  {/* 2026-12-20（Task 13）: 帯を低くし（slim）、アイキャッチとスマホの目次を本文のリード文の後へ移した。最初の画面（1366×768・390×844）に h1 と本文の最初の段落を入れる */}
+  {/* 2026-12-20（Task 13）: 帯を低くし（slim）、アイキャッチとスマホの目次を本文のリード文の後へ移した。最初の画面（1366×768・390×844）に h1 と要点の枠（ArticleSummary）を入れる
+      （2026-12-21 に「本文の最初の段落」から改めた。本番の 30 字を超える題名では Mobile で段落まで入らない。要点が冒頭の答えを担う） */}
   <AtelierPlace place="blog" size="band" slim />
   <div class="site-container flex items-start gap-12 pt-6 pb-16 md:pt-8 md:pb-24">
     <article class="flex w-full max-w-[720px] min-w-0 flex-col gap-6 md:gap-8">

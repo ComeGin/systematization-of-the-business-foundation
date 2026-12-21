@@ -310,7 +310,7 @@ flowchart LR
 | 要素 | 分類 | 置き場所 | 仕様 |
 |---|---|---|---|
 | `SiteHeader` | Site Navigation & Headers | 全画面の最上部 | 1.3 |
-| パンくず（`Breadcrumb`） | Site Navigation & Headers | トップ・404 以外のすべての画面。ヘッダー直下 | 「ホーム / 親 / 現在のページ」。現在のページはリンクにしない。Mobile も同じ（長い記事タイトルは 1 行で省略「…」） |
+| パンくず（`Breadcrumb`） | Site Navigation & Headers | トップ・404 以外のすべての画面。ヘッダー直下 | 「ホーム / 親 / 現在のページ」。現在のページはリンクにしない。Mobile も同じ。現在のページの長い文は折り返して全文を見せる（`04-accessibility-spec.md` の 1.4.4）。**ただしブログの記事の題名は 1 行で省略「…」**（h1 と同じ文で、h1 に全文がある。2026-12-21。記事の最初の画面に h1 と要点の枠を入れるため） |
 | `SiteFooter` | Website Foundations | 全画面の最下部 | 1.4 |
 | Cookie 同意バナー（`CookieBanner`） | Website Foundations | 初回訪問時に全画面の下部に重ねる | 8 節。Figma では Top の Desktop・Mobile にだけ重ねた状態のフレームを置き、他の画面には置かない |
 | チャット（Chatwoot のウィジェット） | Pricing & Conversion（補助） | 全画面の右下。**Cookie の利用に同意した訪問者にだけ読み込む**（K3） | **Chatwoot が描画するため Figma の部品は作らない**。位置を示すため Top と Contact にだけ 56px の円の枠を置く。**枠の中の文字は「チャット」**（56px の円に入る長さ）。**残りの説明は dev annotation に書く**: 「Chatwoot のウィジェットが描画する。Figma では部品を作らない（位置の目安だけを示す枠）」。ウィジェット自体の文言は 8.3。**同意バナーを表示している間はランチャーを隠す**（K4。8.1）<br>**2026-10-01 に lead が確定。** 旧版は「「チャット（Chatwoot ウィジェット）」と書いた 56px の円の枠」と 1 文で書いており、**56px の円に入らない 20 字の文言指定とも読めた**（Figma の実装が正しく、仕様書を実態に合わせた） |
