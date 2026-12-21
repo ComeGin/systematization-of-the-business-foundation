@@ -1,5 +1,5 @@
 // サイトで使う写真の一覧（2026-10-14 にユーザーが用意した画像アセットから選んだもの）。
-// 置き場は assets/（長辺 2000px の WebP に縮小済み）。原本の PNG は frontend/verdant-virgo/assets-original/ にあり、追跡しない。
+// 置き場は assets/（長辺 1536px の WebP に縮小済み。生成写真の設計書 7 節の 2000px より小さいのは、生成の出力が 1536px のため）。原本の PNG は frontend/verdant-virgo/assets-original/ にあり、追跡しない。
 // 配信するサイズ（srcset）は Photo 部品が Astro の <Image> でビルド時に作る。public/ には置かない（原本のまま配信されるため）。
 // alt は写っているものを書く（説明の文は本文が持つ）。人物の写真に、実在の事業所や利用者だと読める説明を付けない。
 

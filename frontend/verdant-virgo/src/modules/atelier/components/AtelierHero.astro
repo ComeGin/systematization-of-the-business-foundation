@@ -12,6 +12,7 @@
   * - 押せる置き物・額と Tips（AtelierTouch）、展示の壁の額の文字、動かないときの一覧（AtelierList。ヒーローの直後）を、ここで組み立てる。
  *   Tips の画像＝移り先の冒頭の静止画（stillSet）。他社の額は掲載許可の出た件だけ（wallFrames・publishedCases。spec §8）。
  * 文言（MOTION_PAUSE・MOTION_PAUSE_TARGETS・ATELIER）は site-content から渡す（既定値を持たない。H-16）。
+ * - .atelier-hero__inner の末尾の読み終わりの印（.atelier-hero__end）を消す・包むと、h1 を含む文字が隠れる（atelier.css。3 秒後の戻しまで。2026-12-20 の 16b）。
  */
 import type { AtelierTipCopy } from '@/modules/site-content/atelier';
 import type { CaseStudy } from '@/modules/site-content/cases';
@@ -123,6 +124,8 @@ const touch = { close: tips.close, groupLabel: tips.listHeading, items: [...prop
     <ul class="sr-only">
       {frameArts.filter((art): art is FrameArt => !!art).map((art) => <li>{art.title}：{art.body}</li>)}
     </ul>
+    {/* 読み終わりの印（atelier.css。消したり別の要素で包んだりすると、h1 を含む冒頭の文字が 3 秒の戻しまで隠れる。この印が読まれるまで文字を隠す。HTML を読む途中の描画で文字の板が下から伸びて上へずれないように。2026-12-20 の 16b） */}
+    <span class="atelier-hero__end" hidden />
   </div>
 </section>
 <AtelierList heading={tips.listHeading} items={propItems} />

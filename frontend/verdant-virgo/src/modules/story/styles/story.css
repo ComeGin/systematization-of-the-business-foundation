@@ -19,6 +19,22 @@
     color: var(--tone-text);
     --surface-focus-ring: var(--tone-focus);
   }
+  /*
+   * 2026-12-20（ユーザーの修正 U1 の 5。章 03 のモーダルに本文が見えなかった）: Dialog（shadcn/ui。Portal で body の直下に出る）の中は、
+   * 章の面の外にあるのに、<html data-header-tone="…"> が出す 6 つの変数を受け継ぐ。章 03（deep）の上で開くと --tone-text が白になり、
+   * 白い popover の地に白い文字（.ed-index__body p の color は var(--tone-text)。Gallery のモーダルは項目の本文の箱を移して見せる）。
+   * Dialog の中では 6 つの変数を popover の色（昼の文字・面）に戻す。Gallery を使う章 05・08 など、どの段階の上で開いても同じ。
+   * 注（2026-12-20 の U5。U1 のレビューの Minor 8）: 同じ受け継ぎは、Portal で body の直下に出るほかの部品（Popover・Sheet など）にも起こる。
+   * 今 --tone-* を読むのは Gallery の Dialog だけなので、ここだけに当てている。--tone-* を読む部品を Portal の中に置くときは、その data-slot もここに足す。
+   */
+  [data-slot="dialog-content"] {
+    --tone-surface: var(--popover);
+    --tone-text: var(--popover-foreground);
+    --tone-muted: var(--color-role-text-muted);
+    --tone-link: var(--color-role-text-link);
+    --tone-border: var(--border);
+    --tone-focus: var(--ring);
+  }
   /* 地の文の見出し（base の h1〜h4 の色〈本文の見出しの色〉を、その面の段階の文字の色にする）。段階を戻した面の中は昼の色 */
   :where(.story-chapter, [data-tone-surface]) :where(h1, h2, h3, h4) {
     color: var(--tone-text);
@@ -33,17 +49,23 @@
     background-color: var(--tone-surface);
     padding-block: 96px 48px;
   }
-  /* まだ作っていない章の頭の下に、pin で止める長さを取っておく（client/chapter.ts の RESERVE_ATTR。JS が無い・動きを減らす設定では付かない）。
-     章を作るときに data-pin-live が付いて外れ、同じ長さの pin の枠と入れ替わる（下の中身が動かない）。
-     2026-12-18（Task 10C）: 頭の margin ではなく、頭の直後の空の要素（[data-pin-reserve]）の高さで取る（margin は次の要素の margin と相殺され、
-     枠〈padding〉と入れ替えたときに相殺の分だけずれるため）。pin の枠が頭を包んだ後は、この要素は頭の隣ではなくなり、高さ 0 に戻る */
+  /* 章の頭の下に、留める長さを取っておく（client/chapter.ts の RESERVE_ATTR。JS が無い・動きを減らす設定では付かない）。
+     2026-12-18（Task 10C）: 頭の margin ではなく、頭の直後の空の要素（[data-pin-reserve]）の高さで取る（margin は次の要素の margin と相殺されるため） */
   .chapter-reserve {
     height: 0;
   }
-  :root[data-story-pin-reserve]
-    .chapter-head[data-pin]:not([data-pin-live])
-    + .chapter-reserve {
+  /* 2026-12-20（Task 16a）: 頭を留めるのは CSS の sticky にした（GSAP の pin は、留め始めと留め終わりに頭を position: fixed と元の位置の間で
+     付け替えるので、そのたびに layout-shift に数えられ、スクロールを通した CLS がトップで 3.5 になっていた）。
+     頭は枠（.chapter-pin）の中で、ヘッダー（SiteHeader の h-14。3.5rem の sticky）の下端に留まり、枠の下端（取っておいた長さの分）まで来ると
+     中身といっしょに流れる（GSAP の pin と pinSpacing と同じ見え方）。場所は最初の描画の前から取ったままにし、章を作っても外さない（中身は動かない）。
+     印（data-story-pin-reserve）は、JS が無い・動きを減らす設定では付かない（留めない。章は縦に並ぶ）。
+     祖先に overflow: hidden・auto を置くと sticky が効かなくなる（頭の overflow-x: clip はスクロールの容器を作らないので構わない） */
+  :root[data-story-pin-reserve] .chapter-head[data-pin] + .chapter-reserve {
     height: var(--story-pin-reserve, 0px);
+  }
+  :root[data-story-pin-reserve] .chapter-pin > .chapter-head[data-pin] {
+    position: sticky;
+    top: 3.5rem;
   }
   /* 写真の口（ChapterHead）が画面の端まではみ出すので、章の頭は横だけ切る（overflow: clip はスクロールの容器を作らないので、sticky と pin は効く）。
      2026-12-18 19:25（Step 4c）: 切るのを章（section）から章の頭に移した。章の本文のカード（Tilt3d・Pin3d）のフォーカスリングを切る祖先を作らない（motion-vivid の検査） */

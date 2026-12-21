@@ -2,7 +2,7 @@
 // 2026-12-16: <html data-motion-zone> の値は story になった（A・B をまとめた。motion の lib/zone.ts）。この spec は区分の値を見ず、A のルートの部品を見る。
 // 2026-10-29: Task 3 のヒーローの背景（HeroBackdrop）とロゴの動き（MotionSymbol）は、ヒーロー第 2 版（アトリエ）でどのページでも使わなくなり、部品ごと消した（検査も消した）。
 // 部品の約束（共通）:
-//   - 指（タッチ）は押している間だけ応える（Tilt3d・GlowGrid・Pin3d・マーキーの停止。motion/lib/touch-press.ts の data-touch-press）
+//   - 指（タッチ）は押している間だけ応える（Tilt3d・Pin3d・マーキーの停止。motion/lib/touch-press.ts の data-touch-press）
 //   - 止まったかどうかは rAF の数に加え、位置・transform の変化で確かめる（rAF だけでは、もともと 0 の動きが止まったことの証明にならない）。
 //     2026-12-18 から、マーキー（LogoLoop）・カードの傾き（TiltedCard）・見出しの押し出し（DepthText）は rAF で動き、止まると rAF も止まる。
 import fs from "node:fs";
@@ -15,6 +15,7 @@ import {
   instrument,
   pretendGpu,
   rafDuring,
+  rafSources,
 } from "../support/motion";
 import {
   MOTION_PAUSE,
@@ -25,6 +26,7 @@ import { TOP } from "../../src/modules/site-content/top";
 import { open } from "./axe";
 import { contrast } from "../support/contrast";
 import { AXE_TAGS, NOT_FOUND_ROUTE } from "./routes";
+import { instrumentOrbitShift, orbitGeometry, orbitShift, orbitState, scrollToOrbit, settleTip, tipState } from "../support/loop-orbit";
 
 /**
  * 見える文字（MOTION_PAUSE）＋ sr-only の対象名の accessible name。sr-only の要素は absolute（ブロック扱い）なので、
@@ -44,13 +46,7 @@ function matrix3d(transform: string): number[] | null {
 }
 
 const SERVICE_ROUTES = ["/", "/services/"];
-/**
- * 光の縁（BorderGlow）のあるページ。2026-12-18（Task 10C の Step 5）にトップから外し、サービス詳細で確かめていた。
- * 2026-12-19（Task 11。サービス詳細の作り直し）: サービス詳細の「向いている方」も罫線の一覧（IndexList）にしたので、GlowGrid を使うページは無くなった。
- * 部品（motion/sections/feature/GlowGrid.astro）は残してあり、また使うページができたらここにそのページを書けば、光の縁の検査が戻る
- */
-const GLOW_ROUTE: string | null = null;
-const GLOW_SKIP = "2026-12-19（Task 11）: GlowGrid（BorderGlow）を使うページが無い";
+// 2026-12-20（最終レビューの直し 22。台帳 269）: 光の縁（GlowGrid。React Bits の BorderGlow）は使うページが無くなったので、部品と検査を消した
 
 /**
  * Mobile のトップのサービス（08）の 3D カードのうち、いま見えている 1 枚（2026-12-19 の Task 10B の修正 1。レビューの Minor 11）。
@@ -171,10 +167,8 @@ test.describe("A（vivid）の動き", () => {
     });
   });
 
-  // Task 4: Feature Sections（光の縁。GlowGrid）と 3D Card Effect（傾き。Tilt3d）。
+  // Task 4: 3D Card Effect（傾き。Tilt3d）。光の縁（GlowGrid）は 2026-12-20 に消した（最終レビューの直し 22）。
   // 部品の約束:
-  //   - GlowGrid の子の [data-glow-card] は、hover（細かいポインター・reduced-motion でない・script が来ている）のとき ::before の opacity が 1、
-  //     --glow-x／--glow-y にポインターの位置（%）が入る。キーボード（focus-visible）では縁の全体が静かに光る
   //   - Tilt3d の面（[data-tilt3d-body]）は、hover で rotate ＋ translateZ、キーボードのフォーカスでは回転なしの translateZ だけ。
   //     coarse pointer・reduced-motion では transform が none のまま。静止しているときも none
   //   - 動かしていないときは rAF が回らない
@@ -187,29 +181,6 @@ test.describe("A（vivid）の動き", () => {
 function describe_feature_3d() {
   test.describe("Feature・3D Card", () => {
     test.describe("正常系", () => {
-      // 2026-12-18（Task 10C の Step 5。レイアウトの設計書 4.3・4.4 節）: トップの理念の 5 方法は罫線の一覧（IndexList）に替え、白いカードと光の縁（BorderGlow）をやめた。
-      // 光の縁の検査はサービス詳細（GLOW_ROUTE）で行う
-      test("トップとサービス詳細に GlowGrid（BorderGlow）は無い（2026-12-19 の Task 11 から）。使うページ（GLOW_ROUTE）があれば 1 つで、子はすべて [data-glow-card]", async ({
-        page,
-      }) => {
-        for (const route of ["/", "/services/", "/services/development/", "/services/partnership/"]) {
-          await open(page, route);
-          await expect(page.locator("[data-glow-grid]"), route).toHaveCount(0);
-        }
-        if (!GLOW_ROUTE) return;
-        await open(page, GLOW_ROUTE);
-        const detail = await page
-          .locator("[data-glow-grid]")
-          .evaluateAll((grids) =>
-            grids.map((g) => [
-              g.children.length,
-              g.querySelectorAll(":scope > [data-glow-card]").length,
-            ]),
-          );
-        expect(detail).toHaveLength(1);
-        expect(detail[0][0]).toBe(detail[0][1]);
-      });
-
       for (const route of SERVICE_ROUTES) {
         test(`${route} のサービスカードは 4 枚とも Tilt3d（TiltedCard）で包まれ、高さと「詳しく見る」の位置が同じ行でそろう。ロゴは入っていない`, async ({
           page,
@@ -242,95 +213,6 @@ function describe_feature_3d() {
           }
         });
       }
-
-      test("BorderGlow: 縁に近づくほど光の縁が出る（中央では出ない）。角度はポインターの向き（左端なら 270 度前後）で、縁は円錐の mask で抜かれる。離すと消える", async ({
-        page,
-      }, testInfo) => {
-        desktopOnly(testInfo.project.name);
-        test.skip(!GLOW_ROUTE, GLOW_SKIP);
-        await open(page, GLOW_ROUTE!);
-        const card = page.locator("[data-glow-card]").first();
-        await card.scrollIntoViewIfNeeded();
-        await expect(page.locator("[data-glow-grid]").first()).toHaveAttribute("data-glow-ready", "");
-        const ring = () =>
-          card.evaluate((el) => Number(getComputedStyle(el, "::before").opacity));
-        const outer = () =>
-          card.evaluate((el) => Number(getComputedStyle(el, "::after").opacity));
-        expect(await ring(), "hover の前").toBe(0);
-        // 中央: 縁から遠いので光らない
-        await moveInto(page, card, 0.5, 0.5);
-        await page.waitForTimeout(400);
-        expect(await ring(), "中央").toBe(0);
-        // 左の縁: 強く光る
-        await moveInto(page, card, 0.03, 0.5);
-        await expect.poll(ring).toBeGreaterThan(0.6);
-        await expect.poll(outer).toBeGreaterThan(0.3);
-        const vars = await card.evaluate((el) => ({
-          angle: (el as HTMLElement).style.getPropertyValue("--bg-angle"),
-          edge: (el as HTMLElement).style.getPropertyValue("--bg-edge"),
-        }));
-        expect(Number.parseFloat(vars.angle)).toBeGreaterThan(260);
-        expect(Number.parseFloat(vars.angle)).toBeLessThan(280);
-        expect(vars.angle.endsWith("deg")).toBe(true);
-        expect(Number.parseFloat(vars.edge)).toBeGreaterThan(0.85);
-        // 縁は円錐の mask（BorderGlow の cone）で抜かれ、色はパレットの変数から作った面（radial-gradient の重ね）
-        const style = await card.evaluate((el) => {
-          const s = getComputedStyle(el, "::before");
-          return { mask: s.maskImage || s.webkitMaskImage, bg: s.backgroundImage };
-        });
-        expect(style.mask).toContain("conic-gradient");
-        expect(style.bg).toContain("radial-gradient");
-        // 離すと消える
-        await page.mouse.move(2, 2);
-        await expect.poll(ring).toBe(0);
-        await expect.poll(outer).toBe(0);
-      });
-
-      test("hover しても、カードの中身の文字・リンクの当たり判定は変わらない（::before／::after は pointer-events なし）", async ({
-        page,
-      }, testInfo) => {
-        desktopOnly(testInfo.project.name);
-        test.skip(!GLOW_ROUTE, GLOW_SKIP);
-        await open(page, GLOW_ROUTE!);
-        const card = page.locator("[data-glow-card]").first();
-        await moveInto(page, card, 0.05, 0.5);
-        const pe = await card.evaluate((el) => [
-          getComputedStyle(el, "::before").pointerEvents,
-          getComputedStyle(el, "::after").pointerEvents,
-        ]);
-        expect(pe).toEqual(["none", "none"]);
-      });
-
-      test("キーボード: 光の縁の全体が静かに（動かさず。円錐で抜かず）光る（カードの中の操作できる要素に focus-visible が当たったとき）", async ({
-        page,
-      }, testInfo) => {
-        desktopOnly(testInfo.project.name);
-        test.skip(!GLOW_ROUTE, GLOW_SKIP);
-        await open(page, GLOW_ROUTE!);
-        // 5 方法のカードには操作できる要素が無い（Tab でフォーカスが来ない）。規則を確かめるため、ボタンを差し込む
-        await page.keyboard.press("Tab");
-        await page.evaluate(() => {
-          const card = document.querySelector("[data-glow-card]")!;
-          const button = document.createElement("button");
-          button.id = "e2e-glow-probe";
-          button.textContent = "probe";
-          card.append(button);
-        });
-        await page.locator("#e2e-glow-probe").focus();
-        const card = page.locator("[data-glow-card]").first();
-        await expect
-          .poll(() =>
-            card.evaluate((el) => getComputedStyle(el, "::before").opacity),
-          )
-          .toBe("1");
-        const mask = await card.evaluate((el) => {
-          const s = getComputedStyle(el, "::before");
-          return s.maskImage || s.webkitMaskImage;
-        });
-        expect(mask, "全体の縁（円錐で抜かない）").not.toContain("conic-gradient");
-        // 動かない（縁の角度を回す animation を持たない）
-        expect(await card.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.effect?.getComputedTiming().iterations === Infinity).length)).toBe(0);
-      });
 
       test("TiltedCard: hover するとサービスカードがポインターの側へ傾いて浮く（scale）。右上に寄せると rotateY が +・rotateX が +。止まると rAF が回らない。離すと none に戻る", async ({
         page,
@@ -461,6 +343,10 @@ function describe_feature_3d() {
         page,
       }, testInfo) => {
         desktopOnly(testInfo.project.name);
+        // 2026-12-21（16b の修正 5）: 2 ページ × 2 状態で、ページ全体の axe を 4 回回す。トップは要素が 1,500 を超え、axe 1 回が
+        // 負荷 15 で 8〜14 秒かかる（12-14 の main では検査全体で 10.6 秒）。既定の 30 秒では読み込みと axe の途中で打ち切られていた。
+        // 違反は 0 のまま（台帳 16b-fix-report.md の「修正 5 回目」に時間の内訳）。時間だけを延ばす
+        test.setTimeout(120_000);
         for (const route of SERVICE_ROUTES) {
           await open(page, route);
           const card = page.locator("[data-tilt3d]").first();
@@ -509,33 +395,14 @@ function describe_feature_3d() {
         ).toBe("none");
         expect(await rafDuring(page, 1_000), "rAF").toBe(0);
 
-        if (GLOW_ROUTE) {
-          await open(page, GLOW_ROUTE);
-          const glow = page.locator("[data-glow-card]").first();
-          await glow.scrollIntoViewIfNeeded();
-          await moveInto(page, glow, 0.03, 0.5);
-          await page.waitForTimeout(400);
-          expect(
-            await glow.evaluate((el) => getComputedStyle(el, "::before").opacity),
-            "光の縁",
-          ).toBe("0");
-          expect(
-            await glow.evaluate((el) =>
-              (el as HTMLElement).style.getPropertyValue("--bg-angle"),
-            ),
-            "script は角度を書かない",
-          ).toBe("");
-        }
-
-        // キーボードのフォーカスでも浮かない（傾くカードはトップにある。光の縁のページから戻る）
-        await open(page, "/");
+        // キーボードのフォーカスでも浮かない
         await page.mouse.move(2, 2);
         await tabInto(page, "[data-tilt3d]");
         await page.waitForTimeout(300);
         expect(await tiltTransform(page, 0)).toBe("none");
       });
 
-      test("入力: Mobile（hover も細かいポインターも無い）では、指で押している間だけ傾いて浮き、縁が光る。離すと戻り、rAF は回り続けない（2026-10-20 から。§8.4）", async ({
+      test("入力: Mobile（hover も細かいポインターも無い）では、指で押している間だけ傾いて浮く。離すと戻り、rAF は回り続けない（2026-10-20 から。§8.4）", async ({
         page,
       }, testInfo) => {
         test.skip(testInfo.project.name !== "mobile", "Mobile の project だけ");
@@ -552,18 +419,9 @@ function describe_feature_3d() {
         await releaseCard();
         await expect.poll(bodyTransform, { timeout: 5_000 }).toBe("none");
         await expect(card).not.toHaveAttribute("data-active");
-        // カードの文字とリンクはそのまま読める（光の縁のページへ移る前に。2026-12-18 にトップから GlowGrid を外した）
+        // カードの文字とリンクはそのまま読める
         await expect(card.locator("a[href]").first()).toBeVisible();
 
-        if (GLOW_ROUTE) {
-          await open(page, GLOW_ROUTE);
-          const glow = page.locator("[data-glow-card]").first();
-          await glow.scrollIntoViewIfNeeded();
-          const releaseGlow = await touchPress(glow, 0.03, 0.5);
-          await expect.poll(() => glow.evaluate((el) => Number(getComputedStyle(el, "::before").opacity))).toBeGreaterThan(0.6);
-          await releaseGlow();
-          await expect.poll(() => glow.evaluate((el) => getComputedStyle(el, "::before").opacity)).toBe("0");
-        }
         // 押していない間は何も回らない（落ち着くまで待ってから数える）
         await expect.poll(() => rafDuring(page, 500), { timeout: 5_000 }).toBe(0);
       });
@@ -584,7 +442,7 @@ function describe_feature_3d() {
         await expect(card).not.toHaveAttribute("data-active");
       });
 
-      test("入力: JS が無くても、カードの文字・リンクがすべて見え、光も傾きも出ない（hover の光と傾きは script が来てから）", async ({
+      test("入力: JS が無くても、カードの文字・リンクがすべて見え、傾きも出ない（hover の傾きは script が来てから）", async ({
         browser,
         baseURL,
       }) => {
@@ -598,7 +456,7 @@ function describe_feature_3d() {
           await page.goto(route, { waitUntil: "load" });
           // 見出し・本文・リンクがすべて見える
           const hidden = await page
-            .locator("[data-tilt3d] , [data-glow-grid]")
+            .locator("[data-tilt3d]")
             .evaluateAll((roots) =>
               roots.flatMap((root) =>
                 [...root.querySelectorAll("h2, h3, p, a[href], dt, dd, li")]
@@ -613,30 +471,15 @@ function describe_feature_3d() {
               ),
             );
           expect(hidden, `${route} の見えない要素`).toEqual([]);
-          await expect(page.locator("[data-glow-ready]")).toHaveCount(0);
           await expect(page.locator("[data-tilt3d][data-rb-ready]")).toHaveCount(0);
-          // 部品があること（無いまま通らない）。サービス詳細にはカードの傾きが無い。
-          // 2026-12-19（Task 11）: サービス詳細の光の縁（GlowGrid）も外したので、どのページにも光の縁のカードは無い
+          // 部品があること（無いまま通らない）。サービス詳細にはカードの傾きが無い
           const tilts = route === "/services/development/" ? 0 : 4;
           await expect(page.locator("[data-tilt3d]")).toHaveCount(tilts);
-          const glows = await page.locator("[data-glow-card]").count();
-          expect(glows, `${route} の光の縁のカード`).toBe(0);
           if (tilts > 0) {
             const card = page.locator("[data-tilt3d]").first();
             await moveInto(page, card, 0.9, 0.1);
             await page.waitForTimeout(400);
             expect(await tiltTransform(page, 0), `${route} 傾き`).toBe("none");
-          }
-          const glow = page.locator("[data-glow-card]").first();
-          if (await glow.count()) {
-            await moveInto(page, glow, 0.03, 0.5);
-            await page.waitForTimeout(400);
-            expect(
-              await glow.evaluate(
-                (el) => getComputedStyle(el, "::before").opacity,
-              ),
-              `${route} 光`,
-            ).toBe("0");
           }
         }
         await context.close();
@@ -982,6 +825,9 @@ function describe_marquee_pin_stats() {
       test("axe の違反が 0（静止・流れている間・ポインターを載せた Pin・フォーカスした Pin）", async ({
         page,
       }, testInfo) => {
+        // 2026-12-20（ユーザーの修正 U5）: トップの全体を axe で 4 回測る。単独で流しても 28.9 秒かかり（1 回 6 秒前後。章・写真・06 の輪が増えた）、
+        // 既定の 30 秒では、全体の検査（2 並列）の負荷で 4 回目の測定の途中に時間切れになっていた。測る中身は変えず、時間の上限だけを広げる
+        test.setTimeout(90_000);
         await open(page, "/");
         const run = async (label: string) => {
           const result = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
@@ -1045,7 +891,21 @@ function describe_marquee_pin_stats() {
           await expect(items.nth(i)).toBeVisible();
           expect((await items.nth(i).boundingBox())!.width).toBeGreaterThan(20);
         }
-        expect(await rafDuring(page, 1_000), "rAF").toBe(0);
+        // 2026-12-20（最終レビューの直し 21）: rafDuring はページ全体の rAF を数える。読み込みの後の一度きりの rAF（章の遅い組み立て〈requestIdleCallback〉・
+        // 水和の最初の commit）が 1 秒の窓に入ると 0 にならない（負荷の高い通しで 5〜8 回）。preview で呼び出し元を控えて見ると、
+        // 落ち着いた後は 1 秒ごとに 4 回続けて 0 で、続く rAF は無かった。そこで 0 になるまで待つ（動き続けるものがあれば 0 にならず落ちる）。
+        // 落ちたときは呼び出し元（support/motion.ts の rafSources）を添える
+        try {
+          await expect
+            .poll(() => rafDuring(page, 1_000), { timeout: 5_000, message: "rAF" })
+            .toBe(0);
+        } catch (error) {
+          test.info().annotations.push({
+            type: "raf-sources",
+            description: JSON.stringify(await rafSources(page, 1_000)),
+          });
+          throw error;
+        }
         // 傾けない: 折り返しの並び（複数の行。flex-wrap）
         expect(
           await page.locator(MARQUEE_LIST).evaluate((el) => getComputedStyle(el).flexWrap),
@@ -1338,8 +1198,14 @@ function describe_globe() {
         // 画面の外: ページの中ほど（「どれを選べばよいか」の節）。上端はヘッダーなどほかの部品の rAF があるので使わない
         await page.locator("#services-chooser").scrollIntoViewIfNeeded();
         await expect(page.locator(GLOBE)).not.toBeInViewport();
-        await page.waitForTimeout(600);
-        expect(await rafDuring(page, 1_500), "画面の外にある間の rAF").toBe(0);
+        // 2026-12-20（最終レビューの直し 21）: rafDuring はページ全体の rAF を数える。/services/ には章があり、#services-chooser へ
+        // スクロールした直後は章の scrub・遅い組み立て（一度きりの rAF）が混ざる。:1607 などと同じく、0 になるまで待つ（地球儀が回り続ければ 0 にならず落ちる）
+        await expect
+          .poll(() => rafDuring(page, 1_000), {
+            timeout: 8_000,
+            message: "画面の外にある間の rAF",
+          })
+          .toBe(0);
         await page.locator(GLOBE).scrollIntoViewIfNeeded();
         await page.waitForTimeout(300);
         expect(await rafDuring(page, 1_000), "戻した後の rAF").toBeGreaterThan(5);
@@ -1728,6 +1594,387 @@ test.describe("告知バナー", () => {
         () => document.getAnimations().filter((a) => (a.effect as KeyframeEffect | null)?.target instanceof Element && ((a.effect as KeyframeEffect).target as Element).closest("[data-announcement]")).length,
       );
       expect(running).toBe(0);
+    });
+  });
+});
+
+// 2026-12-20（Task 13B。設計書 docs/superpowers/specs/2026-12-20-loop-orbit-design.md）: トップの章 06「輪の上を光が回る」（editorial の LoopOrbit）。
+// 幅の広い画面では章を CSS の sticky で留め、スクロールの位置で光が輪を進む（時間では動かない）。最初の HTML・読み上げ・axe は pages.spec の「CHAPTER 06」
+test.describe("CHAPTER 06（輪の上を光が回る）の動き", () => {
+  test.use({ viewport: { width: 1366, height: 768 } });
+  test.beforeEach(async ({ page }) => instrument(page));
+  test.beforeEach(async ({ page }) => instrumentOrbitShift(page));
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      try {
+        sessionStorage.setItem("motion:atelier", "paused");
+      } catch {}
+    });
+  });
+
+  test.describe("正常系", () => {
+    test("1366×768 で章に入ると舞台がヘッダーの下に留まり、進み 0.5 で 3 番目の名前と 3 番目の段が灯る。最後は輪が閉じる。この章の中はずれない", async ({ page }, testInfo) => {
+      desktopOnly(testInfo.project.name);
+      await open(page, "/");
+      await scrollToOrbit(page, 0.02);
+      let s = await orbitState(page);
+      expect(s.mode).toBe("scrub");
+      expect(s.step).toBe("0");
+      expect(s.closed).toBe(false);
+      const g = await orbitGeometry(page);
+      expect(g.position).toBe("sticky");
+      expect(g.run).toBeGreaterThan(1000);
+
+      await scrollToOrbit(page, 0.5);
+      s = await orbitState(page);
+      expect(s.step).toBe("2");
+      expect(s.currentStep).toBe(2);
+      expect(s.currentName).toBe(2);
+      expect(s.lit).toEqual([true, true, true, false, false]);
+      expect(Math.abs(s.stageTop - g.stickyTop), "舞台はヘッダーの下に留まる").toBeLessThanOrEqual(1);
+      await expect(page.locator("#loop [data-orbit-step]").nth(2)).toHaveAttribute("data-current", "");
+      expect(s.closed).toBe(false);
+
+      await scrollToOrbit(page, 1);
+      s = await orbitState(page);
+      expect(s.step).toBe("4");
+      expect(s.closed).toBe(true);
+      expect(s.lit).toEqual([true, true, true, true, true]);
+      await expect(page.locator("#loop [data-comet-ring]")).toHaveAttribute("data-comet-closed", "");
+
+      // ずれは、この章の中の要素が起こしたものだけを数える（ページ全体の CLS は、負荷が高いとヒーローなどほかの章のずれも拾う。通しの 1 回目で 0.68 を拾った）
+      expect(await orbitShift(page), "章を留めても、この章の中はずれない").toBe(0);
+    });
+
+    test("スクロールを止めると光も止まる（時間では動かない。rAF も回らない）。戻せば段も戻る", async ({ page }, testInfo) => {
+      desktopOnly(testInfo.project.name);
+      await open(page, "/");
+      await scrollToOrbit(page, 0.4);
+      const head = (await orbitState(page)).head;
+      expect(head).not.toBe("translate(100 20)");
+      expect(await rafDuring(page, 1_200)).toBe(0);
+      expect((await orbitState(page)).head).toBe(head);
+      await scrollToOrbit(page, 0.1);
+      expect((await orbitState(page)).step).toBe("0");
+    });
+  });
+
+  test.describe("異常系", () => {
+    test("入力: 高さの低い画面（1366×600）では留めず、最初の形（輪は描き終え、名前はすべて灯る）のまま", async ({ page }, testInfo) => {
+      desktopOnly(testInfo.project.name);
+      await page.setViewportSize({ width: 1366, height: 600 });
+      await open(page, "/");
+      await page.locator("#loop [data-loop-orbit]").scrollIntoViewIfNeeded();
+      const s = await orbitState(page);
+      expect(s.mode).toBe("static");
+      expect(s.lit).toEqual([true, true, true, true, true]);
+      expect((await orbitGeometry(page)).position).toBe("static");
+    });
+  });
+});
+
+// 2026-12-20（U4。ユーザーの指示「CHAPTER 06 にて、ループのコンポーネントで画面を止めて、スクロールに応じてアニメーションと、それぞれの項目をツールチップで表示して」）:
+// スマホ（80rem 未満・高さ 36rem 以上）でも章を CSS の sticky で留め、スクロールの位置で光が輪を進む（tip）。光の頭が着いた段の名前と説明を、
+// 名前に近い方の帯（輪の上か下）の吹き出し（shadcn の Tooltip の見た目。aria-hidden）に出す。以前の flow（留めずに段ごとに光を進める）の検査は置き換えた
+test.describe("CHAPTER 06（輪の上を光が回る）のスマホ（留めて吹き出し）", () => {
+  test.beforeEach(async ({ page }) => instrument(page));
+  test.beforeEach(async ({ page }) => instrumentOrbitShift(page));
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      try {
+        sessionStorage.setItem("motion:atelier", "paused");
+      } catch {}
+    });
+  });
+  const mobileOnly = (name: string) => test.skip(name !== "mobile", "Mobile の project（390 幅・タッチ）で確かめる");
+  const STEPS = TOP.loop.steps;
+
+  /** 吹き出しが画面と舞台の中にあり、輪の箱と重ならず、線が吹き出しと今の名前を結んでいること */
+  const expectTipPlaced = (t: Awaited<ReturnType<typeof tipState>>) => {
+    expect(t.visible, "吹き出しが見える").toBe(true);
+    expect(t.ariaHidden).toBe("true");
+    expect(t.tip.left, "吹き出しの左端").toBeGreaterThanOrEqual(-0.5);
+    expect(t.tip.right, "吹き出しの右端").toBeLessThanOrEqual(t.vw + 0.5);
+    expect(t.tip.top, "吹き出しは舞台の上端より下").toBeGreaterThanOrEqual(t.stage.top - 0.5);
+    expect(t.tip.bottom, "吹き出しは舞台の下端より上").toBeLessThanOrEqual(t.stage.bottom + 0.5);
+    expect(t.tip.bottom, "吹き出しは画面の中").toBeLessThanOrEqual(t.vh + 0.5);
+    if (t.side === "top") expect(t.tip.bottom, "輪の上の帯の吹き出しは輪の箱に重ならない").toBeLessThanOrEqual(t.dial.top + 0.5);
+    else expect(t.tip.top, "輪の下の帯の吹き出しは輪の箱に重ならない").toBeGreaterThanOrEqual(t.dial.bottom - 0.5);
+    // 線は名前の真上（真下）で、吹き出しの端から名前の端まで
+    expect(t.name).not.toBeNull();
+    const nameX = (t.name!.left + t.name!.right) / 2;
+    expect(Math.abs((t.lead.left + t.lead.right) / 2 - nameX), "線は名前の真ん中").toBeLessThanOrEqual(1.5);
+    if (t.side === "top") {
+      expect(Math.abs(t.lead.top - t.tip.bottom), "線の上端は吹き出しの下端").toBeLessThanOrEqual(1.5);
+      expect(Math.abs(t.lead.bottom - t.name!.top), "線の下端は名前の上端").toBeLessThanOrEqual(1.5);
+    } else {
+      expect(Math.abs(t.lead.top - t.name!.bottom), "線の上端は名前の下端").toBeLessThanOrEqual(1.5);
+      expect(Math.abs(t.lead.bottom - t.tip.top), "線の下端は吹き出しの上端").toBeLessThanOrEqual(1.5);
+    }
+    expect(t.scrollWidth, "ページは横にはみ出さない").toBeLessThanOrEqual(t.vw);
+  };
+
+  test.describe("正常系", () => {
+    test("390×844 で章に入ると舞台がヘッダーの下に留まり、光が 1 段ずつ進む。吹き出しの文は今の段と同じ（始めは「観測」で輪の上、途中の「承認」は輪の下）。最後は輪が閉じて吹き出しは「観測」へ戻る。この章の中はずれない", async ({ page }, testInfo) => {
+      mobileOnly(testInfo.project.name);
+      await open(page, "/");
+      await scrollToOrbit(page, 0.02);
+      await settleTip(page);
+      let s = await orbitState(page);
+      expect(s.mode).toBe("tip");
+      expect(s.step).toBe("0");
+      const g = await orbitGeometry(page);
+      expect(g.position).toBe("sticky");
+      expect(g.run).toBeGreaterThan(1000);
+      let t = await tipState(page);
+      expect(t.step).toBe(0);
+      expect(t.side).toBe("top");
+      expect(new Set(t.nameBackgrounds).size, "始めの形は札の色が分かれる（今の名前だけ濃い）").toBeGreaterThan(1);
+      expect(t.title).toBe(STEPS[0].title);
+      expect(t.body).toBe(STEPS[0].body);
+      expect([t.title, t.body]).toEqual([t.stepTitle, t.stepBody]);
+      expectTipPlaced(t);
+
+      await scrollToOrbit(page, 0.5);
+      await settleTip(page);
+      s = await orbitState(page);
+      expect(s.step).toBe("2");
+      expect(s.currentName).toBe(2);
+      expect(s.lit).toEqual([true, true, true, false, false]);
+      expect(Math.abs(s.stageTop - g.stickyTop), "舞台はヘッダーの下に留まる").toBeLessThanOrEqual(1);
+      expect(s.head, "光の頭は真上から進んでいる").not.toBe("translate(100 20)");
+      t = await tipState(page);
+      expect(t.step).toBe(2);
+      expect(t.side).toBe("bottom");
+      expect([t.title, t.body]).toEqual([STEPS[2].title, STEPS[2].body]);
+      expectTipPlaced(t);
+
+      await scrollToOrbit(page, 1);
+      await settleTip(page);
+      s = await orbitState(page);
+      expect(s.closed).toBe(true);
+      expect(s.lit).toEqual([true, true, true, true, true]);
+      await expect(page.locator("#loop [data-comet-ring]")).toHaveAttribute("data-comet-closed", "");
+      t = await tipState(page);
+      expect(t.step, "輪が閉じたら吹き出しは「観測」へ戻る").toBe(0);
+      // 閉じた形は始めの形と見分ける（U4 の修正 1）: 5 つの名前がすべて同じ濃い札になる
+      expect(t.closed).toBe(true);
+      expect(new Set(t.nameBackgrounds).size, "閉じた形は 5 つの札が同じ色").toBe(1);
+      expect(t.nameBackgrounds[0], "閉じた形の札は濃い（白い札ではない）").not.toBe("rgb(255, 255, 255)");
+      expect([t.title, t.body]).toEqual([STEPS[0].title, STEPS[0].body]);
+      expectTipPlaced(t);
+
+      expect(await orbitShift(page), "章を留めても、この章の中はずれない").toBe(0);
+    });
+
+    test("390×844 で、<ol> は見た目では隠れるが読み上げの木に 5 段が残る。吹き出しは読み上げに出ず、文は navy.900 の地に 4.5:1 以上", async ({ page }, testInfo) => {
+      mobileOnly(testInfo.project.name);
+      await open(page, "/");
+      await scrollToOrbit(page, 0.3);
+      await settleTip(page);
+      const root = page.locator("#loop [data-loop-orbit]");
+      const list = root.locator("ol");
+      const box = await list.boundingBox();
+      expect(box?.width ?? 0, "一覧は見た目では隠す").toBeLessThanOrEqual(1);
+      const snapshot = await page.locator("#loop").ariaSnapshot();
+      for (const step of STEPS) {
+        expect(snapshot.split(step.body).length - 1, `${step.title} の説明は読み上げに 1 回だけ`).toBe(1);
+      }
+      await expect(root.getByRole("list", { name: TOP.loop.chapter.heading }).getByRole("listitem")).toHaveCount(STEPS.length);
+      // 中にフォーカスを受ける要素は無い（隠したまま focus を受けない）
+      expect(await list.evaluate((el) => el.querySelectorAll("a, button, input, select, textarea, [tabindex]").length)).toBe(0);
+      const colors = await root.locator("[data-tip-title], [data-tip-body]").evaluateAll((els) =>
+        els.map((el) => ({ color: getComputedStyle(el).color, bg: getComputedStyle(el.closest("[data-loop-orbit-tip]")!).backgroundColor })),
+      );
+      expect(colors).toHaveLength(2);
+      for (const c of colors) expect(contrast(c.color, c.bg), `${c.color} / ${c.bg}`).toBeGreaterThanOrEqual(4.5);
+    });
+
+    test("スクロールを止めると光も吹き出しも止まる（時間では動かない。rAF も回らない）。戻せば段と吹き出しも戻る", async ({ page }, testInfo) => {
+      mobileOnly(testInfo.project.name);
+      await open(page, "/");
+      await scrollToOrbit(page, 0.7);
+      await settleTip(page);
+      const head = (await orbitState(page)).head;
+      expect((await tipState(page)).step).toBe(3);
+      expect(await rafDuring(page, 1_200)).toBe(0);
+      expect((await orbitState(page)).head).toBe(head);
+      await scrollToOrbit(page, 0.1);
+      await settleTip(page);
+      expect((await orbitState(page)).step).toBe("0");
+      expect((await tipState(page)).title).toBe(STEPS[0].title);
+    });
+  });
+
+  test.describe("異常系", () => {
+    test("入力: 高さの足りない画面（390×600）でも、どの段でも吹き出しは輪の箱と重ならず、画面と舞台の中に収まる", async ({ page }, testInfo) => {
+      mobileOnly(testInfo.project.name);
+      await page.setViewportSize({ width: 390, height: 600 });
+      await open(page, "/");
+      for (const [p, step] of [[0.02, 0], [0.3, 1], [0.5, 2], [0.7, 3], [0.85, 4], [1, 0]] as const) {
+        await scrollToOrbit(page, p);
+        await settleTip(page);
+        expect((await orbitState(page)).mode).toBe("tip");
+        const t = await tipState(page);
+        expect(t.step, `進み ${p}`).toBe(step);
+        expect([t.title, t.body]).toEqual([STEPS[step].title, STEPS[step].body]);
+        expectTipPlaced(t);
+      }
+    });
+
+    test("入力: 幅の狭い画面（280×653。Galaxy Fold の外側の画面など）でも、どの段でも吹き出しは輪の箱と重ならず、画面と舞台の中に収まる", async ({ page }, testInfo) => {
+      mobileOnly(testInfo.project.name);
+      await page.setViewportSize({ width: 280, height: 653 });
+      await open(page, "/");
+      for (const [p, step] of [[0.02, 0], [0.3, 1], [0.5, 2], [0.7, 3], [0.85, 4], [1, 0]] as const) {
+        await scrollToOrbit(page, p);
+        await settleTip(page);
+        const t = await tipState(page);
+        expect(t.mode).toBe("tip");
+        expect(t.step, `進み ${p}`).toBe(step);
+        expect([t.title, t.body]).toEqual([STEPS[step].title, STEPS[step].body]);
+        expectTipPlaced(t);
+      }
+      expect(await orbitShift(page), "帯を測って広げても、この章の中はずれない").toBe(0);
+    });
+
+    test("入力: 動きのモジュールが読めない（script の要求を止める。最初の描画の前の小さなスクリプトは動く）とき、留めている間も吹き出しに「観測」の文が見え、読み込みの後は見張りが最初の HTML の形（一覧が見える）に戻す", async ({ page }, testInfo) => {
+      mobileOnly(testInfo.project.name);
+      // U4 の修正 2: 時間の余裕に頼らない。見張りは読み込み（load）の後に数え始めるので、画像を 1 つ止めて load を遅らせ、その間に「読み込み中」の形を確かめる。
+      // 放した後は、見張りが外した印（data-loop-orbit-gave-up）を待つ
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route("**/*", (route) => (route.request().resourceType() === "script" ? route.abort() : route.continue()));
+      await page.route("**/__u4-hold-load.gif", async (route) => {
+        await held;
+        await route.fulfill({ status: 200, contentType: "image/gif", body: Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64") });
+      });
+      await page.addInitScript(() =>
+        document.addEventListener("DOMContentLoaded", () => {
+          const img = document.createElement("img");
+          img.src = "/__u4-hold-load.gif";
+          img.alt = "";
+          img.width = 1;
+          img.height = 1;
+          img.style.cssText = "position:fixed;left:0;top:0";
+          document.body.append(img);
+        }),
+      );
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      await scrollToOrbit(page, 0.4);
+      expect(await page.evaluate(() => document.readyState), "load はまだ（見張りは数え始めていない）").not.toBe("complete");
+      let t = await tipState(page);
+      expect(t.motion, "最初の描画の前の印は付いている").toBe(true);
+      expect(t.ready, "動きのモジュールは動いていない").toBe(false);
+      expect((await orbitGeometry(page)).position).toBe("sticky");
+      expect(t.visible, "留めている間も吹き出しが見える").toBe(true);
+      expect([t.title, t.body]).toEqual([STEPS[0].title, STEPS[0].body]);
+      expect(t.tip.bottom, "吹き出しは輪の上の帯").toBeLessThanOrEqual(t.dial.top + 0.5);
+      expect(t.tip.top).toBeGreaterThanOrEqual(t.stage.top - 0.5);
+      expect(Math.abs((t.tip.left + t.tip.right) / 2 - (t.dial.left + t.dial.right) / 2), "吹き出しは「観測」の真上").toBeLessThanOrEqual(1.5);
+      release();
+      await page.waitForFunction(() => document.documentElement.hasAttribute("data-loop-orbit-gave-up"));
+      expect(await page.evaluate(() => document.documentElement.hasAttribute("data-loop-orbit-motion"))).toBe(false);
+      t = await tipState(page);
+      expect((await orbitGeometry(page)).position).toBe("static");
+      expect(t.visible).toBe(false);
+      await expect(page.locator("#loop [data-loop-orbit] ol > li").first()).toBeVisible();
+      expect((await page.locator("#loop [data-loop-orbit] ol").boundingBox())?.width ?? 0).toBeGreaterThan(200);
+    });
+
+    test("入力: 見張りが印を外した後に動きのモジュールが遅れて動いても、章が画面に入っている間は留め直さない（track の高さが替わらず、ずれない）。章が画面の下へ出たら留め直す", async ({ page }, testInfo) => {
+      mobileOnly(testInfo.project.name);
+      // LoopOrbit の script だけを止め、見張りが外した後に、問い合わせを足した URL でもう一度読ませる（遅れて動いた形の再現）
+      let src = "";
+      await page.route(
+        (url) => url.href.includes("LoopOrbit.astro") && !url.href.includes("late=1"),
+        (route) => {
+          src = route.request().url();
+          return route.abort();
+        },
+      );
+      await open(page, "/");
+      await page.waitForFunction(() => document.documentElement.hasAttribute("data-loop-orbit-gave-up"));
+      expect(src, "LoopOrbit の script を止めた").not.toBe("");
+      await page.locator("#loop [data-loop-orbit]").evaluate((el) => scrollTo({ top: el.getBoundingClientRect().top + scrollY - 100, behavior: "instant" }));
+      const height = await page.evaluate(() => document.querySelector<HTMLElement>("[data-loop-orbit-track]")!.offsetHeight);
+      const before = await page.evaluate(() => (window as unknown as { __orbitCls: number }).__orbitCls);
+      await page.addScriptTag({ url: src.includes("?") ? src.replace("?", "?late=1&") : `${src}?late=1`, type: "module" });
+      const root = page.locator("#loop [data-loop-orbit]");
+      await expect(root).toHaveAttribute("data-loop-orbit-ready", "");
+      // モジュールが判断したこと（留め直しを待つ印）を待つ（時間の余裕に頼らない）
+      await expect(root).toHaveAttribute("data-loop-orbit-held", "");
+      expect((await orbitState(page)).mode, "章が見えている間は留め直さない").toBe("static");
+      expect(await page.evaluate(() => document.documentElement.hasAttribute("data-loop-orbit-motion"))).toBe(false);
+      expect((await orbitGeometry(page)).position).toBe("static");
+      expect(await page.evaluate(() => document.querySelector<HTMLElement>("[data-loop-orbit-track]")!.offsetHeight)).toBe(height);
+      expect(await orbitShift(page), "この章の中はずれない").toBe(before);
+      await expect(page.locator("#loop [data-loop-orbit] ol > li").first()).toBeVisible();
+      // 章が画面の下へ出る（ページの先頭へ戻る）と留め直す
+      await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+      await expect.poll(async () => (await orbitState(page)).mode).toBe("tip");
+      await expect(root).not.toHaveAttribute("data-loop-orbit-held", "");
+      expect(await page.evaluate(() => document.documentElement.hasAttribute("data-loop-orbit-gave-up"))).toBe(false);
+      await scrollToOrbit(page, 0.5);
+      await settleTip(page);
+      expectTipPlaced(await tipState(page));
+    });
+
+    test("入力: 文字の間隔を広げ（1.4.12）、輪が最小の大きさ（160px）より小さくなる画面では留めず、最初の HTML の形（一覧が見える）にする。中身は欠けない", async ({ page }, testInfo) => {
+      mobileOnly(testInfo.project.name);
+      await page.setViewportSize({ width: 280, height: 576 });
+      await page.addInitScript(() =>
+        document.addEventListener("DOMContentLoaded", () => {
+          const style = document.createElement("style");
+          style.textContent = "*{line-height:1.5!important;letter-spacing:.12em!important;word-spacing:.16em!important} p{margin-bottom:2em!important}";
+          document.head.append(style);
+        }),
+      );
+      await open(page, "/");
+      await page.locator("#loop [data-loop-orbit]").scrollIntoViewIfNeeded();
+      await expect.poll(async () => (await orbitState(page)).mode).toBe("static");
+      await expect(page.locator("#loop [data-loop-orbit]")).toHaveAttribute("data-tip-cramped", "");
+      expect((await orbitGeometry(page)).position).toBe("static");
+      expect((await tipState(page)).visible).toBe(false);
+      const items = page.locator("#loop [data-loop-orbit] ol > li");
+      for (let i = 0; i < STEPS.length; i++) await expect(items.nth(i)).toBeVisible();
+    });
+
+    test("入力: 留めた途中で画面の向きを変える（390×844 → 844×390 → 390×844）。横では最初の形、縦に戻すと吹き出しは 1 つで、今の段の名前の近くに戻る", async ({ page }, testInfo) => {
+      mobileOnly(testInfo.project.name);
+      await open(page, "/");
+      await scrollToOrbit(page, 0.5);
+      await settleTip(page);
+      expect((await tipState(page)).step).toBe(2);
+      await page.setViewportSize({ width: 844, height: 390 });
+      await expect.poll(async () => (await orbitState(page)).mode).toBe("static");
+      let t = await tipState(page);
+      expect(t.visible).toBe(false);
+      expect((await orbitGeometry(page)).position).toBe("static");
+      await expect(page.locator("#loop [data-loop-orbit] ol > li").first()).toBeVisible();
+      expect(t.scrollWidth).toBeLessThanOrEqual(t.vw);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect.poll(async () => (await orbitState(page)).mode).toBe("tip");
+      await scrollToOrbit(page, 0.5);
+      await settleTip(page);
+      t = await tipState(page);
+      await expect(page.locator("#loop [data-loop-orbit-tip]")).toHaveCount(1);
+      expect(t.step).toBe(2);
+      expect([t.title, t.body]).toEqual([STEPS[2].title, STEPS[2].body]);
+      expectTipPlaced(t);
+    });
+
+    test("入力: 横向きのスマホ（844×390。高さ 36rem 未満）では留めず、最初の形（輪は描き終え、名前はすべて灯り、一覧が見える。吹き出しは出ない）のまま", async ({ page }, testInfo) => {
+      mobileOnly(testInfo.project.name);
+      await page.setViewportSize({ width: 844, height: 390 });
+      await open(page, "/");
+      await page.locator("#loop [data-loop-orbit]").scrollIntoViewIfNeeded();
+      const s = await orbitState(page);
+      expect(s.mode).toBe("static");
+      expect(s.lit).toEqual([true, true, true, true, true]);
+      expect((await orbitGeometry(page)).position).toBe("static");
+      expect((await tipState(page)).visible).toBe(false);
+      await expect(page.locator("#loop [data-loop-orbit] ol > li").first()).toBeVisible();
     });
   });
 });

@@ -1,8 +1,9 @@
 // ページ移動の演出（歩く・入れ替える・静かに溶ける…）の判定。DOM・three に触れない純粋な関数。
 // 判定表は設計書 §6.1・§6.5・§6.6。
-import { classifyPath, type PathKind } from "./places";
+import { classifyPath, listingGroup, type PathKind } from "./places";
 
-export type NavMode = "walk" | "swap" | "quiet" | "instant" | "still";
+/** list は一覧だけの入れ替え（2026-12-20 の U2。ブログの一覧どうし。中身を溶かさず、ヒーローとタブを残す） */
+export type NavMode = "walk" | "swap" | "quiet" | "instant" | "still" | "list";
 
 export interface NavEnv {
   /** prefers-reduced-motion が reduce */
@@ -21,6 +22,8 @@ export interface NavPlan {
 /** 各演出の長さ（ms）。walk は距離で決まる（walkDurationMs） */
 export const NAV_MS = {
   instant: 180,
+  /** 一覧だけの入れ替えの、新しい一覧の浮かび上がり（router.css。reduced-motion では動かさない） */
+  list: 200,
   swap: 240,
   quiet: 320,
   still: 480,
@@ -47,6 +50,7 @@ function samePlace(a: PathKind, b: PathKind): boolean {
 
 /**
  * 移動の演出を決める。上から先に当たったものを採る。
+ * 0. 一覧だけを入れ替える組どうし（ブログの一覧どうし。listingGroup）→ list（reduced-motion でも list。動かさないのは router.css が決める）
  * 1. reduced-motion → instant
  * 2. どちらかが規約・ポリシー → quiet
  * 3. 3D が静止画の段階か未読み込み → still
@@ -68,6 +72,9 @@ export function planNavigation(
     durationMs,
   });
 
+  const group = listingGroup(fromPath);
+  if (group !== null && group === listingGroup(toPath))
+    return plan("list", NAV_MS.list);
   if (env.reducedMotion) return plan("instant", NAV_MS.instant);
   if (from.kind === "quiet" || to.kind === "quiet")
     return plan("quiet", NAV_MS.quiet);

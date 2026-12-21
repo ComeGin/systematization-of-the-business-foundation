@@ -12,7 +12,7 @@
 //   資格の一覧（IndexList。ABT-08。AWS の 3 つは Credly のバッジへのリンク。スマホは 2 列のパネル）。
 // - 04: 会社情報の表は shadcn/ui の Table（Astro の形）。2 列の短い表なので、スマホも表のまま（料金のお支払いの表と同じ。Task 11）。
 // - 構造化データの代表の Person に、画面に出している大学と資格を足した（ABT-10。seo の aboutPageJsonLd）。
-// 動き（B〈calm〉）: 章の頭の pin と章番号（StoryChapter）、写真の視差（BleedPhoto）、罫線の一覧の行が順に現れる（IndexList）。
+// 動き: 章の頭の pin と章番号（StoryChapter）、写真の視差（BleedPhoto）、罫線の一覧の行が順に現れる（IndexList）。
 // 締めの CTA バナーには粒のゆっくりした動き（MotionBlobs）。年表・表・メンバーのカードは動かさない。
 import { Badge } from '@/components/ui/badge';
 import Card from '@/components/ui/astro/Card.astro';
@@ -78,7 +78,7 @@ const companyCell = 'type-body px-2 py-3 align-middle whitespace-normal text-[va
   {/* 5-3 の続き: ミッション（引用の体裁）と、ビジョンへつなぐ補足 2 文。章にしない（文言の一覧 §5） */}
   <Section tone="subtle" class="phrase" labelledby="about-mission">
     <Reveal class="flex flex-col gap-4">
-      <p id="about-mission" class="type-small text-text-brand">{hero.mission.label}</p>
+      <p id="about-mission" class="type-small text-text-brand" data-note>{hero.mission.label}</p>
       <blockquote class="border-l-3 border-border-brand pl-4">
         <p class="type-h3 text-text-heading">{hero.mission.quote}</p>
       </blockquote>
@@ -105,7 +105,7 @@ const companyCell = 'type-body px-2 py-3 align-middle whitespace-normal text-[va
         <p data-note class={TONE_NOTE}>{career.note}</p>
       </div>
       <Timeline label={chapters.career} events={career.timeline} />
-      <IndexList ordered={false} mobile="gallery" items={career.credentials.map((c) => ({ title: c.name, body: [], href: 'href' in c ? c.href : undefined }))} />
+      <IndexList ordered={false} columns={2} mobile="gallery" items={career.credentials.map((c) => ({ title: c.name, body: [], href: 'href' in c ? c.href : undefined }))} />
     </div>
   </StoryChapter>
 
@@ -156,7 +156,7 @@ const companyCell = 'type-body px-2 py-3 align-middle whitespace-normal text-[va
           <Card as="article" data-tone-surface="day" class="not-typeset grid gap-6 p-6 md:grid-cols-[240px_minmax(0,1fr)] md:items-center md:gap-8 md:p-8">
             <Photo photo={card.photo} sizes="(min-width: 768px) 240px, 100vw" widths={[240, 480, 720]} class="aspect-[3/4] w-full max-w-[320px] md:max-w-none" />
             <div class="flex flex-col gap-3">
-              <p class="type-small text-text-brand">{card.role}</p>
+              <p class="type-small text-text-brand" data-note>{card.role}</p>
               <h3 class="type-card-title text-text-heading">{card.name}</h3>
               <p class="type-body text-text-muted">{card.body.join('')}</p>
             </div>

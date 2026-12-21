@@ -23,8 +23,21 @@ React Bits の部品を足すときは、次を守る（ADR-28・`05-motion-spec
 - 静的な HTML（SVG・`<img>`・`<a>`）で内容が完結するようにし、WebGL と React はその上に載せる。WebGL が無くても内容が欠けないこと。
 - hover で起きることは focus-visible でも起こす。
 - 1 つの画面で目を引く動きは 1 つまで。時間と緩急は `theme.css` の `--motion-duration-*`・`--motion-ease-*` を使う。
-  - 例外: A（vivid）のページ（`/`・`/services/`・サービス詳細 4 本）では、目を引く動きを 1 つの画面に複数置いてよい（ADR-29・`05-motion-spec.md` §2 の規則 1）。B のページはこの規則のまま。
+  - 例外: 物語のページ（`motionZone` が `story` の、規約・ポリシーを除く全ページ）では、目を引く動きを 1 つの画面に複数置いてよい。ただし**同時に自動で動くものは 2 つまで**（ADR-34・`05-motion-spec.md` §2 の規則 1・§12.4）。規約・ポリシー（`quiet`。`/legal/privacy/`・`/legal/tokushoho/`）には動きを置かない。以前の A（vivid）／B（calm）／C（none）の区分は 2026-12-20 に ADR-34 で改めた。
 - island で新しい依存を import したら `astro.config.mjs` の `vite.optimizeDeps.include` に足す。
+
+## ClientRouter のもとでのスクリプトの規則（ADR-34。2026-12-20）
+
+ページ移動は Astro の `ClientRouter`（`src/modules/page-transition/components/Router.astro`。全ページの head に置く）が行い、`<head>` と `<body>` を入れ替えるだけで文書（`window`・`document`）は最初の読み込みのまま残る。部品のスクリプトは次を守る。詳しい表は `src/modules/page-transition/README.md`。
+
+- **バンドルする `<script>`（モジュール）は文書ごとに 1 回しか実行されない。** ページの要素に結びつく処理（要素へのイベント・`IntersectionObserver`・タイマー・rAF・GSAP）は、`onPage(setup)`（公開口 `@/modules/page-transition/client` から import する。実体は `page-transition/lib/lifecycle.ts`。モジュールの外から `lib/` を直に読まない）の中に書く（`astro:page-load` で作り、`astro:before-swap` で後始末する）。後始末は `{ leaving }` を受け取り、去るページの DOM は捨てるので、`leaving: true` では元の姿へ書き戻さなくてよい。
+- **`is:inline` のスクリプトは、同じ中身を 2 回は実行しない。** ページの要素を書き換えるものには `data-astro-rerun` を付ける。全ページで同じ値を付けるだけのもの（時間帯など）は付けない。
+- **移動をまたいで残すもの**（アトリエの 3D の層・Cookie 同意・チャットのウィジェット）は `transition:persist` で持ち越す。3D の層は 1 つだけ（`atelier` の `getStage()`）で、部品が自分で WebGL の文脈を作らない（`<canvas>` を足すときは、ページあたりの WebGL の数を `vendor/react-bits/README.md` の表で数える）。`<html>` の属性は入れ替えで行き先のものに替わるので、訪問の中で続く値は Router が持ち越す。
+- **ページではないリンクは Router に扱わせない。** 押下を自前で処理するリンク・ファイルのダウンロードには `data-astro-reload` を付ける（ソースの無料 DL の CTA は `site-content` の `ctaDataAttributes`。記事のファイルは `blog` の `ArticleBlocks`）。`download`・外部・`target` が `_self` 以外・`mailto:`・`tel:` は Router が引き受けない。
+- **ページビューは手で送らない。** GA4 は拡張計測の「ブラウザの履歴の変更」、PostHog は `capture_pageview: 'history_change'` が `pushState` を数える（1 回の移動で 1 回）。`capture('$pageview')`・`gtag('event', 'page_view')` を書かない（`tests/modules/analytics/pageview.test.ts`・`e2e/a11y/router.spec.ts` が確かめる）。
+- **フォームの送信の後などコードからの移動**は `navigate()`（`astro:transitions/client`）を使う（`location.assign` にしない）。
+- **移動の後のフォーカスは Router が行き先の `main h1` へ移す**（無ければ `#main`）。ページ名の読み上げは ClientRouter の route announcer に任せる（`04-accessibility-spec.md` §3.11）。部品の中でフォーカスを奪わない。
+  - 例外（2026-12-20 の U2）: ブログの一覧どうしの移動（カテゴリのタブ・ページ送り・戻る・進む）は、ヒーローとタブを残して一覧だけを入れ替え（Router の `list`。`page-transition/lib/partial.ts`）、フォーカスは一覧の領域（`[data-nav-focus]`）へ移し、件数を `role="status"`（`[data-nav-status]`）で知らせる。ページビューは例外にしない（手で送らない）。印と決まりは `page-transition/README.md` の「一覧だけの入れ替え」。
 
 ## SEO の規則（2026-11-04）
 

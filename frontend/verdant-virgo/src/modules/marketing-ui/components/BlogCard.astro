@@ -8,10 +8,14 @@
  * ページ移動の形のつながり（カード → 記事）は持たない（2026-12-17 の Task 5 で決めた。page-transition の README）。
  * 2026-12-18（Task 10C の Step 5。設計書 4.8 節）: 根を shadcn/ui の Card（components/ui/astro/Card.astro。class は card.tsx と同じ正本）に乗せ直した。
  * 2026-12-19（Task 11。設計書 4 節の文字の大きさ）: 要約は本文なので 16px（type-body）、日付は注記なので 14px（type-small。12px から上げた）で data-note を付ける。
+ * 2026-12-20（ユーザーの修正 U3）: variant="service" を足した（サービス詳細の「関連する記事」の 3 枚だけ）。トップの CHAPTER 08 のサービスのカード（ServiceCard）と同じ見た目
+ *   （上の罫線・地の色・角を丸めない。面の class は lib/flat-card.ts を ServiceCard・PricingCard と共有）にし、画像の枠（画像が無ければ「画像（準備中）」）は残す。
+ *   上: 画像 16:9（白い地の枠）・見出し（記事へのリンク）＋カテゴリのバッジ・要約。下: 日付。ブログの一覧（既定の variant="default"）は変えない。
  */
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import Card from '@/components/ui/astro/Card.astro';
+import { FLAT_CARD_CLASS } from '../lib/flat-card';
 import type { HeadingLevel } from '../lib/types';
 
 interface Props {
@@ -24,36 +28,58 @@ interface Props {
   dateTime?: string;
   category?: string;
   level?: HeadingLevel;
+  /** default＝ブログの一覧・記事（画像が上の端まで）。service＝サービス詳細の関連記事（サービスのカードと同じ平らな面） */
+  variant?: 'default' | 'service';
   class?: string;
 }
 
-const { href, title, excerpt, date, dateTime, category, level = 'h3', class: className } = Astro.props;
+const { href, title, excerpt, date, dateTime, category, level = 'h3', variant = 'default', class: className } = Astro.props;
 const Heading = level;
 const hasImage = Astro.slots.has('image');
 ---
 
-<Card
-  as="article"
-  class={cn(
-    'not-typeset text-base relative gap-0 overflow-hidden rounded-md py-0',
-    className,
-  )}
->
-  <div class="aspect-video w-full overflow-hidden bg-surface-subtle">
-    {
-      hasImage ? (
-        <slot name="image" />
-      ) : (
-        <div class="type-ui-text flex h-full items-center justify-center p-4 text-text-body">画像（準備中）</div>
-      )
-    }
-  </div>
-  <div class="flex flex-1 flex-col items-start gap-2 p-6">
-    {category && <Badge variant="secondary">{category}</Badge>}
-    <Heading class="type-card-title text-text-heading">
-      <a href={href} class="after:absolute after:inset-0 hover:underline">{title}</a>
-    </Heading>
-    {excerpt && <p class="type-body phrase text-text-muted">{excerpt}</p>}
-    <p class="type-small mt-auto text-text-muted" data-note><time datetime={dateTime}>{date}</time></p>
-  </div>
-</Card>
+{
+  variant === 'service' ? (
+    <Card as="article" data-blog-card="service" class={cn('not-typeset relative', FLAT_CARD_CLASS, className)}>
+      <div class="flex flex-col gap-4">
+        <div class="aspect-video w-full overflow-hidden rounded-sm bg-surface">
+          {hasImage ? <slot name="image" /> : <div class="type-ui-text flex h-full items-center justify-center p-4 text-text-body">画像（準備中）</div>}
+        </div>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Heading class="type-card-title text-text-heading">
+            <a href={href} class="after:absolute after:inset-0 hover:underline">{title}</a>
+          </Heading>
+          {category && <Badge variant="secondary">{category}</Badge>}
+        </div>
+        {excerpt && <p class="type-body phrase text-text-body">{excerpt}</p>}
+      </div>
+      <p class="type-small text-text-muted" data-note><time datetime={dateTime}>{date}</time></p>
+    </Card>
+  ) : (
+    <Card
+      as="article"
+      class={cn(
+        'not-typeset text-base relative gap-0 overflow-hidden rounded-md py-0',
+        className,
+      )}
+    >
+      <div class="aspect-video w-full overflow-hidden bg-surface-subtle">
+        {
+          hasImage ? (
+            <slot name="image" />
+          ) : (
+            <div class="type-ui-text flex h-full items-center justify-center p-4 text-text-body">画像（準備中）</div>
+          )
+        }
+      </div>
+      <div class="flex flex-1 flex-col items-start gap-2 p-6">
+        {category && <Badge variant="secondary">{category}</Badge>}
+        <Heading class="type-card-title text-text-heading">
+          <a href={href} class="after:absolute after:inset-0 hover:underline">{title}</a>
+        </Heading>
+        {excerpt && <p class="type-body phrase text-text-muted">{excerpt}</p>}
+        <p class="type-small mt-auto text-text-muted" data-note><time datetime={dateTime}>{date}</time></p>
+      </div>
+    </Card>
+  )
+}

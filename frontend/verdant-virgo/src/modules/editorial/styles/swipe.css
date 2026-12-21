@@ -23,6 +23,14 @@
       flex: 0 0 85%;
       scroll-snap-align: start;
     }
+    /* 2026-12-20（最終レビューの直し 18）: JS があるときは、静的な帯の下に Carousel の前後のボタンの列の分を空けておく（1 枚の下の間 20px +
+       ボタン 44px の 64px。出どころは Carousel の操作の列で、`motion/vendor/react-bits/Carousel/Carousel.tsx` の ROOT_BARE の `gap-5`（20px。島は `frame={false}`）と ARROW の `h-11`（44px）。そこが変わったらこの値も合わせる。島の読み込みに失敗すると、この空きだけが残る（見た目だけで CLS は 0 のまま）。今の下の余白 8px を含む。2026-12-20 に Pixel 7 の幅 390px で Carousel の高さ − 1 枚の高さ = 64px を測った）。差し替えで帯の高さが変わらず、下の文が動かない（スクロールを通した CLS。e2e/a11y/scroll-cls.spec.ts）。
+       1 枚の高さは SwipeCarouselIsland が静的な li の高さ以上にする。JS が無いとき（scripting: none）は Carousel が載らないので空けない */
+    @media (scripting: enabled) {
+      .ed-swipe__track {
+        padding-block-end: 64px;
+      }
+    }
     /* Carousel を載せたら、静的な帯は隠す（同じ文を 2 回読ませない） */
     .ed-swipe[data-swipe-enhanced] > .ed-swipe__track {
       display: none;

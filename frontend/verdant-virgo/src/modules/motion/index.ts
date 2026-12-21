@@ -6,7 +6,6 @@ export { default as MorphGallery } from "./components/MorphGallery.astro";
 export { default as MotionBlobs } from "./components/MotionBlobs.astro";
 export { default as MotionPauseFor } from "./components/MotionPauseFor.astro";
 export { default as HeroHeading } from "./sections/hero/HeroHeading.astro";
-export { default as GlowGrid } from "./sections/feature/GlowGrid.astro";
 export { default as Tilt3d } from "./sections/card3d/Tilt3d.astro";
 export { default as Tilt3dList } from "./sections/card3d/Tilt3dList.astro";
 export { default as ToolMarquee } from "./sections/marquee3d/ToolMarquee.astro";
@@ -43,6 +42,8 @@ export { default as TrimPath } from "./techniques/trim-path/TrimPath.astro";
 export { default as MotionPath } from "./techniques/motion-path/MotionPath.astro";
 export { default as Wipe } from "./techniques/wipe/Wipe.astro";
 export { default as MatchCut } from "./techniques/match-cut/MatchCut.astro";
+// 2026-12-20（Task 13B）: トップの章 06 の輪の上を進む光（React Bits の CometDial の描き方）。置く側（editorial の LoopOrbit）が進み具合を渡す
+export { default as CometRing } from "./techniques/comet-ring/CometRing.astro";
 export * from "./client";
 export type {
   MotionNavLink,
@@ -52,7 +53,6 @@ export type {
   MotionBlobsProps,
   MotionPauseForProps,
   HeroHeadingProps,
-  GlowGridProps,
   Tilt3dProps,
   ToolMarqueeProps,
   Pin3dProps,
@@ -76,6 +76,7 @@ export type {
   LiquidEtherProps,
   SpriteSheetProps,
   TrimPathProps,
+  CometRingProps,
   MotionPathProps,
   WipeProps,
   MatchCutProps,

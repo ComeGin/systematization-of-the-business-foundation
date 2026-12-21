@@ -51,6 +51,12 @@ export const blogIndex = {
   // 7-4 カテゴリと記事一覧（CONTENT）。タブは blog モジュールの BLOG_CATEGORIES、Mobile は横スクロール
   // Mobile は「前へ」「次へ」と現在のページだけ
   pagination: { previous: "前へ", next: "次へ" },
+  // 7-4 一覧の件数（2026-12-20 の U2）。一覧の頭に出し、タブ・ページ送りで一覧だけを入れ替えたときは同じ文を role="status" で知らせる。
+  // category はカテゴリ名（すべての記事の一覧では null）。2 ページ以上あるときだけ何ページ目かを足す
+  listCount: (category: string | null, total: number, page: number, totalPages: number) =>
+    `${category === null ? "すべての記事" : `「${category}」の記事`} ${total} 件${totalPages > 1 ? `（${page} / ${totalPages} ページ目）` : ""}`,
+  // 一覧の領域の名前（入れ替えの後にフォーカスを移す領域。件数の文と組で読む）
+  listLabel: "記事の一覧",
   // BlogCard の画像が無いときの枠（16:9）
   imagePlaceholder: "画像（準備中）",
 

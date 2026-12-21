@@ -11,6 +11,8 @@ import {
   OUTCOME_HEADING,
   caseCompanyLine,
   casePeriodLine,
+  caseHasOfficialSite,
+  caseSiteLinkName,
   caseSupportLine,
   publishedCases,
   type CaseStudy,
@@ -125,16 +127,67 @@ describe("CASES", () => {
       ]);
     });
 
-    it("ロゴはケイズと SHO-RISE だけ。エグニティーは社名の文字で見せる（null）。サイトの URL はケイズだけ", () => {
-      expect(CASES.map((c) => [c.id, c.logo, c.url])).toEqual([
-        ["keizu", "keizu", "https://keizub.com/"],
-        ["egnity", null, null],
-        ["sho-rise", "sho-rise", null],
+    it("ロゴはケイズと SHO-RISE だけ。エグニティーは社名の文字で見せる（null）。外部リンクは 3 件とも持つ（ケイズは公式サイト、エグニティーは Amazon の販売ページ、SHO-RISE は Instagram）", () => {
+      // 2026-12-20（U5）: url と urlLabel を site（url・label・kind）の 1 つにまとめた。比べる値は同じで、種別（kind）も固定する
+      expect(CASES.map((c) => [c.id, c.logo, c.site])).toEqual([
+        ["keizu", "keizu", { url: "https://keizub.com/", label: "公式サイト", kind: "official" }],
+        [
+          "egnity",
+          null,
+          {
+            url: "https://www.amazon.co.jp/s?k=E%26K726&ref=bl_dp_s_web_0",
+            label: "Amazon の販売ページ",
+            kind: "other",
+          },
+        ],
+        [
+          "sho-rise",
+          "sho-rise",
+          { url: "https://www.instagram.com/sho_rise_drift/", label: "Instagram", kind: "other" },
+        ],
       ]);
+    });
+
+    it("外部リンクの名前は行き先（詳細も一覧も同じ）: 公式サイト・Amazon の販売ページ・Instagram。社名は含めない", () => {
+      expect(CASES.map(caseSiteLinkName)).toEqual([
+        "公式サイト",
+        "Amazon の販売ページ",
+        "Instagram",
+      ]);
+      for (const c of CASES) expect(caseSiteLinkName(c)).not.toContain(c.company);
+    });
+
+    it("会社の公式サイトは keizu だけ（販売ページ・Instagram は会社の URL ではない）", () => {
+      expect(CASES.map(caseHasOfficialSite)).toEqual([true, false, false]);
+    });
+
+    it("社名と業種の文（caseCompanyLine）は外部リンクの名前を含まない（リンクにしない普通の文）", () => {
+      for (const c of CASES) {
+        expect(caseCompanyLine(c)).not.toContain(caseSiteLinkName(c)!);
+        expect(caseCompanyLine(c)).toMatch(new RegExp(`^${c.company} 様（業種：`));
+      }
     });
   });
 
   describe("異常系", () => {
+    it("空入力: url が null の件は外部リンクの名前も null で、公式サイトでもない（リンクを出さない）", () => {
+      const none: CaseStudy = { ...CASES[0]!, site: null };
+      expect(caseSiteLinkName(none)).toBeNull();
+      expect(caseHasOfficialSite(none)).toBe(false);
+    });
+
+    // 2026-12-20（U5。U1 のレビューの Minor 1）: 以前の「url が null なら urlLabel があっても名前は null」は、url と名前を 1 つの site にまとめて
+    // 型の上で起こらなくなった。代わりに、公式サイトかどうかを名前ではなく種別で決めること（名前を言い換えても about.url が消えない）を確かめる
+    it("入力: 名前を「公式サイト」以外に言い換えても、種別が official なら公式サイトのまま（逆に名前が「公式サイト」でも other なら公式サイトではない）", () => {
+      const keizu = CASES[0]!;
+      const renamed: CaseStudy = { ...keizu, site: { ...keizu.site!, label: "ケイズのサイト" } };
+      expect(caseHasOfficialSite(renamed)).toBe(true);
+      expect(caseSiteLinkName(renamed)).toBe("ケイズのサイト");
+      const other: CaseStudy = { ...keizu, site: { ...keizu.site!, kind: "other" } };
+      expect(caseSiteLinkName(other)).toBe("公式サイト");
+      expect(caseHasOfficialSite(other)).toBe(false);
+    });
+
     it("空入力: 原文のファイルの段落が 0 なら、比べる段落が足りず失敗する", () => {
       const source = sourceParagraphs("");
       expect(source.size).toBe(0);
@@ -245,12 +298,23 @@ describe("caseArticleJsonLd", () => {
   });
 
   describe("異常系", () => {
-    it("空入力: 会社のサイトが無い件（url が null）は about に url を持たない", () => {
-      const data = caseArticleJsonLd(CASES[1]!, url) as { about: object };
+    it("空入力: 外部リンクが無い件（url が null）は about に url を持たない", () => {
+      const none: CaseStudy = { ...CASES[1]!, site: null };
+      const data = caseArticleJsonLd(none, url) as { about: object };
       expect(data.about).toEqual({
         "@type": "Organization",
         name: "株式会社エグニティー",
       });
+    });
+
+    it("入力: 会社のサイトでない外部リンク（販売ページ・Instagram）は about の url にしない", () => {
+      for (const c of [CASES[1]!, CASES[2]!]) {
+        const data = caseArticleJsonLd(c, url) as { about: object };
+        expect(data.about, c.id).toEqual({
+          "@type": "Organization",
+          name: c.company,
+        });
+      }
     });
   });
 });

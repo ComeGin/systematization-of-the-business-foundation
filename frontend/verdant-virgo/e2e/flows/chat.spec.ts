@@ -6,9 +6,11 @@
 import type { FrameLocator, Page } from "@playwright/test";
 import { expect, grantConsent, test, type Cleanup } from "./support/fixtures";
 import {
+  chatwootAgentsOnline,
   chatwootConversation,
   deleteChatwootConversation,
   eventually,
+  faqBotSourceProblem,
   widgetConversationId,
 } from "./support/devstack";
 import { devValue, e2eName } from "./support/env";
@@ -80,6 +82,14 @@ test.describe("チャット（FAQ ボット）", () => {
 
   let faq: FaqItem[];
   test.beforeAll(async ({ request }) => {
+    // 2026-12-20（最終レビューの直し 19）: ボットの読み先（4321 の faq.json）と担当者の在席を先に見て、足りなければ理由を書いて飛ばす
+    // （以前はボットの返事を 60 秒待ってから、原因の分からない時間切れで落ちた）
+    const source = await faqBotSourceProblem();
+    test.skip(source !== null, `${source}（faq-bot が FAQ を読めないので、ボットの返事を確かめられない）`);
+    test.skip(
+      !(await chatwootAgentsOnline()),
+      "開発の Chatwoot の担当者が全員オフライン（ウィジェットがオフラインの表示になる）。管理画面で担当者を 1 人オンラインにしてから流す",
+    );
     const res = await request.get("/faq.json");
     expect(res.ok()).toBeTruthy();
     faq = ((await res.json()) as { items: FaqItem[] }).items;
@@ -213,7 +223,12 @@ test.describe("チャット（FAQ ボット）", () => {
           timeout: 60_000,
         })
         .toContain("faq-unmatched");
-      expect((await conversation.read()).status).toBe("open");
+      // ラベルとステータスは別々の API で付くので、ステータスも待って見る（最終レビューの直し 19）
+      await expect
+        .poll(async () => (await conversation.read()).status, {
+          timeout: 60_000,
+        })
+        .toBe("open");
     });
   });
 });

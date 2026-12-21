@@ -8,6 +8,7 @@
     font-weight: 600;
     color: var(--muted-foreground);
     margin-block-end: 12px;
+    text-align: start;
   }
   /* desktop="table"（Step 5）: Desktop は表（shadcn/ui の Table）、スマホはカードの帯。表は行の見出しを太く、値は折り返す */
   .ed-table__table th[scope="row"] {

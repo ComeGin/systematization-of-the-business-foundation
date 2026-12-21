@@ -70,6 +70,26 @@ export function distRoutes(): string[] {
   return routes.sort();
 }
 
+/** 記事のビルド済みの HTML の、最初の目次（nav[data-toc-track]）の中のリンクの数 */
+export function tocLinkCount(route: string): number {
+  const html = fs.readFileSync(path.join(DIST_DIR, route, "index.html"), "utf8");
+  const nav = /<nav\b[^>]*data-toc-track[^>]*>([\s\S]*?)<\/nav>/.exec(html);
+  return nav ? (nav[1].match(/<a\b/g) ?? []).length : 0;
+}
+
+/**
+ * ブログ記事の 1 本（dist にある /blog/<slug>/ を名前順に見て、最初に条件に合うもの。無ければ undefined）。
+ * 開発の Strapi に残った E2E の記事（slug が e2e- で始まる。目次の項目が 1 つ）は除く。minToc を渡すと、目次のリンクがその数以上ある記事だけ。
+ * 2026-12-20（最終レビューの直し 20）: pages.spec・forms.spec・motion-calm.spec がそれぞれ別の式で記事を選び、e2e- の記事に当たるものがあったので、ここにまとめた
+ */
+export function articleRoute(options: { minToc?: number } = {}): string | undefined {
+  return distRoutes().find(
+    (route) =>
+      /^\/blog\/(?!category\/|page\/|e2e-)[^/]+\/$/.test(route) &&
+      (options.minToc === undefined || tocLinkCount(route) >= options.minToc),
+  );
+}
+
 /**
  * テンプレートごとに 1 本だけ選んだルート（名前順の先頭）。キーボードの一周など、1 ページの検査が重いものに使う。
  * 記事・カテゴリ・ページ送り・サービスの詳細は同じテンプレートなので 1 本にし、それ以外はすべて残す。

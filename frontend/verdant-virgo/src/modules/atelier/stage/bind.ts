@@ -7,8 +7,8 @@
 // - 重なる移動（2026-12-17 の Task 5）: 画面の中身が最後の移動より古い間（page-transition の navGenerations.superseded()。
 //   前の移動の入れ替え・page-load が次の移動の途中に届いた、または今のページから移り始めた）は、層を枠へ戻さず、覆いも上げ下げしない
 //   （次の移動が画面に固定して歩かせている層を、古いページの枠に戻さない）。
-import { navGenerations } from "@/modules/page-transition/lib/generation";
-import { onPage } from "@/modules/page-transition/lib/lifecycle";
+// page-transition はモジュールの公開口から読む（lib/ を直に読まない。2026-12-20 の最終レビュー。台帳 69 ⑤）
+import { navGenerations, onPage } from "@/modules/page-transition/client";
 import { whenIdle } from "./idle";
 import { restStage } from "./layout";
 import { getStage, type Place } from "./stage-controller";

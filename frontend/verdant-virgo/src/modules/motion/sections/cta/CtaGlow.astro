@@ -1,6 +1,6 @@
 ---
 /**
- * CtaGlow（A〈vivid〉の CTA バナーの縁を巡る星）。2026-10-19。
+ * CtaGlow（ CTA バナーの縁を巡る星）。2026-10-19。
  * 2026-12-18（Task 9B）: 縁の光と粒（CSS の conic-gradient と明滅）を、React Bits の StarBorder（islands/StarBorderIsland.tsx。2D の canvas）に替えた。Props は変えない。
  *
  * - 縁を星（光の点と、尾を引く線）が 2 つ巡る。1 周は --motion-duration-ambient（8 秒）。星の周りに細かな粒が散り、1 秒に約 1.9 回またたく（3 回まで。2.3.1）。
@@ -14,7 +14,7 @@
  * - 動く層は、止める手段のボタンが水和して出る（aside に data-motion-ready="true" が付く）まで見せず、動かさない（2.2.2）。
  * - 根は流れに入らない absolute inset-0 で、クリックを受けない。文字とボタンの列（relative z-[1]）の下に回る。装飾は aria-hidden。
  *   一時停止のボタンだけが aria-hidden の外にあり、DOM の最後（CTA の後）。
- * - 根の data-motion="cta-glow" は部品の印。B（calm）のページには置かない（光り物を出さない）。
+ * - 根の data-motion="cta-glow" は部品の印。quiet のページ（規約・ポリシー）には置かない（光り物を出さない）。
  * - WebGL は使わない（ページの WebGL の文脈を増やさない。MotionBlobs の 1 つのまま）。
  *
  * 置き方（CTABanner の装飾の slot）: CTABanner に id（bannerId と同じ）を渡し、slot="decoration" に置く。MotionBlobs を並べるときはその前（粒の下）。
@@ -46,9 +46,14 @@ const { pauseLabel, resumeLabel, pauseTarget, bannerId = 'cta-banner', class: cl
 
 <style is:global>
   /* 動く層: 既定では出さない。動きを減らす設定でなく、JS が使えるとき（scripting: enabled）だけ出す */
+  /* 2026-12-20（ユーザーの修正 U5）: StarBorder の canvas は縁の外へ 48px はみ出して描く（原本の LIGHT。星の光が縁をまたぐ）。
+     はみ出しはバナー（aside の overflow: hidden）が切っていたが、aside のスクロールできる範囲（scrollWidth・scrollHeight）に入り、
+     hidden の箱はコードやフォーカスで中身ごと動きうる（200% の拡大の検査 display.spec が「切れている文字」として見つけた）。
+     はみ出しは動く層の中で切る（clip はスクロールの箱を作らない）。見た目は同じ（層は aside と同じ inset-0・同じ角の丸み） */
   .cta-glow__live {
     display: none;
     border-radius: inherit;
+    overflow: clip;
   }
   @media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
     .cta-glow__live {

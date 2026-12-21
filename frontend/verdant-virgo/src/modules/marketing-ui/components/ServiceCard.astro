@@ -6,7 +6,7 @@
  * 上と下のあいだに余白は入れない（Figma は SPACE_BETWEEN で、内容の高さで組むと間隔 0）。
  * 価格の値は 01-content-spec.md §2 の表から一字一句写す（site-content/pricing.ts）。既定値は持たない（H-16）。
  * カード群の直下に「表示価格はすべて税込です。」を別に置く（この部品には含めない）。
- * 価格の枠には data-tilt-lift を付ける（A のページの Tilt3d が、ポインターで傾いたとき手前へ浮かせる目印。単体では何も変わらない）。
+ * 価格の枠には data-tilt-lift を付ける（Tilt3d が、ポインターで傾いたとき手前へ浮かせる目印。単体では何も変わらない）。
  * 「詳しく見る」はカードごとに同じ文字なので、detailTarget（区切りを含めた対象名。site-content/a11y.ts で作る）を sr-only で後ろに足し、
  * 「詳しく見る：環境構築」と読ませる（2.4.4。見える文字で始まるので 2.5.3 も満たす）。区切りの文字は部品に持たせない（H-16・H-31）。
  * ページ移動の形のつながり（カード → サービス詳細）は持たない（2026-12-17 の Task 5 で決めた。page-transition の README）。
@@ -15,6 +15,7 @@
  *   Card の 4 辺の枠（card-classes.ts の ring-1 ring-border。shadcn の原本なので変えない）をこちらで ring-0 にし、上の罫線（border-t）だけにした。角は丸めない。
  *   地はページ・章の地（白。day）より一段暗い surface-subtle（#F5F7F9）にして、地の色の差で 1 枚を見せる。
  *   価格の枠も 4 辺の枠をやめ、カードの地との差（白。surface）だけにした。
+ * 2026-12-20（ユーザーの修正 U3）: カードの面（上の罫線・地の色）と価格の箱の class は lib/flat-card.ts へ移した（PricingCard・BlogCard の variant="service" と共有する）。
  */
 import { ArrowRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -22,6 +23,7 @@ import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import Card from '@/components/ui/astro/Card.astro';
 import { VisuallyHidden } from '@/modules/a11y';
+import { FLAT_CARD_BOX_CLASS, FLAT_CARD_CLASS } from '../lib/flat-card';
 import type { HeadingLevel, PriceRow } from '../lib/types';
 
 interface Props {
@@ -45,14 +47,14 @@ const Heading = level;
 ---
 
 {/* data-service-card はサービスのカードの印（トップの「白い箱」の検査が数える）。ほかの属性（data-tone-surface など）は根に渡す */}
-<Card as="article" data-service-card class={cn('text-base justify-between gap-4 overflow-visible rounded-none p-6 ring-0 border-t border-border bg-surface-subtle', className)} {...attrs}>
+<Card as="article" data-service-card class={cn(FLAT_CARD_CLASS, className)} {...attrs}>
   <div class="flex flex-col gap-4">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
       <Heading class="type-card-title text-text-heading">{title}</Heading>
       {badge && <Badge variant="secondary">{badge}</Badge>}
     </div>
     <p class="type-body phrase text-text-body">{body}</p>
-    <div data-tilt-lift class="flex flex-col gap-3 rounded-sm bg-surface p-4">
+    <div data-tilt-lift class={FLAT_CARD_BOX_CLASS}>
       <dl class="flex flex-col gap-3">
         {
           prices.map((row) => (

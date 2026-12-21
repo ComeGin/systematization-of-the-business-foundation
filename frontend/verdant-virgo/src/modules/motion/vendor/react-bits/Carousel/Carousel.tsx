@@ -59,8 +59,16 @@ export interface CarouselProps {
   // a11y: カードの高さを中身に合わせる（原本は幅÷縦横比の固定の高さで、文の長いカードが切れる。1.4.10）。
   //       中身の要素に data-carousel-fit を付けると、その最も高いものに合わせる
   fitContent?: boolean;
+  // perf: fitContent のときのカードの高さの下限（px）。差し替える前の静的な一覧の高さを渡し、差し替えで下の文が動かないようにする（CLS。2026-12-20）
+  minCardHeight?: number;
   // token: 前後のボタンの見た目を外から渡す（サイトの土台 shadcn/ui の buttonVariants。設計書 4.8 節）。渡さなければ原本の見た目
   arrowClassName?: string;
+  // a11y: 容れ物の役割（原本は region 固定）。外側に同じ名前の landmark（章の section）があるときは group にする
+  //       （WAI-ARIA APG の carousel。landmark を二重にしない。2026-12-20 の 16b）
+  role?: 'region' | 'group';
+  // a11y: slide・scale のとき、全部のスライドを描く（visibility を hidden にしない。tilt・fade・cube は原本のまま）。
+  //       hidden だと中のリンクに Tab・Shift+Tab で届かない（2.1.1・2.4.3）。画面の外のスライドは外側の枠が切る（overflow-x: clip）。2026-12-20 の 16b
+  keepFocusable?: boolean;
 }
 
 type Settings = {
@@ -78,6 +86,8 @@ type Settings = {
   draggable: boolean;
   bars: boolean;
   shade: number;
+  // a11y: keepFocusable（上の props）
+  keepFocusable: boolean;
 };
 
 type Drag = {
@@ -138,8 +148,9 @@ const DESCRIPTION_IMAGE = `${DESCRIPTION_BASE} text-white/78`;
 const SHADE = 'pointer-events-none absolute inset-0 rounded-[var(--carousel-radius)] bg-black';
 const CONTROLS = 'flex max-w-full items-center justify-center gap-3';
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--carousel-ink)]';
-// a11y: 前後のボタンは 44×44px（原本は 32px。2.5.8 より大きく、JIS の目安 44px に合わせる）
-const ARROW = `grid h-11 w-11 flex-none cursor-pointer place-items-center rounded-full border-none p-0 text-[var(--carousel-ink)] [background:var(--carousel-tile)] [box-shadow:inset_0_0_0_1px_var(--carousel-tile-edge),inset_0_1px_0_var(--carousel-tile-highlight),var(--carousel-tile-shadow)] transition-[opacity,filter,transform] duration-200 disabled:cursor-default disabled:opacity-35 enabled:hover:[filter:var(--carousel-hover)] enabled:active:scale-[0.92] enabled:active:duration-0 enabled:active:[filter:var(--carousel-press)] ${FOCUS}`;
+// a11y: 前後のボタンは 44×44px（原本は 32px。2.5.8 より大きく、JIS の目安 44px に合わせる）。
+//       端では aria-disabled（2026-12-20 の 16b）。opacity・cursor・hover・押しの見た目を aria-disabled の variant でも止める（disabled と同じ見え方）
+const ARROW = `grid h-11 w-11 flex-none cursor-pointer place-items-center rounded-full border-none p-0 text-[var(--carousel-ink)] [background:var(--carousel-tile)] [box-shadow:inset_0_0_0_1px_var(--carousel-tile-edge),inset_0_1px_0_var(--carousel-tile-highlight),var(--carousel-tile-shadow)] transition-[opacity,filter,transform] duration-200 disabled:cursor-default disabled:opacity-35 aria-disabled:cursor-default aria-disabled:opacity-35 enabled:not-aria-disabled:hover:[filter:var(--carousel-hover)] enabled:not-aria-disabled:active:scale-[0.92] enabled:not-aria-disabled:active:duration-0 enabled:not-aria-disabled:active:[filter:var(--carousel-press)] ${FOCUS}`;
 const DOTS = 'flex items-center';
 const DOT = `group/dot grid h-5 w-5 cursor-pointer place-items-center rounded-full border-none bg-transparent p-0 ${FOCUS}`;
 const DOT_MARK_BASE = 'h-2 w-2 rounded-full transition-[background-color,transform] duration-200';
@@ -290,6 +301,8 @@ const pose = (index: number, position: number, s: Settings) => {
   } else {
     result.transform = `translate3d(${x}px, 0, 0)`;
   }
+  // a11y: keepFocusable では全部のスライドを描く（外側の枠が切る。中のリンクに Tab で届き、届いたら onFocusIn がその 1 枚へ送る）
+  if (s.keepFocusable && s.mode !== 'tilt') result.visible = true;
   return result;
 };
 
@@ -362,7 +375,10 @@ export default function Carousel({
   prevLabel = 'Previous slide',
   nextLabel = 'Next slide',
   fitContent = false,
-  arrowClassName
+  minCardHeight = 0,
+  arrowClassName,
+  role = 'region',
+  keepFocusable = false
 }: CarouselProps) {
   const count = items.length;
   const mode = EFFECTS.includes(effect) ? effect : 'tilt';
@@ -392,7 +408,15 @@ export default function Carousel({
   const cardWidth = round ? diameter : slot;
   // a11y: fitContent のときは中身の高さ（測るまでは原本の高さ）
   const [fitHeight, setFitHeight] = useState(0);
-  const cardHeight = fitContent && fitHeight > 0 ? fitHeight : round ? diameter : slot / ratio;
+  // perf: minCardHeight があれば、測る前から下限の高さで描く（測った後に高さが変わって下が動かないように）
+  const cardHeight =
+    fitContent && minCardHeight > 0
+      ? Math.max(fitHeight, minCardHeight)
+      : fitContent && fitHeight > 0
+        ? fitHeight
+        : round
+          ? diameter
+          : slot / ratio;
   const clipped = !frame && !stacked;
   const bleed = clipped ? Math.round(Math.min(48, cardWidth * 0.12)) : 0;
   const inset = bleed + (width - cardWidth) / 2;
@@ -410,7 +434,8 @@ export default function Carousel({
     pauseOnHover,
     draggable: draggable && count > 1,
     bars: indicator === 'bars',
-    shade: theme === 'light' ? 0.3 : 0.6
+    shade: theme === 'light' ? 0.3 : 0.6,
+    keepFocusable
   };
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -740,6 +765,10 @@ export default function Carousel({
       }
     };
     engineRef.current.sync();
+    // a11y: 動き出す前から中の 1 枚にフォーカスがある（外から中身を移した直後。SwipeCarouselIsland）なら、その 1 枚へ送る。2026-12-20 の 16b
+    const focusedSlide = document.activeElement?.closest('[aria-roledescription="slide"]');
+    const focusedIndex = focusedSlide && root.contains(focusedSlide) ? slideRefs.current.indexOf(focusedSlide as HTMLDivElement) : -1;
+    if (focusedIndex >= 0) goTo(focusedIndex);
 
     return () => {
       alive = false;
@@ -766,6 +795,15 @@ export default function Carousel({
   useIsomorphicLayoutEffect(() => {
     engineRef.current?.sync();
   });
+  // perf: 幅を描く前に測る（原本は ResizeObserver の知らせを待つので、最初の 1 フレームは仮の幅 300px で描き、文の折り返しが変わって
+  //       高さが変わり、下の文が動いた〈スマホの帯の差し替えで CLS 0.03 前後。2026-12-20〉）。後の変化は原本どおり ResizeObserver が追う
+  useIsomorphicLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const style = getComputedStyle(stage);
+    const inner = stage.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    if (inner > 0) setWidth(Math.max(1, Math.round(inner)));
+  }, []);
   // a11y: fitContent。中身（data-carousel-fit）の高さを測り、最も高いものをカードの高さにする。幅が変わると文の折り返しが変わるので測り直す
   useIsomorphicLayoutEffect(() => {
     if (!fitContent) return undefined;
@@ -807,6 +845,8 @@ export default function Carousel({
   }, [active, count, loop]);
 
   const controls = count > 1 && (indicator !== 'none' || arrows);
+  // a11y: 位置の表示（counter）を生きた領域にするか（自動送りでなく、表示があるとき。2026-12-20 の 16b の修正 2）
+  const counterLive = controls && indicator === 'counter' && !settings.autoplay;
   const atStart = !settings.loop && active === 0;
   const atEnd = !settings.loop && active === count - 1;
   const perspective = mode === 'cube' ? `${Math.round(cardWidth * 2.6)}px` : mode === 'tilt' ? '1000px' : undefined;
@@ -819,8 +859,12 @@ export default function Carousel({
           type="button"
           className={arrowClassName ?? ARROW}
           aria-label={prevLabel}
-          disabled={atStart}
-          onClick={() => engineRef.current?.step(-1)}
+          // a11y: 端では disabled ではなく aria-disabled（押しても何もしない）。disabled にすると、押して端に着いた瞬間に
+          //       フォーカスが body に落ち（2.4.3）、Tab の順からも途中で消える。2026-12-20 の 16b の修正 3
+          aria-disabled={atStart || undefined}
+          onClick={() => {
+            if (!atStart) engineRef.current?.step(-1);
+          }}
         >
           <Chevron flip />
         </button>
@@ -871,8 +915,15 @@ export default function Carousel({
       )}
 
       {indicator === 'counter' && (
-        // a11y: 位置は「2 / 6」の形（0 で埋めない。設計書 4.6 節）
-        <div className={COUNTER} data-carousel-pos="">
+        // a11y: 位置は「2 / 6」の形（0 で埋めない。設計書 4.6 節）。
+        //       自動送りでないときは、位置の表示を生きた領域にして、替わったことを「2 / 6」と読ませる（スライドの並びの側は off にして二重に読ませない。
+        //       keepFocusable で全部のスライドが常に見えると、並びの側では何も読まれない。2026-12-20 の 16b の修正 2）
+        <div
+          className={COUNTER}
+          data-carousel-pos=""
+          aria-live={counterLive ? 'polite' : undefined}
+          aria-atomic={counterLive ? 'true' : undefined}
+        >
           <span ref={counterRef} className={COUNTER_CURRENT}>
             {String(active + 1)}
           </span>
@@ -886,8 +937,11 @@ export default function Carousel({
           type="button"
           className={arrowClassName ?? ARROW}
           aria-label={nextLabel}
-          disabled={atEnd}
-          onClick={() => engineRef.current?.step(1)}
+          // a11y: 端では aria-disabled（上の前へと同じ。2026-12-20 の 16b の修正 3）
+          aria-disabled={atEnd || undefined}
+          onClick={() => {
+            if (!atEnd) engineRef.current?.step(1);
+          }}
         >
           <Chevron />
         </button>
@@ -910,7 +964,8 @@ export default function Carousel({
           ...style
         } as CSSProperties
       }
-      role="region"
+      // a11y: 役割は props の role（原本は region 固定）
+      role={role}
       aria-roledescription="carousel"
       aria-label={ariaLabel}
       tabIndex={0}
@@ -920,7 +975,8 @@ export default function Carousel({
           ref={viewportRef}
           className={VIEWPORT}
           data-draggable={settings.draggable ? 'true' : undefined}
-          aria-live={settings.autoplay ? 'off' : 'polite'}
+          // a11y: 位置の表示が生きた領域のときは off（同じ移動を二重に読ませない。2026-12-20 の 16b の修正 2）
+          aria-live={settings.autoplay || counterLive ? 'off' : 'polite'}
           style={{
             height: cardHeight,
             marginInline: bleed ? -bleed : undefined,

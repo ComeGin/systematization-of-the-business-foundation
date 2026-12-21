@@ -34,6 +34,9 @@ export function calcomStub(mode: Exclude<CalcomMode, "fail">): string {
     }
   };
   for (const [ns, api] of Object.entries(Cal.ns)) for (const args of api.q || []) handle(ns, args);
+  // 本物の embed.js と同じく、読み込んだ後の命令は列に積まずにすぐ処理する（名前空間の関数を置き換える）。
+  // ClientRouter で完了画面へ 2 回目に入ると、同じ文書の中で inline をもう一度呼ぶ（2026-12-20 の Task 13）
+  for (const ns of Object.keys(Cal.ns)) Cal.ns[ns] = (...args) => handle(ns, args);
   window.__e2eCal = { emit: (type, data) => { for (const ns of Object.keys(Cal.ns)) emit(ns, type, data); } };
 })();`;
 }

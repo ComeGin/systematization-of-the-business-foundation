@@ -11,6 +11,24 @@
 // - 3 件とも 2026-12-16 に掲載の許可が取れている（原文の注記）。'granted' の件だけが画面に出る（publishedCases）。
 // 3 件とも会社ごとの個別の支援の実績で、「ComeGin の基盤を使っている会社」ではない。見せる側の文言でそう読まれないようにする（spec §9.1）。
 
+/** 外部リンクが会社の公式サイトのときの名前 */
+export const OFFICIAL_SITE_LABEL = "公式サイト";
+
+/**
+ * 外部リンク（行き先の URL・名前・種別を 1 つにまとめる。2026-12-20 のユーザーの修正 U5。U1 のレビューの Minor 1・2）。
+ * 以前は url と urlLabel を別々の null 許容で持ち、「url はあるが名前が無い」件を型が防げなかった（一覧では名前の空のリンクになる）。
+ * 公式サイトかどうかも、表示の名前（urlLabel === "公式サイト"）で決めていて、名前を言い換えると構造化データの about.url が黙って消えた。
+ * 種別（kind）を名前と別に持ち、構造化データは kind だけを見る
+ */
+export interface CaseSite {
+  /** 行き先の URL（会社のサイト・販売ページ・Instagram） */
+  url: string;
+  /** リンクの名前（行き先。括弧は付けない）。詳細と一覧が同じ名前を使う */
+  label: string;
+  /** official … 会社の公式サイト（構造化データの about.url に使う）。other … 会社の URL ではないページ（販売ページ・SNS） */
+  kind: "official" | "other";
+}
+
 export interface CaseStudy {
   id: "keizu" | "egnity" | "sho-rise";
   /** 原文の社名（「様」を除く） */
@@ -35,8 +53,11 @@ export interface CaseStudy {
   comment: string;
   /** ロゴ（media の case-logos のキー）。届いていない件は null（社名の文字で見せる） */
   logo: "keizu" | "sho-rise" | null;
-  /** 会社のサイト。無ければ null */
-  url: string | null;
+  /**
+   * 外部リンク（無ければ null）。2026-12-20 から、会社のサイトではないページ（販売ページ・Instagram）も入る。
+   * 名前は会社の公式サイトなら OFFICIAL_SITE_LABEL、そうでなければ「Amazon の販売ページ」「Instagram」
+   */
+  site: CaseSite | null;
   /** 支援の期間（ガイドライン §8.5。CAS-16）。null の間は画面に出さない */
   period: string | null;
   permission: "granted" | "pending";
@@ -64,7 +85,7 @@ export const CASES: readonly CaseStudy[] = [
     comment:
       "Yahoo!オークションの商品ページ作成から出品までをシステム化できました。自社開発のシステムに組み込む際も気兼ねなくご相談・ご協力いただくことができ、非常にスムーズな移行ができました。",
     logo: "keizu",
-    url: "https://keizub.com/",
+    site: { url: "https://keizub.com/", label: OFFICIAL_SITE_LABEL, kind: "official" },
     period: "2025年12月〜2026年9月",
     permission: "granted",
   },
@@ -88,7 +109,11 @@ export const CASES: readonly CaseStudy[] = [
     comment:
       "環境構築の段階から一緒に行っていただいたおかげで、システム導入に対する不安もなく、安心して業務改善に取り組むことができました。日々のリサーチや仕入れ、出品にかかる作業負担が軽減され、大変助かっています。",
     logo: null,
-    url: null,
+    site: {
+      url: "https://www.amazon.co.jp/s?k=E%26K726&ref=bl_dp_s_web_0",
+      label: "Amazon の販売ページ",
+      kind: "other",
+    },
     period: "2025年9月〜2026年9月",
     permission: "granted",
   },
@@ -113,7 +138,7 @@ export const CASES: readonly CaseStudy[] = [
     comment:
       "実際の道路を Assetto Corsa の MOD として導入していただきました。リアルな走行感にお客様からの反応も非常に良く、顧客満足度の向上につながっています。",
     logo: "sho-rise",
-    url: null,
+    site: { url: "https://www.instagram.com/sho_rise_drift/", label: "Instagram", kind: "other" },
     period: "2026年8月〜2026年11月",
     permission: "granted",
   },
@@ -128,6 +153,19 @@ export const COMMENT_HEADING = "お客様からのコメント";
 export function caseCompanyLine(c: CaseStudy): string {
   const where = c.location ? ` / 所在地：${c.location}` : "";
   return `${c.company} 様（業種：${c.industry}${where}）`;
+}
+
+/**
+ * 外部リンクの名前（詳細・一覧とも同じ）。リンクの名前だけで行き先が分かる（「公式サイト」「Amazon の販売ページ」「Instagram」）。
+ * 詳細では、社名と業種の文（caseCompanyLine。リンクにしない普通の文）の後ろに、別の要素として置く。一覧では各社の行（社名の見出しの下）に置く。外部リンクが無い件は null
+ */
+export function caseSiteLinkName(c: CaseStudy): string | null {
+  return c.site?.label ?? null;
+}
+
+/** 外部リンクが会社の公式サイトか（構造化データの about.url に使えるか）。名前ではなく種別（kind）で決める */
+export function caseHasOfficialSite(c: CaseStudy): boolean {
+  return c.site?.kind === "official";
 }
 
 /** 支援形態の行（担当範囲。ガイドライン §8.5） */

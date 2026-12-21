@@ -63,7 +63,8 @@ interface ChapterState {
   words: number;
 }
 
-/** 作った章（pin の枠のある章）ごとに、scroll の位置から計算した進みと、画面の状態を読む */
+/** 作った章（[data-pin-live]）ごとに、scroll の位置から計算した進みと、画面の状態を読む。
+ *  2026-12-20（Task 16a）: 頭を留めるのは CSS の sticky の枠（[data-pin-track]）。止める長さはその中の空の要素（[data-pin-reserve]）の高さ */
 async function readChapters(page: Page): Promise<ChapterState[]> {
   return page.evaluate(() => {
     const header = document.querySelector<HTMLElement>("[data-site-header]")!;
@@ -73,13 +74,13 @@ async function readChapters(page: Page): Promise<ChapterState[]> {
     for (const head of document.querySelectorAll<HTMLElement>(
       "[data-chapter] [data-pin]",
     )) {
-      const spacer = head.parentElement;
-      if (!spacer?.classList.contains("pin-spacer")) continue;
+      const spacer = head.closest<HTMLElement>("[data-pin-track]");
+      if (!spacer || !head.hasAttribute("data-pin-live")) continue;
       const words = head.querySelectorAll<HTMLElement>(".chapter-word");
       if (words.length === 0) continue;
-      const distance = Number.parseFloat(
-        getComputedStyle(spacer).paddingBottom,
-      );
+      const distance = spacer
+        .querySelector<HTMLElement>("[data-pin-reserve]")!
+        .getBoundingClientRect().height;
       const start =
         spacer.getBoundingClientRect().top + window.scrollY - headerH;
       const raw = distance > 0 ? (window.scrollY - start) / distance : 0;
@@ -111,18 +112,20 @@ async function expectInSync(page: Page, label: string) {
     () =>
       new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
   );
+  // 2026-12-20（最終レビューの直し 21）: 2 時点の検査は expect.soft にして、両方の値を残す（最初の時点で止まると、0.6 秒後に直るのか
+  // 直らないのかが分からなかった）。検査の中身と許す幅は変えない（soft でも、1 つでも外れればテストは落ちる）
   const check = (states: ChapterState[], when: string) => {
     expect(
       states.length,
       `${label}（${when}）: 作った章がある`,
     ).toBeGreaterThan(0);
     for (const s of states) {
-      expect(
+      expect.soft(
         Math.abs(s.opacity - expectedOpacity(s.expected, s.words)),
         `${label}（${when}）: #${s.id} の語の不透明度（進み ${s.expected.toFixed(3)}）`,
       ).toBeLessThanOrEqual(0.03);
       if (s.inside)
-        expect(
+        expect.soft(
           Math.abs(s.headOffset),
           `${label}（${when}）: #${s.id} の頭がヘッダーの下で止まっている`,
         ).toBeLessThanOrEqual(2);
@@ -133,7 +136,7 @@ async function expectInSync(page: Page, label: string) {
   await page.waitForTimeout(600);
   const later = await readChapters(page);
   check(later, "その 0.6 秒後");
-  expect(
+  expect.soft(
     later.map((s) => s.opacity),
     `${label}: 遅れて値が変わらない`,
   ).toEqual(soon.map((s) => s.opacity));
@@ -163,13 +166,13 @@ async function pinPosition(page: Page, id: string, ratio: number) {
   return page.evaluate(
     ([id, ratio]) => {
       const head = document.querySelector<HTMLElement>(`#${id} [data-pin]`);
-      const spacer = head?.parentElement;
-      if (!spacer?.classList.contains("pin-spacer")) return null;
+      const spacer = head?.closest<HTMLElement>("[data-pin-track]");
+      if (!spacer || !head?.hasAttribute("data-pin-live")) return null;
       const headerH =
         document.querySelector<HTMLElement>("[data-site-header]")!.offsetHeight;
-      const distance = Number.parseFloat(
-        getComputedStyle(spacer).paddingBottom,
-      );
+      const distance = spacer
+        .querySelector<HTMLElement>("[data-pin-reserve]")!
+        .getBoundingClientRect().height;
       const start =
         spacer.getBoundingClientRect().top + window.scrollY - headerH;
       return Math.round(start + distance * (ratio as number));

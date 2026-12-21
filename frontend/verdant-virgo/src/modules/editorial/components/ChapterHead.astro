@@ -2,7 +2,9 @@
 /**
  * ChapterHead（章の頭の組み。2026-12-18 の Task 10C。設計書 docs/superpowers/specs/2026-12-18-editorial-layout-design.md の 4.1 節・9.1 節）。
  *
- * StoryChapter の pin（[data-pin]）の中で使う。章番号は pin と一緒に止まる（position: sticky は使わない。pin の transform の内側では効かないため）。
+ * StoryChapter の章の頭（[data-pin]）の中で使う。章番号は頭と一緒に、StoryChapter の枠（.chapter-pin[data-pin-track]）の中で CSS の sticky で留まる
+ *（2026-12-20 の Task 16a。story/styles/story.css・story/README.md「章とスクロールの位置」）。この部品の祖先に overflow: hidden・auto や
+ * transform を付けると sticky が効かなくなる（頭の overflow-x: clip はスクロールの容器を作らないので構わない）。
  * - 左（align="left"）か右（"right"）の 2 列に、大きな章番号（Poppins 60px／40px。太さ 400 の細めの線）・「CHAPTER 0n / 0m」・章の名前。
  *   残りの列に default の slot（h2・つなぎの文・導入文）。"center" は番号と文を中央寄りの 8 列に重ねる（文は左揃えのまま）。
  * - photo の slot（Task 10B の BleedPhoto）があれば、文の列 7/12（番号 2 ＋ 文 5）と写真 5/12 ＋はみ出し。番号は写真の反対の側。

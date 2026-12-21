@@ -1,6 +1,6 @@
 ---
 /**
- * Tilt3dList（A〈vivid〉の 3D のカードの一覧。2026-12-19 の Task 10C の修正 1。レビューの Important 1）。トップ 1-7 のサービスカード。
+ * Tilt3dList（ 3D のカードの一覧。2026-12-19 の Task 10C の修正 1。レビューの Important 1）。トップ 1-7 のサービスカード。
  * 1 枚ずつの振る舞いは Tilt3d と同じ（React Bits の TiltedCard。傾き・浮き・キーボード・指・動きを減らす設定）。違いは、一覧（<ul>・<li>）ごと
  * 1 つの island（islands/TiltedCardListIsland.tsx）にしたこと（前は 1 枚ずつ island で、トップに 4 つあった）。
  * 置き方: default の slot に、根に data-tilt3d-item を付けたカードを並べる（兄弟として。入れ子にしない）。最大 4 枚。

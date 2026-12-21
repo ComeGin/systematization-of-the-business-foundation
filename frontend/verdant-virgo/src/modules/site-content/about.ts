@@ -2,7 +2,9 @@
 // 和欧間の半角スペースは仕様書のまま入れる（計画 P-2。CSS の text-autospace は使わない）。
 // 料金・SEO メタ・cta_id はここに置かない（§2 は pricing.ts、§7 は seo.ts、§6.3 は cta.ts）。
 
-import { link, type RichText } from "@/modules/legal";
+// legal の入口（index.ts）は Astro の部品も出すので、文言の型と組み立てだけの rich-text から読む（2026-12-20 の Task 13。
+// e2e の検査〈Playwright〉がこのファイルを import するため。Node は .astro を読めない）
+import { link, type RichText } from "@/modules/legal/rich-text";
 import type { BreakableHeading } from "@/modules/marketing-ui";
 import type { PhotoKey } from "@/modules/media";
 
@@ -34,7 +36,7 @@ export interface CareerEvent {
   readonly body: string;
 }
 
-/** 資格（文言の一覧 ABT-08。2026-12-20 の Task 13）。href は Credly のバッジ（創業計画書 第2項のもの。第三者が確かめられる） */
+/** 資格（文言の一覧 ABT-08。2026-12-20 の Task 13）。href は Credly のバッジ（創業計画書 第2項のもの。第三者が確かめられる）と、基本情報技術者試験の Google ドライブの共有リンク */
 export interface Credential {
   readonly name: string;
   readonly href?: string;
@@ -129,9 +131,9 @@ export const about = {
       },
       { period: "2026年11月", body: "ComeGin を開業" },
     ] satisfies readonly CareerEvent[],
-    // 資格の一覧（ABT-08。創業計画書 第2項の 4 つ）
+    // 資格の一覧（ABT-08。創業計画書 第2項の 4 つ）。2026-12-20: 基本情報技術者試験に Google ドライブの共有リンクを付けた（ユーザーの指示）
     credentials: [
-      { name: "基本情報技術者" },
+      { name: "基本情報技術者試験", href: "https://drive.google.com/file/d/1gKTmZ-IMG4LwN3sOcRvc21dlPj8hoe4V/view?usp=sharing" },
       { name: "AWS Certified Cloud Practitioner", href: "https://www.credly.com/badges/9cc26bd8-174e-40cc-b9d4-b2bfcb528a22" },
       { name: "AWS Certified Solutions Architect – Associate", href: "https://www.credly.com/badges/5bd13dc8-9b9e-4085-a705-8beb3943a328" },
       { name: "AWS Certified Solutions Architect – Professional", href: "https://www.credly.com/badges/494c4a02-6498-42d1-a718-2329b0414a9e" },

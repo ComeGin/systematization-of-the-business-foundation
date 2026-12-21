@@ -2,11 +2,11 @@
 // 画面 4 料金（/pricing）。01-content-spec.md §4.4（料金の正本は §2）。Figma は Pricing / Desktop 1440（44:6574）・Mobile 390（46:486）。
 // ページは組み立てだけ。料金と文言は site-content/pricing.ts から読む（4-7 の無料 DL ブロックは 2026-10-18 にやめた）。
 // 短い文が並ぶセクションには phrase（文節で折り返す）を付ける（H-18。トップと同じ）。
-// 動き（B〈calm〉）: 料金カード 5 枚と料金一覧表が画面に入るとき、下から静かに上がる（motion の Reveal。transform だけ）。金額は切り替えない（数え上げは使わない。誤読を避ける）。
-//   2026-12-19（Task 11 の修正 1）: 特大の数字（KeyFigure）も still（動かない形。島を作らない）で出す。B のページは 1 画面に目を引く動きは 1 つで、
+// 動き: 料金カード 5 枚と料金一覧表が画面に入るとき、下から静かに上がる（motion の Reveal。transform だけ）。金額は切り替えない（数え上げは使わない。誤読を避ける）。
+//   2026-12-19（Task 11 の修正 1）: 特大の数字（KeyFigure）も still（動かない形。島を作らない）で出す。当時の区分 B〈calm〉の「1 画面に目を引く動きは 1 つ」による（区分は 2026-12-20 の ADR-34 で story／quiet の 2 つ。以前の A〈vivid〉／B〈calm〉／C〈none〉は無い）。
 //   Desktop の 1 行に 4 つの数字が同時に数え上がると、全体の決まり（同時に自動で動くものは 1 画面に 2 つまで）にもぶつかるため。
 // 表は行ごとでなく表ごと（shadcn の Table の枠が overflow-x-auto でスクロールの枠になり、行の view() が枠に結びついてしまうため）。
-// 締めの CTA バナーには粒のゆっくりした動き（MotionBlobs。B は粒のボタンを自前で持つ）。
+// 締めの CTA バナーには粒のゆっくりした動き（MotionBlobs。粒のボタンを自前で持つ）。
 //
 // 2026-12-19（Task 11。物語の作り直し。レイアウトの設計書 docs/superpowers/specs/2026-12-18-editorial-layout-design.md の 4.5〜4.7 節、
 // 文言の一覧 docs/superpowers/specs/2026-12-16-story-scroll-copy.md の §4）: 冒頭（全面の 3D の場所〈AtelierPlace〉と PageIntro）は残し、
@@ -18,7 +18,7 @@
 //   料金一覧だけはスマホで出さない（料金カードが同じ役目。mobile="none"）。お支払いの表は 2 列の短い表なので、スマホでも表のまま。
 import { Table, TableBody, TableCell, TableHead, TableRow } from '@/components/ui/table';
 import { AtelierPlace } from '@/modules/atelier';
-import { KeyFigure, TableCards, blendFor, type Figure } from '@/modules/editorial';
+import { KeyFigure, Swipe, TableCards, blendFor, type Figure } from '@/modules/editorial';
 import { BaseLayout, PageIntro } from '@/modules/layout';
 import { BleedPhoto } from '@/modules/media';
 import { CTABanner, CTAButton, FAQItem, PricingCard } from '@/modules/marketing-ui';
@@ -39,8 +39,6 @@ const pricingCards = cards.items.map((item) => {
   const cta: CtaCopy = { label: item.cta.label, ctaId: item.cta.ctaId, target: { type: 'contact', service: item.key } };
   return { item, row: PRICING[item.key], description: PRICING_DESCRIPTIONS[item.key], cta };
 });
-const upperCards = pricingCards.slice(0, 3);
-const lowerCards = pricingCards.slice(3);
 
 // 特大の数字。pricing.ts の金額（「23,000円」「500,000円／月」）を、数字（カンマを除く）と単位に分けるだけ。数字で始まらない金額（要相談）は数字にしない。
 // 数字は KeyFigure（still）が「23,000」の形（3 桁ごとのカンマ）に戻して出すので、HTML の文字は pricing.ts の値と同じになる
@@ -84,39 +82,43 @@ const paymentCell = 'type-body px-2 py-3 align-middle whitespace-normal text-[va
     <div class="ed-container phrase flex flex-col gap-16 md:gap-24">
       <KeyFigure figures={figures} notes={[TAX_NOTE]} still />
 
-      {/* 料金カード（Desktop は 3 列 ＋ 2 列、Mobile は 1 列）。見出しは h3（章の h2 の下） */}
+      {/* 料金カード（Desktop は 3 列 ＋ 2 列、スマホは横スライド）。見出しは h3（章の h2 の下）。
+          2026-12-20（ユーザーの修正 U3）: スマホでは /services/ と同じ Swipe（5 枚を 1 つの帯に）。Desktop は 6 列の格子で、上の 3 枚が 2 列ずつ・下の 2 枚が 3 列ずつ（前の 3 列 ＋ 2 列と同じ）。
+          Reveal は li が根（step は 0・1・2 と 0・1）。カードの中身だけがスマホの Carousel へ移るので、Reveal の根は帯の中に残る（Carousel の中に Reveal を置くと view() の結びつき先が替わる） */}
       <div>
-        <div class="flex flex-col gap-4 md:gap-6">
-          {
-            [upperCards, lowerCards].map((group, i) => (
-              <div class:list={['grid gap-4 md:gap-6', i === 0 ? 'md:grid-cols-3' : 'md:grid-cols-2']}>
-                {group.map(({ item, row, description, cta }, index) => (
-                  <Reveal class="flex" step={index === 0 ? 0 : index === 1 ? 1 : 2}>
-                    <PricingCard
-                      class="w-full"
-                      level="h3"
-                      product={row.product}
-                      badge={item.badge ?? undefined}
-                      description={description}
-                      price={row.price}
-                      period={row.period}
-                      note={row.note ?? undefined}
-                    >
-                      <CTAButton slot="cta" ctaId={cta.ctaId} href={ctaHref(cta, from)} service={item.key} fullWidth>
-                        {cta.label}
+        <Swipe label={chapters.cards.heading}>
+          <ul class="ed-swipe__list gap-4 md:grid md:grid-cols-6 md:gap-6" role="list">
+            {
+              pricingCards.map(({ item, row, description, cta }, index) => (
+                <Reveal
+                  as="li"
+                  class={index < 3 ? 'ed-swipe__item md:col-span-2' : 'ed-swipe__item md:col-span-3'}
+                  step={(index < 3 ? index : index - 3) as 0 | 1 | 2}
+                  data-swipe-item
+                >
+                  <PricingCard
+                    level="h3"
+                    product={row.product}
+                    badge={item.badge ?? undefined}
+                    description={description}
+                    price={row.price}
+                    period={row.period}
+                    note={row.note ?? undefined}
+                  >
+                    <CTAButton slot="cta" ctaId={cta.ctaId} href={ctaHref(cta, from)} service={item.key} fullWidth>
+                      {cta.label}
+                    </CTAButton>
+                    {item.sourceDlLink && (
+                      <CTAButton slot="sub-link" ctaId={item.sourceDlLink.ctaId} href="/#source-dl" variant="link" icon="download">
+                        {item.sourceDlLink.label}
                       </CTAButton>
-                      {item.sourceDlLink && (
-                        <CTAButton slot="sub-link" ctaId={item.sourceDlLink.ctaId} href="/#source-dl" variant="link" icon="download">
-                          {item.sourceDlLink.label}
-                        </CTAButton>
-                      )}
-                    </PricingCard>
-                  </Reveal>
-                ))}
-              </div>
-            ))
-          }
-        </div>
+                    )}
+                  </PricingCard>
+                </Reveal>
+              ))
+            }
+          </ul>
+        </Swipe>
         <p data-note class:list={[TONE_NOTE, 'mt-6']}>{TAX_NOTE}</p>
       </div>
 

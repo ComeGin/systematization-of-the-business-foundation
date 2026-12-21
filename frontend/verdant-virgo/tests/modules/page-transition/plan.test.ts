@@ -51,6 +51,18 @@ describe("planNavigation", () => {
       );
     });
 
+    it("ブログの一覧どうし（タブ・ページ送り）は list。reduced-motion・静止画の段階でも list（2026-12-20 の U2）", () => {
+      expect(planNavigation("/blog/", "/blog/category/issues/", live).mode).toBe("list");
+      expect(planNavigation("/blog/category/issues/", "/blog/category/issues/page/2/", live).mode).toBe("list");
+      expect(planNavigation("/blog/page/2/", "/blog/", { reducedMotion: true, stage: "still" }).mode).toBe("list");
+      expect(planNavigation("/blog/", "/blog/category/issues/", live).durationMs).toBe(NAV_MS.list);
+    });
+
+    it("ブログの一覧と記事の間は list ではない（記事どうしと同じ swap）", () => {
+      expect(planNavigation("/blog/", "/blog/some-article/", live).mode).toBe("swap");
+      expect(planNavigation("/blog/some-article/", "/blog/category/issues/", live).mode).toBe("swap");
+    });
+
     it("違う場所へは walk。時間は距離から決まる", () => {
       const plan = planNavigation("/", "/pricing/", live, 3);
       expect(plan.mode).toBe("walk");

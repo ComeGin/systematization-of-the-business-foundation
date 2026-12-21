@@ -1,4 +1,4 @@
-// CountUp の island（CountUp.astro からだけ使う）。B（calm）の数え上げ。
+// CountUp の island（CountUp.astro からだけ使う）。数え上げ（story のページ）。
 // 最終値の文字は最初の HTML に入っていて、読み上げはこれだけ。数え上げは aria-hidden の重ねた数字（ticker）で行う。
 // 状態（data-count-state）:
 //   なし（idle。最初の HTML・水和の前）… 最終値の文字。CSS が、JS が使えて reduced-motion でないときだけ clip-path で見えなくする

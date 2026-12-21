@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyPath } from "@/modules/page-transition/lib/places";
+import { classifyPath, listingGroup } from "@/modules/page-transition/lib/places";
 
 // パスを 3D の場所（Place）か「静か」に分ける。対応表は設計書 §6.2・§6.5。
 
@@ -46,5 +46,34 @@ describe("classifyPath", () => {
     it("入力: 末尾スラッシュなしの /about も about", () => {
       expect(classifyPath("/about")).toEqual({ kind: "place", place: "about" });
     });
+  });
+});
+
+// 一覧だけを入れ替える組（2026-12-20 の U2）。ブログの一覧（すべて・カテゴリ・ページ送り）だけが "blog-listing"
+describe("listingGroup", () => {
+  describe("正常系", () => {
+    it.each([
+      ["/blog/"],
+      ["/blog/page/2/"],
+      ["/blog/category/issues/"],
+      ["/blog/category/issues/page/3/"],
+      ["/blog"],
+    ])("%s は blog-listing", (path) => expect(listingGroup(path)).toBe("blog-listing"));
+  });
+
+  describe("異常系", () => {
+    it("空入力: 空の文字列は null", () => {
+      expect(listingGroup("")).toBeNull();
+    });
+
+    it.each([
+      ["/blog/some-article/"],
+      ["/blog/page/"],
+      ["/blog/page/two/"],
+      ["/blog/category/"],
+      ["/blog/category/issues/extra/"],
+      ["/cases/"],
+      ["/"],
+    ])("入力: %s は一覧ではないので null", (path) => expect(listingGroup(path)).toBeNull());
   });
 });

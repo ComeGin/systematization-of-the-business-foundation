@@ -15,6 +15,12 @@
 // - 暗い 3 段（night・deep・dawn）のリンクは blue.200。blue.300（#62BBFB）も 4.5:1 を満たすが、地が最も明るい dawn でも blue.200 は 7.6:1 あり、
 //   3 段で同じ色にそろえられる blue.200 にした。
 // - フォーカスリングは、暗い地では白（blue.500 は navy.700 の上で 2.91:1 に届かない。theme.css の focus-ring-on-dark と同じ判断）、明るい地ではブランドの blue.500。
+// - カードの面（card。2026-12-20 のユーザーの修正 U5）: 章の地に置く平らなカード（marketing-ui の lib/flat-card.ts。サービス・料金・関連記事のカード）の地。
+//   カードは段階を昼に戻す（data-tone-surface="day"）ので、中の文字は昼の色。面は「章の地より一段暗い neutral」にして、地との差で 1 枚を見せる。
+//   day（白）の上は neutral.50、morning（neutral.50）の上は neutral.100（同じ neutral.50 だと地と同じ色になり、カードの輪郭が消えていた）。
+//   暗い 3 段の上は neutral.50（地との差は十分）。明るい章での面と地の比は 1.07 で、カードの外枠は 1.4.11 の対象外とした（04-accessibility-spec.md §3.1。2026-12-20 にユーザーが承認）。
+//   tones.test.ts が計算して確かめるのは、面が地と違う色（比 1.05 以上）・面が白（中の白い箱の neutral.0）でない・昼の文字・補助の文字・リンクが面の上で 4.5:1 以上・フォーカスが 3:1 以上、の 4 つ。
+//   変数は章の面（[data-tone]）にだけ出す（カード自身の data-tone-surface="day" では上書きしない。styles/tones.css）。
 // - blue.500・brand.sky は文字・小さいラベルに使わない（ガイドライン）。リンクは明るい地で blue.700（blue.600 も neutral.50 の上で 4.7:1 あるが、2 段で同じ色にそろえ、余裕を取った。ブランドの text-link #0579CE は neutral.50 の上で 4.2:1 に届かない）。
 
 export type Tone = "night" | "deep" | "dawn" | "morning" | "day";
@@ -41,6 +47,8 @@ export interface ToneColors {
   border: string;
   /** フォーカスリング */
   focus: string;
+  /** この段階の地に置く平らなカードの面（地とは違う色。中の文字は昼の色） */
+  card: string;
 }
 
 // HEX は tokens.css の値（ブランドのランプ）。名前は右のコメント
@@ -52,6 +60,7 @@ export const TONES: Readonly<Record<Tone, ToneColors>> = {
     link: "#A0D6FD", // blue.200
     border: "#003577", // navy.700
     focus: "#FFFFFF", // neutral.0
+    card: "#F5F7F9", // neutral.50
   },
   deep: {
     surface: "#00215B", // navy.800
@@ -60,6 +69,7 @@ export const TONES: Readonly<Record<Tone, ToneColors>> = {
     link: "#A0D6FD",
     border: "#0049A3", // navy.600
     focus: "#FFFFFF",
+    card: "#F5F7F9",
   },
   dawn: {
     surface: "#003577", // navy.700
@@ -68,6 +78,7 @@ export const TONES: Readonly<Record<Tone, ToneColors>> = {
     link: "#A0D6FD",
     border: "#005FD6", // navy.500
     focus: "#FFFFFF",
+    card: "#F5F7F9",
   },
   morning: {
     surface: "#F5F7F9", // neutral.50
@@ -76,6 +87,7 @@ export const TONES: Readonly<Record<Tone, ToneColors>> = {
     link: "#045D9D", // blue.700
     border: "#C2CCD8", // neutral.300
     focus: "#0581DB", // blue.500
+    card: "#ECF0F4", // neutral.100（地の neutral.50 より一段暗い）
   },
   day: {
     surface: "#FFFFFF", // neutral.0
@@ -84,6 +96,7 @@ export const TONES: Readonly<Record<Tone, ToneColors>> = {
     link: "#045D9D", // blue.700
     border: "#DCE3EA", // neutral.200
     focus: "#0581DB", // blue.500
+    card: "#F5F7F9", // neutral.50
   },
 };
 

@@ -36,7 +36,7 @@
   --color-role-focus-ring-on-dark: var(--color-neutral-0);
 
   /*
-   * A（vivid）のヒーローの地と、その上の文字（Task 3。試作 zoning.html の A）。地は navy.900、見出しは role/text-inverse（白）。
+   * ヒーローの濃い地と、その上の文字（Task 3。試作 zoning.html の A）。地は navy.900、見出しは role/text-inverse（白）。
    * 本文・補足は navy.100、見出しの上の 1 行は navy.200（どちらも navy.900 の上で 4.5:1 以上。tests/modules/a11y/theme-tokens.test.ts）。
    */
   --color-role-surface-hero: var(--color-brand-navy-900);

@@ -588,3 +588,120 @@ test.describe("サービス・料金の写真", () => {
     });
   });
 });
+
+// 会社概要・無料相談・ブログ一覧の写真（2026-12-20 の Task 13。写真の一覧 docs/superpowers/specs/2026-12-18-site-photos-list.md の Task 13 の節。承認 2026-12-20 02:13）。
+// 会社概要は最初の章（about-values）の頭。無料相談・ブログ一覧は章に分けない（文言の一覧 CNT-02・BLG-02）ので、章番号の無い節の頭（editorial の PhotoHead）。
+// 測り方はトップと同じ（readMask・splitFade・overlaps）。章の無い頭も測れるよう、枠の外側（章か PhotoHead）と文字の要素の選び方を広げた
+const T13_PHOTOS: readonly {
+  route: string;
+  /** 写真のある頭の外側（章の id か、PhotoHead を包む節の data 属性） */
+  scope: string;
+  photo: string;
+  side: "left" | "right";
+}[] = [
+  { route: "/about/", scope: "#about-values", photo: "aboutHero", side: "right" },
+  { route: "/contact/", scope: "[data-contact-visit]", photo: "contactOnline", side: "right" },
+  { route: "/blog/", scope: "[data-blog-head]", photo: "blogIndex", side: "left" },
+];
+
+/** 写真の枠・マスクと、同じ頭の文字（章なら ChapterHead の文字、PhotoHead なら文の列の h2・p・タブ）の矩形と色、文字の下の地の色 */
+const measureHeadPhotos = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("main [data-bleed-photo]")].map((frame) => {
+      const head = frame.closest<HTMLElement>(".ed-head, .ed-photohead")!;
+      const isChapter = head.classList.contains("ed-head");
+      const r = frame.getBoundingClientRect();
+      const style = getComputedStyle(frame);
+      const selector = isChapter ? ".ed-head__label, .ed-head__count, h2, .chapter-bridge, [data-lead]" : ".ed-photohead__text :is(h2, p, a)";
+      const texts = [...head.querySelectorAll<HTMLElement>(selector)]
+        .filter((el) => el.getClientRects().length > 0)
+        .map((el) => {
+          const t = el.getBoundingClientRect();
+          return { text: (el.textContent ?? "").trim().slice(0, 12), left: t.left, right: t.right, top: t.top, bottom: t.bottom, color: getComputedStyle(el).color };
+        });
+      // 文字の下の地の色（透明でない最も近い祖先）
+      let surface = "rgb(255, 255, 255)";
+      for (let el: HTMLElement | null = head; el; el = el.parentElement) {
+        const bg = getComputedStyle(el).backgroundColor;
+        if (bg && bg !== "transparent" && !/rgba\(.*,\s*0\)$/.test(bg)) {
+          surface = bg;
+          break;
+        }
+      }
+      return {
+        side: frame.getAttribute("data-side"),
+        frame: { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height },
+        mask: style.maskImage || style.getPropertyValue("-webkit-mask-image"),
+        clipPath: style.clipPath,
+        surface,
+        texts,
+      };
+    }),
+  );
+
+test.describe("会社概要・無料相談・ブログ一覧の写真", () => {
+  test.describe("正常系", () => {
+    test("頭に [data-bleed-photo] の img が 1 つ。alt は PHOTOS と同じ・loading は lazy・width と height の属性・AVIF の source を持つ", async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== "desktop", "HTML の検査は 1 つの project で確かめる");
+      await page.setViewportSize({ width: 1366, height: 768 });
+      for (const { route, scope, photo, side } of T13_PHOTOS) {
+        await open(page, route);
+        await expect(page.locator("main [data-bleed-photo]"), route).toHaveCount(1);
+        const frame = page.locator(`${scope} [data-bleed-photo]`);
+        await expect(frame, route).toHaveCount(1);
+        await expect(frame, route).toHaveAttribute("data-side", side);
+        const img = frame.locator("img");
+        await expect(img, route).toHaveAttribute("alt", photoAlt(photo));
+        await expect(img, route).toHaveAttribute("loading", "lazy");
+        await expect(img, route).toHaveAttribute("width", /^\d+$/);
+        await expect(img, route).toHaveAttribute("height", /^\d+$/);
+        await expect(frame.locator('source[type="image/avif"]'), route).toHaveCount(1);
+      }
+    });
+
+    test("Desktop: 写真は片側の画面の端まで出て、マスクは文の側が透明で幅の 35〜45%。頭の文字は写真の不透明な部分にもぼかしにも重ならず、文字と地の色の比は 4.5:1 以上", async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== "desktop", "Desktop の組み");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize({ width: 1366, height: 768 });
+      for (const { route, scope } of T13_PHOTOS) {
+        await open(page, route);
+        await page.locator(`${scope} [data-bleed-photo]`).scrollIntoViewIfNeeded();
+        const vw = await page.evaluate(() => document.documentElement.clientWidth);
+        const photos = await measureHeadPhotos(page);
+        expect(photos, route).toHaveLength(1);
+        const p = photos[0]!;
+        if (p.side === "right") expect(Math.abs(p.frame.right - vw), route).toBeLessThanOrEqual(1);
+        else expect(Math.abs(p.frame.left), route).toBeLessThanOrEqual(1);
+        const mask = readMask(p.mask);
+        expect(mask.gradients, `${route} ${p.mask}`).toBe(2);
+        expect(mask.direction, `${route} ${p.mask}`).toBe(p.side);
+        expect(mask.fade, `${route} ${p.mask}`).toBeGreaterThanOrEqual(0.35);
+        expect(mask.fade, `${route} ${p.mask}`).toBeLessThanOrEqual(0.45);
+        const { fade, opaque } = splitFade({ ...p, chapter: route, side: p.side } as Parameters<typeof splitFade>[0], mask.fade!);
+        expect(p.texts.filter((t) => overlaps(t, opaque) || overlaps(t, fade)).map((t) => t.text), route).toEqual([]);
+        expect(p.texts.length, `${route}: 頭の文字`).toBeGreaterThanOrEqual(2);
+        for (const t of p.texts) expect(contrast(t.color, p.surface), `${route} ${t.text}`).toBeGreaterThanOrEqual(4.5);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(overflow, route).toBeLessThanOrEqual(0);
+      }
+    });
+
+    test("Mobile: 写真は幅いっぱい（左端 0・右端は画面の右端 ±1px）・高さは画面の 40% 以下・文字と重ならない", async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== "mobile", "Mobile の組み");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const viewport = page.viewportSize()!;
+      for (const { route, scope } of T13_PHOTOS) {
+        await open(page, route);
+        await page.locator(`${scope} [data-bleed-photo]`).scrollIntoViewIfNeeded();
+        const vw = await page.evaluate(() => document.documentElement.clientWidth);
+        const photos = await measureHeadPhotos(page);
+        expect(photos, route).toHaveLength(1);
+        const p = photos[0]!;
+        expect(Math.abs(p.frame.left), route).toBeLessThanOrEqual(1);
+        expect(Math.abs(p.frame.right - vw), route).toBeLessThanOrEqual(1);
+        expect(p.frame.height, route).toBeLessThanOrEqual(viewport.height * 0.4 + 0.5);
+        expect(p.texts.filter((t) => overlaps(t, p.frame)).map((t) => t.text), route).toEqual([]);
+      }
+    });
+  });
+});

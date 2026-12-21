@@ -15,7 +15,8 @@ import {
   MOTION_PAUSE_TARGETS,
 } from "../../src/modules/site-content/a11y";
 import { open } from "./axe";
-import { NOT_FOUND_ROUTE, distRoutes } from "./routes";
+import { NOT_FOUND_ROUTE, articleRoute, distRoutes } from "./routes";
+import { orbitGeometry, orbitState, tipState } from "../support/loop-orbit";
 
 const A_ROUTES = [
   "/",
@@ -34,10 +35,12 @@ const calmRoutes = () => [
   NOT_FOUND_ROUTE,
 ];
 
-/** ブログ記事（目次のある 1 本） */
-const ARTICLE = distRoutes().find((route) =>
-  /^\/blog\/(?!category\/|page\/)[^/]+\/$/.test(route),
-);
+/**
+ * ブログ記事（目次のある 1 本）。
+ * 2026-12-20（Task 16a）: dist の先頭の記事を拾うと、開発の Strapi に残った E2E の記事（slug が e2e- で始まる。目次の項目が 1 つ）に
+ * 当たって目次の検査 4 件が落ちていた。e2e- の記事を除き、目次のリンクが 2 つ以上ある記事を選ぶ
+ */
+const ARTICLE = articleRoute({ minToc: 2 });
 
 const pauseName = (label: string, target: string) =>
   new RegExp(`${label}\\s*${target}`);
@@ -249,10 +252,10 @@ test.describe("B（calm）の動き", () => {
       test("画面の外にある間は 0 から待ち（armed）、画面に入ると 1 回だけ上がって最終値に着く。行の高さは動かない", async ({
         page,
       }, testInfo) => {
-        // 数字が最初の画面の外に出るよう、画面を低くする（Desktop は導入の数字が 261〜423px にある。2026-10-28 に導入の右へ模型の静止画が入り、
-        // 本文の列が狭くなって下がった。以前は 229〜342px）。水和は画面の 200px 手前で済むので、高さ 230px なら 430px まで水和する
+        // 2026-12-20（最終レビューの直し 21）: 以前は「数字は 261〜423px にあるので高さ 230px なら外」という組みの決め打ちで、
+        // ブログ一覧の組みが変わる（Task 13）と数字が画面に入ったまま始まって落ちた。今は数字の位置を先に測り、数字の上端が
+        // 画面の下端 + 100px（水和は画面の 200px 手前で済むので、その内側）に来るようにしてから確かめる（最初の画面の中にあれば画面を低くする）
         test.skip(testInfo.project.name !== "desktop", "Desktop だけ");
-        await page.setViewportSize({ width: 1440, height: 230 });
         await page.addInitScript(() => {
           const w = window as unknown as { __ticks: string[] };
           w.__ticks = [];
@@ -267,11 +270,34 @@ test.describe("B（calm）の動き", () => {
             characterData: true,
           });
         });
-        await open(page, "/blog/");
         const target = page
           .locator("[data-count-final]", { hasText: "53.8%" })
           .locator("xpath=..");
         const paragraph = target.locator("xpath=ancestor::p[1]");
+        // 数字の上端（文書の上から）を測る。最初の画面の中にあれば（読み込みの時点で画面に入り、数え始めてしまう）、
+        // 画面の高さを「数字の上端 − 100px」にして開き直し、測り直す（高さで組みが変わることがあるので、最大 3 回）
+        const measure = () =>
+          target.evaluate((el) => ({
+            top: el.getBoundingClientRect().top + window.scrollY,
+            innerHeight: window.innerHeight,
+          }));
+        await open(page, "/blog/");
+        let m = await measure();
+        for (let i = 0; i < 3 && m.top < m.innerHeight + 100; i++) {
+          await page.setViewportSize({ width: page.viewportSize()!.width, height: Math.max(Math.floor(m.top - 100), 120) });
+          await open(page, "/blog/");
+          m = await measure();
+        }
+        // 数字の上端が画面の下端 + 100px に来るようにスクロールする
+        const placed = await target.evaluate((el) => {
+          const top = el.getBoundingClientRect().top + window.scrollY;
+          window.scrollTo(0, Math.max(top - window.innerHeight - 100, 0));
+          return { top, scrollY: window.scrollY, innerHeight: window.innerHeight };
+        });
+        expect(
+          placed.top - placed.scrollY,
+          `数字が画面の外にある（数字の上端 ${placed.top}px・画面の高さ ${placed.innerHeight}px）`,
+        ).toBeGreaterThan(placed.innerHeight);
         // 画面の外: 水和済みで、まだ数え始めない（0 から待つ）
         await expect(target).toHaveAttribute("data-count-state", "armed", {
           timeout: 10_000,
@@ -983,6 +1009,76 @@ test.describe("A の CTA（CtaGlow）", () => {
             ).length,
         );
       expect(focusable).toBe(0);
+    });
+  });
+});
+
+// 2026-12-20（Task 13B）: トップの章 06「輪の上を光が回る」（editorial の LoopOrbit）は、動きを減らす設定では留めず、最初の形のまま
+test.describe("CHAPTER 06（輪の上を光が回る）の動きを減らす設定", () => {
+  test.use({ viewport: { width: 1366, height: 768 } });
+  test.beforeEach(async ({ page }) => instrument(page));
+
+  test.describe("正常系", () => {
+    test("動きを減らす設定では章を留めず、5 つの名前がすべて灯り、一覧の段は同じ濃さ。スクロールしても段は変わらず、rAF も回らない", async ({ page }, testInfo) => {
+      desktopOnly(testInfo.project.name);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await open(page, "/");
+      const root = page.locator("#loop [data-loop-orbit]");
+      await root.scrollIntoViewIfNeeded();
+      const g = await orbitGeometry(page);
+      expect(g.position).toBe("static");
+      expect(g.run).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.hasAttribute("data-loop-orbit-motion"))).toBe(false);
+      for (let i = 0; i < 3; i++) {
+        await page.mouse.wheel(0, 300);
+        await page.waitForTimeout(150);
+      }
+      const s = await orbitState(page);
+      expect(s.mode).toBe("static");
+      expect(s.step).toBeNull();
+      expect(s.lit).toEqual([true, true, true, true, true]);
+      expect(s.currentStep).toBe(-1);
+      await expect(root.locator("[data-comet-ring]")).toHaveAttribute("data-comet-closed", "");
+      const colors = await root.locator("[data-orbit-step] h3").evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
+      expect(new Set(colors).size, "段の見出しは同じ色").toBe(1);
+      // 一覧の脇の線は引き終えた形（scroll-driven animation が付かない）
+      const animated = await root.evaluate((el) =>
+        [...el.querySelectorAll("[data-orbit-step]")].filter((li) => getComputedStyle(li, "::after").animationName !== "none").length,
+      );
+      expect(animated).toBe(0);
+      expect(await rafDuring(page, 1_000)).toBe(0);
+    });
+
+    // 2026-12-20（U4）: スマホ（80rem 未満）は動きがあるとき章を留めて吹き出しを出す（tip）。動きを減らす設定では留めず、吹き出しも出さない
+    test("Mobile（390×844）でも、動きを減らす設定では章を留めず、吹き出しを出さず、一覧（<ol>）が見える。スクロールしても段は変わらず、rAF も回らない", async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== "mobile", "Mobile の project で確かめる");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await open(page, "/");
+      const root = page.locator("#loop [data-loop-orbit]");
+      await root.scrollIntoViewIfNeeded();
+      const g = await orbitGeometry(page);
+      expect(g.position).toBe("static");
+      expect(g.run).toBe(0);
+      for (let i = 0; i < 3; i++) {
+        await page.mouse.wheel(0, 300);
+        await page.waitForTimeout(150);
+      }
+      const s = await orbitState(page);
+      expect(s.mode).toBe("static");
+      expect(s.step).toBeNull();
+      expect(s.lit).toEqual([true, true, true, true, true]);
+      // 2026-12-20（U4 の修正 1）: 吹き出しには最初の HTML から「観測」の文が入っている（動きのモジュールが動く前に見せるため）。動きを減らす設定では見えないことだけを確かめる
+      const t = await tipState(page);
+      expect(t.visible).toBe(false);
+      const items = root.locator("ol > li");
+      for (let i = 0; i < (await items.count()); i++) await expect(items.nth(i)).toBeVisible();
+      expect((await root.locator("ol").boundingBox())?.width ?? 0, "一覧は見た目でも隠さない").toBeGreaterThan(200);
+      // 留めない形の 390px でも、ページは横にはみ出さない（U4 の見直しの Minor 7）
+      expect(t.scrollWidth, "ページは横にはみ出さない").toBeLessThanOrEqual(t.vw);
+      const listBox = await root.locator("ol").boundingBox();
+      expect((listBox?.x ?? 0) + (listBox?.width ?? 0), "一覧の右端は画面の中").toBeLessThanOrEqual(t.vw + 0.5);
+      expect(await rafDuring(page, 1_000)).toBe(0);
     });
   });
 });

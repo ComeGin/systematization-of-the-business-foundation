@@ -75,13 +75,30 @@ describe("TONES（夜 → 朝の 5 段階）", () => {
       });
     }
 
+    // 2026-12-20（ユーザーの修正 U5。U3 のレビュー I-1）: morning の章で、カードの面が章の地と同じ neutral.50 になり輪郭が消えていた
+    for (const tone of TONE_ORDER) {
+      it(`${tone}: カードの面（card）は章の地と違う色（neutral の 1 段以上の差）で、中の白い箱とも違う。カードの中（昼の段階）の文字・補助の文字・リンクは面に対して 4.5:1 以上`, () => {
+        const c = TONES[tone];
+        expect(c.card.toUpperCase()).not.toBe(c.surface.toUpperCase());
+        // 1.05 は「同じ色でない」の確かめ（3:1 ではない）。カードの外枠は 1.4.11 の対象外（04-accessibility-spec.md §3.1。2026-12-20 13:56 にユーザーが承認）
+        expect(contrastRatio(c.card, c.surface)).toBeGreaterThanOrEqual(1.05);
+        expect(c.card.toUpperCase()).not.toBe("#FFFFFF");
+        const day = TONES.day;
+        expect(contrastRatio(day.text, c.card)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(day.muted, c.card)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(day.link, c.card)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(day.focus, c.card)).toBeGreaterThanOrEqual(3);
+      });
+    }
+
     it("面の明るさ（相対輝度）は夜 → 朝の順に増える", () => {
       const luminances = TONE_ORDER.map((t) => relativeLuminance(TONES[t].surface));
       for (let i = 1; i < luminances.length; i += 1)
         expect(luminances[i]).toBeGreaterThan(luminances[i - 1]);
     });
 
-    it("tones.css の各段階の 6 つの変数が TONES と一致する", () => {
+    // 2026-12-20（ユーザーの修正 U5）: カードの面（--tone-card）を足して 7 つ。--tone-card は章の面（[data-tone]）の規則にだけ出す
+    it("tones.css の各段階の 7 つの変数（6 つの色とカードの面）が TONES と一致する", () => {
       const css = toneVars(read(STORY_STYLES, "tones.css"));
       expect(Object.keys(css).sort()).toEqual([...TONE_ORDER].sort());
       for (const tone of TONE_ORDER) {
@@ -93,6 +110,7 @@ describe("TONES（夜 → 朝の 5 段階）", () => {
           "--tone-link": c.link,
           "--tone-border": c.border,
           "--tone-focus": c.focus,
+          "--tone-card": c.card,
         };
         const actual = Object.fromEntries(
           Object.entries(css[tone]).map(([k, v]) => [k, resolve(v)]),

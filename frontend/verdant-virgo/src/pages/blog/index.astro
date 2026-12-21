@@ -4,7 +4,8 @@ import { getAllArticles, paginate } from '@/modules/blog';
 import { blogIndexSeo } from '@/modules/site-content/seo';
 import BlogListing from './_BlogListing.astro';
 
-const pages = paginate(await getAllArticles());
+const all = await getAllArticles();
+const pages = paginate(all);
 ---
 
-<BlogListing seo={blogIndexSeo(1)} articles={pages[0]} page={1} totalPages={pages.length} />
+<BlogListing seo={blogIndexSeo(1)} articles={pages[0]} page={1} totalPages={pages.length} totalArticles={all.length} />

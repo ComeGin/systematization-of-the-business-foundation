@@ -16,7 +16,7 @@ export const tokushoho: TableLegalPage = {
     { label: "特定商取引法に基づく表記" },
   ],
   title: "特定商取引法に基づく表記",
-  dates: ["制定日 【要記入】", "最終改定日 【要記入】"],
+  dates: ["制定日 2026年10月1日", "最終改定日 2026年10月1日"],
 
   table: {
     columns: ["項目", "内容"],

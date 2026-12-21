@@ -30,11 +30,22 @@ export async function instrument(page: Page) {
     const ignored = (callback: FrameRequestCallback) =>
       idleLoop.test(String(callback)) &&
       !!document.querySelector("[data-chapter]");
-    window.requestAnimationFrame = (callback) =>
-      original((time) => {
+    // 2026-12-20（最終レビューの直し 21）: rafSources が __rafTrace を置いた間だけ、頼んだ所（呼び出し元の 2 行）を控える（rAF の出どころを決めるため）
+    window.requestAnimationFrame = (callback) => {
+      const trace = (window as unknown as { __rafTrace?: string[] }).__rafTrace;
+      if (trace && !ignored(callback))
+        trace.push(
+          (new Error().stack ?? "")
+            .split("\n")
+            .slice(2, 4)
+            .map((line) => line.trim())
+            .join(" ← "),
+        );
+      return original((time) => {
         if (!ignored(callback)) w.__raf++;
         callback(time);
       });
+    };
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries() as (PerformanceEntry & {
         value: number;
@@ -66,6 +77,53 @@ export async function rafDuring(page: Page, ms: number): Promise<number> {
   );
   await page.waitForTimeout(ms);
   return page.evaluate(() => (window as unknown as { __raf: number }).__raf);
+}
+
+/**
+ * ms の間に頼まれた rAF を、呼び出し元ごとに数える（instrument を入れたページで。多い順）。rafDuring が 0 にならないときの出どころの調べに使う
+ */
+export async function rafSources(
+  page: Page,
+  ms: number,
+): Promise<[string, number][]> {
+  await page.evaluate(
+    () => ((window as unknown as { __rafTrace?: string[] }).__rafTrace = []),
+  );
+  await page.waitForTimeout(ms);
+  const trace = await page.evaluate(() => {
+    const w = window as unknown as { __rafTrace?: string[] };
+    const out = w.__rafTrace ?? [];
+    delete w.__rafTrace;
+    return out;
+  });
+  const counts = new Map<string, number>();
+  for (const line of trace) counts.set(line, (counts.get(line) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1]);
+}
+
+/**
+ * テスト自身のスクロールに応えた章の ScrollTrigger（GSAP の scrub）の rAF が収まるまで待ち、その間に見えた ScrollTrigger 以外の rAF を返す
+ * （2026-12-20。ユーザーの修正 U5。修正 1 回目で、待つ間もほかの rAF を見逃さない形にした）。
+ * テストが大きくスクロールすると、ScrollTrigger はその入力に応えて数フレームだけ rAF を頼む（入力が起こした有限の動き）。
+ * 機械の負荷が高いと、そのフレームが「止める前の 200ms」の後にずれ込み、画面の外の部品の rAF の検査（rafDuring）に混ざって落ちていた
+ * （motion.spec の MotionBlobs。調べると出どころは ScrollTrigger だけで、MotionBlobs・StarBorder は 0）。
+ * - 待つのは ScrollTrigger の rAF だけ。300ms の窓に ScrollTrigger の rAF が無くなったら終わる（上限 5 秒。超えたら例外）。
+ * - 窓の中に ScrollTrigger 以外の rAF（止めたはずの部品）が 1 つでもあれば、待たずにすぐ返す。呼ぶ側はそれが空であることを確かめる。
+ *   だから止める部品の猶予は、呼ぶ前の待ち（200ms）のまま延びない。
+ * 待った後の rafDuring は、これまでどおりページ全体の rAF を数える（検査は緩めない）
+ */
+export async function settleScrollTrigger(
+  page: Page,
+): Promise<[string, number][]> {
+  const deadline = Date.now() + 5_000;
+  for (;;) {
+    const sources = await rafSources(page, 300);
+    const others = sources.filter(([line]) => !/ScrollTrigger/.test(line));
+    if (others.length > 0) return others;
+    if (sources.length === 0) return [];
+    if (Date.now() > deadline)
+      throw new Error(`ScrollTrigger の rAF が 5 秒で止まらない: ${JSON.stringify(sources)}`);
+  }
 }
 
 export const cls = (page: Page) =>

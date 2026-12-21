@@ -1,0 +1,92 @@
+---
+/**
+ * CometRing（2026-12-20 の Task 13B。トップの章 06「輪の上を光が回る」。設計書 docs/superpowers/specs/2026-12-20-loop-orbit-design.md）。
+ * React Bits の CometDial の描き方（尾を引く光の頭。vendor/react-bits/CometDial/comet-dial.ts）で、1 周の輪の上を光が進む SVG。
+ * 目盛り（原本の目盛りの線）は輪の内側。nodes の数で輪を等分した所に太い目盛りを置く（段の位置。真上が 1 番目、時計回り）。
+ *
+ * - 図は飾り（svg は aria-hidden）。意味は置く側の文字（editorial の LoopOrbit の <ol>）が持つ。
+ * - 最初の HTML は描き終えた輪（灯った 1 周・頭は真上・尾なし）。JS が無い・動きを減らす設定でもこの形のまま。
+ * - 自分では動かない（時間を持たない）。置く側の script が、スクロールの位置から決めた進み具合で comet-ring.ts の bindCometRing を呼んで描き直す。
+ * - 色はパレットだけ（透明度で薄めない）: 下の輪 neutral.200、目盛り neutral.300／400、灯った弧と頭 navy.500、尾は頭から navy.400 → 100、頭の光の輪 navy.100。
+ * - 尾は先へ細る面を 3 枚重ねる（comet-ring.ts の cometTail。2026-12-20 の最終レビューの直し 14。以前の K 本の弧は玉が連なって見えた）。
+ */
+import { FULL_RING, RING_START, TAIL_LAYER_COUNT } from './comet-ring';
+import type { CometRingProps } from '../../lib/types';
+
+type Props = CometRingProps;
+
+const { nodes = 5, class: className } = Astro.props;
+const steps = Math.max(nodes, 1) * 8;
+const ticks = Array.from({ length: steps }, (_, i) => ({ angle: RING_START + (360 * i) / steps, major: i % 8 === 0 && nodes > 0 }));
+---
+
+<div class:list={['comet-ring', className]} data-comet-ring data-comet-closed="">
+  <svg class="comet-ring__svg" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+    <g class="comet-ring__ticks">
+      {ticks.map((tick) => <line transform={`rotate(${tick.angle} 100 100)`} x1={tick.major ? 159 : 163} x2="166" y1="100" y2="100" data-major={tick.major ? '' : undefined} />)}
+    </g>
+    <circle class="comet-ring__track" cx="100" cy="100" r="80" />
+    <g class="comet-ring__tail">
+      {Array.from({ length: TAIL_LAYER_COUNT }, () => <path d="" data-comet-tail />)}
+    </g>
+    <path class="comet-ring__lit" d={FULL_RING} data-comet-lit />
+    <g class="comet-ring__head" transform="translate(100 20)" data-comet-head>
+      <circle class="comet-ring__halo" r="9" />
+      <circle class="comet-ring__core" r="5" />
+    </g>
+  </svg>
+</div>
+
+<style is:global>
+  .comet-ring__svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+  /* token: 目盛り（原本は currentColor の opacity 0.48／0.21。透明度で薄めず neutral の段にした） */
+  .comet-ring__ticks line {
+    stroke: var(--color-neutral-300);
+    stroke-width: 1;
+    stroke-linecap: round;
+  }
+  .comet-ring__ticks line[data-major] {
+    stroke: var(--color-neutral-400);
+    stroke-width: 1.6;
+  }
+  .comet-ring__track {
+    fill: none;
+    stroke: var(--color-neutral-200);
+    stroke-width: 3.5;
+  }
+  .comet-ring__lit {
+    fill: none;
+    stroke-linecap: round;
+  }
+  .comet-ring__lit {
+    stroke: var(--color-brand-navy-500);
+    stroke-width: 3.5;
+  }
+  /* token: 尾（原本は accent の opacity w × s。透明度は使わず、先へ細る面をパレットの段で塗り、頭に近いほど濃い面を上に重ねる） */
+  .comet-ring__tail path {
+    fill: var(--color-brand-navy-100);
+    stroke: none;
+  }
+  .comet-ring__tail path[data-shade='400'] {
+    fill: var(--color-brand-navy-400);
+  }
+  .comet-ring__tail path[data-shade='300'] {
+    fill: var(--color-brand-navy-300);
+  }
+  .comet-ring__tail path[data-shade='200'] {
+    fill: var(--color-brand-navy-200);
+  }
+  .comet-ring__halo {
+    fill: var(--color-brand-navy-100);
+  }
+  .comet-ring__core {
+    fill: var(--color-brand-navy-500);
+    stroke: var(--color-neutral-0);
+    stroke-width: 2;
+  }
+</style>

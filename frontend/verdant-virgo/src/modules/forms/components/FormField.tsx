@@ -60,8 +60,9 @@ export default function FormField({
   const body = (
     <>
       {children}
+      {/* 補足は 14px（type-small）。本文の文字は 14px を下回らない（2026-12-20 の Task 13 の修正 1。以前は 12px の text-xs） */}
       {(helper || aside) && (
-        <div className="flex items-start justify-between gap-4 text-xs text-muted-foreground">
+        <div className="type-small flex items-start justify-between gap-4 text-muted-foreground">
           {helper ? <p id={helperId}>{helper}</p> : <span />}
           {aside}
         </div>

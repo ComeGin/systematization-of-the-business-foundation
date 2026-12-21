@@ -38,3 +38,15 @@ export function classifyPath(pathname: string): PathKind {
   if (p === "/sitemap") return place("top");
   return place(pageKeyForPath(p) ?? "notFound");
 }
+
+/**
+ * 一覧だけを入れ替える移動の組（2026-12-20 の U2）。同じ組どうしの移動は、ヒーローとタブを残して一覧だけを入れ替える（Router の部分の入れ替え。lib/partial.ts）。
+ * - ブログの一覧（/blog/・/blog/page/<n>/・/blog/category/<slug>/・/blog/category/<slug>/page/<n>/）は "blog-listing"。
+ * - 記事（/blog/<slug>/）・ほかのページは null（ページ全体を入れ替える）。
+ */
+export function listingGroup(pathname: string): string | null {
+  const p = normalize(pathname);
+  if (/^\/blog(?:\/page\/\d+)?$/.test(p)) return "blog-listing";
+  if (/^\/blog\/category\/[^/]+(?:\/page\/\d+)?$/.test(p)) return "blog-listing";
+  return null;
+}

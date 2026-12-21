@@ -453,13 +453,23 @@ export default function AtelierHeroControls({
     const onUp = (event: PointerEvent) => {
       if (press && event.pointerId === press.id) endPress();
     };
-    // 長押しでブラウザーのメニューを出さない（文字の層は除く。選んでコピーできるように）
-        // canvas の上のアバターを押した（タップした）ときも、ボタンと同じく身ぶり
+    // 押し始めが札（置き物の名前のボタン）か Tips の中だった押しの click では、3D を pick しない（16b の修正 4。AtelierTouch と同じ考え方）。
+    // マウスでは、札に乗ると Tips が札に重なって開き、click が札ではなく共通の祖先に届く（その座標の奥のアバターを身ぶりさせない）
+    let pressedOnItem = false;
+    const onDownCapture = (event: PointerEvent) => {
+      pressedOnItem =
+        event.target instanceof Element &&
+        !!event.target.closest("[data-atelier-prop], [data-atelier-frame], [data-atelier-tips]");
+    };
+    // canvas の上のアバターを押した（タップした）ときも、ボタンと同じく身ぶり
     const onClick = (event: MouseEvent) => {
-      if (onUi(event.target)) return;
+      const fromItem = pressedOnItem && event.detail > 0;
+      pressedOnItem = false;
+      if (fromItem || onUi(event.target)) return;
       const r = boxRef.current!.getBoundingClientRect();
       if (sceneRef.current?.pick(event.clientX - r.left, event.clientY - r.top) === "avatar") playAvatarRef.current();
     };
+    // 長押しでブラウザーのメニューを出さない（文字の層は除く。選んでコピーできるように）
     const onContext = (event: Event) => {if (!onUi(event.target)) event.preventDefault();
     };
 
@@ -496,6 +506,7 @@ export default function AtelierHeroControls({
 
     hero.addEventListener("pointermove", onMove);
     hero.addEventListener("pointerleave", onLeave);
+    hero.addEventListener("pointerdown", onDownCapture, true);
     hero.addEventListener("pointerdown", onDown);
     hero.addEventListener("pointermove", onTouchMove);
     hero.addEventListener("pointerup", onUp);
@@ -511,6 +522,7 @@ export default function AtelierHeroControls({
       endPress();
       hero.removeEventListener("pointermove", onMove);
       hero.removeEventListener("pointerleave", onLeave);
+      hero.removeEventListener("pointerdown", onDownCapture, true);
       hero.removeEventListener("pointerdown", onDown);
       hero.removeEventListener("pointermove", onTouchMove);
       hero.removeEventListener("pointerup", onUp);

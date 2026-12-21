@@ -1,7 +1,8 @@
 // サービス 4 件の文言。一覧（01-content-spec.md §4.2）と詳細（§4.3・§4.3+）。
 // 文言は仕様書から一字一句写す。和欧間の半角スペースは仕様書のまま（計画書 P-2）。
 // 金額は pricing.ts から読む（このファイルに金額を書かない）。
-// 【要記入】・『要確認』・「（準備中）」の印は消さない。見出しに掛かる「要確認」は見出しの文に混ぜず badge で持つ（§0.1）。
+// 【要記入】・『要確認』・「（準備中）」の印は消さない。見出しに掛かる「要確認」のバッジ（「こんな方に向いています」の headingBadge）は、
+// 2026-12-20 にユーザーの指示で外した（U3。§0.1）。今、見出しにバッジを持つ章は無い。
 
 import {
   DEVELOPMENT_FULL_PRICE,
@@ -47,8 +48,6 @@ export interface BreadcrumbItem {
 
 export interface SectionCopy {
   readonly heading: string;
-  /** 見出しの右に置く Badge（Outline、小）。見出しの文には混ぜない（§0.1） */
-  readonly headingBadge?: '要確認' | '要記入' | '準備中';
 }
 
 export interface StepCopy {
@@ -203,8 +202,6 @@ export const SERVICES_INDEX = {
   chooser: {
     heading: 'どれを選べばよいか',
     columns: ['こんなとき', 'おすすめ'],
-    /** Mobile の Card で「おすすめ」の行の前に付ける（上の行にはラベルを付けない） */
-    mobileRecommendPrefix: 'おすすめ：',
     rows: [
       { situation: 'まずは自分の手で試してみたい', recommend: 'ソースコードの無料 DL' },
       { situation: '基盤の立ち上げを任せたい', recommend: '環境構築' },
@@ -284,7 +281,7 @@ export interface ServiceDetailCopy {
   readonly gallery?: SectionCopy & { readonly items: readonly { readonly photo: PhotoKey; readonly label: string }[] };
   /** プラン（PricingCard）。カードの直下に TAX_NOTE */
   readonly plans: SectionCopy & { readonly cards: readonly PlanCardCopy[] };
-  /** こんな方に向いています（見出しに Badge「要確認」） */
+  /** こんな方に向いています */
   readonly fit: SectionCopy & { readonly groups: readonly FitGroupCopy[] };
   readonly steps: StepsSection;
   readonly faq: FaqSection;
@@ -310,7 +307,7 @@ export const SERVICE_DETAIL_CHAPTERS = {
 } as const;
 
 const PLANS_HEADING = 'プラン';
-const FIT_SECTION = { heading: 'こんな方に向いています', headingBadge: '要確認' } as const;
+const FIT_SECTION = { heading: 'こんな方に向いています' } as const;
 const FAQ_HEADING = 'よくある質問';
 const RELATED = {
   heading: '関連する記事',

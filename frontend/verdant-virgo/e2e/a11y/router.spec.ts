@@ -8,14 +8,18 @@
 import { gunzipSync } from "node:zlib";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
-import { open } from "./axe";
+import { audit, brief, open } from "./axe";
 import { NOT_FOUND_ROUTE } from "./routes";
+import { orbitState, scrollToOrbit, settleTip, tipState } from "../support/loop-orbit";
+import { TOP } from "../../src/modules/site-content/top";
 
 type RouterLog = {
   /** astro:before-preparation の回数（Router が移動を引き受けた回数） */
   prep: number;
   /** astro:page-load の回数（最初の読み込みを含む） */
   loads: number;
+  /** 移り始めの演出（Router が付けた data-nav）と、中身を溶かしているか（data-nav-out）。"list|false" の形（2026-12-20 の U2） */
+  modes: string[];
   /** pushState の行き先の pathname */
   push: string[];
   /** replaceState の前後の pathname */
@@ -25,10 +29,15 @@ type RouterLog = {
 /** Router のイベントと history の呼び出しを数える。ページを開く前に入れる */
 async function watchRouter(page: Page) {
   await page.addInitScript(() => {
-    const log: RouterLog = { prep: 0, loads: 0, push: [], replace: [] };
+    const log: RouterLog = { prep: 0, loads: 0, modes: [], push: [], replace: [] };
     (window as unknown as { __router: RouterLog }).__router = log;
     document.addEventListener("astro:before-preparation", () => {
       log.prep += 1;
+      // Router の印は同じ before-preparation の後の聞き手が付けるので、少し後に読む
+      queueMicrotask(() => {
+        const root = document.documentElement;
+        log.modes.push(`${root.getAttribute("data-nav")}|${root.hasAttribute("data-nav-out")}`);
+      });
     });
     document.addEventListener("astro:page-load", () => {
       log.loads += 1;
@@ -109,7 +118,9 @@ async function capturePosthog(page: Page): Promise<Captured[]> {
           const parsed = JSON.parse(text) as
             | { event: string; properties?: Record<string, string> }
             | { event: string; properties?: Record<string, string> }[]
-            | { batch: { event: string; properties?: Record<string, string> }[] };
+            | {
+                batch: { event: string; properties?: Record<string, string> }[];
+              };
           const list = Array.isArray(parsed)
             ? parsed
             : "batch" in parsed
@@ -181,18 +192,23 @@ test.describe("ページ移動（ClientRouter）", () => {
         document.addEventListener(
           "astro:after-swap",
           () => {
-            (window as unknown as { __toneAfterSwap?: string | null }).__toneAfterSwap =
+            (
+              window as unknown as { __toneAfterSwap?: string | null }
+            ).__toneAfterSwap =
               document.documentElement.getAttribute("data-header-tone");
           },
           { once: true },
         );
       });
-      await go(page, "/pricing/");
+      // 行き先は章の面（[data-tone]）の無いページ（2026-12-20 の最終レビューの直し 22。台帳 75。料金には Task 11 で章が入ったので、アクセシビリティ方針へ替えた）
+      await go(page, "/accessibility/");
       await expect(html).toHaveAttribute("data-atelier-phase", phase!);
       await expect(html).toHaveAttribute("data-stage", "live");
       expect(
         await page.evaluate(
-          () => (window as unknown as { __toneAfterSwap?: string | null }).__toneAfterSwap,
+          () =>
+            (window as unknown as { __toneAfterSwap?: string | null })
+              .__toneAfterSwap,
         ),
         "入れ替えの直後に data-header-tone が持ち越されている",
       ).toBe("night");
@@ -346,6 +362,45 @@ test.describe("ページ移動（ClientRouter）", () => {
     });
   });
 
+  // 一覧だけの入れ替え（2026-12-20 の U2。README の「一覧だけの入れ替え」）。ブログのタブで移ると、ヒーローとタブは残り、一覧だけが替わる。
+  // 例外: フォーカスは main h1 ではなく一覧の領域。件数を role="status" で知らせる。pushState は 1 回（ページビューは手で送らない）
+  test.describe("一覧だけの入れ替え（ブログ）", () => {
+    test.describe("正常系", () => {
+      test("list swap: タブで移ると、演出は list（溶かさない）、pushState は 1 回、フォーカスは一覧の領域（h1 ではない）、status に件数。入れ替えの後も axe の違反は 0", async ({
+        page,
+      }, testInfo) => {
+        await open(page, "/blog/");
+        const href = await page
+          .locator('nav[aria-label="カテゴリ"] a:not([aria-current])')
+          .first()
+          .getAttribute("href");
+        const { result } = await audit(page, testInfo, href!, "一覧だけの入れ替えの後", async () => {
+          const before = (await readLog(page)).loads;
+          await page.locator(`nav[aria-label="カテゴリ"] a[href="${href}"]`).click();
+          await page.waitForFunction(
+            (n) => (window as unknown as { __router: RouterLog }).__router.loads > n,
+            before,
+            { timeout: 15_000 },
+          );
+          await expect(page).toHaveURL(new RegExp(`${href}$`));
+          await expect(page.locator("[data-nav-status]")).not.toHaveText("");
+        });
+        expect(result.violation_items, brief(result.violation_items).join("\n")).toEqual([]);
+        const log = await readLog(page);
+        expect(log.push).toEqual([href]);
+        expect(log.modes).toEqual(["list|false"]);
+        await expect(page.locator("[data-blog-list]")).toBeFocused();
+        await expect(page.locator("main h1")).not.toBeFocused();
+        await expect(page.locator('nav[aria-label="カテゴリ"] a[aria-current="page"]')).toHaveAttribute("href", href!);
+        await expect(page.locator("[data-nav-status]")).toHaveText((await page.locator("[data-blog-count]").textContent())!.trim());
+        // 行き先の head（直接開いたときと同じ）
+        const swapped = await readHead(page);
+        await open(page, href!);
+        expect(swapped).toEqual(await readHead(page));
+      });
+    });
+  });
+
   // 部品のスクリプト（README の表）が、移動の後も動く（onPage で付け直す・data-astro-rerun で実行し直す）
   test.describe("部品のスクリプト", () => {
     test.describe("正常系", () => {
@@ -442,6 +497,35 @@ test.describe("ページ移動（ClientRouter）", () => {
   });
 
   test.describe("異常系", () => {
+    // 2026-12-20（U4 の修正 2）: トップの章 06（LoopOrbit）のスマホの吹き出しは、移動で離れて戻っても 1 つだけで、今の段にある（onPage の後始末と作り直し）
+    test("入力: スマホでトップの章 06 から別のページへ移り、戻るで戻っても、吹き出しは 1 つだけで今の段（承認）にある", async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== "mobile", "Mobile の project で確かめる（吹き出しは幅 80rem 未満）");
+      await open(page, "/");
+      await scrollToOrbit(page, 0.3);
+      await settleTip(page);
+      expect((await tipState(page)).step).toBe(1);
+      await go(page, "/pricing/");
+      await expect(page.locator("[data-loop-orbit]")).toHaveCount(0);
+      const loads = (await readLog(page)).loads;
+      await page.goBack();
+      await page.waitForFunction((n) => (window as unknown as { __router: RouterLog }).__router.loads > n, loads);
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.locator("[data-loop-orbit]")).toHaveAttribute("data-loop-orbit-ready", "");
+      await scrollToOrbit(page, 0.5);
+      await settleTip(page);
+      await expect(page.locator("[data-loop-orbit-tip]")).toHaveCount(1);
+      await expect(page.locator("[data-loop-orbit-lead]")).toHaveCount(1);
+      const s = await orbitState(page);
+      expect(s.mode).toBe("tip");
+      expect(s.step).toBe("2");
+      const t = await tipState(page);
+      expect(t.step).toBe(2);
+      expect([t.title, t.body]).toEqual([TOP.loop.steps[2].title, TOP.loop.steps[2].body]);
+      expect(t.visible).toBe(true);
+      expect(t.side).toBe("bottom");
+      expect(t.tip.top, "輪の下の帯").toBeGreaterThanOrEqual(t.dial.bottom - 0.5);
+    });
+
     test("入力: 戻るボタンで前のページへ戻ると、移動の前の h1 と head に戻る", async ({
       page,
     }) => {
@@ -459,6 +543,63 @@ test.describe("ページ移動（ClientRouter）", () => {
       expect(await readHead(page)).toEqual(top);
       // 戻るは新しい履歴を積まない
       expect((await readLog(page)).push).toEqual(["/pricing/"]);
+    });
+
+    // 2026-12-20（Task 16a）: e2e/flows/walk.spec.ts の「reduced-motion では 200ms 以内に入れ替え」の時間の検査を、本番のビルド（dist の preview）へ移した。
+    // dev（4324）では同じ手順で 89〜112ms に 5 回に 1 回 205ms が混ざり（機械の負荷 5〜6）、preview では 59〜125ms だった（task-16a-report.md の 3）。
+    // dev の値は Vite の変換と負荷で揺れ、利用者に届く値ではないので、閾値 200ms のまま本番のビルドで測る（walk.spec は値を記録するだけ）
+    test("入力: reduced-motion では歩かず（data-nav が instant）、入れ替え（after-preparation → after-swap）が 200ms 以内", async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      // 一時停止（beforeEach）で静止画になるのではなく、reduced-motion そのものの経路を通す（後から入れたものが先のものを上書きする）
+      await page.addInitScript(() => {
+        try {
+          sessionStorage.setItem("motion:atelier", "running");
+        } catch {}
+        const w = window as unknown as {
+          __swap: { mode: string; ms: number }[];
+        };
+        w.__swap = [];
+        let start = 0;
+        let mode = "";
+        document.addEventListener("astro:after-preparation", () => {
+          start = performance.now();
+        });
+        document.addEventListener("astro:before-swap", () => {
+          mode = document.documentElement.getAttribute("data-nav") ?? "";
+        });
+        document.addEventListener("astro:after-swap", () => {
+          w.__swap.push({ mode, ms: performance.now() - start });
+        });
+      });
+      await open(page, "/");
+      // 1 往復は暖機（行き先の CSS・スクリプトの最初の読み込み）。その後の 5 回（料金 → トップ → 料金 …）を測り、中央値を 200ms と比べる
+      // （2026-12-20 の最終レビューの直し 17。1 回だけ測ると、機械の負荷で 1 回に 1 度の遅れを拾って落ちた。閾値は 200ms のまま）
+      const WARMUP = ["/pricing/", "/"];
+      const MEASURED = ["/pricing/", "/", "/pricing/", "/", "/pricing/"];
+      for (const href of [...WARMUP, ...MEASURED]) await go(page, href);
+      const swaps = await page.evaluate(
+        () =>
+          (window as unknown as { __swap: { mode: string; ms: number }[] })
+            .__swap,
+      );
+      expect(swaps.map((s) => s.mode)).toEqual(
+        [...WARMUP, ...MEASURED].map(() => "instant"),
+      );
+      const measured = swaps.slice(WARMUP.length).map((s) => s.ms);
+      const sorted = [...measured].sort((a, b) => a - b);
+      const ms = sorted[Math.floor(sorted.length / 2)];
+      test
+        .info()
+        .annotations.push({ type: "swap-ms", description: ms.toFixed(1) });
+      console.log(
+        `[router] reduced-motion の入れ替え: 中央値 ${ms.toFixed(1)}ms（${measured.map((v) => v.toFixed(1)).join("・")}ms。暖機 ${swaps
+          .slice(0, WARMUP.length)
+          .map((v) => v.ms.toFixed(1))
+          .join("・")}ms）`,
+      );
+      expect(ms, `5 回の中央値（${measured.map((v) => v.toFixed(1)).join("・")}ms）`).toBeLessThan(200);
     });
   });
 });

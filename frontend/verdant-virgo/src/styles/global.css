@@ -46,6 +46,8 @@
   --color-text-accent-subtle: var(--color-role-text-accent-subtle);
   --color-surface: var(--color-role-surface);
   --color-surface-subtle: var(--color-role-surface-subtle);
+  /* 平らなカードの面（置かれた章の地より一段暗い。story の tones.css の --tone-card。2026-12-20 のユーザーの修正 U5） */
+  --color-surface-card: var(--tone-card);
   --color-surface-brand: var(--color-role-surface-brand);
   --color-surface-brand-hover: var(--color-role-surface-brand-hover);
   --color-surface-brand-strong: var(--color-role-surface-brand-strong);

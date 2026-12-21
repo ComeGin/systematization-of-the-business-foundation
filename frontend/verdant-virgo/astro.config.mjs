@@ -97,9 +97,8 @@ export default defineConfig({
         "@base-ui/react/select",
         "@base-ui/react/separator",
         "@base-ui/react/use-render",
-        // React Bits のモーフィング（src/modules/motion/vendor/react-bits）
+        // React Bits の部品（src/modules/motion/vendor/react-bits）。ogl は 2026-12-20 に MorphSlider を外して依存ごと消した
         "motion/react",
-        "ogl",
         "gsap",
         // 2026-12-18（Task 10C。設計書 4.7 節）: Shuffle・ScrollReveal（gsap のプラグインと @gsap/react）
         "gsap/ScrollTrigger",

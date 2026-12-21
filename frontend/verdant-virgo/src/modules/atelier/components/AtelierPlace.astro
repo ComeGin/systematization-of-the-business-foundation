@@ -12,6 +12,10 @@
  * - slim（band のときだけ。2026-12-20 の Task 13）: 帯をさらに低く（画面の高さの 26%。160〜260px）。無料相談と記事は、最初の画面（1366×768・390×844）に
  *   h1 と最初の入力欄・本文の最初の段落を入れる（Task 13 の Step 1）。40% の帯では入らないため
  * - 見た目の作り込み（章の面・明るさの段階）は第 3〜6 段階で行う。この段階は各ページの冒頭を置き換えるだけ。
+ * - full の文字の板は下に寄せる（align-items: flex-end）ので、HTML を読む途中（遅い端末・遅い回線で、読みかけのまま 1 度描かれる）に中身が足されると、
+ *   板が上へ伸びて layout-shift に数えられる（CPU 6 倍遅くで /services/environment-setup/ 0.09・/services/ 0.03。2026-12-20 の 16b）。
+ *   板の後に読み終わりの印（.atelier-place__end）を置き、印が読まれるまで板を隠す（atelier.css。:has() が無いブラウザーは今まで通り）。
+ *   印を消す・別の要素で包むと h1 が隠れる（3 秒後の戻しまで。16b の修正 2）。印は .atelier-place__copy の直下の子のままにする。
  */
 import type { PageKey } from '../lib/types';
 import AtelierStill from './AtelierStill.astro';
@@ -38,6 +42,8 @@ const full = size === 'full';
         <div class="atelier-place__board flex flex-col items-start gap-4">
           <slot />
         </div>
+        {/* 読み終わりの印（atelier.css。消したり別の要素で包んだりすると、h1 を含む冒頭の文字が 3 秒の戻しまで隠れる。この印が読まれるまで文字の板を隠す。HTML を読む途中の描画で板が下から伸びて上へずれないように。2026-12-20 の 16b） */}
+        <span class="atelier-place__end" hidden />
       </div>
     ) : (
       <slot />

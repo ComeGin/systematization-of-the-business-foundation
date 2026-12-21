@@ -105,6 +105,9 @@ test.describe("無料相談", () => {
       await page.goto(`/blog/${seed.adoption.slug}/`);
       await page.getByTestId("consult_article_inline").click();
       await expect(page).toHaveURL(/\/contact\/?\?/);
+      // 2026-12-20（Task 13）: 冒頭は低い帯で、最初の画面に h1 と最初の入力欄（会社名）が入る（フォームは導入の直後）
+      await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
+      await expect((await consultForm(page)).getByLabel(CONSULT_TEXT.companyLabel)).toBeInViewport();
 
       const who = { ...applicant("article", typed), optin: true };
       await fill(page, who);
@@ -113,6 +116,10 @@ test.describe("無料相談", () => {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(
         contactThanks.hero.h1,
       );
+      // 完了画面の予約枠（Cal.com の埋め込み。偽物の embed.js）は 1 つだけ（2026-12-20 の Task 13）
+      await expect(page.locator("[data-booking-state]")).toHaveCount(1);
+      await expect(page.locator("[data-booking-state]")).toHaveAttribute("data-booking-state", "ready");
+      await expect(page.locator("#booking iframe")).toHaveCount(1);
 
       // ブラウザが送ったもの
       expect(sent).toMatchObject({

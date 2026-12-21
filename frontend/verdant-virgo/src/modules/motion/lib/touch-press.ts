@@ -1,5 +1,5 @@
 // 指（タッチ・ペン）で押している間だけ、要素に data-touch-press を付ける（2026-10-20。iPhone でも動きに触れられるようにした。05-motion-spec.md §8.4）。
-// hover の無い端末で、hover の代わりの「押したら応える」に使う（Tilt3d・GlowGrid・Pin3d・ToolMarquee）。
+// hover の無い端末で、hover の代わりの「押したら応える」に使う（Tilt3d・Pin3d・ToolMarquee。GlowGrid は 2026-12-20 に消した）。
 //
 // - 付けるのはマウス以外の pointerdown。離す（pointerup）で外し、スクロールが始まった（pointercancel）ときはすぐに外す。
 //   iOS の Safari はスクロールが始まると pointercancel を出すので、押したまま指を動かしてスクロールしたときは、すぐに元へ戻る。

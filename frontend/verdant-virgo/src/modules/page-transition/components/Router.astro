@@ -4,7 +4,8 @@
  *
  * - Astro の ClientRouter（fallback="swap"）。同じオリジンのリンクを押すと、文書を読み直さずに head と body を入れ替える。
  *   View Transitions の無いブラウザは動かさずに入れ替えるだけ（fallback="swap"）。
- * - ページではないリンク（ページ内の #、download、data-astro-reload、外部、target が _self 以外、mailto・tel）は ClientRouter が扱わない。
+ * - ページではないリンク（download、data-astro-reload、外部、target が _self 以外、mailto・tel）は ClientRouter が扱わない。
+ *   同じページの中の #（例: 目次）は ClientRouter が履歴に積んで的へ移すが、head と body は入れ替えない（同じページの中で位置だけ移す）。
  *   ソースの無料 DL の CTA（site-content の ctaDataAttributes）と記事のファイル（blog の ArticleBlocks）には data-astro-reload を付ける。
  * - 入れ替えは <html> の属性を行き先のものに丸ごと替える（swapRootAttributes）。そのため訪問の中で続く値
  *   （時間帯 data-atelier-phase・3D の状態 data-stage・ヘッダーの地 data-header-tone）を astro:before-swap で控え、行き先へ持ち越す。
@@ -20,6 +21,9 @@
  *   quiet … 規約・ポリシーとの行き来。3D を覆って（setVeiled）から溶かす
  *   still … 3D が静止画の段階（WebGL なし・遅い端末・保存データ・一時停止・読み込み中）。中身を溶かし、行き先の静止画を寄せながら浮かべる（router.css）
  *   instant … reduced-motion。溶かさずに入れ替える
+ *   list … ブログの一覧どうし（カテゴリのタブ・ページ送り。2026-12-20 の U2）。中身を溶かさず、ヒーローとタブを残して一覧だけを入れ替える
+ *          （lib/partial.ts。残す要素に persist の印を付け、Astro の入れ替えをそのまま通す）。タブの位置を保ち、フォーカスは main h1 ではなく
+ *          一覧の領域（[data-nav-focus]）へ移し、件数を role="status"（[data-nav-status]）で知らせる。新しい一覧だけを 1 回浮かべる（router.css。reduced-motion では動かさない）
  *   見た目は router.css（<html> の data-nav・data-nav-out）。
  * - 重なる移動（2026-12-17 の Task 5。Review Focus 3）: 移動ごとに世代（lib/generation.ts の navGenerations）を進める。
  *   取得の途中で次の移動が始まると、ClientRouter が前の移動を abort し、前の歩きは walkTo の打ち切りで終わる（最後の行き先へ歩き直す）。
@@ -34,14 +38,25 @@ import './router.css';
 <ClientRouter fallback="swap" />
 
 <script>
-  import { getStage, liftStage, isAtelierPaused, visitPhase } from '@/modules/atelier/client';
-  import { settleStageOnPage } from '@/modules/atelier/stage/bind';
+  import {
+    getStage,
+    liftStage,
+    isAtelierPaused,
+    settleStageOnPage,
+    visitPhase,
+  } from '@/modules/atelier/client';
   import {
     classifyPath,
+    clearKeepMarks,
+    focusAndAnnounce,
     navGenerations,
     planNavigation,
+    preparePartialSwap,
+    restorePartialScroll,
+    restoreTraverseShortfall,
     trackScrollIntent,
     type NavMode,
+    type PartialSwap,
   } from '@/modules/page-transition/client';
 
   // 移るはずの位置（戻る・進むの残った位置・# の的）を移動の始まりに控える。pin の枠を後から足す章が、枠を足した後に移り直す
@@ -95,16 +110,26 @@ import './router.css';
 
   document.addEventListener('astro:after-swap', () => {
     apply(document.documentElement);
+    if (!partial) return;
+    // 残した要素の印を外す（次の普段の移動で取り違えない）。戻る・進むは Astro が履歴に残した位置へ戻したまま（短い一覧で届かなかった分だけ補う）、
+    // 押した移動はタブの位置を保つ
+    clearKeepMarks(document);
+    if (partial.traverse) restoreTraverseShortfall();
+    else restorePartialScroll(partial);
   });
 
   // ---- 移動の演出（設計書 §6。router.css） ----
   /** 中身を溶かす時間（ms）。歩く・静止画は前半、入れ替え・静かな移動は短く */
-  const OUT_MS: Record<NavMode, number> = { walk: 200, swap: 120, quiet: 160, still: 180, instant: 0 };
+  const OUT_MS: Record<NavMode, number> = { walk: 200, swap: 120, quiet: 160, still: 180, instant: 0, list: 0 };
   const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
   /** 最後に始まった移動の演出（前の移動の入れ替えが後から届いたときも、こちらを持ち越す） */
   let navMode: NavMode | null = null;
   /** 途中の移動の番号（navGenerations の世代。page-load・取り戻しで 0）。済んだ移動の signal が後から abort されても（次の移動の始まり）戻さない */
   let inFlight = 0;
+  /** 一覧だけの入れ替え（list）の途中の情報（before-swap で用意し、after-swap でスクロール、page-load でフォーカスと知らせ）。無ければ null */
+  let partial: (PartialSwap & { traverse: boolean }) | null = null;
+  /** 一覧の知らせの待ちを取り消す（次の移動が先に来たとき） */
+  let cancelAnnounce: (() => void) | null = null;
 
   /**
    * 移動が終わらなかったときに、今のページを見える・押せる状態に戻す（page-load が来ない経路。2026-12-17 の修正ラウンド 1）
@@ -117,6 +142,8 @@ import './router.css';
     const root = document.documentElement;
     navMode = null;
     inFlight = 0;
+    partial = null;
+    clearKeepMarks(document);
     // 画面に残った中身を最後の世代とみなす（以後のフォーカス・3D の層の覆いを、このページで行う）
     navGenerations.settle();
     root.removeAttribute('data-nav-out');
@@ -156,7 +183,10 @@ import './router.css';
       },
       { once: true },
     );
-    if (mode === 'instant') return;
+    cancelAnnounce?.();
+    cancelAnnounce = null;
+    // 一覧だけの入れ替え（list）は中身を溶かさない・歩かない（同じ場所。ヒーローとタブは残る）
+    if (mode === 'instant' || mode === 'list') return;
     root.setAttribute('data-nav-out', '');
     const load = event.loader;
     /** 取得の後に移動が取りやめられた（HTML でない・行き先が Astro でない）なら、Astro が location.href に落ちる前に戻す */
@@ -184,6 +214,17 @@ import './router.css';
   document.addEventListener('astro:before-swap', (event) => {
     // 画面の中身はこの移動のものになる。次の移動がもう始まっていれば、古い世代のまま（superseded）
     navGenerations.enter(event.signal);
+    partial = null;
+    // 一覧どうしの移動: 今の文書と行き先の文書の一覧の組が同じなら、ヒーローとタブを残す印を付ける（組が違えば普段の入れ替え）。
+    // 位置を保つタブの位置は、下で中身を隠す前（ここ）で測る
+    if (navMode === 'list') {
+      const prepared = preparePartialSwap(document, event.newDocument);
+      if (prepared) {
+        partial = { ...prepared, traverse: event.navigationType === 'traverse' };
+        // 新しい一覧の領域だけを浮かべる印（router.css）。page-load の後に外す
+        event.newDocument.querySelector('[data-nav-partial]')?.setAttribute('data-nav-entering', '');
+      }
+    }
     const next = event.newDocument.documentElement;
     // 行き先の文書には溶かす印を付けない（新しい中身は見えたまま入る）。演出の種類だけ持ち越す（静止画の段階の浮かび上がり）
     if (navMode && navMode !== 'instant') next.setAttribute('data-nav', navMode);
@@ -217,6 +258,7 @@ import './router.css';
     // 浮かび上がり（約 300ms）と、ルートの重ね合わせが終わってから印を外す
     window.setTimeout(() => {
       if (!navMode) root.removeAttribute('data-nav');
+      document.querySelector('[data-nav-entering]')?.removeAttribute('data-nav-entering');
     }, 400);
   });
 
@@ -229,6 +271,13 @@ import './router.css';
   document.addEventListener('astro:page-load', () => {
     // 前の移動の page-load（次の移動の途中）では、古いページの h1 にフォーカスを移さない（次の移動の page-load で移す）
     if (!navigated || navGenerations.superseded()) return;
+    // 一覧だけの入れ替え: フォーカスは h1 ではなく一覧の領域へ。件数を role="status" で知らせる（README の「一覧だけの入れ替え」。一覧どうしの移動だけの例外）
+    if (partial) {
+      const done = partial;
+      partial = null;
+      cancelAnnounce = focusAndAnnounce(done);
+      return;
+    }
     const heading = document.querySelector<HTMLElement>('main h1');
     const target = heading ?? document.getElementById('main');
     if (!target) return;

@@ -6,7 +6,7 @@
 //   顕在・指名   … 8-6 ＝ 無料相談（consult_article_inline）、8-8 ＝ CTA バナー（consult_article_end）＋ 無料 DL ブロック（dl_article_end・secondary）
 //   無料 DL ブロックは 2026-10-20 からトップの 1-9 と同じ CTA（source-dl の SourceDlBlock。zip のダウンロード ＋ 無料相談への遷移）。
 // 並び: 記事ヘッダー → 記事の要点（8-3b。2026-12-10）→ 目次（Mobile は本文の前）→ 本文（8-6 は最初の h2 の直前）→ 著者 → 8-8 → 関連記事。
-// 動き（B〈calm〉）: 画面の上端の読了バー（ReadingProgress。記事の範囲を読み進めた分だけ伸びる）、目次の「いまここ」（TocTracker ＋ LegalToc の trackCurrent。
+// 動き: 画面の上端の読了バー（ReadingProgress。記事の範囲を読み進めた分だけ伸びる）、目次の「いまここ」（TocTracker ＋ LegalToc の trackCurrent。
 // 見出しに対応する項目へ aria-current="location"）、関連記事のカードが画面に入るとき下から静かに上がる（Reveal）、顕在・指名の記事末の CTA バナーに粒のゆっくりした動き（MotionBlobs）。
 // 本文・見出し・アイキャッチには動きを付けない（読むものを動かさない）。
 import type { GetStaticPaths } from 'astro';
@@ -94,7 +94,7 @@ const jsonLd = blogPostingJsonLd(site, {
       <header class="flex flex-col items-start gap-3">
         {article.category && <Badge variant="secondary" className="min-h-6 py-[3px]">{article.category.name}</Badge>}
         <h1 class="type-h1 text-text-heading">{article.title}</h1>
-        <p class="type-small flex flex-wrap gap-x-4 text-text-muted">
+        <p class="type-small flex flex-wrap gap-x-4 text-text-muted" data-note>
           <span>{meta.published} <time datetime={article.publishedAt}>{formatJstDate(article.publishedAt)}</time></span>
           <span>{meta.updated} <time datetime={article.updatedAt}>{formatJstDate(article.updatedAt)}</time></span>
           {/* 著者名は会社概要（本人の紹介。経歴・運営方針）へつなぐ（E-E-A-T。構造化データの author.url と同じ） */}
@@ -103,13 +103,15 @@ const jsonLd = blogPostingJsonLd(site, {
       </header>
       {/* 8-3b 記事の要点（2026-12-10）。meta description と同じ要約を、着地の最初の 1 画面に出す（動かさない） */}
       <ArticleSummary summary={article.description} label={blogArticle.summaryLabel} />
-      {/* 8-5 本文。8-6 記事中 CTA は最初の h2 の直前（h2 が無い記事では本文の後）に入る */}
+      {/* 8-5 本文。8-6 記事中 CTA は最初の h2 の直前（h2 が無い記事では本文の後）に入る。
+          アイキャッチとスマホの目次（after-lead）は本文の最初の段落の直後に入る（h2 の有無・リード文の長さによらない。2026-12-20 の修正 1） */}
       <ArticleBlocks body={body} slug={article.slug} class="typeset--article">
         <Fragment slot="after-lead">
+        {/* アイキャッチは最初の画面の外（最初の段落の後）に出るので loading は lazy（既定）。LCP は h1・要点・最初の段落にする（2026-12-20 の修正 1） */}
         <div>
           {
             article.cover ? (
-              <StrapiImage media={article.cover} context="記事のアイキャッチ" loading="eager" class="aspect-video w-full rounded-md object-cover" />
+              <StrapiImage media={article.cover} context="記事のアイキャッチ" class="aspect-video w-full rounded-md object-cover" />
             ) : (
               <ImagePlaceholder label={blogArticle.imagePlaceholder} class="aspect-video w-full" />
             )

@@ -14,7 +14,10 @@
  *   **白い地の部品（カードなど）を暗い章（night・deep・dawn）の中に置くときは、その部品に data-tone-surface="day"（または "morning"）を付ける。**
  *   付けないと、見出しが白地に白・フォーカスリングも白地に白になる（JIS 2.4.7。axe では見つからない）。data-tone ではなく data-tone-surface にするのは、
  *   ヘッダーの段階の見張り（header-tone-watch）が [data-tone] を章の面として拾うため（カードで替わるとヘッダーがちらつく）。
- * - スクロールの位置: pin の枠は ClientRouter が位置を決めた後に足すので、足した後に、戻る・進むの残った位置・# の的へ移り直す
+ * - 2026-12-20（Task 16a）: 頭を留めるのは GSAP の pin ではなく CSS の sticky（.chapter-pin の中。story.css）。GSAP の pin は、留め始めと
+ *   留め終わりに頭を position: fixed と元の位置の間で付け替え、スクロールのたびに layout-shift（1 章で約 1.2。トップで CLS 3.5）に数えられていた。
+ *   止める長さの空の要素（[data-pin-reserve]）は最初の描画の前から置いたままにし、JS は見出しの浮かび（ScrollTrigger の scrub）だけを作る。
+ * - スクロールの位置: 章を作るとき（client/chapter.ts）に計算し直し、戻る・進むの残った位置・# の的へ移り直す
  *   （page-transition の scroll-intent）。中身の高さが変わったら（フォント・画像・<details>）計算し直す（client/chapter.ts）。
  *
  * Props:
@@ -68,8 +71,8 @@ const firstOnPage = !locals.storyPinReserve;
 locals.storyPinReserve = true;
 ---
 
-{/* 2026-12-18（Task 10 の修正ラウンド 1）: そのページの最初の StoryChapter の前で、まだ作っていない章の頭の下に pin で止める長さを取っておく（最初の描画の前に）。
-    章は近づいたときに作る（client/chapter.ts）ので、取っておかないと、作ったときに下の中身が押し下げられる（レイアウトのずれ）。
+{/* 2026-12-18（Task 10 の修正ラウンド 1）: そのページの最初の StoryChapter の前で、章の頭の下に止める長さを取っておく（最初の描画の前に）。
+    2026-12-20（Task 16a）: 頭は CSS の sticky で、この長さの分だけ留まる（story.css）。描いた後に長さを足すと下の中身が押し下げられる（レイアウトのずれ）ので、描く前に決める。
     長さは lib/pin.ts の pinDistance と同じ式（幅 768px 未満は画面の高さの 0.5 倍、それ以外は 1 倍）。動きを減らす設定では取らない */}
 {firstOnPage && (
   <script is:inline data-astro-rerun>
@@ -95,30 +98,33 @@ locals.storyPinReserve = true;
   aria-labelledby={`${id}-h`}
   class="story-chapter"
 >
-  <div class="chapter-head" data-pin>
-    <div class="ed-container">
-      <ChapterHead index={index} total={total} label={label} align={align} compact={compact}>
-        <h2 id={`${id}-h`} class="chapter-heading">
-          {phrases.map((piece, i) =>
-            isSpace(piece) ? (
-              piece
-            ) : (
-              <>
-                {i > 0 && !isSpace(phrases[i - 1]) && <wbr />}
-                <span class:list={['chapter-phrase', { 'chapter-phrase--long': isLongPhrase(piece) }]}>{piece}</span>
-              </>
-            ),
-          )}
-        </h2>
-        {/* 見た目の層（aria-hidden）: 文節ごとに浮かぶ span は JS（client/chapter.ts）が h2 の文節の span を写して h2 の後ろに作る */}
-        {bridge && (bridgeAs === 'pull' ? <Pull class="chapter-bridge-pull">{bridge}</Pull> : <p class="chapter-bridge type-lead ed-lead" data-lead>{bridge}</p>)}
-        <slot name="lead" />
-        {hasPhoto && <slot name="photo" slot="photo" />}
-      </ChapterHead>
+  {/* 2026-12-20（Task 16a）: 章の頭を留める枠。頭（CSS の sticky）と、その下の止める長さの空の要素を包む。頭は枠の下端まで留まり、その後は中身といっしょに流れる（story.css） */}
+  <div class="chapter-pin" data-pin-track>
+    <div class="chapter-head" data-pin>
+      <div class="ed-container">
+        <ChapterHead index={index} total={total} label={label} align={align} compact={compact}>
+          <h2 id={`${id}-h`} class="chapter-heading">
+            {phrases.map((piece, i) =>
+              isSpace(piece) ? (
+                piece
+              ) : (
+                <>
+                  {i > 0 && !isSpace(phrases[i - 1]) && <wbr />}
+                  <span class:list={['chapter-phrase', { 'chapter-phrase--long': isLongPhrase(piece) }]}>{piece}</span>
+                </>
+              ),
+            )}
+          </h2>
+          {/* 見た目の層（aria-hidden）: 文節ごとに浮かぶ span は JS（client/chapter.ts）が h2 の文節の span を写して h2 の後ろに作る */}
+          {bridge && (bridgeAs === 'pull' ? <Pull class="chapter-bridge-pull">{bridge}</Pull> : <p class="chapter-bridge type-lead ed-lead" data-lead>{bridge}</p>)}
+          <slot name="lead" />
+          {hasPhoto && <slot name="photo" slot="photo" />}
+        </ChapterHead>
+      </div>
     </div>
+    {/* 頭の下に、止める長さを取っておく空の要素（story.css。JS が無い・動きを減らす設定では高さ 0。頭はこの高さの分だけ留まる） */}
+    <div class="chapter-reserve" data-pin-reserve aria-hidden="true"></div>
   </div>
-  {/* 作る前の章の頭の下に、pin で止める長さを取っておく空の要素（story.css。JS が無い・動きを減らす設定では高さ 0） */}
-  <div class="chapter-reserve" data-pin-reserve aria-hidden="true"></div>
   <div class="chapter-body">
     <slot />
   </div>

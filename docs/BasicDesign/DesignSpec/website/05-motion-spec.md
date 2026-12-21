@@ -6,6 +6,8 @@
 - **2026-10-29 に改訂した（§8.2・§10・§11 ほか）**: トップ・下層ページの冒頭のヒーローを、第 1 版「基盤の模型」（diorama。2026-10-28）から第 2 版「デザイナーのアトリエ」（atelier）に作り直した（§11）。あわせて画面の端のアバター（`AvatarDock`）をサイト全体からやめ、代表のアバターはトップのアトリエの中にだけ立つ（§10）。設計は `docs/superpowers/specs/2026-10-28-hero-atelier-design.md`（以下「第 2 版の設計書」。決定 A-1〜A-20）。
 - **2026-10-29 に消した部品（§1・§2・§4〜§8 ほか）**: ユーザーの決定で、`MotionSymbol`（ShapeBlur。ロゴのシンボルのぼかし）、`HeroBackdrop`（SpotlightNew・BackgroundBeams。A のヒーローの地）、一時停止の対象名「（ヒーロー）」（`MOTION_PAUSE_TARGETS.hero`、`motion:hero`）を、コードから消した（原本の `vendor/react-bits/ShapeBlur/`・`vendor/aceternity/{SpotlightNew,BackgroundBeams}/`、island の `SymbolBlur.tsx`、e2e の `motion-vivid.spec.ts` の「ヒーロー」の検査も）。ヒーロー第 2 版（アトリエ。§11）に置き換わり、第 1 版〈2026-10-28〉以降どのページでも使われていなかったため。**決定の履歴〈MO-5・MO-6・MO-7、ADR-28 の当時の決定、表の旧い行〉は消さず、各所に「2026-10-29 に消した」と書いた。** React Bits のモーフィング 4 種（U-5）のうち、いま使っているのは MetaBalls・MorphSlider・GooeyNav の 3 種（と状態の表示の StatusMark）。
 
+- **2026-12-20 に追加・置き換えた（§12・§13。ADR-34）**: サイト全体を「アトリエを歩く物語」に作り直した。動きの区分を A／B／C から「物語（`story`。全ページ）／静か（`quiet`。規約・ポリシー）」の 2 つに改め（§12.1。§8.1 は置き換え前の記録）、章の型・明るさの段階・同時に動くもの・誌面の部品と React Bits の割り当て・トップの 06「輪の上を光が回る」・写真の動きを §12 に、ページ移動を ClientRouter に替えた仕様（演出の判定表・戻る進む・重なる移動・逃げ道・計測）を §13 に書いた。**§9 と §11.8 のブラウザ標準の文書間の View Transitions は、この日にやめた**（履歴として短く残す）。設計は `docs/superpowers/specs/2026-12-16-story-scroll-redesign-design.md`・`2026-12-18-editorial-layout-design.md`・`2026-12-18-site-photos-design.md`・`2026-12-20-loop-orbit-design.md`。
+
 - 作成: 2026-10-18（spec-writer）。計画は `docs/superpowers/plans/2026-10-18-jis-x-8341-3-accessibility.md`（以下「計画」）の「インタラクションデザイン」。ユーザーの決定は U-5（4 種をすべて入れる。目標は「訪れてワクワクする UX」。インタラクションデザイナーの視点を取り入れる）。決定の記録は `RequirementDefinition/AA/05-application-decisions.md` の ADR-28。
 - **責任者は teammate `motion`**（インタラクションデザイナー兼実装者）。この文書を守る責任を持ち、ほかの所有者の組み込みを見る。
 - **状態: G-1 承認済み（2026-10-18）。** M2 の試作（通常と reduced-motion、Desktop と Mobile）をユーザーが見て、筋書き・置き場所・強さ・速さと MO-5・MO-6 を承認した。
@@ -29,8 +31,8 @@
 | 場面 | 部品（公開口）と置き場所 | 動きの意味（なぜここで動くか） | 振る舞いの要点 |
 |---|---|---|---|
 | **出会う**（トップ 1-3 のヒーロー。**2026-10-29 に改訂**） | **`AtelierHero`**（§11）。第 1 版の **ShapeBlur**（`MotionSymbol`: ロゴのシンボル。`brand` の SVG を `src` に渡す）は、**2026-10-29 に消した**（ヒーロー第 2 版に置き換わり、第 1 版以降どのページでも使われていなかったため） | いまの動きの意味は §11 が持つ。旧版（〜2026-10-28）の意味: ポインターを近づける（またはキーボードでフォーカスする）とピントが合い、離れるとぼける。「近づくほど、はっきり見えてくる会社」という最初の手触り（MO-5） | いまの振る舞いは §11。旧版（〜2026-10-28）の ShapeBlur は、ポインターに反応するだけで勝手には動かず（`idle` と `spin` は 0）、Desktop で `hover: hover` の端末だけ、Mobile では出さなかった（MO-6）。ネイビーの単色で、ポインターが動くまでは全体にピントが合ったまま、動いた後は近づけた所だけにピントが合い、離れるとぼけた（止まっているときのぼけは 8px。MO-5）。h1 と写真（LCP）はアニメーションで隠さない |
-| **迷わず進む**（全ページのヘッダー。Desktop） | **GooeyNav**（`MotionNav`）: メインのナビ | 現在地を示す形が、液体のように指した先へ流れる。「今どこにいて、次にどこへ行けるか」を形の連続で見せる | 本物の `<a>` と `aria-current`。hover に加えて**キーボードのフォーカスでも同じように流す**。ページ間は CSS のページ遷移（`@view-transition { navigation: auto }` と `view-transition-name`）で現在地の形をつなぐ。対応していないブラウザでは通常の遷移。Mobile は既存の `<dialog>` のメニューのまま（React を読まない） |
-| **知る**（`/services/partnership` の「提携する事業」。福祉・介護・教育の 3 分野） | **MorphSlider**（`MorphGallery`）: `PHOTOS` の `welfareWorkSupport`・`careRecreation`・`educationChildren`。今の写真の並び（`01-content-spec.md` §4.3.3）を置き換える | 3 つの現場が溶け合うように移り変わる。「分野は違っても、同じ仕組みでつながる」という主張を絵で見せる | **自動再生しない。** 写真は**ネイティブのラジオ 3 つ**で選び、選んだときだけ動く（ラベルは既存の 3 分野の語、まとまりの名前は見出しを `aria-labelledby` で指す。`01-content-spec.md` §12 の S-12・S-13。**前へ・次へのボタンと切り替えの通知は置かない**。選んだ状態はラジオの標準の読み上げで伝わる）。原本の `role="tab"` は使わない。写真は `<img alt>` として DOM に残し、WebGL が無ければ今の並びのまま見せる。**置き場所は 2026-10-18 にリードが決定**（計画の「トップの業務提携の対象」は、トップにその節が無いため改めた。§7 の MO-1） |
+| **迷わず進む**（全ページのヘッダー。Desktop） | **GooeyNav**（`MotionNav`）: メインのナビ | 現在地を示す形が、液体のように指した先へ流れる。「今どこにいて、次にどこへ行けるか」を形の連続で見せる | 本物の `<a>` と `aria-current`。hover に加えて**キーボードのフォーカスでも同じように流す**。ページを移るときは ClientRouter（§13）が本体を入れ替え、ヘッダーは `view-transition-name: site-header` でつながる（2026-12-20 まではブラウザ標準の文書間の遷移だった）。JS が無いときは通常の遷移。Mobile は既存の `<dialog>` のメニューのまま（React を読まない） |
+| **知る**（`/services/partnership` の「提携する事業」。福祉・介護・教育の 3 分野） | **横に拭き取る切り替え**（`MorphGallery`。2026-12-20 に React Bits の MorphSlider〈WebGL の溶ける遷移〉をやめ、`clip-path: inset()` の拭き取りにした）: `PHOTOS` の `galleryWelfare`・`galleryCare`・`galleryEducation`（2026-12-19 に生成写真へ替えた。以前は `welfareWorkSupport`・`careRecreation`・`educationChildren`）。今の写真の並び（`01-content-spec.md` §4.3.3）を置き換える | 選んだ現場の写真が、まっすぐな縦の境目で左から右へ現れる（歪み・ぼかし・拡大なし）。「分野は違っても、同じ仕組みでつながる」という主張を絵で見せる | **自動再生しない。** 写真は**ネイティブのラジオ 3 つ**で選び、選んだときだけ動く（ラベルは既存の 3 分野の語、まとまりの名前は見出しを `aria-labelledby` で指す。`01-content-spec.md` §12 の S-12・S-13。**前へ・次へのボタンと切り替えの通知は置かない**。選んだ状態はラジオの標準の読み上げで伝わる）。写真は `<img alt>` として DOM に残し、JS が無ければ CSS（`:has(:checked)`）で切り替える。拭き取りの途中で別のラジオを選んだら、今の拭き取りを終わらせてから次を拭く。**置き場所は 2026-10-18 にリードが決定**（計画の「トップの業務提携の対象」は、トップにその節が無いため改めた。§7 の MO-1） |
 | **一緒に考える**（締めの CTA バナー。navy の地） | **MetaBalls**（`MotionBlobs`）: バナーの右側の装飾（文字の後ろには置かない） | 粒が寄り合って 1 つになる。「福祉の言葉と技術の言葉が合わさる」余韻で、行動の直前の期待を上げる | トップの 1-11 の CTA バナーだけに置く。ゆっくり自動で動くので **`MotionPause` の一時停止のボタンを右下に付ける**（2.2.2）。**md 以上の幅だけ**で、Mobile では出さない（MO-6）。画面外とタブが非表示のときは止める。`clickBurst` は使わない（2.3.1）。reduced-motion では静止画（原本に無いので `// a11y:` で足す） |
 | **託す**（無料相談・無料 DL の送信） | **StatusMark**（`SendStatus`）: 形の `SendStatusMark`（送信のボタンの中。`aria-hidden`）と、読み上げの `SendStatusAnnouncer`（ボタンの外の `role="status"`）の 2 つ | 待機の輪 → 進捗の弧 → チェックへと形が変わり、「ちゃんと届いた」を目で伝える | **読み上げるのは送信中の「送信中…」（既存の語）の 1 回だけ。完了は読まない**（無料相談は遷移先の h1、無料 DL は成功の表示へのフォーカスに任せる。足すと 2 回読まれる。`01-content-spec.md` §12 の S-17。2026-10-18 に motion・integrations・リードで合意）。形は補助で、意味は文字とページの移動が持つ。失敗のときはチェックにせず、既存の `Alert` に任せる。`useReducedMotion` は原本に組み込み済み |
 
@@ -47,7 +49,8 @@ flowchart LR
 全員が守る。違反は motion が所有者に SendMessage で直しを頼む。
 
 1. **1 つの画面で、目を引く動きは 1 つまで。** ヒーローの動き（いまは `AtelierHero`。§11。2026-10-29 までは ShapeBlur〈`MotionSymbol`。消した〉）と CTA の MetaBalls が同時に視界に入らない配置にする。ブランドの配色比率（青は面積の 10% まで。`03-handoff.md` の H-9）と「余白と数字」を壊さない。
-   - **例外（2026-10-19。ADR-29・実装の計画の裁定 R4）: A（vivid）のページ（§8.1）では、目を引く動きを 1 つの画面に複数置いてよい**（Marquee と地球儀など。2026-10-19 の時点の例にあった「ヒーローの背景とシンボル」〈`HeroBackdrop`・`MotionSymbol`〉は、2026-10-29 に消した。設計書の U-5「Aceternity らしい華やかさまで踏み込む」）。**B（calm）のページはこの規則のまま**（アバターは §10 の扱い）。A でも、色はパレットだけ・本文のコントラスト 4.5:1・ロゴを傾けない／光らせない・組版は守る（ADR-29 の決定 4）。
+   - **例外（2026-12-20。ADR-34）: 物語のページ（`story`。規約・ポリシーを除く全ページ。§12.1）では、目を引く動きを 1 つの画面に複数置いてよい。ただし同時に自動で動くものは 2 つまで**（§12.4）。規約・ポリシー（`quiet`）には動きを置かない。色・本文のコントラスト・ロゴ・組版は全ページで守る。以下は 2026-10-19 の例外（A のページだけ）の記録。
+   - **（置き換え前の例外。2026-10-19。ADR-29・実装の計画の裁定 R4）: A（vivid）のページ（§8.1）では、目を引く動きを 1 つの画面に複数置いてよい**（Marquee と地球儀など。2026-10-19 の時点の例にあった「ヒーローの背景とシンボル」〈`HeroBackdrop`・`MotionSymbol`〉は、2026-10-29 に消した。設計書の U-5「Aceternity らしい華やかさまで踏み込む」）。**B（calm）のページはこの規則のまま**（アバターは §10 の扱い）。A でも、色はパレットだけ・本文のコントラスト 4.5:1・ロゴを傾けない／光らせない・組版は守る（ADR-29 の決定 4）。
 2. **意味は動きに持たせない。** 動きが見えない人・止めた人にも、同じ情報が文字・形・状態で届く（1.1.1・1.3.3・4.1.3）。
 3. **止められる。** 5 秒を超えて自動で動くものには**すべて** `MotionPause` を付ける（2.2.2）。押した結果は `sessionStorage` に覚え、ページを移っても止まったままにする（try/catch で囲む。読めない・書けないときは「動かす」に倒さず、そのページの中だけ覚える）。
    - **1 つのページに一時停止のボタンが複数並ぶときは、対象名で区別する**（2026-10-19。裁定 R6）。見える文字（S-11 の「動きを止める」／「動きを再開する」）の後ろに、sr-only で対象名を足す（例「動きを止める（アトリエ）」。見える文字で始まるので 2.5.3 も満たす。**2026-10-29 に例を「（ヒーロー）」から替えた**。「（ヒーロー）」は A のヒーローの背景〈`HeroBackdrop`〉の対象名で、背景を消したので無い）。対象名は `site-content/a11y.ts` の `MOTION_PAUSE_TARGETS`（`01-content-spec.md` §12 の S-25）。ボタンを置く部品は必ず対象名を渡す。
@@ -67,11 +70,11 @@ flowchart LR
 | `--motion-duration-micro` | 120ms | ボタン・リンクの状態の変化 |
 | `--motion-duration-small` | 200ms | Mobile メニューの開閉（既存の 200ms と同じ）、MotionPause の切り替え |
 | `--motion-duration-medium` | 320ms | 静止の形から canvas への切り替え（フェード）、ページ遷移 |
-| `--motion-duration-large` | 600ms | MorphGallery の写真の切り替え、**GooeyNav の形の移動**（GooeyNav の `animationTime`。320ms では粒の飛び方がせわしなかったため。2026-10-18 の motion の実装） |
+| `--motion-duration-large` | 600ms | MorphGallery の写真の拭き取り、**GooeyNav の形の移動**（GooeyNav の `animationTime`。320ms では粒の飛び方がせわしなかったため。2026-10-18 の motion の実装） |
 | `--motion-duration-ambient` | 8000ms | **2026-10-19 に追加（§8）。** ゆっくり漂う動きの 1 周（足したときの使い道は A のヒーローのスポットライト・光の筋〈`HeroBackdrop`。**2026-10-29 に消した**〉。いまの使い道は後ろの文の 3 倍の 24 秒）。5 秒を超えるので一時停止（`MotionPauseFor`）を付ける。3 倍の 24 秒を 3D Marquee の 1 周と地球儀の振れの 1 往復に使う（新しい値を足さない）。`motion/lib/tokens.ts` の `DURATION.ambient` と同じ値 |
 | `--motion-duration-glow` | 2400ms | **2026-10-19 に追加（§8）。** 光の明るさ（CTA の光の縁・粒、地球儀の大阪の輪）の 1 周。**1 秒以上**（点滅は 1 秒に 3 回まで。2.3.1）。CTA の粒はこの 1〜1.5 倍。`DURATION.glow` と同じ値 |
 | `--motion-ease-standard` | （値は `theme.css` が正） | 状態の変化 |
-| `--motion-ease-emphasized` | （値は `theme.css` が正） | **MorphGallery の溶ける遷移だけ** |
+| `--motion-ease-emphasized` | （値は `theme.css` が正） | **MorphGallery の拭き取りだけ** |
 
 - `theme.css` への追加は foundation が行った（2026-10-18。`theme.css` の所有者）。**reduced-motion のときは micro・small・medium・large の 4 つの時間が 0.01ms に上書きされる**（foundation の実装）。**ambient と glow は上書きしない**（2026-10-19。これを使う部品は reduced-motion で動き自体を出さないか、静止の形に替える。§8.3）。緩急の値はこの文書に写さない（2 か所に書くと食い違う）。
 - 2026-10-19 の部品で、トークンから導いた値: 数え上げ（CountUp）は `large` の 2 倍、3D Marquee の 1 周と地球儀の振れの 1 往復は `ambient` の 3 倍（24 秒）、送信中の弧の 1 周は `large` の 2 倍（`SPIN_PERIOD`。既存）。どれも新しいトークンにはしない。
@@ -85,7 +88,7 @@ flowchart LR
 |---|---|---|
 | GooeyNav の読み込み（**2026-10-29 まではヒーローの ShapeBlur〈`MotionSymbol`〉も同じ条件だった。消した**） | `client:media="(min-width: 768px) and (hover: hover)"` で水和する。〔旧: ShapeBlur は水和の後、`requestIdleCallback` を待ってから WebGL を作った〕 | Mobile とポインターの無い端末では JS を読まず（MO-6）、Desktop でも最初の描画と LCP を遅らせない（`client:idle` の意図を、Mobile で読まないことと両立させた） |
 | MotionBlobs の読み込み | `client:visible`。**md 以上だけ**（md 未満は `display: none` なので見えるようにならず、水和しない） | 画面に入るまで読まない |
-| MorphGallery の読み込み | **island にしない。** 素の `<script>` で、画面の 200px 手前に来たら `ogl` を動的に import する。React も gsap も読まない | `/services/partnership` に React を持ち込まない |
+| MorphGallery の読み込み | **island にしない。** 素の `<script>` で `change` を受け、CSS の animation（`clip-path`）で拭き取る。WebGL（`ogl`）・React・gsap・rAF を使わない | `/services/partnership` に React を持ち込まない |
 | 画面外・タブが非表示 | `requestAnimationFrame` を止める（`motion/lib/run-when-visible.ts`）。**CSS の無限の animation（ヒーローの光〈`HeroBackdrop`。2026-10-29 に消した〉・マーキー・CTA の光の縁）は対象外**（合成スレッドで回り、画面外ではブラウザが描画を省くため。一時停止と reduced-motion では止まる） | 電池と CPU。止めたものは見えていない |
 | 表示の大きさ | CSS で先に確保する | CLS 0 |
 | Lighthouse | accessibility 1.0、SEO 1.0 を保つ。**performance は 0.9 を目安に測り続けるが、合否の条件にしない**（2026-10-19 に `lighthouserc.cjs` で `warn`。動きと performance がぶつかったら動きを優先する。ADR-29） | `lighthouserc.cjs`。モーションを入れた後のトップは Desktop の preset でも 1 回測る（GooeyNav は Desktop だけで読むため。2026-10-29 まではヒーローの ShapeBlur も同じだったが、消した）。実ユーザーの体験は PostHog の CWV（LCP の p75）で見る（ADR-29 の見直しの条件） |
@@ -99,7 +102,7 @@ flowchart LR
 |---|---|---|---|---|---|
 | ~~`MotionSymbol`~~（**2026-10-29 に削除**。ヒーロー第 2 版に置き換わり、第 1 版以降どのページでも使われていなかった。island の `SymbolBlur.tsx` も同じ） | ~~ShapeBlur~~（原本 `vendor/react-bits/ShapeBlur/` も削除） | 〔削除前の振る舞い〕**ネイビーの単色。**最初はシンボル全体にピントが合っていて、**ポインターが動くまではそのまま**（訪問者が何もしていないのに見た目は変わらない）。ポインターが動いた後は、ポインターの近く（レンズの範囲。シンボルの箱の短辺の約 45%）だけにピントが合ってポインターを追い、離れるとシンボル全体がぼける（止まっているときのぼけは 8px）。キーボードのフォーカスがヒーローの中にある間は、シンボル全体にピントが合う。勝手には動かない（`idle`・`spin` は 0）（MO-5。2026-10-18 の M3 の最終形。G-1 で (a)「最初からぼけを弱く」と比べて (b)「最初はピントが合っている」に決まった）。入力の手段で体験を分けない（規則 8）。canvas は `aria-hidden` | 静止したシンボルの SVG | 静止したシンボルの SVG（同じ） | 出さない（JS も読まない。MO-6） |
 | `MotionNav` | GooeyNav | hover と focus-visible で現在地の形が流れる（`--motion-duration-large`、緩急は原本のばね）。`<a>` と `aria-current`。フォーカスリングを形で隠さない。ページ遷移は CSS の View Transitions | **形は流れない。** hover・フォーカスした項目へ形が「その場で移る」のは通常と同じ | 静的な `<nav>`（今の `SiteHeader` と同じ） | 使わない（`<dialog>` のメニュー） |
-| `MorphGallery` | MorphSlider（`ogl`。React なし） | ラジオで写真を選んだときだけ溶け合って切り替わる（`--motion-ease-emphasized`）。`aria-live` の通知は置かない。**自動再生しない**。スワイプを使うならラジオが代わりになる（2.5.1・2.5.7） | 写真はフェードだけで切り替える（溶け合う変形はしない） | **通常と同じ「写真の枠 ＋ ラジオ 3 つ」の形のまま。** JS が無いときは CSS（`:has(:checked)`）で、WebGL が無いときは短いフェードで写真が切り替わる。どれも 3 枚とも見られる（3 列の一覧には戻さない） | Desktop と同じ形。写真の枠は Desktop 3:2、Mobile 4:3 |
+| `MorphGallery` | 横に拭き取る（`clip-path: inset()`。CSS の animation。WebGL・React なし） | ラジオで写真を選んだときだけ、左から右へ拭き取って切り替わる（`--motion-duration-large`・`--motion-ease-emphasized`）。`aria-live` の通知は置かない。**自動再生しない**。スワイプを使うならラジオが代わりになる（2.5.1・2.5.7） | 拭き取らず、その場で切り替える | **通常と同じ「写真の枠 ＋ ラジオ 3 つ」の形のまま。** JS が無いときは CSS（`:has(:checked)`）で短いフェードで写真が切り替わる。どれも 3 枚とも見られる（3 列の一覧には戻さない） | Desktop と同じ形。写真の枠は Desktop 3:2、Mobile 4:3 |
 | `MotionBlobs` | MetaBalls | 粒がゆっくり寄り合う。CTA に hover・フォーカスすると、粒は置き場所の空きの中央に寄り合う。`MotionPause` のボタンで止まる。画面外・タブが非表示で止まる。`clickBurst` なし。canvas は `aria-hidden` | **静止の SVG**（大きい粒 1 つに小さい粒が寄った形）。**一時停止のボタンは出さない**（動かないので要らない） | 静止の SVG（同じ形） | 出さない（装飾も一時停止のボタンも。MO-6） |
 | `SendStatus` | StatusMark | 形（`SendStatusMark`。ボタンの中、`aria-hidden`）は待機の輪 → 進捗の弧 → チェック。読み上げ（`SendStatusAnnouncer`）は送信中の「送信中…」だけ（`01-content-spec.md` §12 の S-17）。失敗はチェックにせず消して、`Alert` が出る | **形は描くが回らない**（輪・弧・チェックの止まった形。原本の扱い）。読み上げは同じ | 形を描かない（送信は JS の island なので、JS が無ければフォームの送信のボタンが押せない既存の扱いのまま） | 同じ |
 
@@ -139,13 +142,15 @@ flowchart LR
 | MO-8 | （2026-10-19 に追加）**Mixamo の利用条件。** アバターの身ぶりは Mixamo（Adobe）のモーションを VRM の骨格へ当て直した JSON で配る（§10.5）。**公開前に、Adobe の利用条件で正確な制限（単独での配布・編集できる形での配布・素材としての販売の扱い）とクレジットの要否を確かめる。** 2026-10-19 に見た FAQ（2021-09-14 更新）には制限の文言が見当たらなかった（`src/modules/avatar/assets/README.md`）。確かめるまで、条件を満たしているとは扱わない（ADR-29 の未決定事項） | 確かめていない | ユーザー |
 | MO-9 | （2026-10-19 に追加）**Aceternity の無料の部品のライセンス。** 原本（`motion/vendor/aceternity/`）の冒頭の「ライセンス」の行は配布区分（Pro ではない）の説明で、一次の確認が取れていない。公開前に配布元で確かめる | 確かめていない | ユーザー |
 | MO-10 | （2026-10-19 に追加）**アバターの手触りの直し。** 動画の確認（実装の計画の Task 12 のゲート）で、ユーザーは「直しがあるが、このセッションでは行わなくて良い」と答えた。直しの中身は次のセッションで聞く。**2026-10-29 に端のアバターはやめた（§10）。直しの中にアトリエの中のアバター（§11.5）に当てはまるものがあるかは、まだ聞いていない** | 中身を聞いていない | ユーザー |
-| MO-11 | （2026-10-19 に追加）**A の光の表現と、ブランドガイドライン §5.5-6（透明度でブランドカラーを薄める）の関係。** スポットライト（`HeroBackdrop`。2026-10-29 に消した）・光の縁などは、パレットの色を `color-mix` で薄めて描いている。ADR-29 の例外（光の表現）に含めるかを、ガイドラインの文案（`docs/proposals/brand-guideline-web-motion-exception.md`）で決める | 例外の範囲の確認 | ユーザー |
+| MO-11 | （2026-10-19 に追加）**A の光の表現と、ブランドガイドライン §5.5-6（透明度でブランドカラーを薄める）の関係。** スポットライト（`HeroBackdrop`。2026-10-29 に消した）・光の縁などは、パレットの色を `color-mix` で薄めて描いている。ADR-29 の例外（光の表現）に含めるかを、ガイドラインの文案（`docs/proposals/brand-guideline-web-motion-exception.md`）で決める。**（2026-12-20）物語の作り直しの React Bits の取り込み（Task 9）で、SpotlightCard の光の円錐（`color-mix` で透明へ薄める）と、AnimatedList の選択リングの面（8%）が実際に透明度を使っている。文字・罫線・面の地は薄めていない**。光の表現に限って例外にするかは、文案の「反映の前に決めてほしいこと」の 1 | 例外の範囲の確認 | ユーザー |
 
 ## 8. Aceternity の動き（2026-10-19 に追加）
 
 訪問時と閲覧中のどちらも静かすぎたため、Aceternity UI の部品を参考に、規約・ポリシー以外の全ページへ動きを作り込んだ（設計書 §1）。**取り込んだのは無料の部品だけで、有料（Pro）のコードは使わない。** 原本は `src/modules/motion/vendor/aceternity/<Name>/`（冒頭に出典の URL・取り込み日・ライセンス。MO-9）、ページに置く包みは `src/modules/motion/sections/<Kind>/` で、ページとレイアウトは `motion/index.ts` が公開する包みだけを使う。原本をそのまま置かなかった理由（文字を opacity 0 から JS で出す、reduced-motion でも rAF が回る、パレット外の色など）は `vendor/aceternity/README.md` の表にある。
 
 ### 8.1 ページの区分（A／B／C）
+
+> **2026-12-20 に ADR-34 で、この区分を「物語（`story`）／静か（`quiet`）」の 2 つに置き換えた**（§12.1）。下は置き換え前（2026-10-19〜2026-12-19）の記録で、`motionZone` の値は `"story" | "quiet"` になった。
 
 | 区分 | ページ | 動きの強さ |
 |---|---|---|
@@ -162,7 +167,7 @@ flowchart LR
 |---|---|---|---|
 | Hero Sections ＋ Backgrounds & Effects | `HeroHeading`（見出しのにじみ出し）。**2026-10-29 から背景は「デザイナーのアトリエ」（atelier。§11）**: トップは一人称で歩く 3D（`AtelierHero`）、サービス一覧・詳細は同じアトリエの静止画（`AtelierStill` の `variant="backdrop"`）。第 1 版の「基盤の模型」（diorama。2026-10-28〜10-29）は置き換えた。旧版: `HeroBackdrop`（SpotlightNew・BackgroundBeams・グリッド）と `MotionSymbol`（ShapeBlur）は、第 1 版からどのページでも使われていなかったため、**2026-10-29 に消した**（ユーザーの決定。部品の `sections/hero/HeroBackdrop.astro`・`components/MotionSymbol.astro`、island の `SymbolBlur.tsx`、原本の `vendor/react-bits/ShapeBlur/`・`vendor/aceternity/{SpotlightNew,BackgroundBeams}/`） | トップ 1-3、サービス一覧・詳細の導入ヒーロー（`PageIntro` の `tone="dark"`） | A |
 | Stats Sections | `StatRow`（A）、`CountUp`（B） | トップ 1-8 の数値カード（値は「—」のまま数え上げない。下から現れて下線が引かれる）／ブログ一覧 7-3 の 72.2%・53.8%・50.8%（数え上げ） | A・B |
-| Feature Sections | `GlowGrid`（ポインターに沿う光の縁） | トップ 1-4a（5 つの方法）・1-4c（選ばれる理由）・1-4d（体験の約束）、サービス詳細の「こんな方に向いています」 | A |
+| Feature Sections | （`GlowGrid`〈ポインターに沿う光の縁〉は 2026-12-20 に消した。最終レビューの直し 22。使うページが無くなった） | なし（以前はトップ 1-4a・1-4c・1-4d、サービス詳細の「こんな方に向いています」） | — |
 | 3D Card Effect | `Tilt3d` | トップ 1-7・サービス一覧 2-4 のサービスカード | A |
 | 3D Marquee | `ToolMarquee` | トップ 1-6「使うツール」（今の文字のバッジ 10 個。ロゴは使わない） | A |
 | 3D Globe | `GlobeOsaka` | **サービス一覧の 2-8 CTA バナーの左**（2026-10-28 にヒーローから移し、置き場所はユーザーが決めた。ヒーローは第 1 版の模型を経て、2026-10-29 からアトリエの静止画〈§11〉）。旧版: 導入ヒーローの右（`PageIntro` の media の枠） | A |
@@ -185,7 +190,7 @@ flowchart LR
 |---|---|---|---|---|
 | ~~`HeroBackdrop`~~（**2026-10-29 に削除**。ヒーロー第 2 版〈アトリエ。§11〉に置き換わり、第 1 版以降どのページでも使われていなかった。SpotlightNew・BackgroundBeams の原本も削除） | 〔削除前の振る舞い〕navy.900 の地に、静止の放射状の光とグリッド。その上で、スポットライトが漂い（1 周 `--motion-duration-ambient`）、光の筋（BackgroundBeams。17 本の線を `stroke-dashoffset` で流す）が横切る。動く層は右半分に寄せ、文字の列を避ける。**CSS の animation だけ**（rAF・island なし）。一時停止は右下（対象名「ヒーロー」、`motion:hero`） | 静止のグラデーション。一時停止のボタンは出さない | 静止のグラデーション（`scripting: enabled` の中でだけ動く。§2 の規則 5） | **通常と同じ**（2026-10-20 から。§8.4）。光の筋は文字が全幅に並ぶので 60% の濃さ。一時停止はヒーローの右下（CTA の注記の下の余白） |
 | `HeroHeading` | 見出しが、ぼかし（6px）と opacity 0.35 から焦点が合いながら現れる（各行 `--motion-duration-large`、行の間隔 `--motion-duration-micro`、`--motion-ease-emphasized`）。**文字は分割しない**（トップは行ごと、サービスは見出し全体に 1 つ）。終わると `filter: none` | 動かない | CSS だけなので JS を待たない | 同じ |
-| `GlowGrid` | ポインターに沿って、カードの縁が `brand.sky`・`brand.blue` の光で光る（内側は sky の薄い光）。ポインターを動かしたときだけ rAF 1 回で位置を書く。自動では動かないので一時停止は無い | 光は追わない。キーボードの印は出す | 光らない（印の `data-glow-ready` が付かない） | **指で押している間だけ、押した所を中心に縁が光り、指に沿う**（2026-10-20 から。§8.4） |
+| `GlowGrid`（**2026-12-20 に消した**。以下は当時の記録） | ポインターに沿って、カードの縁が `brand.sky`・`brand.blue` の光で光る（内側は sky の薄い光）。ポインターを動かしたときだけ rAF 1 回で位置を書く。自動では動かないので一時停止は無い | 光は追わない。キーボードの印は出す | 光らない（印の `data-glow-ready` が付かない） | **指で押している間だけ、押した所を中心に縁が光り、指に沿う**（2026-10-20 から。§8.4） |
 | `Tilt3d` | ポインターで最大 8 度傾き、手前へ浮き（`translateZ`）、価格の枠がさらに手前へ出る。影は `--shadow-lg`。**キーボードのフォーカスでは傾けずに浮くだけ**（方向を決めるポインターが無いため）。静止時は `transform: none`（常に 3D の層を作らない）。浮かせるのは価格の枠だけで、リンクの当たり判定とフォーカスリングは崩さない | 何もしない | 何もしない | **指で押している間だけ、押した側へ傾いて浮く**（2026-10-20 から。§8.4。マウスの傾きは `hover: hover` と `pointer: fine` のときだけ） |
 | `ToolMarquee` | **傾いた面（`rotateX(40deg)`＋`rotateZ(-5deg)`）に横の流れを 3 本、交互の向きで流す**（1 周は `ambient` の 3 倍＝24 秒。CSS の animation だけ）。原本の縦の往復ではなく横にしたのは、日本語のバッジが横に流れるほうが読めるため（裁定 R7）。ポインターを流れの上に載せている間は止まる（一時停止のボタンの上では止めない）。読み上げ用の `<ul>` は 1 つだけで、流れる面（複製を含む）は `aria-hidden` かつ `inert`。一時停止は対象名「使うツールの一覧」（`motion:marquee`） | 面を出さず、今の折り返しの並び | 今の折り返しの並び | **通常と同じ流れ**（2026-10-20 から。§8.4）。指で押している間は止まる（離すと流れる）。`:hover` で止めるのは hover のある端末だけ（iOS の Safari はタップの後に `:hover` が残るため）。一時停止は面の右上 |
 | `Pin3d` | hover とフォーカス（§2 の規則 8 の `:has(:focus-visible)`）で、カードの上辺の真ん中にピン（`brand.sky` の線と点）が立ち、カードが奥へわずかに倒れる。CSS だけ。原本の波紋（6 秒の無限の animation で止められない）とタイトルのピルは付けない | ピンは立つ（静止の変化。フォーカスの手がかり）。倒れない | hover でピンが立つ（指の反応は JS なしでは起きない） | **指で押している間だけ、ピンが立って倒れる**（2026-10-20 から。§8.4） |
@@ -205,7 +210,7 @@ flowchart LR
 **iPhone の Safari で「アニメーション・モーフィングが動いていないように見える」との指摘を受け、ユーザーの判断で、A の動きを Mobile・タッチの端末でも出すことにした。** iOS 26 以降の Safari（WebKit）は View Transitions・`animation-timeline: view()`・WebGL をすべて扱える。動かなかったのは、多くの部品を `(hover: hover)`・`min-width: 768px` の条件で Mobile から外していたためで、トップで iPhone に見えていた動きは `StatRow` だけだった。
 
 - **自動で流れる飾りは、Mobile でも Desktop と同じに動かす**: `ToolMarquee`・`CtaGlow`・`GlobeOsaka`（2026-10-20 の時点では `HeroBackdrop` も。2026-10-29 に消した）。5 秒を超えて動くので、どれも Mobile にも一時停止のボタンを置く（置き場所は §8.3 の表）。条件は reduced-motion でないこと・JS が使えること（`scripting: enabled`）だけで、画面の幅と hover は問わない。
-- **ポインターに頼る動きは、「押している間だけ応える」に置き換える**: `Tilt3d`（押した側へ傾いて浮く）・`GlowGrid`（押した所を中心に縁が光り、指に沿う）・`Pin3d`（ピンが立って倒れる）・`ToolMarquee`（押している間は流れが止まる）。部品は `motion/lib/touch-press.ts` の `watchTouchPress` で、マウス以外の `pointerdown` から `pointerup` まで要素に `data-touch-press` を付ける。
+- **ポインターに頼る動きは、「押している間だけ応える」に置き換える**: `Tilt3d`（押した側へ傾いて浮く）・`Pin3d`（ピンが立って倒れる）・`ToolMarquee`（押している間は流れが止まる）。部品は `motion/lib/touch-press.ts` の `watchTouchPress` で、マウス以外の `pointerdown` から `pointerup` まで要素に `data-touch-press` を付ける。
   - 素早いタップでも見えるよう、付けてから `--motion-duration-medium` は外さない（`ToolMarquee` は離したらすぐ流れに戻す）。ページを移るタップでは、移る前に一瞬見えてから形のつながり（§9）へ続く。
   - スクロールが始まったら（`pointercancel`）すぐ戻す。スクロールの間、傾いた・光ったまま流れていかない。
   - **hover の状態の CSS は `@media (hover: hover)` の中だけに書く**。iOS の Safari はタップの後に `:hover` が残るので、外に書くと影が残ったり、マーキーが止まったままになったりする。
@@ -213,23 +218,9 @@ flowchart LR
 - **変えないもの（MO-6 のまま）**: `MotionBlobs`（MetaBalls）は Mobile では出さない（2026-10-20 の時点では `MotionSymbol`〈ShapeBlur〉も出さなかった。ShapeBlur は、Mobile のヒーローにシンボルを置く余白が無く、置くと h1〈LCP〉を押し下げるためだった。2026-10-29 に消した）。MetaBalls は、Mobile のバナーに文字の後ろを避けて置ける空き（120px 以上）が無いため。`MotionNav`（GooeyNav）も Mobile は `<dialog>` のメニューのまま。
 - **開発サーバーでの確認の注意**: `node_modules/.vite/deps`（依存の事前バンドル）が途中で作り直されると、開発用の React と本番用の React Three Fiber が混ざって配られ、地球儀が `dispatcher.getOwner is not a function` で描けなくなることがある（2026-10-20 に Desktop・iPhone の両方で再現）。そのときは `astro dev stop` → `node_modules/.vite` を消す → `astro dev --background` で直る。ビルドには影響しない。
 
-## 9. ページの形のつながり（2026-10-19 に追加）
+## 9. ページの形のつながり（2026-10-19 に追加。2026-12-20 に置き換えた）
 
-ブラウザ標準の文書間の View Transitions で、ページを移るときに形をつなぐ。**Astro の `ClientRouter` は使わない**（GA4・PostHog・Chatwoot・同意の読み込みが普通のページ遷移を前提にしているため）。実装は `src/modules/page-transition/`。
-
-| 移動元 | 移動先 | つなぐもの（`view-transition-name`） |
-|---|---|---|
-| トップ 1-7・サービス一覧 2-4 のサービスカード | サービス詳細 | カードの見出し → 詳細の h1（`vt-service-title`） |
-| ブログのカード | 記事 | カードの見出しと画像 → 記事の h1 とアイキャッチ（`vt-article-title`・`vt-article-media`） |
-| CTA のボタン（`data-cta-id`。料金カードの申し込みボタンを含む） | お問い合わせ | 押したボタン → お問い合わせの h1（`vt-contact-title`） |
-| すべて | すべて（C を除く） | ヘッダー（`site-header`。既存） |
-
-- **サービスのアイコンはつながない**（裁定 R13）。サービスカードにも詳細の導入ヒーローにもアイコンが無く、足すと見た目と文言の仕様の変更になるため、見出しだけをつなぐ（設計書 §8 の「見出しとアイコン」を改めた）。
-- **名前はページの中で一意にする。** 一覧では押したカードにだけ、移る直前（`pageswap`）に inline style で名前を付ける。名前を付ける前に、同じ名前を持つ既存の要素（静的な h1 など）を外す（記事 → 関連記事の記事で、h1 の静的な名前と重なって遷移が中止されるため。裁定 R12）。付けた・外した名前は、次のページ遷移と遷移の終わりで元に戻す（bfcache で戻ったときに残さない）。
-- **C のページは View Transitions に opt-in しない**（裁定 R11）。`@view-transition { navigation: auto; }` は `global.css` から外し、`BaseLayout` が `motionZone` が `none` でないときだけ head に出す。C のページには、そのための JS も無い。C へ入るとき・C から出るときは、`pageswap`・`pagereveal` の側でも演出を飛ばす（`shouldSkipTransition`。二重の守り）。
-- **戻るときの名付け（`pagereveal`）は、head の classic の inline script で登録する**（module では最初の描画に間に合わない。裁定 R12）。
-- **最初の描画を待たせるのは、詳細・記事からカードの一覧（`/`・`/services/`・`/blog/` とそのページ送り・カテゴリ）へ戻るときだけ。** そのときだけ head に `<link rel="expect" href="#site-footer" blocking="render">` を足し、本文の後ろのフッター（`<footer id="site-footer">`）を読み終えるまで描画を待つ。一覧のカードを読み終える前に `pagereveal` が起きると名前を付けられないため（待つ先を `#main` にすると、Chromium は `main` の開始タグの時点で描画を始めた）。直接の訪問、記事 → 記事、ほかのページへの移動、reduced-motion では足さない（普段の表示を遅らせない）。
-- 動きは `::view-transition-group(*)` に `--motion-duration-medium`・`--motion-ease-standard` を当てるだけ（拡大・回転・光なし）。**reduced-motion では動かさない**（`global.css` の既存の規則）。対応していないブラウザは普通の遷移になる。
+2026-12-20 まで、ブラウザ標準の文書間の View Transitions（`@view-transition`・`pageswap`・`pagereveal`）でカードの見出しと詳細の h1 をつないでいた。ClientRouter への移行（ADR-34）でやめ、ページ移動の仕様は **§13** に置き換えた。カード → 詳細の形のつながりは残さなかった。
 
 ## 10. アバター（2026-10-19 に追加）
 
@@ -389,9 +380,148 @@ flowchart LR
 | 描画 | 室内の光は時間帯ごとの実時間の光（焼き込みは AO と色だけ。4 つの時間帯の光を焼くと glb が 4 倍になるため）。解像度の上限は Desktop 2・Mobile 1.5。画面外・タブ非表示では rAF を止める |
 | Lighthouse | accessibility 1.0・SEO 1.0 を保つ。performance は ADR-29 のとおり warn |
 
-### 11.8 ページの移動（第 2 版の設計書 §9 の 3）
+### 11.8 ページの移動（第 2 版の設計書 §9 の 3。2026-12-20 に置き換えた）
 
-- トップの Tips の「見る」を押すと、カメラがその置き物の正面（移り先の冒頭の静止画と同じ位置・角度）へ動き（`--motion-duration-large`・`--motion-ease-emphasized`）、着いたらページを移る。移る直前に `sessionStorage` の `atelier:vt`（移り先・時間帯・時刻）を残し、`pageswap` でトップの 3D の根に `view-transition-name: vt-atelier` を付ける。
-- 移り先の `AtelierStill` の inline script は、`atelier:vt` を読んで消し、**移り先が合い、書いてから 2 秒以内のときだけ**、遷移の間だけ同じ名前を付ける（トップの枠から冒頭の静止画の枠へ、大きさを変えてつながる）。名前は付けっぱなしにしない（第 1 版の教訓: 重なりの層ができ、押せるものが文字の下に回った）。ブラウザーの「戻る」や別のページでは、古い受け渡しを使わない。
-- reduced-motion・一時停止・カメラの移動中は、カメラを動かさずにすぐ移る。bfcache から戻ったときは名前を外し、歩いていた位置から描く。
-- トップの Tips 以外の移動（ナビゲーション・カード・CTA）は §9 のまま。第 1 版の `vt-diorama`（トップ・サービス一覧からサービス詳細へ模型が寄る）は消した。
+- トップの Tips の「見る」を押すと、カメラがその置き物の正面へ動き、着いたら `navigate()`（`astro:transitions/client`）でページを移る。以降の移動の演出は §13（歩く `walk` ほか）に任せる。
+- 2026-12-20 に、`sessionStorage` の受け渡しと名前を付ける方式（`atelier:vt`・`vt-atelier`）をやめた（ClientRouter のもとでは 3D の層が残るため、文書をまたぐ受け渡しが要らない）。
+- reduced-motion・一時停止・カメラの移動中は、カメラを動かさずにすぐ移る。
+
+## 12. 物語の章（2026-12-20 に追加。ADR-34）
+
+サイト全体を「デザイナーのアトリエを歩いて回る」1 本の物語にした（設計書 `docs/superpowers/specs/2026-12-16-story-scroll-redesign-design.md`〈以下「物語の設計書」〉）。§8〜§11 の区分（A／B／C）と、ブラウザ標準の文書間の View Transitions は、この節と §13 に置き換えた。部品は `src/modules/story/`（章）・`src/modules/editorial/`（誌面の組み方）・`src/modules/page-transition/`（ページ移動）・`src/modules/media/`（写真）。
+
+### 12.1 区分（`story`／`quiet`）
+
+| 区分 | ページ | 動き |
+|---|---|---|
+| **`story`（物語。既定）** | 規約・ポリシーを除くすべてのページ（トップ・サービス一覧と詳細・料金・会社概要・無料相談と完了・ブログ・導入事例・方針・サイトマップ・404） | 章の頭の pin、見出しの一語ずつの浮かび、段階の色、ページ移動で歩く。§2 の規則 1 の例外（目を引く動きを 1 つの画面に複数置いてよい。同時に自動で動くものは 2 つまで。§12.4） |
+| **`quiet`（静か）** | `/legal/privacy/`・`/legal/tokushoho/` | 中身は動かさない。移るときは 3D を覆って静かに溶ける（§13.2）。3D は、ほかのページから歩いてきて層が残っているときだけ裏に保つ（描画は止める）。直接来た人には 3D を読み込まない |
+
+- 区分はページが `BaseLayout` の `motionZone`（`"story" | "quiet"`）で渡す。部品は自分でページを判定しない。`<html data-motion-zone>` に出る（`motion/lib/zone.ts`）。
+- 以前の A（vivid）と B（calm）は、区分の値で動きを分けている所が無かった（違いはページに置く部品そのものの違い）ので 1 つにした。`quiet` でも Router の JS は読む（読まないと、規約から戻るたびに 3D を作り直すことになる）。
+- ブランドガイドラインの例外（動き・光・立体）の範囲は、規約・ポリシーを除く全ページ。色・本文のコントラスト・ロゴ・組版は全ページで守る（ADR-29 の決定 4）。
+
+### 12.2 章の型
+
+1 つの章（`StoryChapter`）は次の順に進む（物語の設計書 §8）。
+
+1. **章の頭（pin）。** 画面が止まり、「CHAPTER 0n / 0m」と章の名前、物語の調子の見出し（h2）が一語ずつ浮かぶ（GSAP の ScrollTrigger。React Bits の ScrollReveal・ScrollFloat と同じ考え方）。背景の光が段階に合わせて変わる。
+2. **つなぎの一文。** 前の章から渡ってくる言葉（承認済みの文言）。
+3. **読む場面。** いまの中身（一覧・表・手順・FAQ）を、章ごとに違う組み方（`editorial` の部品）で見せる。
+4. **章の下の端の ToneBlend。** 章の最後の 20〜30vh（`--blend-h: 24svh`）を、次の章の段階の色へなめらかに移す。この範囲に文字を置かない。
+
+規則:
+
+- **pin する長さは画面の高さの 1 倍まで。スマートフォンは 0.5 倍まで。** 読む速度を縛りすぎない。pin の開始位置と `scroll-margin-top` はヘッダーの高さ分ずらす。
+- **見出しの文は HTML に 1 つの文（h2）として出し、一語ずつの見た目は飾りの層（`aria-hidden`）で作る。** 読み上げは 1 回（1 章に h2 は 1 つ）。
+- **reduced-motion・JS なしでは pin しない。** 見出しは最初から全部見え、章は普通に縦に並ぶ。
+- ヘッダーに、今の章の名前と全体の進み具合（細い線。`StoryProgress`）を出す。ヘッダーの文字と背景は、下にある章の面の段階に合わせて切り替わる（`data-header-tone`）。
+- 章に入ったら、PostHog の `story_chapter_view` を 1 ページの表示で 1 つの章に 1 回だけ送る（`01-content-spec.md` §6.2。同意が `granted` でない間は送らない）。
+- 章は最初の描画の後に、画面より上と 1 画面先までだけ作り、残りは近づいたときに作る（`story/lib/lazy.ts`）。
+- **スクロールで CLS が出る問題が残っている**（章の頭の pin〈`.chapter-head`〉。2026-12-20 時点で 0.64〜0.77 の計測。ADR-34 の未決定事項。Task 16 で調べる）。解けるまで、章が CLS を出さないとは言わない。
+
+### 12.3 明るさの段階（夜 → 朝）
+
+章の面に `data-tone` を付け、段階ごとの 6 つの変数（`--tone-surface`・`--tone-text`・`--tone-muted`・`--tone-link`・`--tone-border`・`--tone-focus`。`story/styles/tones.css`）を決める。段階は `night` → `deep` → `dawn` → `morning` → `day`。各段階で、本文 4.5:1・大きな文字 3:1・フォーカスリングとその隣の色 3:1 を満たす（単体テストが全組み合わせを計算する）。
+
+| ページ | 段階の当て方 |
+|---|---|
+| トップ | 入口（3D）→ 困りごと `night` → 理念 `deep` → 約束 `dawn` → 解決できる理由・スキーム・システム `morning` → サービス・実績・相談 `day` |
+| サービス一覧・詳細 | 冒頭の導入 `dawn` → 中身 `morning`／`day` |
+| 料金・会社概要・無料相談・ブログ・導入事例・方針・サイトマップ・404・規約 | 読む場面が中心なので `day`。章の頭だけ `dawn` を使ってよい |
+
+- 暗い章（`night`・`deep`・`dawn`）の中に白い地の部品（カード）を置くときは、部品の根に `data-tone-surface="day"` を付けて段階を戻す（白い地で、章の白い文字・白いフォーカスリングを受け継がないため）。
+- 各段階の面の色（`tones.css`）: `night` = `navy.900`、`deep` = `navy.800`、`dawn` = `navy.700`（文字は白系）、`morning` = `neutral.50`、`day` = `neutral.0`（文字は `navy.800`）。
+- **夜の段階の章の地（navy のランプ）**は、ブランドガイドライン §9.5 のファーストビューの例外（`navy.900` の地に白い見出し）と同じ扱いにする（`docs/proposals/brand-guideline-web-motion-exception.md`）。色は palette のトークンだけで、文字・面・罫線を透明度で薄めない。
+
+### 12.4 同時に動くもの
+
+- 1 つの画面で**自動で動くものは同時に 2 つまで**（物語の設計書 §10）。
+- 5 秒を超えて自動で動くものには `MotionPause` を付ける（規則 3）。入ると 1 回だけ動いて止まる動き（5 秒以内。TrimPath・play-once・StarOnce）は要らない。
+- 料金・金額・数値は、動きが終わる前でも正しい値が読める（Counter は飾りで、HTML の値が正）。
+- 1 ページの WebGL の文脈は、アトリエの 3D の層（全ページで 1 つ）と、`vendor/react-bits/README.md` の表で数える本文の部品 1 つまで。誌面の部品（Swipe・Gallery・LoopOrbit など）は WebGL を使わない。
+
+### 12.5 誌面の部品と React Bits の割り当て
+
+React Bits に該当する動きは優先して取り込む（ADR-28）。足りないものだけを自作する（`motion/techniques/<名前>/`）。対応表の正本は `vendor/react-bits/README.md`、誌面の設計は `docs/superpowers/specs/2026-12-18-editorial-layout-design.md` の 4.7 節。
+
+| 場面 | 部品 | 取り込み方 |
+|---|---|---|
+| 章番号が回る | Shuffle（`ShuffleNumber`。素の script） | 動きを減らす設定・JS なしでは最初から最後の番号 |
+| 一覧の行が順に現れる | AnimatedList（`AnimatedIndexList`） | 同上（最初から見える） |
+| 特大の数字 | Counter（`KeyFigure` の島） | 最終の値が HTML に出ている。`still` で島にしない形もある |
+| 引き出しの一文 | ScrollReveal（`Pull`） | 文の要素を包む（文を複製しない） |
+| 2 列の並び・モーダルの入口 | MagicBento の見た目（`Gallery`） | JS なしでは本文が見出しの下に出る |
+| スマホの横スライド | Carousel ＋ GradualBlur（`Swipe`） | scroll-snap。自動再生しない。`region`・`aria-label`・`tabindex="0"`・「2 / 6」。前へ・次へ（44px）は JS があるときだけ |
+| 写真が広がる | ScrollExpand（CSS の scroll-driven animation。§12.7） | JS・WebGL を使わない |
+| 主 CTA・約束のカード・料金のカード | Magnet・StarBorder（StarOnce）・SpotlightCard・ScrollStack | §1 の規則と同じ（hover は focus-visible でも） |
+| 輪の上の光（トップの 06） | **CometDial の式**（`vendor/react-bits/CometDial/comet-dial.ts`）と **Stepper の式**（`vendor/react-bits/Stepper/stepper-glider.ts`）。motion の `techniques/comet-ring/`（`CometRing`）と editorial の `client/loop-orbit.ts` が使う | §12.6 |
+
+- CometDial・Stepper は、レジストリの JSON から式だけを写した（CLI は依存を足すため使わなかった）。WebGL は使わない。
+- 影響する色は `--tone-*`・`--color-*` のトークンだけ。ライセンスと取り込みの決まりは `vendor/react-bits/README.md`。
+
+### 12.6 トップの 06「輪の上を光が回る」（`LoopOrbit`。2026-12-20）
+
+設計は `docs/superpowers/specs/2026-12-20-loop-orbit-design.md`。スキームの輪（観測 → 提案 → 承認 → 反映 → 検証）を、スクロールで光が進む図にする。
+
+- **幅 80rem 以上・高さ 45rem 以上で、動きを減らす設定でないとき**: 章を CSS の sticky で留める（GSAP は使わない）。左に大きな輪（約 2 倍）と 5 つの段の名前（真上が「観測」。時計回り）、右に 5 段の一覧（`<ol>`）。光の頭と尾は**スクロールの位置**で進み（scrub。時間では回らない）、着いた段の名前と一覧の段が灯る。最後に「観測」へ戻って輪が閉じる（繰り返しを見せる）。今の段の印は Stepper の式で下へ滑る。
+- **スマホ・幅の狭い画面（幅 80rem 未満・高さ 36rem 以上で、動きを減らす設定でないとき。2026-12-20 の U4 で改めた）**: 幅の広い画面と同じく章を CSS の sticky で留め（留める長さも同じ 5 段 × 60svh）、輪を舞台の真ん中に置く。光は同じくスクロールの位置で 1 段ずつ進む（`editorial/client/loop-orbit.ts` の `TIP_QUERY`・mode は `tip`）。光の頭が着いた段の**名前と説明を吹き出しで**、その名前に近い方の帯（輪の上か下。各 8.5rem ＋ 14px、幅 22.5rem 未満は 11.75rem ＋ 14px を空けておく。足りないときは `fitRoom` が吹き出しを測って広げる）に出し、名前と吹き出しを細い線（navy.700）で結ぶ（`tipPlacement`）。吹き出しの見た目は shadcn/ui の Tooltip（`components/ui/tooltip-classes.ts`。地と文字だけ、輪と同じ navy.900〈ヒーローの役割トークン〉と白・navy.100 にした）。同じ帯の中では名前から名前へ滑り（`translate`。`--motion-duration-large`・`--motion-ease-emphasized`）、文は左から右へ拭き取るように替わる（`clip-path: inset()`）。帯が替わるときは輪の上を横切らないようその場に置き直し、箱を矢印の側から拭き取るように出して（`clip-path: inset()`）、線を伸ばす（同じトークン）。最後に輪が閉じると、吹き出しは「観測」へ戻り、5 つの名前がすべて濃い札になる（始めの形と見分ける。1 番目から 60ms ずつずらして 1 回だけ替わる）。吹き出しには最初の HTML から「観測」の文が入っていて、動きのモジュールが動く前から見える（動き始めないまま読み込みが終わると、見張りが最初の HTML の形に戻し、`<html data-loop-orbit-gave-up>` を付ける。2026-12-20 の U4 の修正 1。その後でモジュールが遅れて動いても、章が画面に入っている〈または上へ通り過ぎた〉間は留め直さず〈`data-loop-orbit-held` を付けて待つ〉、章が画面の下にあるときだけ留め直す。見ている箇所がずれない。修正 2）。帯を広げた後の輪が `TIP_MIN_DIAL`（160px）より小さくなる画面（文字の間隔を広げた・文字を大きくした）では、`data-tip-cramped` を付けて留めず、最初の HTML の形（一覧が見える）にする（輪が 0px につぶれて中身が欠けるのを防ぐ。画面の大きさが替わると測り直す。修正 2）。吹き出しと線は舞台の中の絶対配置で、`transform` だけで動く（CLS 0）。吹き出しは `aria-hidden`（ホバーで開くものではないので `role="tooltip"` にしない）。一覧（`<ol>`）は見た目では隠し（中にフォーカスを受ける要素は無い。入ったときは見える形に戻す）、読み上げは一覧が受け持つ。以前の flow（留めずに、段が画面の 6 割の線を越えるたびに光を進める）はやめた。
+- 輪の SVG と canvas は `aria-hidden`。輪の上の名前とスマホの吹き出しも `aria-hidden`（一覧と二重に読ませない）。意味は一覧の文字が持つ。薄い段の文字も 4.5:1 を保つ。時間で動かないので一時停止のボタンは要らない。
+- 「暴走させないための設計上の約束」の `Card` は、2026-12-20 にユーザーの指示で外した（章 06 は輪と一覧だけ）。TrimPath と IndexList は、ほかの場所で使うので残す。
+
+### 12.7 写真の動き（BleedPhoto。2026-12-19）
+
+- 章の頭の写真（`media` の `BleedPhoto`）は、Desktop は片側の画面の端まで出し、文の側の端を `mask-image` で地へぼかす（写真の幅の 40%）。Mobile は幅いっぱいの帯（高さは画面の 40% まで）。
+- **ScrollExpand の動き**は CSS の scroll-driven animation（`animation-timeline: view()`・`animation-range: entry 0% cover 50%`）。枠が文の側 12%・上下 6%・角丸 24px の `clip-path: inset()` から全面へ広がり、中の写真が横 3% 以内の視差から等倍へ戻る。Desktop（48rem 以上）だけ。`@supports (animation-timeline: view())` の外と reduced-motion では動かさない（最後の形のまま）。JS・React の島・WebGL を使わない。
+- 写真は `<picture>` の `<img alt>`（alt は写っているものだけ）で、動きが無くても内容は欠けない。写真の決まりはブランドガイドライン §7.5 と `media/README.md`。
+
+## 13. ページ移動（ClientRouter。2026-12-20 に追加。ADR-34）
+
+ページを移るときは、Astro の `ClientRouter`（`<ClientRouter fallback="swap" />`。`src/modules/page-transition/components/Router.astro`。全ページの head に置く）が、文書を読み直さずに head と body を入れ替える。アトリエの 3D の層・Cookie 同意・チャットのウィジェットは `transition:persist` で残し、カメラを行き先の場所（`cam_<PageKey>`）まで本当に歩かせる。HTML は 1 ページずつの普通のページのままなので、JS が無ければ普通のリンクで普通にページが変わる。
+
+### 13.1 流れ
+
+1. 訪問者がリンクを押す。ClientRouter が行き先の HTML を取りに行く（`astro:before-preparation`。`planNavigation` が演出を決める）。
+2. 3D の層が、カメラを今の場所から行き先の場所へ歩かせる。同時に今のページの中身（`data-page-content`）が溶ける。章の面が上にあるときは、先に面が下がって 3D が全面に見えてから歩く。
+3. 取得と歩きの両方が済んだら入れ替える（歩きは `durationMs + 500ms` で必ず終わる）。取得が遅いときは、着いた場所で待つ。
+4. 入れ替えの後、行き先の冒頭（場所の画面の h1 と導入）が現れ、フォーカスが行き先の `main h1` へ移る（`04-accessibility-spec.md` §3.11）。
+
+### 13.2 演出の判定表
+
+上から先に当たったものを採る（`page-transition/lib/plan.ts`）。
+
+| # | 条件 | 演出 | 長さ（`NAV_MS`） | 中身 |
+|---|---|---|---|---|
+| 0 | 一覧だけを入れ替える組どうし（ブログの一覧どうし。カテゴリのタブ・ページ送り。`places.ts` の `listingGroup`。2026-12-20 のユーザーの修正 U2） | `list` | 200ms | 中身を溶かさない。ヒーローとタブを残し、一覧（件数・記事の行・ページ送り）だけを入れ替える（`partial.ts`）。3D はそのまま。reduced-motion でも `list`（動かさないのは `router.css`）。フォーカスと読み上げは `04-accessibility-spec.md` §3.11 の例外 |
+| 1 | reduced-motion | `instant` | 180ms | 溶かさずに入れ替える。3D は行き先の場所へ瞬時に切り替える |
+| 2 | どちらかが規約・ポリシー | `quiet` | 320ms | 3D を覆ってから溶かす。歩かない |
+| 3 | 3D が静止画の段階か未読み込み（WebGL なし・性能が低い・保存データ・一時停止・読み込み中） | `still` | 480ms | 中身を溶かし、行き先の静止画を寄せながら浮かべる |
+| 4 | 同じ場所どうし（ブログ記事どうしなど） | `swap` | 240ms | 中身を溶かして入れ替えるだけ（3D はそのまま） |
+| 5 | それ以外 | `walk` | 600〜1200ms（距離で決まる。12m 以上で最長） | カメラが歩く。近い場所は短く、遠い場所は最長 |
+
+- 見た目は `router.css`（`<html data-nav>`・`data-nav-out`）。時間と緩急は `--motion-duration-*`・`--motion-ease-*`。
+- 3D に場所を持たないページ（物語の設計書 §6.2）: ブログ記事はブログの場所（本棚）、サイトマップは入口、404 は入口へ戻る途中の通路。規約・ポリシーは 3D を持たない（#2）。
+- カード → 詳細の形のつながり（旧 §9 の `vt-service-title` など）は残さなかった。
+
+### 13.3 戻る・進む・直接の来訪・重なる移動
+
+- ブラウザの「戻る」「進む」でも同じように歩く。スクロール位置は ClientRouter の既定に任せ、章の pin の枠は ClientRouter がスクロールの位置を決めた後（`astro:page-load`）に足して、戻る位置へ移り直す（`page-transition/lib/scroll-intent.ts`）。
+- 直接の来訪とリロードでは歩かない。最初から行き先の場所にカメラを置いて始める。
+- **歩いている途中にもう一度リンクを押す・戻るを押しても、歩行は重ならず、最後に選んだ行き先に着く。** 移動ごとに世代（`navGenerations`）を進め、前の移動の続き（溶かす印を外す・フォーカスを移す・演出の印を片付ける）は捨てる。
+- 移動が終わらなかったとき（取得の後に `preventDefault` された・途中で中断された・落ちた先から bfcache で戻った）は、Router の `recover()` が印と層を今のページへ戻す。
+
+### 13.4 逃げ道
+
+| 条件 | 振る舞い |
+|---|---|
+| reduced-motion | 歩かない（`instant`）。中身を短く（0.2 秒以下）入れ替えるだけ |
+| WebGL が無い・性能が低い・保存データ・GPU の無い端末（`atelier/lib/gpu.ts` で three を読む前に見分ける） | 3D を出さず、各ページの冒頭は静止画。移るときは `still`（寄って引く） |
+| JavaScript が無い | 普通のリンクで普通にページが変わる。中身はすべて読める |
+| 一時停止（`motion:atelier`）中 | 静止画の段階として扱い、止めた人を歩かせない |
+| Firefox など文書間の View Transitions に頼れないブラウザ | ClientRouter の JS で動くので、同じように歩ける（`fallback="swap"`） |
+
+### 13.5 計測・同意・チャット
+
+- **ページビューは手で送らない。** GA4 の拡張計測の「ブラウザの履歴の変更」と、PostHog の `capture_pageview: 'history_change'` が `pushState` を数える（1 回の移動で 1 回）。`tests/modules/analytics/pageview.test.ts` と `e2e/a11y/router.spec.ts` が確かめる。
+- Cookie 同意バナーは `transition:persist="consent"`。チャットのウィジェットは `chat/lib/persist.ts` が `astro:before-swap` で persist の印を付けて持ち越す（iframe を読み込み直さない）。
+- ソースの無料 DL の CTA と記事のファイルのリンクには `data-astro-reload` を付ける（自前の押下処理・ダウンロード）。

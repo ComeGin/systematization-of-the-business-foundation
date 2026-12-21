@@ -11,11 +11,11 @@
 // - 写真（2026-12-19 のコーディネーターの判断）: プランの章の頭（BleedPhoto）。左右は 4 本で交互（環境構築 右・受託開発 左・コンサル 右・業務提携 左）。
 //   今の「向いている方」の横の 4:3 の角丸の写真は外した。
 // - 向いている方: 番号つきの罫線の一覧（IndexList）。見出しのあるまとまり（受託開発の 2 プラン）は見出しと箇条、見出しの無いまとまりは 1 行ずつ。
-//   短い項目なのでスマホでも縦のまま。見出しのバッジ「要確認」（§0.1）は h2 に混ぜず、章の頭の h2 の下に置く。
+//   短い項目なのでスマホでも縦のまま。見出しのバッジ「要確認」は 2026-12-20 に外した（ユーザーの指示）。
 //   白いカードと光の縁（GlowGrid〈BorderGlow〉）はやめた（トップと同じ。白い箱は数を絞る）。
 // - 進め方: 番号つきの罫線の一覧（IndexList。スマホは横スライド）。期間（3-6 だけ）は本文の上の小さな注記（meta）。
 // - 関連する記事: 3 枚のカード（BlogCard）。スマホは横スライド（editorial の Swipe。設計書 4.6 節「ブログの記事」）。
-import { Badge } from '@/components/ui/badge';
+//   2026-12-20（ユーザーの修正 U3）: トップの CHAPTER 08 のサービスのカードと同じ見た目（BlogCard の variant="service"。画像の枠〈準備中〉は残す）。プランの PricingCard も同じ面（章が morning なので data-tone-surface="day"）。
 import { BLOG_CATEGORIES } from '@/modules/blog';
 import { AtelierPlace } from '@/modules/atelier';
 import { IndexList, Swipe, blendFor, type IndexItem } from '@/modules/editorial';
@@ -135,6 +135,7 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
             const row = PRICING[card.key];
             return (
               <PricingCard
+                data-tone-surface="day"
                 product={row.product}
                 badge={card.badge ?? undefined}
                 description={card.description}
@@ -165,9 +166,8 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
     </div>
   </StoryChapter>
 
-  {/* こんな方に向いています（h2 の下に Badge「要確認」。§0.1）。罫線の一覧（スマホも縦のまま） */}
+  {/* こんな方に向いています（罫線の一覧。スマホも縦のまま）。見出しの Badge「要確認」は 2026-12-20 に外した */}
   <StoryChapter {...chapter('detail-fit')}>
-    {fit.headingBadge && <Fragment slot="lead"><Badge variant="outline" className="mt-4 w-fit">{fit.headingBadge}</Badge></Fragment>}
     <div class="ed-container phrase">
       <IndexList mobile="stack" ordered={false} items={fitItems} />
     </div>
@@ -199,7 +199,7 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
           {
             related.cardIntents.map((intent) => (
               <li class="ed-swipe__item" data-swipe-item>
-                <BlogCard href="/blog/" title={blogCardSample.title} excerpt={blogCardSample.excerpt} date={blogCardSample.date} category={categoryLabel(intent)} />
+                <BlogCard variant="service" href="/blog/" title={blogCardSample.title} excerpt={blogCardSample.excerpt} date={blogCardSample.date} category={categoryLabel(intent)} />
               </li>
             ))
           }

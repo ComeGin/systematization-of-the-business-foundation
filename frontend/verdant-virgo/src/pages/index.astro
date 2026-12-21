@@ -13,7 +13,7 @@
 // - 入口は場所（アトリエ）の画面で、data-tone を持たない（ヘッダーは今の地のまま。BaseLayout の initialTone は渡さない）。
 // - 暗い章（night・deep・dawn）の中の白いカードには data-tone-surface="day" を付ける（見出し・リンク・フォーカスリングが白地に白にならない）。
 //   地の文に色の utility（text-text-body など昼の色）を使わず、段階の変数（--tone-text・--tone-muted）で書く。
-// - 動きの部品（motion）: 03 Wipe・ScrollReveal（Pull）／04 Magnet・StarOnce／06 TrimPath／07 ToolMarquee（LogoLoop 3 本）／
+// - 動きの部品（motion）: 03 Wipe・ScrollReveal（Pull）／04 Magnet・StarOnce／06 LoopOrbit（CometRing。2026-12-20 の Task 13B。以前は TrimPath）／07 ToolMarquee（LogoLoop 3 本）／
 //   05 Wipe／08 TiltedCard（Tilt3dList）／10 Pin3d（無料 DL）・Magnet・ClickSpark・StarBorder（CtaGlow）・MetaBalls（MotionBlobs）。罫線の一覧は AnimatedList（editorial の IndexList）。
 //   2026-12-18（Task 10C。レイアウトの設計書 4.3・4.4 節）: 白いカードは、サービスの 4 枚と無料 DL だけにした（理念の BorderGlow〈GlowGrid〉・約束の SpotlightCard・
 //   体験の ScrollStack・解決できる理由と実績のカード・スキームの手順は、罫線の一覧〈IndexList〉に替えた）。
@@ -22,7 +22,6 @@
 // - 章を読んだ記録（GTM-10。PostHog の story_chapter_view）は StoryChapter の script が持つ（このページにコードは要らない）。
 import { ArrowRight } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
 import { SourceDlBlock } from '@/modules/source-dl';
 import { AnnouncementBanner, BaseLayout } from '@/modules/layout';
 import { BleedPhoto, caseLogo, Photo } from '@/modules/media';
@@ -36,12 +35,11 @@ import {
   StarOnce,
   Tilt3dList,
   ToolMarquee,
-  TrimPath,
   Wipe,
 } from '@/modules/motion';
 import { AtelierHero } from '@/modules/atelier';
 import { StoryChapter, type Tone } from '@/modules/story';
-import { blendFor, Gallery, IndexList, KeyFigure, Pull, Split, Swipe } from '@/modules/editorial';
+import { blendFor, Gallery, IndexList, KeyFigure, LoopOrbit, Pull, Split, Swipe } from '@/modules/editorial';
 import { ATELIER } from '@/modules/site-content/atelier';
 import { detailLinkTarget, MOTION_PAUSE, MOTION_PAUSE_TARGETS } from '@/modules/site-content/a11y';
 import { CASES, publishedCases } from '@/modules/site-content/cases';
@@ -268,26 +266,17 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
     </div>
   </StoryChapter>
 
-  {/* 章 06 スキーム（1-5 仕組み）。つなぎの文は h2 の下（TOP-18。StoryChapter の bridge）。輪の図は TrimPath（スクロールで閉じる。飾り）。
-      2026-12-18（Task 10C の Step 5。レイアウトの設計書 4.4 節）: 輪の図を大きく中央に置き、5 つのステップは番号つきの罫線の一覧（IndexList。輪の節と同じ 01〜05）。
-      スマホは縦の一覧のまま（順に進む流れのため。2026-12-18 19:25 のユーザーの指示の表）。人が決めることの約束（guardrails）は箱をやめ、罫線（Separator）の下に置く */}
+  {/* 章 06 スキーム（1-5 仕組み）。つなぎの文は h2 の下（TOP-18。StoryChapter の bridge）。
+      2026-12-20（Task 13B。設計書 docs/superpowers/specs/2026-12-20-loop-orbit-design.md。02:19 承認）: 輪の図を「輪の上を光が回る」（editorial の LoopOrbit）に作り替えた。
+      大きな輪（React Bits の CometDial の描き方の光）の上に 5 つの名前、右に 5 段の一覧（<ol>）。幅の広い画面では章を留め、スクロールで光が輪を進み、
+      着いた名前と一覧の段が灯り、最後に「観測」へ戻って輪が閉じる。スマホも章を留め、光の頭が着いた段の名前と説明を輪の上か下の吹き出しに出す（2026-12-20 の U4）。
+      TrimPath・IndexList は他の場所で使うので残し、この章では使わない。
+      2026-12-20: 「暴走させないための、設計上の約束」の Card は、ユーザーの指示で外した */}
   <StoryChapter {...chapter('loop')} align="left">
     <BleedPhoto slot="photo" photo="topScheme" side="right" tone="morning" />
     <div class="ed-container phrase">
       <p class={TONE_LEAD}>{loop.lead}</p>
-      {/* 2026-12-19（Task 10C の修正 1。レビューの Important 3）: 幅の広い画面では、輪を真ん中に、5 つのステップを輪の周りに時計回りで置く（editorial.css の .ed-loop）。
-          スマホ・動きを減らす設定では、輪の下に縦の一覧のまま */}
-      <div class="ed-loop mt-12 md:mt-16">
-        <TrimPath nodes={loop.steps.length} class="max-w-[360px]" />
-        <IndexList mobile="stack" items={loop.steps.map(({ title, body }) => ({ title, body }))} />
-      </div>
-      <Separator className="my-12 md:my-16" />
-      <section aria-labelledby="top-loop-guardrails">
-        <h3 id="top-loop-guardrails" class="type-h3 text-[var(--tone-text)]">{loop.guardrails.heading}</h3>
-        <ul class="type-body mt-4 list-disc pl-6 text-[var(--tone-text)]">
-          {loop.guardrails.items.map((item) => <li>{item}</li>)}
-        </ul>
-      </section>
+      <LoopOrbit class="mt-12 md:mt-16" steps={loop.steps} label={loop.chapter.heading} />
     </div>
   </StoryChapter>
 

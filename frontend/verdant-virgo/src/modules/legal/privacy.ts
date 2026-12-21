@@ -11,7 +11,7 @@ export const privacyPolicy: SectionedLegalPage = {
   path: '/legal/privacy/',
   breadcrumb: [{ label: 'ホーム', href: '/' }, { label: 'プライバシーポリシー' }],
   title: 'プライバシーポリシー',
-  dates: ['制定日 【要記入】', '最終改定日 【要記入】'],
+  dates: ['制定日 2026年10月1日', '最終改定日 2026年10月1日'],
   // 10-A は「目次（h2 の 11 項目を並べる）」とだけ書く。語は 8-4 の Accordion の見出し「目次」にそろえた
   tocLabel: '目次',
 

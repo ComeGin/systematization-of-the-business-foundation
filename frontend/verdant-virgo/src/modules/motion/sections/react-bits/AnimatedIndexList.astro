@@ -11,8 +11,15 @@
  * swipeItem … li に data-swipe-item を付ける（editorial の Swipe の中。スマホの Carousel が li の中身を移して見せる）
  * 2026-12-19（Task 11 の修正 1。レビューの Important 3）: 見出しの無い項目（title が無い）は見出しの段を持たない行（本文だけ）。
  * 本文の下の箇条（bullets）は <ul><li>（順序の無い一覧。サービス詳細の「向いている方」）。
+ * 2026-12-20（最終レビュー）: ordered が偽（<ul>）のときは 2 桁の番号を描かない。
+ * 2026-12-20（ユーザーの修正 U1）: external（本文の下の外部リンク。実績の一覧の会社のサイト・販売ページ・Instagram）。新しいタブ・rel="noopener noreferrer"・
+ * 外部リンクの印と読み上げの告知。見出しのリンク（::after で項目の全体に広がる）の上に重ね（CSS の .ed-index__external）、見出しのリンクとは入れ子にしない。
+ * 2026-12-20（U5。U1 のレビューの Minor 4・5）: rel はサイトの多数（フッター・RichText・実績の詳細）と同じ noopener noreferrer。
+ * 読み上げの告知は、ほかの外部リンクと同じ a11y の NewTabNotice（.tsx を client:* なしで置くので JS は出ない）。
  */
+import { ExternalLink } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
+import { NewTabNotice } from '@/modules/a11y';
 import type { AnimatedIndexListProps } from '../../lib/types';
 
 type Props = AnimatedIndexListProps;
@@ -28,13 +35,17 @@ const Heading = level;
       {items.map((item) => (
         <li class:list={['ed-index__item', !item.title && 'ed-index__item--untitled']} data-swipe-item={swipeItem ? '' : undefined}>
           <Separator className="ed-index__rule" aria-hidden="true" />
-          <span class="ed-index__no" data-index-no aria-hidden="true">
-            {item.no}
-          </span>
+          {/* 2 桁の番号は順序のある一覧（<ol>）だけ。順序の無い一覧（サイトマップ・「向いている方」・資格）に番号を見せると、順序があるように見える
+              （2026-12-20 の最終レビュー。台帳 285・373）。番号の欄は空けたまま（行の組みは同じ） */}
+          {ordered && (
+            <span class="ed-index__no" data-index-no aria-hidden="true">
+              {item.no}
+            </span>
+          )}
           {/* 実績のロゴ（飾り。社名は見出しにある） */}
           {item.image && <img class="ed-index__image" src={item.image.src} width={item.image.width} height={item.image.height} alt="" loading="lazy" decoding="async" />}
           {item.title && <Heading class="ed-index__title">{item.href ? <a href={item.href}>{item.title}</a> : item.title}</Heading>}
-          {(item.body.length > 0 || item.more || item.meta || (item.bullets?.length ?? 0) > 0) && (
+          {(item.body.length > 0 || item.more || item.meta || item.external || (item.bullets?.length ?? 0) > 0) && (
             <div class="ed-index__body" data-gallery-body={galleryBody ? '' : undefined}>
               {item.meta && (
                 <p class="ed-index__meta" data-note>
@@ -50,6 +61,15 @@ const Heading = level;
                     <li>{text}</li>
                   ))}
                 </ul>
+              )}
+              {item.external && (
+                <p class="ed-index__external" data-index-external>
+                  <a href={item.external.href} target="_blank" rel="noopener noreferrer">
+                    {item.external.label}
+                    <ExternalLink aria-hidden="true" className="ms-1 inline size-4 align-[-0.125em]" />
+                    <NewTabNotice text={item.external.notice} />
+                  </a>
+                </p>
               )}
               {item.more && (
                 <p class="ed-index__more">

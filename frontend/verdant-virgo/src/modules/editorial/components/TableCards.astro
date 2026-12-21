@@ -18,6 +18,10 @@
  *   captionHidden … 表の名前を見た目に出さない（読み上げの <caption> と横スライドの領域の名前には使う）。名前が章の h2 と同じ言葉のとき（2026-12-19 の Task 11）
  *   mobile … スマホの形（'cards' 既定＝1 行 1 枚のカードの横スライド・'none'＝出さない。desktop="table" のときだけ。
  *            料金一覧の表のように、同じ中身をスマホでは別の部品〈料金のカード〉が持つとき。2026-12-19 の Task 11）
+ *   tableColumns … 表の列の見出し（Desktop の表だけ。省略すると columns）。カードの見出し（row.title）と表の行の見出しの作りが違うとき〈アクセシビリティの試験の結果は、表が「番号・達成基準・…」の 6 列、カードの見出しは「番号 達成基準」。2026-12-20 の Task 14 の修正 r1〉に、
+ *            行の tableHead（行の見出しの th scope=row）と tableCells（残りの列。tableColumns の数 − 1）を渡す。カード（スマホ）は今までどおり title と cells
+ *   wrap … 表の見出し・セルを折り返す（既定は shadcn/ui の Table のまま折り返さない。列が多く、行の見出しが長い表〈アクセシビリティの試験の結果。2026-12-20 の Task 14〉）
+ *            値が空のセルは、表では空のセルのまま（列の数をそろえる）、カードでは行を出さない（2026-12-20 の Task 14）
  */
 import Card from '@/components/ui/astro/Card.astro';
 import Table from '@/components/ui/astro/Table.astro';
@@ -26,23 +30,31 @@ import Swipe from './Swipe.astro';
 interface Row {
   title: string;
   cells: readonly string[];
+  tableHead?: string;
+  tableCells?: readonly string[];
 }
 
 interface Props {
   caption: string;
   columns: readonly string[];
+  tableColumns?: readonly string[];
   rows: readonly Row[];
   level?: 'h3' | 'h4';
   desktop?: 'cards' | 'table';
   captionHidden?: boolean;
   mobile?: 'cards' | 'none';
+  wrap?: boolean;
   class?: string;
 }
 
-const { caption, columns, rows, level = 'h3', desktop = 'cards', captionHidden = false, mobile = 'cards', class: className } = Astro.props;
+const { caption, columns, tableColumns = columns, rows, level = 'h3', desktop = 'cards', captionHidden = false, mobile = 'cards', wrap = false, class: className } = Astro.props;
 if (mobile === 'none' && desktop !== 'table') throw new Error('TableCards: mobile="none" は desktop="table" のときだけ');
 for (const row of rows) {
   if (row.cells.length !== columns.length - 1) throw new Error(`TableCards: 「${row.title}」の値の数（${row.cells.length}）が列（${columns.length - 1}）と合わない`);
+}
+for (const row of rows) {
+  const n = (row.tableCells ?? row.cells).length;
+  if (n !== tableColumns.length - 1) throw new Error(`TableCards: 「${row.title}」の表の値の数（${n}）が表の列（${tableColumns.length - 1}）と合わない`);
 }
 const labels = columns.slice(1);
 const Heading = level;
@@ -52,18 +64,18 @@ const Heading = level;
   {
     desktop === 'table' && (
       <div class="ed-table__table">
-        <Table>
+        <Table class="caption-top">
           <Table part="caption" class={`ed-table__caption mt-0 mb-3${captionHidden ? ' sr-only' : ''}`}>{caption}</Table>
           <Table part="header">
             <Table part="row">
-              {columns.map((column) => <Table part="head" scope="col">{column}</Table>)}
+              {tableColumns.map((column) => <Table part="head" scope="col" class={wrap ? 'h-auto whitespace-normal' : undefined}>{column}</Table>)}
             </Table>
           </Table>
           <Table part="body">
             {rows.map((row) => (
               <Table part="row">
-                <Table part="head" scope="row">{row.title}</Table>
-                {row.cells.map((cell) => <Table part="cell">{cell}</Table>)}
+                <Table part="head" scope="row" class={wrap ? 'h-auto whitespace-normal' : undefined}>{row.tableHead ?? row.title}</Table>
+                {(row.tableCells ?? row.cells).map((cell) => <Table part="cell" class={wrap ? 'whitespace-normal' : undefined}>{cell}</Table>)}
               </Table>
             ))}
           </Table>
@@ -86,7 +98,7 @@ const Heading = level;
               </Card>
               <Card part="content">
                 <dl class="ed-swipe-card__rows">
-                  {row.cells.map((cell, i) => (
+                  {row.cells.map((cell, i) => cell !== '' && (
                     <div class="ed-swipe-card__row">
                       <dt>{labels[i]}</dt>
                       <dd>{cell}</dd>

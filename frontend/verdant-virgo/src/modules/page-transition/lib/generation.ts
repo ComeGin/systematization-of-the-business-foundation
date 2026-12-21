@@ -43,8 +43,9 @@ export function createNavGenerations(): NavGenerations {
       return latest;
     },
     enter(signal) {
-      // begin を通っていない移動（起こらないはず）は、最後の移動のものとみなす
-      shown = seqOf.get(signal) ?? latest;
+      // begin を通っていない移動（起こらないはず）は、最後の移動のものとみなす。
+      // 遅れて届いた古い移動の signal で shown を下げない（2026-12-20 の最終レビュー。台帳 69 ①。今の Astro では古い移動の before-swap は来ないが守る）
+      shown = Math.max(shown, seqOf.get(signal) ?? latest);
     },
     settle() {
       shown = latest;

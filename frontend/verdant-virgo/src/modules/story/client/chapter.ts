@@ -5,15 +5,18 @@
 // onUpdate で語ごとの t を出して不透明度と位置を塗る。後始末は matchMedia の revert）を素の TypeScript に写した。
 // こちらで変えた所には // a11y:・// perf: の印を付ける。
 //
-// - 章の頭（[data-pin]）は ScrollTrigger の pin で止める（作るのは最初の描画の後、画面の近くの章から。initChapters の perf の注）。止める長さは lib/pin.ts の pinDistance（画面の高さの 1 倍。スマートフォンは 0.5 倍）。
-//   止める位置はヘッダー（固定。SiteHeader）の下端。
+// - 章の頭（[data-pin]）を止めるのは CSS の sticky（story.css の .chapter-pin。2026-12-20 の Task 16a）。止める長さは lib/pin.ts の pinDistance
+//   （画面の高さの 1 倍。スマートフォンは 0.5 倍）で、最初の描画の前に StoryChapter.astro のスクリプトが --story-pin-reserve に入れる。止める位置はヘッダー（SiteHeader）の下端。
+//   前は ScrollTrigger の pin で止めていたが、留め始めと留め終わりに頭を position: fixed と元の位置の間で付け替えるので、そのたびに
+//   layout-shift に数えられた（スクロールを通した CLS がトップで 3.5・/services/ で 2.1。1 章あたり約 1.2）。ここで作るのは見出しの浮かび（scrub）だけ。
+//   作るのは最初の描画の後、画面の近くの章から（initChapters の perf の注）。
 // - 見出しの h2 はそのまま（読み上げはこの 1 回）。一語ずつの span は、h2 の後ろに置く見た目の層（aria-hidden="true"）にだけ作り、
 //   h2 は見た目だけ隠す（chapter-head--split。story.css）。
 // - reduced-motion（a11y の prefersReducedMotion と同じ判定）では pin も分割もしない。見出しは最初から不透明（gsap.matchMedia の条件）。
 //   途中で設定が変わったら matchMedia が元に戻す。JavaScript が無いときは h2 がそのまま見え、章は縦に並ぶ。
 // - ページを移るとき（onPage の後始末）に、作った ScrollTrigger と見た目の層を外す（漏れの検査: atelier の stats().scrollTriggers）。
-// - pin の枠（pin-spacer）は ClientRouter がスクロールの位置を決めた後に足すので、足した後に refresh し、移るはずの位置
-//   （戻る・進むの残った位置・# の的。page-transition の scroll-intent）へ移り直す（2026-12-17 の修正ラウンド 1）。
+// - 章を作った後に refresh し、移るはずの位置（戻る・進むの残った位置・# の的。page-transition の scroll-intent）へ移り直す（2026-12-17 の修正ラウンド 1。
+//   当時は pin の枠〈pin-spacer〉を足して中身が動いたため。sticky にした後も、フォントなどで位置が変わったときのために残す）。
 // - 中身の高さが変わったら（フォントの読み込み・遅れて出る画像・<details> の開閉）、main を ResizeObserver で見張って refresh する。
 //   ScrollTrigger が自分で計算し直すのは load・resize・visibilitychange だけなので、放っておくと下の章の pin の始まりが古いまま残る。
 import { gsap } from "gsap";
@@ -97,14 +100,13 @@ export const CHAPTER_SELECTOR = "[data-chapter]";
 /** 分割した見た目の層を持つ章の頭に付ける class（h2 を見た目だけ隠す） */
 export const SPLIT_CLASS = "chapter-head--split";
 /**
- * まだ作っていない章の頭の下に、pin で止める長さの場所を取っておく印（html に付く。StoryChapter.astro の最初の描画の前の小さなスクリプトが付ける）。
- * 2026-12-18 の Task 10 の修正ラウンド 1: 章を近づいたときに作る（lib/lazy.ts）と、読む人より上に pin の枠が足されて中身が押し下げられる
- * （スクロールで見た目は戻しても、レイアウトのずれ〈layout-shift〉に数えられる）。場所を先に取っておき、章を作るときに枠と入れ替える
+ * 章の頭の下に、止める長さの場所を取っておく印（html に付く。StoryChapter.astro の最初の描画の前の小さなスクリプトが付ける）。
+ * この印があるときだけ、頭が CSS の sticky で留まる（story.css）。2026-12-20（Task 16a）から、章を作っても場所は外さない
  */
 export const RESERVE_ATTR = "data-story-pin-reserve";
 /** 取っておく長さ（px。lib/pin.ts の pinDistance と同じ値） */
 export const RESERVE_VAR = "--story-pin-reserve";
-/** 章を作った頭の印（取っておいた場所を外す） */
+/** 章を作った頭の印（見出しの浮かびを作った章。e2e が数える） */
 export const LIVE_ATTR = "data-pin-live";
 
 /** 語が浮かび切るまでの、1 語あたりの割合（ScrollReveal の SCRUB_SPAN） */
@@ -253,7 +255,7 @@ function afterFirstPaint(run: () => void): () => void {
 }
 
 /**
- * root の中の章（[data-chapter]）の頭を pin し、見出しを一語ずつ浮かべる。戻り値で外す（ScrollTrigger・見た目の層・pin の枠）。
+ * root の中の章（[data-chapter]）の見出しを一語ずつ浮かべる（頭を留めるのは CSS の sticky）。戻り値で外す（ScrollTrigger・見た目の層）。
  * 章が無い・reduced-motion のときは何もしない（ScrollTrigger も止めたまま）。
  *
  * perf（2026-12-18 の Task 10 の修正ラウンド 1。トップの LCP が 7 秒台になっていた）:
@@ -353,8 +355,8 @@ function startChapters(
           !el.closest("[data-pin]") &&
           !el.querySelector("[data-pin]") &&
           // 2026-12-18 19:25（Task 10C の Step 4c。見出しの見切れの 1）: 取っておいた場所（[data-pin-reserve]）は基準にしない。
-          // 章を作ると、この空の要素は pin の枠の後ろへ押し出される（場所を枠と入れ替える）ので、これに合わせると止める長さの分だけ
-          // 余計に下へ送り、章の先頭へ跳んだ直後に頭がヘッダーの下に潜っていた（05・06。e2e の「見出しの見切れ」）
+          // この空の要素は枠（[data-pin-track]）の中で、sticky で留まる頭の後ろに止める長さの分だけ伸びている（2026-12-20 の Task 16a。
+          // story.css）。これに合わせると止める長さの分だけ余計に下へ送り、章の先頭へ跳んだ直後に頭がヘッダーの下に潜る（05・06。e2e の「見出しの見切れ」）
           !el.closest("[data-pin-reserve]"),
       );
       if (hit) return () => hit.getBoundingClientRect().top;
@@ -368,7 +370,21 @@ function startChapters(
       window.scrollBy({ top: shift, behavior: "instant" });
   };
 
+  // 画面の大きさが替わったら、まだ作っていない章の取っておく長さも合わせる（計算し直しの前）。下の no-preference でも使う
+  const syncReserve = () => {
+    const root = document.documentElement;
+    const value = `${pinDistance(window.innerWidth, window.innerHeight)}px`;
+    if (root.style.getPropertyValue(RESERVE_VAR) !== value)
+      root.style.setProperty(RESERVE_VAR, value);
+  };
+
   mm.add("(prefers-reduced-motion: no-preference)", (context) => {
+    // 2026-12-20（最終レビュー。台帳 404）: 読んでいる途中で動きを減らす設定から戻ったとき、reduce 側が外した印を付け直す
+    // （付け直さないと、そのページの間は頭が留まらない）。最初の組み立てでは StoryChapter の最初の描画の前のスクリプトが付けたままなので変わらない
+    if (!document.documentElement.hasAttribute(RESERVE_ATTR)) {
+      syncReserve();
+      document.documentElement.setAttribute(RESERVE_ATTR, "");
+    }
     const undo: (() => void)[] = [];
     const created = new Set<number>();
 
@@ -380,8 +396,7 @@ function startChapters(
       if (todo.length === 0) return false;
       for (const index of todo) created.add(index);
       context.add(() => {
-        // 書き込みを先にまとめる。取っておいた場所（RESERVE_ATTR）を外すのと pin の枠を足すのは、同じ処理の中（描画の間に挟まない）。
-        // 外した分を枠が埋めるので、作った章より下の中身は動かない（レイアウトのずれ〈CLS〉にならない）
+        // 書き込みを先にまとめる（見た目の層・語の初めの塗り）。頭を留めるのは CSS の sticky で、場所は取ったままなので、中身は動かない
         const parts = todo.map((index) => {
           heads[index].setAttribute(LIVE_ATTR, "");
           return { index, part: prepareHead(heads[index]) };
@@ -394,21 +409,21 @@ function startChapters(
         // 次に ScrollTrigger を作る（GSAP が位置を読む）
         const distance = () =>
           pinDistance(window.innerWidth, window.innerHeight);
-        const pinNow = distance() > 0;
         for (const { index, part } of parts) {
           if (!part) continue;
-          // ScrollReveal の scrub の組み方。こちらは pin と同じ ScrollTrigger にまとめ、止まっている間に浮かべる
+          // ScrollReveal の scrub の組み方。頭が sticky で留まっている間（枠の上端がヘッダーの下端に来てから、止める長さの分）に浮かべる。
+          // 位置を測るのは枠（.chapter-pin）。留まっている頭の位置は、留まっている間はスクロールで変わらないので、計算し直しの時点によって狂う
+          const track =
+            part.head.closest<HTMLElement>("[data-pin-track]") ?? part.head;
           gsap.to(part.state, {
             p: 1,
             ease: "none",
             onUpdate: part.render,
             scrollTrigger: {
-              trigger: part.head,
+              trigger: track,
               start: () => `top top+=${headerHeight()}`,
-              end: () => `+=${distance()}`,
-              // 止める長さが 0（高さの無い画面）のときは止めない
-              pin: pinNow,
-              pinSpacing: true,
+              // 止める長さが 0（高さの無い画面）のときは、頭が上端に来た時点で浮かび切る
+              end: () => `+=${Math.max(distance(), 1)}`,
               scrub: true,
               invalidateOnRefresh: true,
               // 後から上の章を作っても（# で下へ跳んだ後に戻る）、計算し直すときは文書の上の章から（上の枠が下の章の位置を決める）
@@ -468,6 +483,10 @@ function startChapters(
       );
       pending.clear();
       if (built && anchor) keep(anchor, before);
+      // 2026-12-20（Task 16a）: 作った章の進みを、次のフレームの計算し直しで今の位置に合わせる（onRefresh で語を塗る）。
+      // pin で留めていた間は、GSAP が pin の ScrollTrigger を作るたびに次のフレームで全体を計算し直していた（_queueRefreshAll）。
+      // それが無いと、一気に下へ跳んで止まったとき、通り過ぎた後に作った章の語が浮かぶ前の色のまま残る（e2e/flows/story-webkit.spec.ts）
+      if (built) refreshSoon();
     };
     const io =
       typeof IntersectionObserver === "undefined"
@@ -492,7 +511,7 @@ function startChapters(
     if (!io && build(sections.map((_, index) => index)))
       ScrollTrigger.refresh();
 
-    // matchMedia の revert が、この中で作った tween と ScrollTrigger（pin の枠を含む）を外したあとに呼ぶ
+    // matchMedia の revert が、この中で作った tween と ScrollTrigger を外したあとに呼ぶ
     return () => {
       io?.disconnect();
       pending.clear();
@@ -504,13 +523,6 @@ function startChapters(
   mm.add("(prefers-reduced-motion: reduce)", () => {
     document.documentElement.removeAttribute(RESERVE_ATTR);
   });
-  // 画面の大きさが替わったら、まだ作っていない章の取っておく長さも合わせる（計算し直しの前）
-  const syncReserve = () => {
-    const root = document.documentElement;
-    const value = `${pinDistance(window.innerWidth, window.innerHeight)}px`;
-    if (root.style.getPropertyValue(RESERVE_VAR) !== value)
-      root.style.setProperty(RESERVE_VAR, value);
-  };
   ScrollTrigger.addEventListener("refreshInit", syncReserve);
 
   // 中身の高さが変わったら、次のフレームでまとめて計算し直す。最初の通知（見張り始め）は飛ばす

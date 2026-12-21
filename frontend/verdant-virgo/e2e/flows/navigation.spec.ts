@@ -132,9 +132,9 @@ test.describe("公開サイトの回遊", () => {
       await expectRouted(page, mark);
     });
 
-    // 2026-12-19（Task 10C の修正 1。レビューの Minor 1）: editorial の Swipe の script（スマホの帯に region・aria-label・tabindex を付ける）は、
+    // 2026-12-19（Task 10C の修正 1。レビューの Minor 1）: editorial の Swipe の script（スマホの帯に role・aria-label・tabindex を付ける。2026-12-20 の 16b で region から group に）は、
     // 前は最初の文書で 1 回だけ動き、Router でページを移って戻ると付かなかった（2.1.1 のキーボードで送れる領域）。onPage で包んだので、戻っても付く
-    test("スマホの幅: トップから別のページへ移って戻っても、横スライドの帯に region・aria-label・tabindex が付く", async ({ page }) => {
+    test("スマホの幅: トップから別のページへ移って戻っても、横スライドの帯に role（group）・aria-label・tabindex が付く", async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto("/");
       const tracks = () =>
@@ -147,7 +147,7 @@ test.describe("公開サイトの回遊", () => {
           })),
         );
       const ok = (list: Awaited<ReturnType<typeof tracks>>) =>
-        list.length > 0 && list.every((t) => t.role === "region" && t.label === t.expected && !!t.label && t.tabindex === "0");
+        list.length > 0 && list.every((t) => t.role === "group" && t.label === t.expected && !!t.label && t.tabindex === "0");
       await expect.poll(async () => ok(await tracks())).toBe(true);
       const mark = await markDocument(page);
       await clickLink(page, "/pricing/");

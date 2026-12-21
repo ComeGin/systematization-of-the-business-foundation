@@ -127,6 +127,16 @@ const cookieDomain = import.meta.env.PUBLIC_CONSENT_COOKIE_DOMAIN ?? '';
     };
   });
 
+  // バナーの高さ（--consent-banner-height）を、ページ移動の入れ替えをまたいで持ち越す（2026-12-20 の U5 の修正 2 回目）。
+  // 値は <html> の style に書くが、入れ替えは <html> の属性を行き先の文書のものに丸ごと替えるので、行き先の最初の描画では
+  // 既定の 20rem に戻り、上の ResizeObserver が測り直すまで（最初の描画の後）body の padding-bottom が十数 px 動いていた。
+  // ブログの一覧だけの入れ替えでは、その縮みでスクロールが文書の高さで頭打ちになり、タブが下へずれた（page-transition の README の「一覧だけの入れ替え」）。
+  // バナーは行き先でも同じ部品・同じ文なので、今の値をそのまま行き先の <html> に写す（違っていれば ResizeObserver が直す）
+  document.addEventListener('astro:before-swap', (event) => {
+    const height = document.documentElement.style.getPropertyValue('--consent-banner-height');
+    if (height) event.newDocument.documentElement.style.setProperty('--consent-banner-height', height);
+  });
+
   // フッターの「Cookie 設定」（<button data-consent-open>）でバナーを再表示する（§1.4・§8.1）。
   // document への委譲なので、ページ移動をまたいで 1 回だけ付ける（モジュールは文書ごとに 1 回だけ実行される）
   document.addEventListener('click', (event) => {

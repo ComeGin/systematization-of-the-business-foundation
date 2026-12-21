@@ -17,12 +17,12 @@ export interface MotionNavProps {
   label: string;
   /**
    * false なら水和しない（SSR と同じ印の静的な <nav> だけを出し、React も形の動きも読まない）。
-   * C（none）のページのヘッダーで使う（R20）。既定は true（Desktop だけ水和）
+   * quiet のページ（規約・ポリシー。以前の C〈none〉）のヘッダーで使う（R20）。既定は true（Desktop だけ水和）
    */
   interactive?: boolean;
 }
 
-/** MorphGallery の 1 枚。写真は media の PHOTOS から選び、label は見えるラベル（ラジオの名前） */
+/** MorphGallery の 1 枚（横に拭き取って切り替える。2026-12-20）。写真は media の PHOTOS から選び、label は見えるラベル（ラジオの名前） */
 export interface MorphGalleryItem {
   photo: PhotoKey;
   label: string;
@@ -71,7 +71,7 @@ export interface MotionPauseForProps {
 }
 
 /**
- * A（vivid）のヒーローの h1。文字を CSS 3D で奥へ押し出す（React Bits の DepthText。2026-12-18 の Task 9B）。
+ * ヒーローの h1。文字を CSS 3D で奥へ押し出す（React Bits の DepthText。2026-12-18 の Task 9B）。
  * heading を渡すと区間（segments）ごとに <span> にし、改行の出し分けも HeadingLines と同じ。渡さないと slot の見出しをそのまま押し出す。
  */
 export interface HeroHeadingProps {
@@ -82,12 +82,7 @@ export interface HeroHeadingProps {
   class?: string;
 }
 
-/** A（vivid）の Feature Sections。子の [data-glow-card] に、ポインターの向きの縁が光る縁を出す（React Bits の BorderGlow。grid の class は呼び出し側が渡す） */
-export interface GlowGridProps {
-  class?: string;
-}
-
-/** A（vivid）の 3D のカード（React Bits の TiltedCard）。slot に 1 枚のカードを置く。ポインターで傾いて浮き、キーボードのフォーカスでは傾けず浮く */
+/**  3D のカード（React Bits の TiltedCard）。slot に 1 枚のカードを置く。ポインターで傾いて浮き、キーボードのフォーカスでは傾けず浮く */
 export interface Tilt3dProps {
   /** 傾きの最大（度）。既定 8 */
   maxDeg?: number;
@@ -95,7 +90,7 @@ export interface Tilt3dProps {
 }
 
 /**
- * A（vivid）の 3D Marquee（トップ 1-6「使うツール」）。今の文字のバッジを、傾いた面に 3 本の流れで見せる。
+ *  3D Marquee（トップ 1-6「使うツール」）。今の文字のバッジを、傾いた面に 3 本の流れで見せる。
  * 読み上げ用の一覧（<ul>）を 1 つだけ持ち、流れる複製は aria-hidden かつ inert。ロゴは足さない。
  */
 export interface ToolMarqueeProps {
@@ -110,12 +105,12 @@ export interface ToolMarqueeProps {
   class?: string;
 }
 
-/** A（vivid）のピンのカード。slot に 1 枚のカードを置く。hover とフォーカスでカードが奥へ倒れ、上にピンが立つ（CSS）。中のカードは TiltedCard でポインターに傾く */
+/** ピンのカード。slot に 1 枚のカードを置く。hover とフォーカスでカードが奥へ倒れ、上にピンが立つ（CSS）。中のカードは TiltedCard でポインターに傾く */
 export interface Pin3dProps {
   class?: string;
 }
 
-/** A（vivid）の Stats Sections。slot に StatCard 群を置く（grid の class は呼び出し側が渡す）。カードが画面に入ると順に現れ、値の下の罫が引かれる */
+/**  Stats Sections。slot に StatCard 群を置く（grid の class は呼び出し側が渡す）。カードが画面に入ると順に現れ、値の下の罫が引かれる */
 export interface StatRowProps {
   class?: string;
 }
@@ -137,7 +132,7 @@ export interface SendStatusAnnouncerProps {
 }
 
 /**
- * A（vivid）の 3D Globe（サービス一覧の導入ヒーロー。「大阪の現場から」）。日本が正面の地球儀が、大阪を軸に左右へゆっくり振れ、大阪にだけ脈打つ輪が広がる。
+ *  3D Globe（サービス一覧の導入ヒーロー。「大阪の現場から」）。日本が正面の地球儀が、大阪を軸に左右へゆっくり振れ、大阪にだけ脈打つ輪が広がる。
  * 弧は出さない（販売先は大阪府内で、どこへ弧を伸ばしても事実に反する）。装飾なので canvas は aria-hidden。
  * Mobile・reduced-motion・WebGL なし・JS なしは静止画（日本が正面の図）のまま。
  */
@@ -152,7 +147,7 @@ export interface GlobeOsakaProps {
 }
 
 /**
- * B（calm）の Reveal。画面に入るとき 16px 下から上がってくる（CSS の scroll-driven animation だけ。JS を読まない）。
+ *  Reveal。画面に入るとき 16px 下から上がってくる（CSS の scroll-driven animation だけ。JS を読まない）。
  * opacity は触らない（画面の外にある間も文字が 100% の濃さ。axe のコントラスト検査に落ちない）。ヒーローの h1・本文には使わない。
  * 対応していないブラウザ・reduced-motion・印刷では静止。as 以外の属性（aria-labelledby など）はそのまま根の要素に渡す。
  */
@@ -165,7 +160,7 @@ export interface RevealProps {
 }
 
 /**
- * B（calm）の数え上げ。最終値を見える文字として HTML に入れ（読み上げはこれだけ）、画面に入ったとき 1 回だけ、aria-hidden の重ねた数字が 0 から最終値まで上がる。
+ * 数え上げ。最終値を見える文字として HTML に入れ（読み上げはこれだけ）、画面に入ったとき 1 回だけ、aria-hidden の重ねた数字が 0 から最終値まで上がる。
  * 数え上げの時間は --motion-duration-large の 2 倍。JS が無い・遅い・reduced-motion のときは最終値のまま。
  */
 export interface CountUpProps {
@@ -175,7 +170,7 @@ export interface CountUpProps {
 }
 
 /**
- * A（vivid）の CTA バナーの光の縁と粒（装飾）。CTABanner の slot="decoration" に、MotionBlobs と並べて置く。
+ *  CTA バナーの光の縁と粒（装飾）。CTABanner の slot="decoration" に、MotionBlobs と並べて置く。
  * 一時停止のボタンは CtaGlow が 1 つだけ持ち（storageKey は MotionBlobs と共有の motion:cta-blobs）、光の縁・粒・MotionBlobs の粒をまとめて止める。
  * 動くのは md 以上で、reduced-motion でなく、JS が使えるときだけ（止める手段のボタンが水和して出るまで動き始めない）。
  */
@@ -344,6 +339,13 @@ export interface TrimPathProps {
   class?: string;
 }
 
+/** CometRing（2026-12-20 の Task 13B。React Bits の CometDial の描き方で、1 周の輪の上を尾を引く光が進む SVG。図は飾り。進み具合は置く側の script が渡す） */
+export interface CometRingProps {
+  /** 輪の上の段の数（太い目盛りの数。真上が 1 番目、時計回り。既定 5） */
+  nodes?: number;
+  class?: string;
+}
+
 /** MotionPath（自作。紙飛行機が道に沿って 1 回飛び、進む向きへ機首を向ける〈offset-rotate: auto〉）。図は飾り。意味は slot の文字 */
 export interface MotionPathProps {
   class?: string;
@@ -393,6 +395,11 @@ export interface AnimatedIndexItem {
   more?: string;
   /** 本文の上に添える小さな注記（サービス詳細の進め方の期間「〜30日」など。[data-note]。2026-12-19 の Task 11） */
   meta?: string;
+  /**
+   * 本文の下の外部リンク（新しいタブ。実績の一覧 /cases/ の各社の「会社のサイト・販売ページ・Instagram」。2026-12-20）。
+   * 見出しのリンク（項目の全体に広がる）の上に重ね、見出しのリンクと入れ子にしない。label は行き先が分かる名前、notice は新しいタブの告知（読み上げ用）
+   */
+  external?: { href: string; label: string; notice: string };
 }
 
 /** 番号つきの罫線の一覧。行が順に現れる（React Bits の AnimatedList。選ぶ動きは使わない）。<ol>／<ul> と <li> のまま */

@@ -59,6 +59,28 @@
   padding-top: 1.5rem;
   padding-bottom: 2.5rem;
 }
+/* 読み終わりの印（.atelier-hero__end・.atelier-place__end）が読まれるまで、冒頭の文字を隠す（2026-12-20 の 16b）。
+   文字は下に寄せてあるので、HTML を読む途中（遅い端末・遅い回線で、読みかけのまま 1 度描かれる）に中身が足されると、文字の塊が上へ伸びて
+   layout-shift に数えられた（CPU 6 倍遅く・Desktop 1440×900 で / 0.18・/services/environment-setup/ 0.09・/services/ 0.03。3 回のうち 1〜2 回）。
+   隠している間の描画は数えず、読み終わった時点の位置で現れる（待つのは板の後ろの残り約 2〜3 KB の解析だけ）。印は HTML にあるので JS は要らない。
+   :has() が無いブラウザーではこの規則ごと無視され、今まで通り。
+   印が届かないとき（転送が途中で切れた・後の編集で印が消えたり包まれたりした）は、3 秒後に遅らせた animation で見える状態へ戻す（16b の修正 2）。
+   - 動きを減らす設定（global.css）は animation-duration と iteration-count だけを上書きし、delay は上書きしないので、この戻しはそのまま 3 秒後に効く。
+     その設定でも、読み終わる前には戻らない（隠す働きは変わらない）。
+   - 一時停止（global.css の [data-motion-paused] の animation-play-state: paused !important）にも止められないよう、running を !important で持つ。
+     これは動きではなく、1 回だけの見え方の戻しである（3 Hz の点滅にもならない）
+   - 印が届けば selector が外れて animation ごと外れる（遅れて戻る処理は残らない） */
+.atelier-hero__inner:not(:has(> .atelier-hero__end)),
+.atelier-place__copy:not(:has(> .atelier-place__end)) {
+  visibility: hidden;
+  animation: atelier-copy-reveal 0s linear 3s 1 forwards;
+  animation-play-state: running !important;
+}
+@keyframes atelier-copy-reveal {
+  to {
+    visibility: visible;
+  }
+}
 @media (min-width: 1280px) {
   .atelier-hero {
     min-height: max(560px, calc(100svh - 6.25rem));
@@ -515,7 +537,9 @@
 .atelier-points--list {
   /* 右端は「動きを止める」（右下の一時停止のボタン。「再開する」に替わると幅が少し伸びる）の手前で終える。帯の中の余白で避けると、
      スクロールの端でしか効かず、最初の表示で名前が一時停止のボタンの下に潜った（2026-10-30 ユーザーの報告） */
-  inset: auto 10.5rem 0 0;
+  /* 2026-12-20（16b の修正 4）: 10.5rem → 11.5rem。止めた後の「動きを再開する（アトリエ）」は「止める」より広く、一覧の右端との間が 10px しか
+     なかった。どちらの文字でも一時停止のボタンとの間を 24px 以上あける（2.5.8。atelier.spec の「札の列と一時停止のボタンが重ならない」で確かめる） */
+  inset: auto 11.5rem 0 0;
   display: flex;
   gap: 8px;
   overflow-x: auto;

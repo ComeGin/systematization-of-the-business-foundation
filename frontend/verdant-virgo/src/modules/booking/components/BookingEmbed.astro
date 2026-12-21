@@ -22,7 +22,8 @@ const { privacyNote } = BOOKING_TEXT;
   <p class="phrase leading-[1.75]">{body}</p>
   {/* 予約枠の iframe の title は見出しと同じ文字にする（§12 の S-19。専用の文は作らない） */}
   <BookingFrame client:load frameTitle={title} />
-  <div class="phrase grid gap-1 text-xs text-muted-foreground">
+  {/* 2026-12-20（Task 13。設計書 4.2 節）: 注記は 14px（type-small。12px から上げた）で data-note を付ける */}
+  <div class="phrase type-small grid gap-1 text-muted-foreground" data-note>
     {BOOKING_TEXT.notes.map((note) => <p>{note}</p>)}
     <p>
       {privacyNote.before}<a

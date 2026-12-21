@@ -5,7 +5,7 @@
  * アイコンは lucide-react の部品を渡す（icon={FileText}）。文言の既定値は持たない（H-16）。
  * 本文にリンクなどを含めるときは slot="body" を使う（body は省く）。
  * 画像があるときは slot="avatar"（96 角の枠の中身）に渡す。無ければ「画像（準備中）」の枠を出す。
- * data-* 属性は根の article に渡す（A のページの GlowGrid が data-glow-card を付ける。文言・見た目は変わらない）。
+ * data-* 属性は根の article に渡す（文言・見た目は変わらない。以前は GlowGrid が data-glow-card を付けていた。GlowGrid は 2026-12-20 に消した）。
  * 2026-12-18（Task 10C の Step 5。設計書 4.8 節）: 根を shadcn/ui の Card（components/ui/astro/Card.astro。class は card.tsx と同じ正本）に乗せ直した。
  */
 import type { LucideIcon } from 'lucide-react';
@@ -25,7 +25,7 @@ interface Props {
   image?: boolean;
   level?: HeadingLevel;
   class?: string;
-  /** 根の article に渡す data-*（例: data-glow-card） */
+  /** 根の article に渡す data-*（例: data-testid） */
   [dataAttribute: `data-${string}`]: string | boolean | undefined;
 }
 

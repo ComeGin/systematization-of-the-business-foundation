@@ -5,6 +5,7 @@
 // 足した後の文書では位置がずれる（# の的は上の章の数 × 画面の高さだけ下へ、戻る・進むは枠の無い短い文書で切り詰めた位置のまま）。
 // そこで、移動の始まり（astro:before-preparation）に「移るはずの位置」を控えておき、枠を足した側（story/client/chapter.ts）が
 // ScrollTrigger.refresh() の後に takeScrollIntent() で受け取って移り直す。
+// 2026-12-20（Task 16a）: 章の頭は CSS の sticky で留め、場所は最初の描画の前から取るので枠は足さなくなった。フォントなどで位置が変わる場合のために、移り直しは残す。
 //
 // - 控えるのは移動の始まり。戻る・進むでは、popstate の後なので history.state はもう行き先のもの。
 //   入れ替えの後では、Astro が切り詰めた位置で scrollend が history.state を書き換えてしまうので遅い。

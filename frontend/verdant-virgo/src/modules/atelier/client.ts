@@ -32,6 +32,8 @@ export type {
   Phase,
   MotionName,
 } from "./lib/types";
+// ページごとの 3D の層のつなぎ（Router の取り戻しが settleStageOnPage を呼ぶ。2026-12-20 の最終レビューで公開口に出した）
+export { bindStagePages, settleStageOnPage } from "./stage/bind";
 export {
   getStage,
   type StageController,

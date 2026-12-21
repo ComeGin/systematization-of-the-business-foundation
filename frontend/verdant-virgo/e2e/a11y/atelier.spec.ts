@@ -1511,7 +1511,8 @@ test.describe("アトリエ（置き物と Tips）", () => {
           }),
       ],
     ] as const) {
-      test(`入力: ${label}では、ポスターと一覧（置き物 8 つの画像・見出し・説明・リンク）が出て、リンクは 8 つの移り先へ行く`, async ({
+      // 2026-12-20（Task 16a）: 一覧の画像は 2026-12-18 の Task 10C で外した（見出し・説明・リンクだけ。pages.spec の「アトリエの案内」に img が無い）
+      test(`入力: ${label}では、ポスターと一覧（置き物 8 つの見出し・説明・リンク）が出て、リンクは 8 つの移り先へ行く`, async ({
         page,
       }) => {
         await prepare(page);
@@ -1532,8 +1533,9 @@ test.describe("アトリエ（置き物と Tips）", () => {
             hasText: ATELIER.props[prop.id].heading,
           });
           await expect(item).toContainText(ATELIER.props[prop.id].body);
-          await expect(item.locator("img")).toHaveAttribute("src", /\.webp/);
+          await expect(item.locator("a")).toHaveCount(1);
         }
+        await expect(list.locator("img")).toHaveCount(0);
         const result = await new AxeBuilder({ page })
           .withTags(AXE_TAGS)
           .include("[data-atelier-list]")
@@ -1899,13 +1901,19 @@ test.describe("アトリエ（Tips から下層ページへ）", () => {
       await expect.poll(() => vtCount(page), { timeout: 10_000 }).toBe(0);
     });
 
-    test("下層ページからブラウザーの「戻る」で帰ると、同じ t から描かれ、Tips は閉じ、vt-atelier が残っていない。置き物のボタンが押せる", async ({
+    // 2026-12-20（16b の修正 4）: Mobile は指の操作（tap）とマウスの click の両方で確かめる。マウスでは札に乗ると Tips が札に重なって開き、
+    // 前は押した札と違う置き物の Tips に替わることがあった（AtelierTouch の押し始めの記録で直した）
+    for (const how of ["click", "tap"] as const) {
+    test(`下層ページからブラウザーの「戻る」で帰ると、同じ t から描かれ、Tips は閉じ、vt-atelier が残っていない。置き物のボタンが押せる（${how}）`, async ({
       page,
     }, testInfo) => {
+      test.skip(how === "tap" && testInfo.project.name !== "mobile", "指の操作は Mobile");
       const root = await openLive(page, testInfo.project.name, 0.06);
       const before = await tOf(page);
-      await root.locator('[data-atelier-prop="development"]').click();
-      await page.locator("[data-atelier-tips]").getByRole("link").click();
+      await root.locator('[data-atelier-prop="development"]')[how]();
+      const link = page.locator("[data-atelier-tips]").getByRole("link");
+      await expect(link).toHaveAttribute("href", /\/services\/development\/$/);
+      await link[how]();
       await expect(page).toHaveURL(/\/services\/development\/$/, {
         timeout: 120_000,
       });
@@ -1921,8 +1929,176 @@ test.describe("アトリエ（Tips から下層ページへ）", () => {
       expect(await tOf(page)).toBeCloseTo(before, 2);
       await expect(page.locator("[data-atelier-tips]")).toHaveCount(0);
       expect(await vtCount(page)).toBe(0);
-      await back.locator('[data-atelier-prop="pricing"]').click();
+      await back.locator('[data-atelier-prop="pricing"]')[how]();
       await expect(page.locator("[data-atelier-tips]")).toBeVisible();
+    });
+    }
+
+    test("Mobile: マウスで札に乗り、Tips が札に重なってから押しても、押した札の Tips を押して開いた状態にする（奥の 3D を pick しない）", async ({
+      page,
+    }, testInfo) => {
+      test.skip(testInfo.project.name !== "mobile", "札の並びは Mobile");
+      const root = await openLive(page, testInfo.project.name, 0.06);
+      const prop = root.locator('[data-atelier-prop="development"]');
+      // 乗るとホバーの Tips が開く（押してはいない。リンクにフォーカスは移らない）
+      await prop.hover();
+      const tips = page.locator("[data-atelier-tips]");
+      await expect(tips).toHaveAttribute("data-atelier-tips", "development");
+      const b = (await prop.boundingBox())!;
+      const center: [number, number] = [b.x + b.width / 2, b.y + b.height / 2];
+      // 前提: Tips が札の中心に重なっている（押しは Tips で受け、click は札ではなく共通の祖先に届く。16b の修正 3 の記録）
+      expect(
+        await page.evaluate(
+          ([px, py]) => !!document.elementFromPoint(px, py)?.closest("[data-atelier-tips]"),
+          center,
+        ),
+      ).toBe(true);
+      // 修正 3 で記録した順（pointerdown は札、離すのは Tips の上、click は共通の祖先）で事件を送る。Tips が描かれる時刻に左右されないように。
+      // origin … pointerdown を送る先（null なら送らない）。戻り値は click の後の Tips の置き物。
+      // 送った事件での Tips の替わりは React の次の描画で DOM に出るので、2 フレーム待ってから読む（2026-12-21 の修正 6。
+      // 待たずに読むと、替わる前の値〈development〉しか返らず、手順 3 で奥の置き物が見つからなかった）
+      const pressAt = (origin: string | null, [px, py]: [number, number]) =>
+        root.evaluate(
+          async (el, { origin, px, py }) => {
+            const button = el.querySelector<HTMLElement>('[data-atelier-prop="development"]')!;
+            const tip = document.querySelector<HTMLElement>("[data-atelier-tips]")!;
+            let common = button.parentElement!;
+            while (!common.contains(tip)) common = common.parentElement!;
+            const at = { bubbles: true, cancelable: true, composed: true, clientX: px, clientY: py, button: 0 };
+            const pointer = { ...at, pointerId: 1, pointerType: "mouse", isPrimary: true };
+            if (origin) {
+              el.querySelector<HTMLElement>(origin)!.dispatchEvent(new PointerEvent("pointerdown", pointer));
+              tip.dispatchEvent(new PointerEvent("pointerup", pointer));
+            }
+            common.dispatchEvent(new MouseEvent("click", { ...at, detail: 1 }));
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            return document.querySelector("[data-atelier-tips]")?.getAttribute("data-atelier-tips") ?? null;
+          },
+          { origin, px, py },
+        );
+      // 1. 押し始めが Tips の中（本物のマウス）: 3D を pick しない。Tips は同じ置き物のまま
+      await page.mouse.down();
+      await page.mouse.up();
+      await expect(tips).toHaveAttribute("data-atelier-tips", "development");
+      // 2. 押し始めが札で、札の上で離した: 札の動作（押して開く）。同じ置き物の Tips のまま、「見る」にフォーカスが移る
+      //    （直す前は、click が祖先に届くと札の中心の座標で 3D を pick し、外れれば何もしない〈フォーカスは移らない〉、当たれば別の置き物に替わった）
+      await pressAt('[data-atelier-prop="development"]', center);
+      await expect(tips).toHaveAttribute("data-atelier-tips", "development");
+      const link = tips.getByRole("link");
+      await expect(link).toHaveAttribute("href", /\/services\/development\/$/);
+      await expect(link).toBeFocused();
+      // 3. 奥に別の置き物がある座標を探す（押し始めの無い click は、今も 3D を pick して、その置き物の Tips に替える）。
+      //    16b-flaky/4-pickscan.txt では (10,200) が環境構築、(370,200) がブログに当たった。まずその 2 点を試し、
+      //    3D の配置が変わっていたら枠の中を 60px おきに走査する（1 点ごとに往復があり、細かく走査すると負荷の下で数分かかる）
+      // development の Tips に戻す。札そのものへの click（キーボードと同じ経路。Tips が札に重なっているので、マウスでは札に届かない）。
+      // 札の click は開閉なので、もう development が開いていれば押さない
+      const backToDevelopment = async () => {
+        if ((await tips.getAttribute("data-atelier-tips").catch(() => null)) !== "development")
+          await prop.evaluate((button) => (button as HTMLElement).click());
+        await expect(tips).toHaveAttribute("data-atelier-tips", "development");
+      };
+      const frame = (await root.boundingBox())!;
+      const candidates: [number, number][] = [[10, 200], [370, 200]];
+      // 画面に見えている枠の範囲だけを走査する（札に乗ったときのスクロールで、枠の上は画面の外に出ている）
+      const view = page.viewportSize()!;
+      for (let y = Math.max(frame.y, 0) + 30; y < Math.min(frame.y + frame.height, view.height) - 30; y += 60)
+        for (let x = frame.x + 10; x < frame.x + frame.width - 10; x += 60) candidates.push([x, y]);
+      let other: { at: [number, number]; id: string } | null = null;
+      const seen: string[] = [];
+      for (const at of candidates) {
+        await backToDevelopment();
+        const id = await pressAt(null, at);
+        seen.push(`${at.map(Math.round)}→${id}`);
+        if (id && id !== "development") {
+          other = { at, id };
+          break;
+        }
+      }
+      expect(other, `奥に別の置き物がある座標が見つかる（枠 ${Math.round(frame.x)},${Math.round(frame.y)} ${Math.round(frame.width)}×${Math.round(frame.height)}。${seen.join(" ")}）`).not.toBeNull();
+      // 4. other.id の Tips が開いたまま、押し始めが development の札で、その座標（札の外）で離した: 取り消し。何もしない
+      //    （2026-12-21 の修正 6。見直しの Minor 1）。Tips は other.id のまま、フォーカスも動かない。
+      //    修正 4 の作り（座標を見ずに押し始めの札の Tips を開く）では development に替わって落ちる。
+      //    修正 4 より前の作りは、手順 2・3 で落ちる
+      await expect(tips).toHaveAttribute("data-atelier-tips", other!.id);
+      const focusBefore = await page.evaluate(() => {
+        const a = document.activeElement;
+        return a ? `${a.tagName}#${a.id}.${a.getAttribute("data-atelier-prop") ?? ""}${a.getAttribute("href") ?? ""}` : "";
+      });
+      expect(await pressAt('[data-atelier-prop="development"]', other!.at), `札から押して ${other!.at} で離す`).toBe(other!.id);
+      await expect(tips).toHaveAttribute("data-atelier-tips", other!.id);
+      expect(
+        await page.evaluate(() => {
+          const a = document.activeElement;
+          return a ? `${a.tagName}#${a.id}.${a.getAttribute("data-atelier-prop") ?? ""}${a.getAttribute("href") ?? ""}` : "";
+        }),
+        "取り消しではフォーカスが動かない",
+      ).toBe(focusBefore);
+    });
+
+    test("Mobile: 札の列は、一時停止のボタン（止める・再開する）と矩形が交わらず、24px 以上離れている", async ({
+      page,
+    }, testInfo) => {
+      test.skip(testInfo.project.name !== "mobile", "札の並びは Mobile");
+      const root = await openLive(page, testInfo.project.name);
+      const pauseButton = root.locator(".atelier__pause button");
+      await expect(pauseButton).toBeVisible();
+      const measure = () =>
+        root.evaluate((el) => {
+          const p = el.querySelector(".atelier__pause button")!.getBoundingClientRect();
+          const strip = el.querySelector(".atelier-points--list")!.getBoundingClientRect();
+          // 札は帯の中で横にスクロールする。帯の外の分は描かれず押せないので、帯で切った矩形で見る
+          const hits = [
+            ...el.querySelectorAll<HTMLElement>(".atelier-points--list button"),
+          ]
+            .map((b) => {
+              const r = b.getBoundingClientRect();
+              return {
+                id: b.dataset.atelierProp ?? b.dataset.atelierFrame,
+                left: Math.max(r.left, strip.left),
+                right: Math.min(r.right, strip.right),
+                top: Math.max(r.top, strip.top),
+                bottom: Math.min(r.bottom, strip.bottom),
+              };
+            })
+            .filter((v) => v.right > v.left && v.bottom > v.top)
+            .filter((v) => v.left < p.right && v.right > p.left && v.top < p.bottom && v.bottom > p.top)
+            .map((v) => v.id);
+          return { hits, gap: Math.round(p.left - strip.right), label: el.querySelector(".atelier__pause button")!.textContent };
+        });
+      // 2026-12-21（16b の修正 5。見直しの Minor 7）: 既定（Pixel 7 の幅・既定の文字）に加え、狭い幅（360px）と、
+      // 文字を大きくした場合（ルートの font-size 125%。帯の右の空き 11.5rem も、ボタンの文字も一緒に大きくなる）でも確かめる
+      const initial = page.viewportSize()!;
+      const conditions = [
+        { name: "既定", width: initial.width, font: "" },
+        { name: "幅 360px", width: 360, font: "" },
+        { name: "文字 125%", width: initial.width, font: "125%" },
+      ];
+      for (const c of conditions) {
+        await page.setViewportSize({ width: c.width, height: initial.height });
+        await page.evaluate((f) => {
+          document.documentElement.style.fontSize = f;
+        }, c.font);
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        // 動いている間（「動きを止める」）と、止めた後（「動きを再開する」。文字が長く、ボタンが左へ伸びる）
+        for (const state of ["running", "paused"] as const) {
+          const paused = /再開/.test((await pauseButton.textContent()) ?? "");
+          if ((state === "paused") !== paused) {
+            await pauseButton.click();
+            // 名前が「再開する」に替わる（MotionPause は aria-pressed を付けず、名前を入れ替える）
+            await expect(pauseButton).toHaveText(state === "paused" ? /再開/ : /止める/);
+          }
+          // 帯を右端まで送っても（どの札が帯の右端に来ても）交わらない
+          for (const end of [0, 1] as const) {
+            await root.evaluate((el, e) => {
+              const list = el.querySelector<HTMLElement>(".atelier-points--list")!;
+              list.scrollLeft = e ? list.scrollWidth : 0;
+            }, end);
+            const r = await measure();
+            expect(r.hits, `${c.name}・${state}・${r.label}`).toEqual([]);
+            expect(r.gap, `${c.name}・${state}・${r.label}`).toBeGreaterThanOrEqual(24);
+          }
+        }
+      }
     });
 
     test("18:59 に開いて 19:01 に Tips から移ると、移り先は夕方（dusk）の静止画", async ({

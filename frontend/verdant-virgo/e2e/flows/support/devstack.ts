@@ -613,3 +613,39 @@ export async function unreachableServices(): Promise<string[]> {
   );
   return results.filter((r): r is string => r !== null);
 }
+
+/**
+ * 開発の faq-bot が読む faq.json（backend/faq-bot/.env.example の FAQ_URL。開発の Astro dev〈4321〉の /faq.json）。
+ * 2026-12-20（最終レビューの直し 19）: faq-bot の /healthz は faq.json を読まないので、4321 が止まっていても「生きている」に見え、
+ * チャットの検査はボットの返事を 60 秒待ってから分かりにくく落ちていた。E2E の dev サーバー（4324）は faq-bot の読み先ではない。
+ * E2E からは 4321 を起こさない（人が止めることがある）ので、チャットの検査だけがこれを見て、届かなければ理由を書いて飛ばす
+ */
+export const FAQ_BOT_SOURCE = "http://127.0.0.1:4321/faq.json";
+
+/** faq-bot が読む faq.json に届かなければ、その理由（届けば null） */
+export async function faqBotSourceProblem(): Promise<string | null> {
+  try {
+    const res = await fetch(FAQ_BOT_SOURCE, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok)
+      return `faq-bot が読む faq.json（${FAQ_BOT_SOURCE}）が HTTP ${res.status}`;
+    const body = (await res.json()) as { items?: unknown[] };
+    return Array.isArray(body.items) && body.items.length > 0
+      ? null
+      : `faq-bot が読む faq.json（${FAQ_BOT_SOURCE}）に FAQ が無い`;
+  } catch {
+    return `faq-bot が読む faq.json（${FAQ_BOT_SOURCE}。開発の Astro dev）に届かない。astro dev を 4321 で起動してから流す`;
+  }
+}
+
+/**
+ * 開発の Chatwoot の担当者（agents）に、オンラインの人が 1 人でもいるか。全員オフラインだとウィジェットが
+ * 「オフライン」の表示になり、会話を始める手順が変わる（最終レビューの直し 19）
+ */
+export async function chatwootAgentsOnline(): Promise<boolean> {
+  const agents = await chatwootApi<{ availability_status?: string }[]>(
+    "/agents",
+  );
+  return agents.some((agent) => agent.availability_status === "online");
+}

@@ -67,3 +67,22 @@
   --tone-border: var(--color-neutral-200);
   --tone-focus: var(--color-brand-blue-500);
 }
+
+/*
+ * 平らなカードの面（--tone-card。2026-12-20 のユーザーの修正 U5。正本は lib/tones.ts の card）。
+ * サービス・料金・関連記事のカード（marketing-ui の lib/flat-card.ts の bg-surface-card）が、置かれた章の地に合わせて読む。
+ * カードは自分に data-tone-surface="day" を付けて段階を昼に戻すので、上の規則（[data-tone-surface] を含む）には入れず、
+ * 章の面（[data-tone]）とページの既定（:root。章の無いページは白い地）にだけ出す。カードは祖先の章の値を受け継ぐ。
+ * morning（neutral.50）の章の中で neutral.50 のカードを置くと地と同じ色になり、カードの輪郭が消えていた（U3 のレビュー I-1）。
+ */
+:root,
+[data-tone="night"],
+[data-tone="deep"],
+[data-tone="dawn"],
+[data-tone="day"] {
+  --tone-card: var(--color-neutral-50);
+}
+
+[data-tone="morning"] {
+  --tone-card: var(--color-neutral-100);
+}

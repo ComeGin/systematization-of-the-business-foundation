@@ -7,7 +7,8 @@
  * スマホ（幅 767px 以下）では、項目が 3 つ以上なら横スライド（Swipe。React Bits の Carousel ＋ GradualBlur）にする（mobile="swipe"。既定）。
  * mobile="stack" なら縦に並べたまま。番号は飾り（aria-hidden）。順番は <ol> が伝える。
  * Props:
- *   items … 見出し（title）・本文（body。文字列か段落の配列。空の配列なら見出しだけ）・リンク（href）・本文の上の小さな注記（meta。期間など）
+ *   items … 見出し（title）・本文（body。文字列か段落の配列。空の配列なら見出しだけ）・リンク（href）・本文の上の小さな注記（meta。期間など）・
+ *            本文の下の外部リンク（external。実績の一覧の会社のサイトなど。2026-12-20）
  *   ordered … <ol>（既定）か <ul>
  *   columns … Desktop の列の数（1 か 2）
  *   level … 見出しの段（h3 か h4。章の無いページの一覧〈実績の一覧 /cases/〉は h2。2026-12-19 の Task 12）
@@ -32,6 +33,8 @@ export interface IndexItem {
   more?: string;
   /** 本文の上の小さな注記（進め方の期間など。[data-note]。2026-12-19 の Task 11） */
   meta?: string;
+  /** 本文の下の外部リンク（新しいタブ。実績の一覧 /cases/ の各社。見出しのリンクと入れ子にしない。2026-12-20） */
+  external?: { href: string; label: string; notice: string };
 }
 
 interface Props {
@@ -56,6 +59,7 @@ const rows = items.map((item, i) => ({
   more: item.href ? item.more : undefined,
   meta: item.meta,
   bullets: item.bullets,
+  external: item.external,
 }));
 const listClass = [mobile === 'gallery' ? 'ed-index--gallery' : null, className].filter(Boolean).join(' ') || undefined;
 const swipe = mobile === 'swipe' && rows.length >= 3;

@@ -11,7 +11,7 @@
 //      https://developers.google.com/search/docs/appearance/structured-data/sd-policies
 
 import { about, author } from "@/modules/site-content/about";
-import type { CaseStudy } from "@/modules/site-content/cases";
+import { caseHasOfficialSite, type CaseStudy } from "@/modules/site-content/cases";
 import {
   ORGANIZATION,
   SITE_NAME,
@@ -178,7 +178,7 @@ export function aboutPageJsonLd(site: URL | string) {
 
 /**
  * 実績の詳細（/cases/<id>/）に置く JSON-LD（Article。2026-12-19 の Task 12）。
- * - 書いたのは ComeGin（author・publisher は Organization の @id）。主題（about）は支援した会社（画面に出ている社名と、あれば会社のサイト）。
+ * - 書いたのは ComeGin（author・publisher は Organization の @id）。主題（about）は支援した会社（画面に出ている社名と、あれば会社の公式サイト）。
  * - Review・AggregateRating は置かない。お客さまのコメントは自社のサイトに載せた自社についての声で、Google の方針では
  *   レビューのリッチリザルトの対象にならない（self-serving reviews）。置くと誤った構造化データになる。
  * - 日付は画面に出していないので書かない（画面に無いことは書かない）。
@@ -196,7 +196,8 @@ export function caseArticleJsonLd(c: CaseStudy, url: URL) {
     about: {
       "@type": "Organization",
       name: c.company,
-      ...(c.url ? { url: c.url } : {}),
+      // 会社の公式サイトだけ url にする（販売ページ・Instagram は会社の URL ではない。公式サイトでない件は入れない）
+      ...(c.site && caseHasOfficialSite(c) ? { url: c.site.url } : {}),
     },
     author: { "@id": ids.organization, "@type": "Organization", name: SITE_NAME },
     publisher: { "@id": ids.organization, "@type": "Organization", name: SITE_NAME },

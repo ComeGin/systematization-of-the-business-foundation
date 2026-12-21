@@ -81,13 +81,12 @@ async function sectionNearTop(page: Page, id: string) {
   }, id);
 }
 
-/** 章の頭（pin の枠の位置）が pin を始めるスクロールの位置（文書の上から） */
+/** 章の頭（留める枠〈.chapter-pin〉の位置）が留まり始めるスクロールの位置（文書の上から）。
+ *  2026-12-20（Task 16a）: 留めるのは GSAP の pin の枠（pin-spacer）ではなく CSS の sticky の枠（[data-pin-track]）になった */
 async function pinStart(page: Page, id: string) {
   return page.evaluate((id) => {
     const head = document.querySelector<HTMLElement>(`#${id} [data-pin]`)!;
-    const frame = head.parentElement!.classList.contains("pin-spacer")
-      ? head.parentElement!
-      : head;
+    const frame = head.closest<HTMLElement>("[data-pin-track]") ?? head;
     const header = document.querySelector<HTMLElement>("[data-site-header]")!;
     return (
       frame.getBoundingClientRect().top + window.scrollY - header.offsetHeight
@@ -152,9 +151,10 @@ test.describe("章（StoryChapter）とヘッダーの進み具合", () => {
       ).toBeAttached();
       const head = page.locator("#fixture-one [data-pin]");
       await scrollIntoPin(page, "fixture-one", 300);
+      // 2026-12-20（Task 16a）: 頭を留めるのは GSAP の pin（position: fixed）ではなく CSS の sticky
       await expect
         .poll(() => head.evaluate((el) => getComputedStyle(el).position))
-        .toBe("fixed");
+        .toBe("sticky");
       const headerBottom = await page
         .locator("[data-site-header]")
         .evaluate((el) => el.getBoundingClientRect().bottom);
@@ -275,7 +275,8 @@ test.describe("章（StoryChapter）とヘッダーの進み具合", () => {
     test("章の無いページから冒頭が暗い面のページへ移ると、行き先の段階（night）がそのまま使われ、途中で明るい地に戻らない", async ({
       page,
     }) => {
-      await page.goto("/pricing/");
+      // 2026-12-20（Task 16a）: 章の無いページは /accessibility/（/pricing/ は 2026-12-19 の Task 11 から章がある）
+      await page.goto("/accessibility/");
       await expect(page.locator("html")).not.toHaveAttribute(
         "data-header-tone",
         /.*/,
@@ -305,7 +306,7 @@ test.describe("章（StoryChapter）とヘッダーの進み具合", () => {
       expect(tones?.length).toBeGreaterThan(0);
       expect(tones?.every((t) => t === "night")).toBe(true);
       // 章の無いページへ戻ると外れる
-      await routeTo(page, "/pricing/");
+      await routeTo(page, "/accessibility/");
       await expect(page.locator("html")).not.toHaveAttribute(
         "data-header-tone",
         /.*/,
@@ -401,29 +402,28 @@ test.describe("章（StoryChapter）とヘッダーの進み具合", () => {
         (y) => window.scrollTo({ top: y, behavior: "instant" }),
         start - 50,
       );
+      // 2026-12-20（Task 16a）: 頭は CSS の sticky（position は常に sticky）。止まっているかは上端の位置で見る
       await expect
-        .poll(() => head.evaluate((el) => getComputedStyle(el).position))
-        .not.toBe("fixed");
-      expect(
-        Math.abs(
-          (await head.evaluate((el) => el.getBoundingClientRect().top)) -
-            (headerBottom + 50),
-        ),
-      ).toBeLessThanOrEqual(3);
+        .poll(async () =>
+          Math.abs(
+            (await head.evaluate((el) => el.getBoundingClientRect().top)) -
+              (headerBottom + 50),
+          ),
+        )
+        .toBeLessThanOrEqual(3);
       // 始まりを過ぎると、ヘッダーの下で止まる
       await page.evaluate(
         (y) => window.scrollTo({ top: y, behavior: "instant" }),
         start + 100,
       );
       await expect
-        .poll(() => head.evaluate((el) => getComputedStyle(el).position))
-        .toBe("fixed");
-      expect(
-        Math.abs(
-          (await head.evaluate((el) => el.getBoundingClientRect().top)) -
-            headerBottom,
-        ),
-      ).toBeLessThanOrEqual(2);
+        .poll(async () =>
+          Math.abs(
+            (await head.evaluate((el) => el.getBoundingClientRect().top)) -
+              headerBottom,
+          ),
+        )
+        .toBeLessThanOrEqual(2);
     });
 
     test('暗い章の中の白いカード（data-tone-surface="day"）は、見出し・リンク・フォーカスリングが白地で読め、ヘッダーの段階は変えない', async ({
@@ -547,7 +547,8 @@ test.describe("章（StoryChapter）とヘッダーの進み具合", () => {
     test("空入力: 章の無いページでは、進み具合は hidden のまま、ヘッダーの段階も付かない", async ({
       page,
     }) => {
-      await page.goto("/pricing/");
+      // 2026-12-20（Task 16a）: /pricing/ は 2026-12-19（Task 11）から章がある
+      await page.goto("/accessibility/");
       await expect(page.locator("[data-story-progress]")).toBeHidden();
       await expect(page.locator("html")).not.toHaveAttribute(
         "data-header-tone",

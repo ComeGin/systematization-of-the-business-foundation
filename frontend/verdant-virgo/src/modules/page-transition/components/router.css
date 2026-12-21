@@ -1,13 +1,14 @@
 /*
  * ページ移動の見た目（設計書 §6.1・§6.5。2026-12-17 の Task 4）。Router の <script> が <html> に付ける印で切り替える。
- *   data-nav="walk|swap|quiet|instant|still" … この移動の演出（lib/plan.ts）。--nav-ms はその長さ
+ *   data-nav="walk|swap|quiet|instant|still|list" … この移動の演出（lib/plan.ts）。--nav-ms はその長さ
  *   data-nav-out … 前のページの中身（BaseLayout の data-page-content。告知帯・パンくず・main・フッター）を溶かしている間
  * 歩く（walk）: 中身を溶かすと、後ろの 3D の層（画面に固定。stage/layout.ts の lifted）が見え、カメラが行き先の場所まで歩く。
  * 入れ替えの後は View Transitions のルートの重ね合わせ（global.css）で新しいページが出る。
  * 静止画の段階（still）: 中身を溶かし、入れ替えの後に行き先の冒頭の静止画を 1.06 倍から 1 倍へ寄せながら浮かべる（三次元を読まない端末の「歩いた感じ」）。
  * 章の面（data-veil。story の StoryChapter。不透明な地で 3D を覆う面。2026-12-17 の Task 7）: 移り始めると、中身が溶けるより先に（micro の 120ms で）
  * 面を下げ、画面に固定した 3D の層を見せる（設計書 §6.1 の 3「先に面が下がって 3D が全面に見える状態にしてから歩く」）。
- * 面は不透明度だけで下げる（transform を付けると、pin 中の章の頭〈position: fixed〉が面を基準に動いて跳ぶ）。
+ * 面は不透明度だけで下げる。transform を付けると、CSS の sticky で留まっている章の頭（2026-12-20 の Task 16a。story/styles/story.css）の
+ * 包含ブロックが変わり、頭が留まらなくなる（祖先に overflow: hidden・auto を付けても同じ）。
  * 章の無いページ（いまの全ページ）は、今まで通り中身（data-page-content）を溶かすだけ。
  */
 /*
@@ -59,4 +60,33 @@ html[data-nav="still"]::view-transition-group(root) {
 html[data-nav="still"] [data-place] [data-atelier-still],
 html[data-nav="still"] [data-place] .atelier__poster {
   animation: nav-still-in 300ms var(--motion-ease-standard) both;
+}
+
+/*
+ * 一覧だけの入れ替え（list。2026-12-20 の U2。ブログのカテゴリのタブ・ページ送り。lib/partial.ts）。
+ * ヒーローとタブは残り、動くのは新しい一覧の領域（data-nav-entering。Router が行き先の文書に付け、page-load の約 400ms 後に外す）だけ。
+ * 動きは 1 つ: 不透明度だけで浮かべる（位置は動かさない。CLS を出さない）。View Transitions のルートの重ね合わせはしない（二重の動きにしない）。
+ * reduced-motion では浮かべない（global.css の規則でも 0.01ms になるが、ここでは規則そのものを当てない）。
+ */
+html[data-nav="list"]::view-transition-group(*),
+html[data-nav="list"]::view-transition-old(*),
+html[data-nav="list"]::view-transition-new(*) {
+  animation: none;
+}
+@keyframes nav-list-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-nav="list"] [data-nav-entering] {
+    animation: nav-list-in var(--motion-duration-small) var(--motion-ease-standard) both;
+  }
+}
+/* 入れ替えの後にフォーカスを置く一覧の領域（tabindex="-1"）。操作する部品ではないので、領域を囲む枠は出さない（main h1 と同じ。global.css） */
+[data-nav-focus][tabindex="-1"]:focus-visible {
+  outline-style: none;
 }

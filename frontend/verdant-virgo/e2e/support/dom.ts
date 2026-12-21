@@ -15,6 +15,36 @@ export type FocusStep = {
 };
 
 /**
+ * スマホの横スライドの帯（editorial の Swipe。[data-swipe]）の行き先が、全部決まるまで待つ（2026-12-20 の 16b の修正 3。見直しの Minor 7）。
+ * 帯の島（SwipeCarouselIsland）は client:visible（rootMargin 400px）で、画面に近づいたときに静的な帯を Carousel に置き換える。
+ * 写し（markTabbables）を取った後に置き換わると、静的な帯（tabindex="0"）の番号が消え、Carousel の容れ物は番号を持たないので、検査が数え違える。
+ * そこで写しの前に、見えている帯を 1 つずつ画面に入れ、強化した（data-swipe-enhanced）か、しないと決まった（data-swipe-static）かを待ち、上へ戻す。
+ * 時間の余裕では待たない（帯の状態で決める）。Desktop（48rem 以上）では島が強化しないので待たない（島の MOBILE_QUERY と同じ条件）。
+ */
+export async function settleSwipeBands(page: Page): Promise<void> {
+  const mobile = await page.evaluate(() => window.matchMedia("(width < 48rem)").matches);
+  if (!mobile) return;
+  const count = await page.locator("[data-swipe]").count();
+  for (let i = 0; i < count; i++) {
+    const host = page.locator("[data-swipe]").nth(i);
+    // 閉じた中（hidden・display: none）にある帯は水和しない。Tab でも届かないので待たない
+    const shown = await host.evaluate((el) => el.checkVisibility({ visibilityProperty: true }));
+    if (!shown) continue;
+    await host.scrollIntoViewIfNeeded();
+    await page.waitForFunction(
+      (index) => {
+        const el = document.querySelectorAll("[data-swipe]")[index];
+        return !!el && (el.hasAttribute("data-swipe-enhanced") || el.hasAttribute("data-swipe-static"));
+      },
+      i,
+      // 上限は島の待ちの上限（帯が画面に入ってから 5 秒。lib/band-ready.ts）より長い所に置く。決まらなければ落ちる
+      { timeout: 30_000 },
+    );
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
+/**
  * Tab で届くはずの要素に、DOM の順で番号（data-e2e-tab）を振って数を返す。
  * 見えない・無効・inert・tabindex が負の要素と、閉じた <dialog>・hidden の中は除く。
  */

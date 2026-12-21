@@ -4,6 +4,7 @@
 // 本文は導入事例の見出し（原文。承認済みの SP-K01・SP-E01・SP-S01）。期間は本文の上の注記（CAS-16。一覧のページだけ）。
 import type { IndexItem } from "@/modules/editorial";
 import { caseLogo } from "@/modules/media";
+import { NEW_TAB_NOTICE } from "@/modules/site-content/a11y";
 import {
   casePeriodLine,
   caseSupportLine,
@@ -17,6 +18,8 @@ export interface CaseItemOptions {
   period?: boolean;
   /** 本文の下に添える移り先の言葉（「導入事例の全文を読む」） */
   more?: string;
+  /** 各社の外部リンク（会社のサイト・販売ページ・Instagram）を、本文の下の小さなリンクで出す（一覧のページ。2026-12-20）。トップの章は出さない */
+  external?: boolean;
 }
 
 /** 実績の詳細ページの URL（末尾スラッシュ付き） */
@@ -34,6 +37,15 @@ export function caseIndexItems(
       body: options.support ? [c.title, caseSupportLine(c)] : [c.title],
       meta: options.period ? (casePeriodLine(c) ?? undefined) : undefined,
       more: options.more,
+      // 外部リンクは URL と名前を 1 つに持つ site から作る（名前の無いリンクを作れない。2026-12-20 の U5。U1 のレビューの Minor 2）
+      external:
+        options.external && c.site
+          ? {
+              href: c.site.url,
+              label: c.site.label,
+              notice: NEW_TAB_NOTICE,
+            }
+          : undefined,
       image: logo
         ? {
             src: logo.src.src,

@@ -1,15 +1,15 @@
 ---
 // 画面 9 404（存在しない URL すべて。noindex）。01-content-spec.md §4.9。Figma は 404 / Desktop（46:7561）・Mobile（46:7655）。
 // パンくずは置かない。本文に CTA（無料相談・無料 DL）を置かない（ヘッダーからは辿れる）。2 つのボタンは CTA ではないので計測しない。
-// 動き（B〈calm〉）: h1・本文は最初の描画から動かさない。その下のボタンの列だけが、画面に入るとき下から静かに上がる（motion の Reveal。最初から見える位置にあれば最終の位置）。
+// 動き: h1・本文は最初の描画から動かさない。その下のボタンの列だけが、画面に入るとき下から静かに上がる（motion の Reveal。最初から見える位置にあれば最終の位置）。
 // 「404」の数字は Display（Poppins Bold）。仕様書は Inter だが、計画 P-5 で Inter を外したため Poppins にした（2026-10-09 リード判断）。
+// 2026-12-20（Task 14）: 本文の組みを 12 列の格子（左の 8 列・左揃え）に。つなぎの文 404-03 を足した（承認済み。文言の一覧 §9）。
 // 2026-12-18（Task 9B）: 「404」の数字を DepthText（CSS 3D の押し出し。light の淡い navy の層）にした。h1（文言・段）は変えない。
 // 数字は見出しでない <p> のまま（見出しの段を変えない）。層は aria-hidden で、数字は 1 回だけ読まれる。
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { AtelierPlace } from '@/modules/atelier';
 import { BaseLayout } from '@/modules/layout';
-import { Section } from '@/modules/marketing-ui';
 import { DepthText, Reveal } from '@/modules/motion';
 import { SEO } from '@/modules/site-content/seo';
 import { notFound } from '@/modules/site-content/system';
@@ -20,27 +20,30 @@ const seo = SEO.notFound;
 <BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex}>
   {/* 2026-12-17: 冒頭を 3D の場所の帯（AtelierPlace の band。高さ 4 割ほど）に置き換えた（設計書 §5。見た目の作り込みは第 3〜6 段階）。live でない間は同じ場所の静止画（迷い込んだ先の場所） */}
   <AtelierPlace place="notFound" size="band" />
-  {/* 9-2 本文（上下 Desktop 128px） */}
-  <Section class="phrase md:pt-32 md:pb-32" innerClass="flex flex-col items-center gap-8 text-center">
-    <DepthText as="p" tone="light" class="type-display font-bold text-text-muted">{notFound.display}</DepthText>
-    <div class="flex flex-col items-center gap-3">
-      <h1 class="type-h1 text-text-heading">{notFound.h1}</h1>
-      <p class="type-body max-w-[640px] text-text-muted">{notFound.body}</p>
+  {/* 9-2 本文。2026-12-20（Task 14。設計書 4.5 節）: 文字の大きさと 12 列の格子だけを揃えた（静かなページ。本文を中央揃えにしない）。左の 8 列に、404・h1・本文・つなぎの文（404-03）・ボタン */}
+  <div class="ed-container ed-grid py-16 md:py-32">
+    <div class="col-span-full flex flex-col items-start gap-8 md:col-span-8">
+      <DepthText as="p" tone="light" class="type-display font-bold text-text-muted">{notFound.display}</DepthText>
+      <div class="phrase flex flex-col gap-3">
+        <h1 class="type-h1 text-text-heading">{notFound.h1}</h1>
+        <p class="type-body ed-body text-text-body">{notFound.body}</p>
+        <p class="type-body ed-body text-text-body">{notFound.bridge}</p>
+      </div>
+      <Reveal class="flex w-full flex-col gap-2 md:w-auto md:flex-row">
+        {
+          notFound.buttons.map((button) => (
+            <a
+              href={button.href}
+              class={cn(
+                buttonVariants({ variant: button.variant === 'primary' ? 'default' : 'outline', size: 'lg' }),
+                'w-full md:w-auto',
+              )}
+            >
+              {button.label}
+            </a>
+          ))
+        }
+      </Reveal>
     </div>
-    <Reveal class="flex w-full flex-col gap-2 md:w-auto md:flex-row">
-      {
-        notFound.buttons.map((button) => (
-          <a
-            href={button.href}
-            class={cn(
-              buttonVariants({ variant: button.variant === 'primary' ? 'default' : 'outline', size: 'lg' }),
-              'w-full md:w-auto',
-            )}
-          >
-            {button.label}
-          </a>
-        ))
-      }
-    </Reveal>
-  </Section>
+  </div>
 </BaseLayout>

@@ -100,6 +100,20 @@
     position: absolute;
     inset: 0;
   }
+  /* 本文の下の外部リンク（実績の一覧の会社のサイトなど。2026-12-20）。見出しのリンクの ::after（項目の全体に広がる）より手前に出して、押せるようにする。
+     見出しのリンクとは入れ子にしない（兄弟の p の中）。色は項目の地（tone）に合わせ、下線で見分ける。押せる範囲は高さ 24px 以上（WCAG 2.2 の 2.5.8） */
+  .ed-index__body .ed-index__external {
+    position: relative;
+    z-index: 1;
+    width: fit-content;
+  }
+  .ed-index__external a {
+    display: inline-block;
+    min-height: 24px;
+    color: var(--tone-link, var(--color-role-text-link));
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
   /* 本文の下の移り先の言葉（アトリエの一覧の「見る」。リンクは見出し。2026-12-19 の修正 1） */
   .ed-index__body .ed-index__more {
     font-weight: 600;

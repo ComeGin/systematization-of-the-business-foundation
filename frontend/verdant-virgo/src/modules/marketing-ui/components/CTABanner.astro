@@ -9,7 +9,7 @@
  * standard だけ slot="decoration" に装飾（motion の MotionBlobs）を置ける。aside 全体に absolute で広がり、文字とボタンの列は上に重ねる。
  * 装飾は最後の子なので、中の一時停止ボタンは DOM の順で CTA の後にフォーカスされる。
  * 2026-12-18（Task 10C の Step 5。設計書 4.8 節）: 根を shadcn/ui の Card（as="aside"）に乗せ直した。standard は縁（ring）を消し、反転面の地のまま。
- * id は aside に付ける（A のページの CtaGlow の一時停止のボタンが、止める対象として aside の id を指す。standard だけ）。
+ * id は aside に付ける（CtaGlow の一時停止のボタンが、止める対象として aside の id を指す。standard だけ）。
  */
 import { cn } from '@/lib/utils';
 import Card from '@/components/ui/astro/Card.astro';

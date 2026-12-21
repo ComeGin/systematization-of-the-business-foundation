@@ -1,6 +1,7 @@
 ---
 // 画面 10-A プライバシーポリシー（/legal/privacy）。01-content-spec.md §4.10。Figma は 46:7850（Desktop）・46:8378（Mobile）。
 // 枠: パンくず → タイトルと制定日 → 目次（Desktop は本文の左に固定、Mobile は本文の前の Accordion）→ 本文（720px）。CTA は置かない。
+// 2026-12-20（Task 14。設計書 4.5 節）: 12 列の格子（目次 3 列・本文 8 列）と文字の大きさ（h1 60px／36px・h2 36px／30px）だけを揃えた（静かなページ）。
 // 本文と目次のデータ・部品は legal モジュール。節へのアンカーは目次からだけ（本文中の「5 をご覧ください」はリンクにしない。リード判断）。
 import { BaseLayout } from '@/modules/layout';
 import { LegalBlocks, LegalPageHeader, LegalToc, privacyPolicy, sectionHeading } from '@/modules/legal';
@@ -15,24 +16,25 @@ const breadcrumb = privacyPolicy.breadcrumb.slice(1).map((crumb) => ({ ...crumb 
 ---
 
 <BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} breadcrumb={breadcrumb} breadcrumbTone="surface" motionZone="quiet">
-  <div class="site-container flex flex-col gap-12 pt-12 pb-16 md:pb-24">
+  <div class="ed-container flex flex-col gap-12 pt-12 pb-16 md:pb-24">
     <LegalPageHeader title={title} dates={dates} />
     <LegalToc items={tocItems} label={tocLabel} variant="accordion" class="md:hidden" />
 
-    <div class="flex items-start gap-12">
+    {/* 12 列の格子（2026-12-20 の Task 14）: 目次は左の 3 列、本文は 5〜12 列（最大 720px） */}
+    <div class="ed-grid items-start gap-y-12">
       {/* 目次の列。ランドマークは中の nav（名前は目次の見出し）だけにするので、枠は div */}
-      <div class="hidden w-72 shrink-0 self-stretch md:block">
+      <div class="col-span-full hidden self-stretch md:col-span-3 md:block">
         <LegalToc items={tocItems} label={tocLabel} variant="sidebar" />
       </div>
 
-      <div class="flex w-full max-w-[720px] min-w-0 flex-col gap-12">
+      <div class="col-span-full flex w-full max-w-[720px] min-w-0 flex-col gap-12 md:col-span-8 md:col-start-5">
         <div class="flex flex-col gap-3">
           <LegalBlocks blocks={preamble} />
         </div>
         {
           sections.map((section) => (
             <section id={section.id} aria-labelledby={`${section.id}-heading`} class="flex scroll-mt-20 flex-col gap-3">
-              <h2 id={`${section.id}-heading`} class="type-h2 text-text-heading">
+              <h2 id={`${section.id}-heading`} class="type-h1 phrase text-text-heading">
                 {sectionHeading(section)}
               </h2>
               <LegalBlocks blocks={section.blocks} labelledBy={`${section.id}-heading`} />

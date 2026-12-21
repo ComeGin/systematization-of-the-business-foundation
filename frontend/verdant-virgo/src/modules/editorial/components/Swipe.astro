@@ -7,8 +7,10 @@
  *   2. その上に React Bits の Carousel ＋ GradualBlur（motion の SwipeCarousel）を載せる。水和してスマホと分かったら [data-swipe-enhanced] が付き、
  *      静的な帯は隠れる（同じ文を 2 回読ませない）。Carousel の 1 枚は、静的な一覧の li（[data-swipe-item]）の中身をそのまま移して見せる。
  *      自動送りはしない。位置「2 / 6」、前後のボタン（44×44px。JS があるときだけ）、
- *      role="region"・aria-label（見出しと同じ言葉）・tabindex="0"・矢印キー。動きを減らす設定ではボタン・キーで送るときに滑らせない。
- * 静的な帯にも、JS があってスマホのときだけ role="region"・aria-label・tabindex="0" を付ける（水和の前に Tab と矢印キーで送れる。下の script）。
+ *      role="group"・aria-roledescription="carousel"・aria-label（見出しと同じ言葉）・tabindex="0"・矢印キー。動きを減らす設定ではボタン・キーで送るときに滑らせない。
+ * 静的な帯にも、JS があってスマホのときだけ role="group"・aria-label・tabindex="0" を付ける（水和の前に Tab と矢印キーで送れる。下の script）。
+ * 2026-12-20（16b）: region をやめて group にした。帯は章の section（aria-labelledby で見出し。同じ名前の region）の中にあり、landmark が二重になっていた
+ * （WAI-ARIA APG の carousel は region か group を情報の構造で選ぶ。landmark は章の section に任せる。04-accessibility-spec.md §3.13）。
  *
  * 2026-12-19（Task 10C の修正 1。レビューの Important 1・Minor 1）:
  * - items（Carousel に渡す 1 枚ずつの中身）をやめた。島の props に本文が JSON で入り、同じ文が HTML に 2〜3 回出ていたため。
@@ -43,7 +45,8 @@ if (count === 0) throw new Error(`Swipe「${label}」: 一覧の li に data-swi
 </div>
 
 <script>
-  // 静的な帯（水和の前・Carousel を載せないとき）に、スマホでだけ region・aria-label・tabindex を付ける。Desktop では外す（一覧は帯にならない）。
+  // 静的な帯（水和の前・Carousel を載せないとき）に、スマホでだけ group・aria-label・tabindex を付ける。Desktop では外す（一覧は帯にならない）。
+  // region にしない（外側の章の section が同じ名前の region。landmark を二重にしない。2026-12-20 の 16b）
   // ページ移動（page-transition の Router）で要素が入れ替わるので、ページごとに付け直し、入れ替えの前に見張りを外す
   import { onPage } from '@/modules/page-transition/client';
 
@@ -52,7 +55,7 @@ if (count === 0) throw new Error(`Swipe「${label}」: 一覧の li に data-swi
     const sync = () => {
       for (const track of document.querySelectorAll<HTMLElement>('[data-swipe-track]')) {
         if (query.matches) {
-          track.setAttribute('role', 'region');
+          track.setAttribute('role', 'group');
           track.setAttribute('aria-label', track.dataset.swipeLabel ?? '');
           track.tabIndex = 0;
         } else {
