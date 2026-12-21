@@ -1,0 +1,46 @@
+/* 表を 1 行 1 枚のカードに（TableCards）（editorial.css から分けた。2026-12-19 の Task 10C の修正 1。レビューの Minor 6。読む順は editorial.css の @import の順） */
+@layer components {
+  /* 表（TableCards）。1 行 1 枚のカードの 1 つの一覧（2026-12-18 19:25 の Step 4c で、HTML に 2 回出すのをやめた）。
+     Desktop は格子、スマホは横スライド（上の .ed-swipe__track の規則） */
+  .ed-table__caption {
+    font-size: 14px;
+    line-height: 1.5;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    margin-block-end: 12px;
+    text-align: start;
+  }
+  /* desktop="table"（Step 5）: Desktop は表（shadcn/ui の Table）、スマホはカードの帯。表は行の見出しを太く、値は折り返す */
+  .ed-table__table th[scope="row"] {
+    font-weight: 600;
+  }
+  .ed-table__table :is(th, td) {
+    white-space: normal;
+    font-size: 16px;
+    padding: 12px 8px;
+  }
+  @media (width < 48rem) {
+    .ed-table[data-desktop="table"] .ed-table__table {
+      display: none;
+    }
+    /* mobile="none"（2026-12-19 の Task 11）: スマホでは表ごと出さない（同じ中身を別の部品が持つ。料金一覧） */
+    .ed-table[data-mobile="none"] {
+      display: none;
+    }
+  }
+  @media (width >= 48rem) {
+    .ed-table[data-desktop="table"] :is(.ed-table__cards, .ed-table__cards-caption) {
+      display: none;
+    }
+  }
+  @media (width >= 48rem) {
+    .ed-table__list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+      gap: 16px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+  }
+}

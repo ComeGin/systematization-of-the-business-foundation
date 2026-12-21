@@ -9,8 +9,8 @@
 //   - env は許可リスト（childEnv）。各 builtin が足すのも、秘密値でない決まった変数だけ。
 //   - 結果の JSON を作業ツリー側に写すのは control-plane。観測エージェントは作業ツリーの中しか読めない。
 //     写すのは決まった名前の JSON ファイルだけで、シンボリックリンクはたどらない。
-import { spawn } from "node:child_process";
-import { copyFile, lstat, mkdir, mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
+import { type ChildProcess, spawn } from "node:child_process";
+import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import type { RunResult } from "../context.js";
@@ -105,7 +105,106 @@ export interface PnpmScriptRun {
   stderrTail: string;
 }
 
-/** `pnpm <script>` を起動し、終わるまで待つ。timeout と停止要求では SIGTERM、5 秒後に SIGKILL。 */
+/** SIGTERM から SIGKILL までの猶予 */
+const KILL_GRACE_MS = 5_000;
+/** 子が終わってから、stderr のパイプが閉じる（close）のを待つ上限。孫がパイプを握っていると close は来ない */
+const PIPE_DRAIN_MS = 1_000;
+
+/**
+ * 子プロセスのグループ（detached で起動した子が長）全体にシグナルを送る。送れたら true。
+ * グループがもう無い（ESRCH）か、pid が無い（起動できなかった・テストの差し替え）なら false。
+ */
+function signalGroup(child: ChildProcess, signal: NodeJS.Signals): boolean {
+  if (child.pid === undefined) return false;
+  try {
+    process.kill(-child.pid, signal);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function signalPid(pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(pid, signal);
+  } catch {
+    // もう止まっている
+  }
+}
+
+/**
+ * roots の子孫の pid（/proc の各プロセスの親をたどる。roots 自身は含めない）。/proc が読めない（Linux 以外）ときは空。
+ * 親が止まると子は init などに付け替わって木から外れるので、シグナルを送る前に集める。
+ */
+async function descendants(roots: number[]): Promise<number[]> {
+  let names: string[];
+  try {
+    names = await readdir("/proc");
+  } catch {
+    return [];
+  }
+  const childrenOf = new Map<number, number[]>();
+  await Promise.all(
+    names
+      .filter((name) => /^\d+$/.test(name))
+      .map(async (name) => {
+        try {
+          const text = await readFile(`/proc/${name}/stat`, "utf8");
+          // 2 つ目の欄（comm）は括弧の中に空白を含みうるので、最後の ")" の後ろ（state ppid ...）から読む
+          const ppid = Number(text.slice(text.lastIndexOf(")") + 2).split(" ")[1]);
+          const list = childrenOf.get(ppid) ?? [];
+          list.push(Number(name));
+          childrenOf.set(ppid, list);
+        } catch {
+          // 読む間に終わったプロセス
+        }
+      }),
+  );
+  const found: number[] = [];
+  const queue = [...roots];
+  while (queue.length > 0) {
+    for (const pid of childrenOf.get(queue.shift()!) ?? []) {
+      if (found.includes(pid) || roots.includes(pid)) continue;
+      found.push(pid);
+      queue.push(pid);
+    }
+  }
+  return found;
+}
+
+/**
+ * 子と、その下のすべてのプロセスを止める。グループ全体と、子孫の 1 つずつに SIGTERM、猶予の後に SIGKILL。
+ * 子孫まで 1 つずつ送るのは、Playwright の webServer（astro preview）や Chromium のように、新しいセッション（detached）に
+ * 移ってグループに送っても届かないものがあるため（2026-12-17 に本物の pnpm a11y:ci で、preview が 4323 を握ったまま残った）。
+ * グループに送れなければ子だけに送る（pid の無い差し替えの子のため）。
+ */
+async function terminateTree(child: ChildProcess): Promise<void> {
+  const tree = child.pid === undefined ? [] : await descendants([child.pid]);
+  if (!signalGroup(child, "SIGTERM")) child.kill("SIGTERM");
+  for (const pid of tree) signalPid(pid, "SIGTERM");
+  setTimeout(() => {
+    void (async () => {
+      // SIGTERM の後に起きたものも拾う（まだ生きている子孫の、その下）
+      const late = await descendants(tree);
+      if (!signalGroup(child, "SIGKILL")) child.kill("SIGKILL");
+      for (const pid of [...tree, ...late]) signalPid(pid, "SIGKILL");
+    })();
+  }, KILL_GRACE_MS).unref();
+}
+
+/**
+ * `pnpm <script>` を起動し、終わるまで待つ。timeout と停止要求では、子のプロセスのグループ全体と子孫に SIGTERM、5 秒後に SIGKILL。
+ *
+ * 2026-12-17（weekly-a11y の時間切れ）: 以前は pnpm にだけシグナルを送り、close（stdio が閉じる）を待っていた。
+ * pnpm の下の孫（playwright・chromium・astro preview など）は止まらずに stderr のパイプを握り続け、実行は timeout_sec を
+ * 大きく超え（30 分の枠に対して 53〜59 分）、checkout-build のリースも握ったままになった。いまは:
+ *   - detached で起動して子を新しいプロセスのグループの長にし、`process.kill(-pid)` でグループごと止める。
+ *     新しいセッションに移った子孫（Playwright の webServer など）にも届くよう、止める前に /proc で子孫を集めて 1 つずつにも送る。
+ *   - 終わりは子の exit で決める。exit の後は close を少しだけ待ち、来なければ stderr を読むのをやめる。
+ *   - 子が自分で終わった後にグループに残ったもの（孫の取り残し）も同じ手順で止める。
+ * detached の子は端末の Ctrl-C（前景のグループへの SIGINT）を受けない。本番は systemd（comegin-control.service）が
+ * 止めるときに cgroup ごと止めるので残らない。
+ */
 export async function runPnpmScript(options: {
   cwd: string;
   script: string;
@@ -117,17 +216,15 @@ export async function runPnpmScript(options: {
     cwd: options.cwd,
     env: options.env,
     stdio: ["ignore", "ignore", "pipe"],
+    detached: true,
   });
   let stderrTail = "";
-  child.stderr.on("data", (chunk: Buffer) => {
+  child.stderr?.on("data", (chunk: Buffer) => {
     stderrTail = (stderrTail + chunk.toString()).slice(-STDERR_TAIL_CHARS);
   });
 
   let timedOut = false;
-  const kill = () => {
-    child.kill("SIGTERM");
-    setTimeout(() => child.kill("SIGKILL"), 5_000).unref();
-  };
+  const kill = () => void terminateTree(child);
   const timer = setTimeout(() => {
     timedOut = true;
     kill();
@@ -137,9 +234,17 @@ export async function runPnpmScript(options: {
   const code = await new Promise<number | null>((resolve) => {
     child.once("error", () => resolve(-1));
     child.once("close", (exitCode) => resolve(exitCode));
+    child.once("exit", (exitCode) => {
+      setTimeout(() => {
+        child.stderr?.destroy();
+        resolve(exitCode);
+      }, PIPE_DRAIN_MS).unref();
+    });
   });
   clearTimeout(timer);
   options.signal.removeEventListener("abort", kill);
+  // グループに取り残しがあれば止める（もう誰もいなければ何もしない）
+  if (signalGroup(child, "SIGTERM")) setTimeout(() => signalGroup(child, "SIGKILL"), KILL_GRACE_MS).unref();
   return { code, timedOut, stderrTail };
 }
 

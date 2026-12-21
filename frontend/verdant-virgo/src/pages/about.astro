@@ -1,17 +1,30 @@
 ---
 // 画面 5 会社概要（/about）。01-content-spec.md §4.5。Figma は About / Desktop（45:2592）・About / Mobile（45:7683）。
-// ページは組み立てだけ。文言は site-content/about.ts、部品は layout・marketing-ui・legal から読む。
+// ページは組み立てだけ。文言は site-content/about.ts、部品は layout・editorial・story・marketing-ui・legal から読む。
 // ヘッダー・パンくず・フッター・Cookie 同意バナー・チャットは BaseLayout が置く。
-// 動き（B〈calm〉）: ミッション以降の各節（運営方針のカード・これまで・自社での運用・会社情報の表・メンバー）が画面に入るとき、下から静かに上がる（motion の Reveal）。
-// 導入ヒーロー（h1・本文・写真）は最初の描画から動かさない。締めの CTA バナーには粒のゆっくりした動き（MotionBlobs）。
-import { FileCheck, Footprints, LockOpen, MessagesSquare, type LucideIcon } from 'lucide-react';
+//
+// 2026-12-20（Task 13。物語の作り直し。レイアウトの設計書 docs/superpowers/specs/2026-12-18-editorial-layout-design.md の 4.5〜4.8 節、
+// 文言の一覧 docs/superpowers/specs/2026-12-16-story-scroll-copy.md の §5）: 冒頭（全面の 3D の場所〈AtelierPlace〉と PageIntro）と、
+// その続きのミッションの引用（章にしない）は残し、その後を ChapterHead で始まる 5 つの章（story の StoryChapter）にした。h2 は今の文のまま。
+//   01 大切にしていること（写真 aboutHero は右。明るさは写真の光に合わせて morning）→ 02 経歴 → 03 この基盤のこと → 04 会社情報 → 05 メンバー（最後に CTA バナー）
+// - 01: 運営方針の 4 枚のカード（IconCard）を罫線の一覧（editorial の IndexList。2 列）にした。スマホは横スライド。今の 4:3 の写真（workRemoteWheelchair）は外した。
+// - 02: 経歴の 3 文と注記・得意なことの 1 文（ABT-09）・年を左の列に置く年表（editorial の Timeline。ABT-07。スマホは横スライド）・
+//   資格の一覧（IndexList。ABT-08。AWS の 3 つは Credly のバッジへのリンク。スマホは 2 列のパネル）。
+// - 04: 会社情報の表は shadcn/ui の Table（Astro の形）。2 列の短い表なので、スマホも表のまま（料金のお支払いの表と同じ。Task 11）。
+// - 構造化データの代表の Person に、画面に出している大学と資格を足した（ABT-10。seo の aboutPageJsonLd）。
+// 動き: 章の頭の pin と章番号（StoryChapter）、写真の視差（BleedPhoto）、罫線の一覧の行が順に現れる（IndexList）。
+// 締めの CTA バナーには粒のゆっくりした動き（MotionBlobs）。年表・表・メンバーのカードは動かさない。
 import { Badge } from '@/components/ui/badge';
-import { isLink, RichTextView, toInlines, type RichText } from '@/modules/legal';
+import Card from '@/components/ui/astro/Card.astro';
+import Table from '@/components/ui/astro/Table.astro';
+import { AtelierPlace } from '@/modules/atelier';
+import { IndexList, Timeline, blendFor } from '@/modules/editorial';
 import { BaseLayout, PageIntro } from '@/modules/layout';
-import { AtelierStill } from '@/modules/atelier';
-import { CTABanner, CTAButton, IconCard, KeepTogether, Section, SectionHeading } from '@/modules/marketing-ui';
-import { Photo } from '@/modules/media';
+import { isLink, RichTextView, toInlines, type RichText } from '@/modules/legal';
+import { CTABanner, CTAButton, KeepTogether, Section } from '@/modules/marketing-ui';
+import { BleedPhoto, Photo } from '@/modules/media';
 import { MotionBlobs, Reveal } from '@/modules/motion';
+import { StoryChapter, type Tone } from '@/modules/story';
 import { MOTION_PAUSE, MOTION_PAUSE_TARGETS } from '@/modules/site-content/a11y';
 import { about } from '@/modules/site-content/about';
 import { contactHref } from '@/modules/site-content/cta';
@@ -20,143 +33,145 @@ import { aboutPageJsonLd, JsonLd } from '@/modules/seo';
 
 const seo = SEO.about;
 const from = Astro.url.pathname;
-// 構造化データ（AboutPage。代表の Person を記事の著者・トップの founder と同じ @id で結ぶ。seo モジュール。2026-11-04）
+// 構造化データ（AboutPage。代表の Person を記事の著者・トップの founder と同じ @id で結ぶ。seo モジュール。2026-11-04。略歴と資格は 2026-12-20）
 const jsonLd = aboutPageJsonLd(Astro.site ?? Astro.url);
 
-// about.ts のアイコン名（Lucide の kebab-case）→ 部品
-const ICONS: Record<string, LucideIcon> = {
-  footprints: Footprints,
-  'file-check': FileCheck,
-  'messages-square': MessagesSquare,
-  'lock-open': LockOpen,
-};
-const iconOf = (name: string) => {
-  const icon = ICONS[name];
-  if (!icon) throw new Error(`about.astro: アイコン「${name}」の対応がありません。`);
-  return icon;
-};
-
-const { hero, values, career, selfOperation, company, members, ctaBanner } = about;
+const { hero, values, career, selfOperation, company, members, ctaBanner, chapters } = about;
 const hasLink = (value: RichText) => toInlines(value).some(isLink);
 // 項目の列（Mobile 96px）で語の途中で折り返さない語（Figma は「メール／アドレス」で割っている）
 const LABEL_KEEP_TOGETHER = ['メール', 'アドレス'];
 // ホームはパンくずの部品が先頭に足す
 const breadcrumb = about.breadcrumb.slice(1).map((crumb) => ({ ...crumb }));
+
+// 章の並びと明るさ（文言の一覧 §5 は day。01 だけ写真〈aboutHero。朝の窓辺〉の光に合わせて morning）
+const ORDER: readonly { id: string; tone: Tone; label: string; heading: string }[] = [
+  { id: 'about-values', tone: 'morning', label: chapters.values, heading: values.heading },
+  { id: 'about-career', tone: 'day', label: chapters.career, heading: career.heading },
+  { id: 'about-self', tone: 'day', label: chapters.self, heading: selfOperation.heading },
+  { id: 'about-company', tone: 'day', label: chapters.company, heading: company.heading },
+  { id: 'about-members', tone: 'day', label: chapters.members, heading: members.heading },
+];
+const chapter = (id: string) => {
+  const index = ORDER.findIndex((c) => c.id === id);
+  const found = ORDER[index];
+  if (!found) throw new Error(`about.astro: 章「${id}」がありません。`);
+  return { id, index: index + 1, total: ORDER.length, label: found.label, heading: found.heading, tone: found.tone, blend: blendFor(ORDER, id) };
+};
+
+const TONE_LEAD = 'type-body-lg max-w-[40em] text-[var(--tone-text)]';
+const TONE_BODY = 'type-body max-w-[42em] text-[var(--tone-text)]';
+const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
+// 会社情報の表のセル（本文 16px・下罫線）。行の見出しは太く（罫線の組み。料金のお支払いの表と同じ）
+const companyCell = 'type-body px-2 py-3 align-middle whitespace-normal text-[var(--tone-text)]';
 ---
 
 <BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} breadcrumb={breadcrumb}>
   <JsonLd slot="head" data={jsonLd} />
-  {/* 5-3 導入ヒーロー。h1 はビジョン（Desktop 2 行・Mobile 4 行。H-19）。画像枠（アトリエの静止画）は Mobile でも出す（atelier spec §7） */}
-  <PageIntro title={hero.h1} badge={hero.badge}>
-    <p slot="body" class="type-body-lg phrase max-w-[720px] text-text-muted">{hero.body.join('')}</p>
-    {/* 2026-10-29: 媒体の枠は、アトリエの会社の表札と、その奥に立つ代表のアバターの静止画（AtelierStill。spec §7）。写真は運営方針の節の見出しの右（H-12） */}
-    <AtelierStill slot="media" page="about" variant="media" />
-  </PageIntro>
+  {/* 5-3 導入ヒーロー。h1 はビジョン（Desktop 2 行・Mobile 4 行。H-19）。2026-12-17: 冒頭を 3D の場所の画面（AtelierPlace）にした（設計書 §5）。
+      live でない間は同じ場所の静止画（会社の表札と代表のアバター） */}
+  <AtelierPlace place="about">
+    <PageIntro tone="place" title={hero.h1} badge={hero.badge}>
+      <p slot="body" class="type-body-lg phrase max-w-[720px] text-text-on-hero-muted">{hero.body.join('')}</p>
+    </PageIntro>
+  </AtelierPlace>
 
-  {/* 5-3 の続き: ミッション（引用の体裁）と、ビジョンへつなぐ補足 2 文。地はヒーローと同じ */}
-  <Section tone="subtle" class="phrase pt-0 md:pt-0" labelledby="about-mission">
+  {/* 5-3 の続き: ミッション（引用の体裁）と、ビジョンへつなぐ補足 2 文。章にしない（文言の一覧 §5） */}
+  <Section tone="subtle" class="phrase" labelledby="about-mission">
     <Reveal class="flex flex-col gap-4">
-      <p id="about-mission" class="type-small text-text-brand">{hero.mission.label}</p>
+      <p id="about-mission" class="type-small text-text-brand" data-note>{hero.mission.label}</p>
       <blockquote class="border-l-3 border-border-brand pl-4">
         <p class="type-h3 text-text-heading">{hero.mission.quote}</p>
       </blockquote>
-      {hero.mission.notes.map((note) => <p class="type-body max-w-[720px] text-text-body">{note}</p>)}
+      {hero.mission.notes.map((note) => <p class="type-body max-w-[42em] text-text-body">{note}</p>)}
     </Reveal>
   </Section>
 
-
-  {/* 5-4 運営方針（2 列 ×2 段。Mobile 1 列） */}
-  <Section labelledby="about-values" class="phrase">
-    {/* 2026-10-28: 見出しの右に、ヒーローから移した写真（4:3。H-12。置き場所はユーザーが決めた。Desktop だけ〈これまでどおり〉） */}
-    <div class="grid gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] md:items-center md:gap-12">
-      <SectionHeading id="about-values" title={values.heading} />
-      <Photo photo={hero.photo} sizes="320px" class="hidden aspect-[4/3] w-full rounded-lg md:block" />
+  {/* 章 01 大切にしていること（5-4 運営方針）。写真は右（BleedPhoto。aboutHero）。4 つは 2 列の罫線の一覧（スマホは横スライド） */}
+  <StoryChapter {...chapter('about-values')} align="left">
+    <BleedPhoto slot="photo" photo="aboutHero" side="right" tone="morning" />
+    <div class="ed-container phrase">
+      <IndexList label={values.heading} columns={2} items={values.cards.map(({ title, body }) => ({ title, body }))} />
     </div>
-    <div class="mt-8 grid gap-4 md:grid-cols-2 md:gap-8">
-      {
-        values.cards.map((card, i) => (
-          <Reveal step={i % 2 === 0 ? 0 : 1}>
-            <IconCard class="h-full" icon={iconOf(card.icon)} title={card.title} body={card.body} />
-          </Reveal>
-        ))
-      }
+  </StoryChapter>
+
+  {/* 章 02 経歴（5-5a これまでにやってきたこと）。3 文と注記・得意なことの 1 文・年表（ABT-07）・資格（ABT-08） */}
+  <StoryChapter {...chapter('about-career')} align="right">
+    <div slot="lead" class:list={[TONE_LEAD, 'phrase flex flex-col gap-2']} data-lead>
+      <p>{career.body.join('')}</p>
     </div>
-  </Section>
+    <div class="ed-container phrase flex flex-col gap-12 md:gap-16">
+      <div class="flex flex-col gap-4">
+        <p class={TONE_BODY}>{career.strength}</p>
+        <p data-note class={TONE_NOTE}>{career.note}</p>
+      </div>
+      {/* 小見出し（h3）。2026-12-21: 年表と資格の一覧に見出しを付けた（スワイプの領域の名前も見える見出しと同じ言葉にする。資格の名前は h3「資格」の下なので h4） */}
+      <div class="flex flex-col gap-6">
+        <h3 id="about-timeline" class="type-h3 text-[var(--tone-text)]">{career.timelineHeading}</h3>
+        <Timeline label={career.timelineHeading} events={career.timeline} />
+      </div>
+      <div class="flex flex-col gap-6">
+        <h3 id="about-credentials" class="type-h3 text-[var(--tone-text)]">{career.credentialsHeading}</h3>
+        <IndexList ordered={false} columns={2} mobile="gallery" level="h4" items={career.credentials.map((c) => ({ title: c.name, body: [], href: 'href' in c ? c.href : undefined }))} />
+      </div>
+    </div>
+  </StoryChapter>
 
-  {/* 5-5a これまでにやってきたこと（面は白＋枠） */}
-  <Section labelledby="about-career" class="phrase">
-    <Reveal as="article" class="flex flex-col gap-4 rounded-md border border-border bg-surface p-6 md:p-8">
-      <h2 id="about-career" class="type-h3 text-text-heading">{career.heading}</h2>
-      <p class="type-body max-w-[720px] text-text-body">{career.body.join('')}</p>
-      <p class="type-small max-w-[720px] text-text-muted">{career.note}</p>
-    </Reveal>
-  </Section>
-
-  {/* 5-5b 自社での運用（「準備中」の Badge） */}
-  <Section labelledby="about-self" class="phrase">
-    <Reveal as="article" class="flex flex-col items-start gap-6 rounded-md border border-border bg-surface p-6 md:p-8">
-      <h2 id="about-self" class="type-h3 text-text-heading">{selfOperation.heading}</h2>
-      <p class="type-body max-w-[720px] text-text-body">{selfOperation.body.join('')}</p>
+  {/* 章 03 この基盤のこと（5-5b 自社での運用。「準備中」の Badge） */}
+  <StoryChapter {...chapter('about-self')} align="center">
+    <div class="ed-container phrase flex flex-col items-start gap-6">
+      <p class={TONE_LEAD}>{selfOperation.body.join('')}</p>
       <Badge variant="secondary" className="min-h-6 py-[3px]">{selfOperation.badge}</Badge>
-    </Reveal>
-  </Section>
+    </div>
+  </StoryChapter>
 
-  {/* 5-6 会社情報（2 列の表。項目列 Desktop 240px・Mobile 96px）。
-      リンクのあるセルだけ地を白にする（role/text-link は role/surface-subtle の上で 4.22:1 になり AA に届かないため。text-link の色は変えない。H-15） */}
-  <Section labelledby="about-company">
-    <SectionHeading id="about-company" title={company.heading} />
-    <Reveal class="mt-8">
-    <table class="w-full table-fixed border-collapse">
-      <caption class="sr-only">{company.heading}</caption>
-      <colgroup>
-        <col class="w-24 md:w-60" />
-        <col />
-      </colgroup>
-      <tbody>
-        {
-          company.rows.map((row) => (
-            <tr class="border-b border-border">
-              <th scope="row" class="type-label p-2 text-left align-middle text-text-body">
-                <KeepTogether text={row.label} words={LABEL_KEEP_TOGETHER} />
-              </th>
-              <td
-                class:list={[
-                  'type-body p-2 align-middle text-text-body',
-                  hasLink(row.value) ? 'bg-surface' : 'bg-surface-subtle',
-                ]}
-              >
-                <RichTextView text={row.value} />
-              </td>
-            </tr>
-          ))
-        }
-      </tbody>
-    </table>
-    </Reveal>
-  </Section>
+  {/* 章 04 会社情報（5-6。2 列の表〈shadcn/ui の Table〉。項目の列 Desktop 240px・Mobile 96px）。
+      リンクのあるセルだけ地を白にする（role/text-link は role/surface-subtle の上で 4.22:1 になり AA に届かないため。H-15） */}
+  <StoryChapter {...chapter('about-company')} align="left">
+    <div class="ed-container">
+      <div class="ed-table__table" data-company-table>
+        <Table class="table-fixed">
+          <Table part="caption" class="sr-only">{company.heading}</Table>
+          <colgroup>
+            <col class="w-24 md:w-60" />
+            <col />
+          </colgroup>
+          <Table part="body">
+            {
+              company.rows.map((row) => (
+                <Table part="row" class="border-[var(--tone-border)] hover:bg-transparent">
+                  <Table part="head" scope="row" class={`${companyCell} h-auto font-semibold`}>
+                    <KeepTogether text={row.label} words={LABEL_KEEP_TOGETHER} />
+                  </Table>
+                  <Table part="cell" class:list={[companyCell, hasLink(row.value) ? 'bg-surface' : undefined]} data-tone-surface={hasLink(row.value) ? 'day' : undefined}>
+                    <RichTextView text={row.value} />
+                  </Table>
+                </Table>
+              ))
+            }
+          </Table>
+        </Table>
+      </div>
+    </div>
+  </StoryChapter>
 
-  {/* 5-7 メンバー（代表 1名。Desktop は写真左・紹介文右、Mobile は縦積み） */}
-  <Section labelledby="about-members" class="phrase">
-    <SectionHeading id="about-members" title={members.heading} lead={members.body} />
-    <div class="mt-8 grid gap-4 md:gap-8">
+  {/* 章 05 メンバー（5-7。代表 1名。Desktop は写真左・紹介文右、Mobile は縦積み）。最後に 5-8 CTA バナー（主 CTA。帯は画面の幅いっぱい） */}
+  <StoryChapter {...chapter('about-members')} align="right">
+    <p slot="lead" class={TONE_LEAD} data-lead>{members.body}</p>
+    <div class="ed-container phrase grid gap-4 md:gap-8">
       {
         members.cards.map((card) => (
-          <Reveal as="article" class="not-typeset grid gap-6 rounded-md border border-border bg-surface p-6 md:grid-cols-[240px_minmax(0,1fr)] md:items-center md:gap-8 md:p-8">
+          <Card as="article" data-tone-surface="day" class="not-typeset grid gap-6 p-6 md:grid-cols-[240px_minmax(0,1fr)] md:items-center md:gap-8 md:p-8">
             <Photo photo={card.photo} sizes="(min-width: 768px) 240px, 100vw" widths={[240, 480, 720]} class="aspect-[3/4] w-full max-w-[320px] md:max-w-none" />
             <div class="flex flex-col gap-3">
-              <p class="type-small text-text-brand">{card.role}</p>
+              <p class="type-small text-text-brand" data-note>{card.role}</p>
               <h3 class="type-card-title text-text-heading">{card.name}</h3>
               <p class="type-body text-text-muted">{card.body.join('')}</p>
             </div>
-          </Reveal>
+          </Card>
         ))
       }
     </div>
-  </Section>
-
-  {/* 5-8 CTA バナー（主 CTA） */}
-  <Section>
-    <CTABanner title={ctaBanner.heading} body={ctaBanner.body}>
+    <CTABanner title={ctaBanner.heading} body={ctaBanner.body} level="h3" class="ed-cta-bleed">
       <CTAButton
         slot="cta"
         ctaId="consult_about_banner"
@@ -168,5 +183,5 @@ const breadcrumb = about.breadcrumb.slice(1).map((crumb) => ({ ...crumb }));
       </CTAButton>
       <MotionBlobs slot="decoration" pauseLabel={MOTION_PAUSE.pause} resumeLabel={MOTION_PAUSE.resume} pauseTarget={MOTION_PAUSE_TARGETS.cta} />
     </CTABanner>
-  </Section>
+  </StoryChapter>
 </BaseLayout>

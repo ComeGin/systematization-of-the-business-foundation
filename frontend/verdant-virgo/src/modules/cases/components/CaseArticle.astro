@@ -1,0 +1,101 @@
+---
+/**
+ * CaseArticle（実績の詳細 /cases/<id>/ の本文。2026-12-19 の Task 12。設計書 §9.1、レイアウトの設計書 4.5 節「詳細は誌面の記事の組み」）。
+ *
+ * - 冒頭（AtelierPlace の帯の下）: ロゴ（飾り。alt は空。ロゴの無い件は出さない）と、h1 は導入事例の見出し（CAS-11）。その下に、会社と業種・支援形態（担当範囲）・期間（CAS-16。ガイドライン §8.5）。
+ *   社名と業種の文はリンクにしない普通の文。外部リンクは、その後ろの別の行に置く（名前は行き先の「公式サイト」「Amazon の販売ページ」「Instagram」。外部・新しいタブ。rel="noopener noreferrer"〈2026-12-20 の U5 で一覧とそろえた〉。印のアイコンと、読み上げの「（新しいタブで開きます）」。
+ *   2026-12-18 の Task 10C の Ruling「実績の会社の外部リンクは Task 12」）。新しい文言は足さない（社名と S-2 の読み上げの文だけ）。
+ * - 本文は 3 つの章（story の StoryChapter。大きな番号付きの章の頭）: 01 導入前の課題・02 ComeGin の支援内容・03 導入後の成果（CAS-12〜14）。
+ *   h2 は原文の見出しから「■ 」を外した文。お客さまのコメントは 03 の中の h3「お客様からのコメント」と、Pull の形の <blockquote>（ScrollReveal）。
+ * - 明るさは day（文言の一覧 §8）。写真は置かない（写真の設計書 6 節。ロゴと全文が主役）。
+ * - 文はすべて site-content/cases.ts（原文に和欧間のスペースだけを足したもの）。ここで言葉を足さない。
+ */
+import { ExternalLink } from 'lucide-react';
+import { NewTabNotice } from '@/modules/a11y';
+import { blendFor, Pull } from '@/modules/editorial';
+import { caseLogo } from '@/modules/media';
+import { NEW_TAB_NOTICE } from '@/modules/site-content/a11y';
+import {
+  CASES_PAGE,
+  COMMENT_HEADING,
+  OUTCOME_HEADING,
+  caseCompanyLine,
+  casePeriodLine,
+  caseSupportLine,
+  type CaseStudy,
+} from '@/modules/site-content/cases';
+import { StoryChapter, type Tone } from '@/modules/story';
+
+interface Props {
+  study: CaseStudy;
+}
+
+const { study } = Astro.props;
+const { chapters } = CASES_PAGE;
+
+const ORDER: readonly { id: string; tone: Tone; label: string; heading: string }[] = [
+  { id: 'case-challenge', tone: 'day', label: chapters.challenge, heading: study.challengeHeading },
+  { id: 'case-approach', tone: 'day', label: chapters.approach, heading: study.approachHeading },
+  { id: 'case-outcome', tone: 'day', label: chapters.outcome, heading: OUTCOME_HEADING },
+];
+const chapter = (id: string) => {
+  const index = ORDER.findIndex((c) => c.id === id);
+  const found = ORDER[index];
+  if (!found) throw new Error(`cases/CaseArticle: 章「${id}」がありません。`);
+  return { id, index: index + 1, total: ORDER.length, label: found.label, heading: found.heading, tone: found.tone, blend: blendFor(ORDER, id) };
+};
+
+// 会社と業種の行は caseCompanyLine の文をそのまま、リンクにしない普通の文として出す。
+// 外部リンクは別の行（別の要素）にして、名前は行き先（「公式サイト」「Amazon の販売ページ」「Instagram」。2026-12-20 のユーザーの指示）。
+// URL と名前は site に 1 つで持つ（2026-12-20 の U5。以前の行の印 data-case-site-row は使い道が無かったので外した。テストは社名の文の次の兄弟で取る）
+const companyLine = caseCompanyLine(study);
+const period = casePeriodLine(study);
+
+// ロゴ（飾り。社名はすぐ下の行の文字にある。ロゴの無い件〈エグニティー〉は社名の文字だけ）
+const logo = study.logo ? caseLogo(study.logo) : null;
+
+const BODY = 'type-body-lg max-w-[40em] text-[var(--tone-text)]';
+---
+
+<div class="ed-container phrase flex flex-col gap-4 pt-12 pb-16 md:gap-6 md:pb-24" data-case-intro>
+  {logo && <img src={logo.src.src} width={logo.src.width} height={logo.src.height} alt="" decoding="async" class="h-16 w-auto self-start md:h-24" data-case-logo />}
+  <h1 class="type-h1 max-w-[24em] text-text-heading">{study.title}</h1>
+  <div class="type-body flex flex-col gap-1 text-text-muted">
+    <p data-case-company>{companyLine}</p>
+    {
+      study.site && (
+        <p>
+          <a href={study.site.url} target="_blank" rel="noopener noreferrer" class="font-semibold text-text-link underline underline-offset-4" data-case-site>
+            {study.site.label}
+            <ExternalLink aria-hidden="true" className="ms-1 inline size-4 align-[-0.125em]" />
+            <NewTabNotice text={NEW_TAB_NOTICE} />
+          </a>
+        </p>
+      )
+    }
+    <p>{caseSupportLine(study)}</p>
+    {period && <p data-case-period>{period}</p>}
+  </div>
+</div>
+
+<StoryChapter {...chapter('case-challenge')}>
+  <div class="ed-container phrase">
+    <p class={BODY}>{study.challenge}</p>
+  </div>
+</StoryChapter>
+
+<StoryChapter {...chapter('case-approach')}>
+  <div class="ed-container phrase">
+    <p class={BODY}>{study.approach}</p>
+  </div>
+</StoryChapter>
+
+<StoryChapter {...chapter('case-outcome')}>
+  <div class="ed-container phrase flex flex-col gap-12 md:gap-16">
+    <p class={BODY}>{study.outcome}</p>
+    <section aria-labelledby="case-comment-h" class="flex flex-col gap-6" data-case-comment>
+      <h3 id="case-comment-h" class="type-h3 text-[var(--tone-text)]">{COMMENT_HEADING}</h3>
+      <Pull as="blockquote">{study.comment}</Pull>
+    </section>
+  </div>
+</StoryChapter>

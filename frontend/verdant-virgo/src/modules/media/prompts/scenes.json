@@ -1,0 +1,21 @@
+{
+  "topProblems": { "tone": "night", "side": "right", "page": "/" },
+  "topPhilosophy": { "tone": "deep", "side": "left", "page": "/" },
+  "topPromises": { "tone": "dawn", "side": "right", "page": "/" },
+  "topReasons": { "tone": "morning", "side": "left", "page": "/" },
+  "topScheme": { "tone": "morning", "side": "right", "page": "/" },
+  "topServices": { "tone": "day", "side": "left", "page": "/" },
+  "topConsult": { "tone": "day", "side": "right", "page": "/" },
+  "servicesIndex": { "tone": "morning", "side": "right", "page": "/services/" },
+  "svcEnvSetup": { "tone": "morning", "side": "right", "page": "/services/environment-setup/" },
+  "svcDevelopment": { "tone": "morning", "side": "left", "page": "/services/development/" },
+  "svcConsulting": { "tone": "morning", "side": "right", "page": "/services/consulting/" },
+  "svcPartnership": { "tone": "morning", "side": "left", "page": "/services/partnership/" },
+  "galleryWelfare": { "tone": "morning", "side": "right", "page": "/services/partnership/" },
+  "galleryCare": { "tone": "morning", "side": "right", "page": "/services/partnership/" },
+  "galleryEducation": { "tone": "morning", "side": "right", "page": "/services/partnership/" },
+  "pricingDesk": { "tone": "day", "side": "left", "page": "/pricing/" },
+  "aboutHero": { "tone": "morning", "side": "right", "page": "/about/" },
+  "contactOnline": { "tone": "morning", "side": "right", "page": "/contact/" },
+  "blogIndex": { "tone": "morning", "side": "left", "page": "/blog/" }
+}

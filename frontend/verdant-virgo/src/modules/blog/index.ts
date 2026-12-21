@@ -17,3 +17,4 @@ export { prepareArticleBody, type PreparedBody, type TocItem } from './lib/body'
 export type { Article, BlogCategory, BlogAuthor, StrapiMedia, SearchIntent, DistributionFile } from './lib/types';
 export { default as ArticleBlocks } from './components/ArticleBlocks.astro';
 export { default as StrapiImage } from './components/StrapiImage.astro';
+export { default as ArticleSummary } from './components/ArticleSummary.astro';

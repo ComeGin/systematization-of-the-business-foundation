@@ -85,6 +85,8 @@ export const footerColumns: readonly FooterColumn[] = [
     heading: "ComeGin について",
     items: [
       { kind: "link", label: "会社概要", href: "/about/" },
+      // 2026-12-19（Task 12。CAS-15）: 実績の一覧。語は /cases/ の h1 と同じ
+      { kind: "link", label: "導入事例", href: "/cases/" },
       { kind: "link", label: "ブログ", href: "/blog/" },
       // §6.3 の 4: consult_global_footer（遷移先に ?cta=・?from= を付ける。SiteFooter が組み立てる）
       {

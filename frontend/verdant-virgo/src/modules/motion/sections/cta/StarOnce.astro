@@ -1,0 +1,128 @@
+---
+/**
+ * StarOnce（React Bits の StarBorder を 1 周だけ。2026-12-18 19:25 の Task 10C の Step 4c）。
+ * 包んだ CTA の縁を、画面に入ったときに星が 1 周（3.2 秒）だけ巡って止まる。5 秒より短いので一時停止のボタンは置かない（台帳の判断。2.2.2）。
+ * 置き方: 縁を巡らせたい箱（position: relative・角丸）の中に置く。飾り（aria-hidden）。
+ * 動きを減らす設定・JS が無いときは何も描かない。
+ *
+ * 2026-12-19（Task 10C の修正 1。レビューの Important 1）: island をやめた（CTA バナーの CtaGlow の StarBorder と合わせて、星の島が 2 つあった）。
+ * 星と尾を描く仕組みは StarBorder の原本の useEffect の中身（vendor/react-bits/StarBorder/star-border.ts の mountStarBorder。CtaGlow の島と共有）を、
+ * 下の素の script（onPage）が呼ぶ。設定は前の StarOnceIsland と同じ（星 1 つ・太さ 2・尾 0.35・光 0.6・粒なし・hover なし・押したときの波なし）。
+ * - 半分以上（0.6）見えたら 1 周だけ回し、終わったら止め（rAF も止まる。paused）、層ごと薄くして消す。もう一度画面に入っても回さない。
+ * - 色はパレットの変数（canvas は CSS の変数を読めないので値を読んで渡す。// token:）。
+ * 根の data-rb-state（waiting・running・done）は e2e の手がかり。
+ */
+import { LIGHT, ROOT } from '../../vendor/react-bits/StarBorder/star-border';
+
+interface Props {
+  /** 縁の角丸（px） */
+  radius?: number;
+}
+
+const { radius = 8 } = Astro.props;
+const rootStyle = [
+  'position:absolute',
+  // 外の箱（.star-once）は縁の外へ 16px 広い。根は縁にそろえる
+  'inset:16px',
+  'padding:0',
+  `--star-border-radius:${radius}px`,
+  '--star-border-thickness:2px',
+  '--star-border-surface:transparent',
+  '--star-border-text:inherit',
+  '--star-border-track:transparent',
+].join(';');
+---
+
+<div
+  aria-hidden="true"
+  data-rb="star-once"
+  data-rb-state="waiting"
+  data-star-once
+  data-star-radius={radius}
+  class="star-once pointer-events-none absolute -inset-4"
+  style={`--star-once-radius:${radius + 16}px`}
+>
+  <div class={ROOT} style={rootStyle} data-star-once-root>
+    <canvas class={LIGHT} aria-hidden="true"></canvas>
+  </div>
+</div>
+
+<style>
+  /* 原本の canvas は縁の外へ 48px はみ出して光を描く（BLEED）。帯は画面の端から 16px（スマホ）しか離れていないので、そのままでは
+     ページが横に広がる（2026-12-19 の修正 1 で、canvas を最初から置く形にして見つかった。前の島も回った後は同じだった）。
+     縁の外 16px までで切る（光の芯は縁の近くにあるので見た目はほぼ変わらない）。
+     2026-12-19（修正 2。再レビューの Minor）: overflow-clip-margin は Safari に無く、縁で切れていた。外の箱を縁の外 16px まで広げ
+     （-inset-4）、その箱で切る（overflow: hidden。どのブラウザも同じ）。角は縁の角丸＋16px（overflow-clip-margin の丸めと同じ形） */
+  .star-once {
+    overflow: hidden;
+    border-radius: var(--star-once-radius);
+    opacity: 0;
+    transition: opacity var(--motion-duration-large) var(--motion-ease-standard);
+  }
+  .star-once[data-rb-state='running'] {
+    opacity: 1;
+  }
+</style>
+
+<script>
+  // ページ移動（page-transition の Router）で要素が入れ替わるので、ページごとに付けて、入れ替えの前に外す
+  import { onPage } from '@/modules/page-transition/client';
+  import { cssColor } from '../../lib/tokens';
+  import { mountStarBorder, settingsFor } from '../../vendor/react-bits/StarBorder/star-border';
+
+  /** 1 周の長さ（秒）。5 秒より短く（2.2.2） */
+  const LAP = 3.2;
+
+  onPage(() => {
+    const hosts = [...document.querySelectorAll<HTMLElement>('[data-star-once]')];
+    // a11y: 動きを減らす設定では何も描かない
+    if (hosts.length === 0 || !window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return undefined;
+    const disposers: (() => void)[] = [];
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          io.unobserve(entry.target);
+          const host = entry.target as HTMLElement;
+          const root = host.querySelector<HTMLElement>('[data-star-once-root]');
+          const canvas = root?.querySelector('canvas');
+          if (!root || !canvas) continue;
+          // token: canvas は CSS の変数を読めないので、パレットの変数の値を読んで渡す
+          const settings = settingsFor({
+            theme: 'dark',
+            color: cssColor('--color-brand-sky', '#1298E8'),
+            trailColor: cssColor('--color-brand-blue-300', '#62BBFB'),
+            duration: LAP,
+            thickness: 2,
+            radius: Number(host.dataset.starRadius ?? 8),
+            trailLength: 0.35,
+            stars: 1,
+            glow: 0.6,
+            sparkle: false,
+            hover: 'none',
+            clickPulse: false,
+          });
+          const engine = mountStarBorder(root, canvas, () => settings);
+          if (!engine) continue;
+          host.dataset.rbState = 'running';
+          const timer = window.setTimeout(() => {
+            // 1 周で止める（rAF も止まる）。層は CSS で薄くして消す
+            settings.paused = true;
+            engine.wake();
+            host.dataset.rbState = 'done';
+          }, LAP * 1000);
+          disposers.push(() => {
+            window.clearTimeout(timer);
+            engine.dispose();
+          });
+        }
+      },
+      { threshold: 0.6 },
+    );
+    for (const host of hosts) io.observe(host);
+    return () => {
+      io.disconnect();
+      for (const dispose of disposers) dispose();
+    };
+  });
+</script>

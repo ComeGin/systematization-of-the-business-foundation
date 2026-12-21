@@ -3,10 +3,14 @@
 // 記事中 CTA（8-6）は slot "inline-cta" で受け取り、最初の h2 の直前（リード文のすぐ後）に置く。
 // slot は not-typeset の枠で包み、本文の見た目を受けないかわりに上下 32px の余白をここで取る。
 // h2 が無い記事では本文の後に置く。
+// slot "after-lead"（2026-12-20 の Task 13）: 本文の最初の段落のすぐ後に置く（アイキャッチ・スマホの目次）。
+// 最初の画面に h1 と本文の最初の段落を入れるため、アイキャッチを本文の前から後ろへ移した。
+// リード文が長い記事や h2 が無い記事でも本文の最後へ回らないよう、最初の段落で分ける（修正 1。lib/opening.ts の splitOpening）。
 // slider は JS を使わず、画像を縦に並べる（計画書 P-4）。
 // media が zip・PDF のときは、ビルドで dist/files/ に取り込んだファイルへのダウンロードのリンクにする（DD-05 の 1.5.3。src/pages/files/）。
 import StrapiImage from './StrapiImage.astro';
 import { formatFileSize } from '../lib/files';
+import { splitOpening } from '../lib/opening';
 import type { PreparedBlock, PreparedBody } from '../lib/body';
 
 interface Props {
@@ -17,14 +21,17 @@ interface Props {
 }
 
 const { body, slug, class: className } = Astro.props;
-const groups: PreparedBlock[][] = [body.lead, body.rest];
+const segments = splitOpening(body);
+// 0: 最初の段落 → after-lead → 1: リード文の残り → inline-cta → 2: 最初の h2 から後
+const groups: PreparedBlock[][] = [segments.opening, segments.lead, segments.rest];
 ---
 
 <div class:list={['typeset', className]}>
   {
     groups.map((blocks, index) => (
       <>
-        {index === 1 && Astro.slots.has("inline-cta") && <div class="not-typeset my-8"><slot name="inline-cta" /></div>}
+        {index === 1 && Astro.slots.has("after-lead") && <div class="not-typeset my-8 flex flex-col gap-8"><slot name="after-lead" /></div>}
+        {index === 2 && Astro.slots.has("inline-cta") && <div class="not-typeset my-8"><slot name="inline-cta" /></div>}
         {blocks.map((block) =>
           block.kind === 'html' ? (
             <Fragment set:html={block.html} />
@@ -35,7 +42,8 @@ const groups: PreparedBlock[][] = [body.lead, body.rest];
             </blockquote>
           ) : block.kind === 'download' ? (
             <p>
-              <a href={block.file.href} download={block.file.name}>
+              {/* data-astro-reload: ページ移動の Router（ClientRouter）に扱わせない（download 属性でも扱わないが、/files/ はページではないことを明示する） */}
+              <a href={block.file.href} download={block.file.name} data-astro-reload>
                 {block.file.name}
                 <span>
                   {`（${block.file.mime === 'application/zip' ? 'ZIP' : 'PDF'}${formatFileSize(block.file.sizeKb) ? `・${formatFileSize(block.file.sizeKb)}` : ''}）`}

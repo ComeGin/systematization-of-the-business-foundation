@@ -1,0 +1,32 @@
+/*
+ * 誌面のような組み方（editorial モジュール。2026-12-18 の Task 10C。設計書 docs/superpowers/specs/2026-12-18-editorial-layout-design.md の 4〜6 節）。
+ * global.css が story.css の後に読む（全ページ。部品の無いページでは何も当たらない）。
+ *
+ * - 色は段階のトークン（story の tones.css の --tone-*）だけを使う。章の外（段階の無い地）では役割トークンに戻る。
+ *   面・文字・罫を透明度で薄めない（ブランドガイドライン §5.5-6）。
+ * - 文字の段（4.2 節）: 特大の数字 60px／40px（Poppins）・h2 36px／30px（story.css の .chapter-heading）・h3 24px／20px・
+ *   導入文 20px／18px（global.css の type-lead）・本文 16px・注記 14px（[data-note]）。見出しの大きさは 3 種類まで（36・24・20）。
+ * - 1 行は 35〜45 字。導入文の列は最大 40em、本文は最大 42em。本文は左揃え（両端揃え・中央揃えにしない）。
+ * - 規則は @layer components に置く（部品が自分で付ける Tailwind の utilities が勝つ）。層の外に置くのは、shadcn/ui の変数の読み替えと最後の CTA の幅いっぱい（.ed-cta-bleed）だけ。
+ * - 動き（5 節）: 罫線が左から右へ引かれるのは CSS の scroll-driven animation（motion.css）。章番号が回る（React Bits の Shuffle）・
+ *   一覧の行が順に現れる（AnimatedList）は motion の素の script。どれも、対応しないブラウザ・動きを減らす設定・JS の有無に関わらず、最初から見えている。
+ * - 2026-12-19（Task 10C の修正 1。レビューの Minor 6）: 部品ごとのファイル（このフォルダの *.css）に分けた。ここは読む順を決める入口。
+ *   順番を変えると、同じ強さの規則の勝ち負けが変わるので、足すときは関わる部品の後ろに置く。
+ */
+@import "./grid.css";
+@import "./chapter-head.css";
+@import "./index-list.css";
+@import "./key-figure.css";
+@import "./pull.css";
+@import "./split.css";
+@import "./tone-blend.css";
+@import "./motion.css";
+@import "./cta-band.css";
+@import "./loop.css";
+@import "./shadcn-tokens.css";
+@import "./swipe.css";
+@import "./table-cards.css";
+@import "./gallery.css";
+@import "./timeline.css";
+@import "./photo-head.css";
+@import "./article-rows.css";

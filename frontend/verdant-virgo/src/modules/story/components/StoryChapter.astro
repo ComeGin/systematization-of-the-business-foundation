@@ -1,0 +1,143 @@
+---
+/**
+ * 章（StoryChapter。設計書 §8。2026-12-17 の Task 7）。ページの中身を章に分けて、物語として読ませる。
+ *
+ * 1 つの章は、章の頭（pin）→ つなぎの一文（bridge）→ 読む場面（slot）の順に進む。
+ * - 章の頭（[data-pin]）: 「CHAPTER 0n / 0m — 章の名前」と見出し（h2）。スクロールすると頭が止まり（ヘッダーの下）、見出しが一語ずつ浮かぶ
+ *   （client/chapter.ts。React Bits の ScrollReveal の組み方）。止める長さは画面の高さの 1 倍まで（スマートフォンは 0.5 倍）。
+ * - 見出しは h2 の 1 つの文として HTML に出す（読み上げは 1 回）。一語ずつの見た目は、JS が h2 の後ろに作る aria-hidden の層だけにある。
+ * - reduced-motion と JavaScript が無いときは pin も分割もしない。見出しは最初から全部見え、章は縦に並ぶ。
+ * - 面の色は明るさの段階（tone。夜 → 朝。lib/tones.ts・styles/tones.css）。ヘッダーの地は、下にある章の段階に合わせて替わる（lib/header-tone-watch.ts）。
+ * - data-veil: 章の面。ページを移るとき、page-transition の Router が「面を下げて」（溶かして）後ろの 3D を見せる（router.css。設計書 §6.1 の 3）。
+ * - data-chapter-label: ヘッダーの進み具合（StoryProgress）に出す今の章の名前（読み上げない）。
+ * - 章の段階の色（地・文字・見出し・リンク・フォーカスリング）は、章の地の上にじかに置いた文に当たる（styles/story.css。@layer components と :where() で弱い）。
+ *   **白い地の部品（カードなど）を暗い章（night・deep・dawn）の中に置くときは、その部品に data-tone-surface="day"（または "morning"）を付ける。**
+ *   付けないと、見出しが白地に白・フォーカスリングも白地に白になる（JIS 2.4.7。axe では見つからない）。data-tone ではなく data-tone-surface にするのは、
+ *   ヘッダーの段階の見張り（header-tone-watch）が [data-tone] を章の面として拾うため（カードで替わるとヘッダーがちらつく）。
+ * - 2026-12-20（Task 16a）: 頭を留めるのは GSAP の pin ではなく CSS の sticky（.chapter-pin の中。story.css）。GSAP の pin は、留め始めと
+ *   留め終わりに頭を position: fixed と元の位置の間で付け替え、スクロールのたびに layout-shift（1 章で約 1.2。トップで CLS 3.5）に数えられていた。
+ *   止める長さの空の要素（[data-pin-reserve]）は最初の描画の前から置いたままにし、JS は見出しの浮かび（ScrollTrigger の scrub）だけを作る。
+ * - スクロールの位置: 章を作るとき（client/chapter.ts）に計算し直し、戻る・進むの残った位置・# の的へ移り直す
+ *   （page-transition の scroll-intent）。中身の高さが変わったら（フォント・画像・<details>）計算し直す（client/chapter.ts）。
+ *
+ * Props:
+ *   id      … section の id（ページ内のリンク先。h2 の id は `${id}-h`）
+ *   index   … 章の番号（1 始まり）。total … そのページの章の数
+ *   label   … 章の名前（「CHAPTER 01 / 05 — 」の後ろとヘッダー）
+ *   heading … 見出し（h2 の文。物語の調子の文）
+ *   tone    … 明るさの段階
+ *   bridge  … 前の章から渡ってくるつなぎの一文（無ければ出さない）
+ *   bridgeAs … つなぎの一文の見せ方。'lead'（導入文。既定）か 'pull'（editorial の Pull。章の要の一文として大きく。理念の章）
+ *   align   … 章の頭の章番号の列の位置（editorial の ChapterHead。既定 'left'。写真があるときは写真の反対の側）
+ *   blend   … 章の下の端のグラデーション（editorial の blendFor(章の並び, id) の値。null・無しなら付けない）
+ *   compact … 章の頭を 1 行に詰める（editorial の ChapterHead の compact。2026-12-19。トップの 07 システム）
+ *
+ * slots: default（章の本文）、lead（章の頭の中、つなぎの一文の下に置く導入文など）、photo（章の頭の写真。Task 10B の BleedPhoto）
+ *
+ * 2026-12-18（Task 10C。レイアウトの設計書 docs/superpowers/specs/2026-12-18-editorial-layout-design.md の 4.1 節・9.1 節）:
+ * - 章の頭を editorial の ChapterHead にした。pin の中に、大きな章番号（左か右の列）と、h2・つなぎの一文・導入文・写真を置く。
+ *   つなぎの一文は pin の中に入った（前は頭の下）。h2 の id・一語ずつの見た目の層（client/chapter.ts）は今のまま。
+ * - まだ作っていない章の頭の下の場所取り（--story-pin-reserve）は、margin ではなく、頭の直後の空の要素（[data-pin-reserve]）の高さで取る。
+ *   margin は次の要素の margin と相殺されて長さがずれるため（Task 10 の修正ラウンド 1 の Minor 8）。
+ * - 章の下の端に ToneBlend（[data-tone-blend]。高さ --blend-h）を置き、次の章の地の色へつなぐ。この範囲に文字を置かない。
+ * - 写真が画面の端まではみ出すので、章の頭（.chapter-head）は横だけ overflow: clip（スクロールの容器にはしない。sticky・pin は効く。2026-12-18 19:25 に章から頭へ移した）。
+ */
+import { ChapterHead, Pull } from '@/modules/editorial';
+import type { Tone } from '../lib/tones';
+import { isLongPhrase, isSpace, splitPhrases } from '../lib/phrases';
+
+interface Props {
+  id: string;
+  index: number;
+  total: number;
+  label: string;
+  heading: string;
+  tone: Tone;
+  bridge?: string;
+  bridgeAs?: 'lead' | 'pull';
+  align?: 'left' | 'right' | 'center';
+  blend?: { from: Tone; to: Tone } | null;
+  compact?: boolean;
+}
+
+const { id, index, total, label, heading, tone, bridge, bridgeAs = 'lead', align = 'left', blend = null, compact = false } = Astro.props;
+const hasPhoto = Astro.slots.has('photo');
+// 2026-12-18 19:25（Task 10C の Step 4c）: h2 を文節（BudouX。lib/phrases.ts）の span に分け、文節の間に <wbr> を置く（ビルドのとき。ブラウザで分けない）。
+// h2 は word-break: keep-all なので、折り返すのは <wbr> と空白の所だけ（「IT｜人材」「辞め｜方」のように言葉の途中で折れない）
+const phrases = splitPhrases(heading);
+// そのページの最初の StoryChapter か（場所を取っておくスクリプトを 1 回だけ出す。トップの章 1 は StoryChapter でない入口なので index では決めない）
+const locals = Astro.locals as Record<string, unknown>;
+const firstOnPage = !locals.storyPinReserve;
+locals.storyPinReserve = true;
+---
+
+{/* 2026-12-18（Task 10 の修正ラウンド 1）: そのページの最初の StoryChapter の前で、章の頭の下に止める長さを取っておく（最初の描画の前に）。
+    2026-12-20（Task 16a）: 頭は CSS の sticky で、この長さの分だけ留まる（story.css）。描いた後に長さを足すと下の中身が押し下げられる（レイアウトのずれ）ので、描く前に決める。
+    長さは lib/pin.ts の pinDistance と同じ式（幅 768px 未満は画面の高さの 0.5 倍、それ以外は 1 倍）。動きを減らす設定では取らない */}
+{firstOnPage && (
+  <script is:inline data-astro-rerun>
+    (() => {
+      const root = document.documentElement;
+      if (!window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+        root.removeAttribute("data-story-pin-reserve");
+        return;
+      }
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      root.style.setProperty("--story-pin-reserve", Math.round(w < 768 ? h * 0.5 : h) + "px");
+      root.setAttribute("data-story-pin-reserve", "");
+    })();
+  </script>
+)}
+<section
+  id={id}
+  data-tone={tone}
+  data-chapter={index}
+  data-chapter-label={label}
+  data-veil
+  aria-labelledby={`${id}-h`}
+  class="story-chapter"
+>
+  {/* 2026-12-20（Task 16a）: 章の頭を留める枠。頭（CSS の sticky）と、その下の止める長さの空の要素を包む。頭は枠の下端まで留まり、その後は中身といっしょに流れる（story.css） */}
+  <div class="chapter-pin" data-pin-track>
+    <div class="chapter-head" data-pin>
+      <div class="ed-container">
+        <ChapterHead index={index} total={total} label={label} align={align} compact={compact}>
+          <h2 id={`${id}-h`} class="chapter-heading">
+            {phrases.map((piece, i) =>
+              isSpace(piece) ? (
+                piece
+              ) : (
+                <>
+                  {i > 0 && !isSpace(phrases[i - 1]) && <wbr />}
+                  <span class:list={['chapter-phrase', { 'chapter-phrase--long': isLongPhrase(piece) }]}>{piece}</span>
+                </>
+              ),
+            )}
+          </h2>
+          {/* 見た目の層（aria-hidden）: 文節ごとに浮かぶ span は JS（client/chapter.ts）が h2 の文節の span を写して h2 の後ろに作る */}
+          {bridge && (bridgeAs === 'pull' ? <Pull class="chapter-bridge-pull">{bridge}</Pull> : <p class="chapter-bridge type-lead ed-lead" data-lead>{bridge}</p>)}
+          <slot name="lead" />
+          {hasPhoto && <slot name="photo" slot="photo" />}
+        </ChapterHead>
+      </div>
+    </div>
+    {/* 頭の下に、止める長さを取っておく空の要素（story.css。JS が無い・動きを減らす設定では高さ 0。頭はこの高さの分だけ留まる） */}
+    <div class="chapter-reserve" data-pin-reserve aria-hidden="true"></div>
+  </div>
+  <div class="chapter-body">
+    <slot />
+  </div>
+  {blend && <div class="tone-blend" data-tone-blend data-from={blend.from} data-to={blend.to} aria-hidden="true"></div>}
+</section>
+
+<script>
+  import { onPage } from '@/modules/page-transition/client';
+  import { initChapters } from '../client/chapter';
+  import { watchChapterViews } from '../client/chapter-view';
+
+  // 章のあるページでだけ読まれる（GSAP もここから読む）。移るたびに作り直し、移る前に外す（ScrollTrigger・pin の枠・見た目の層）
+  onPage(() => initChapters(document));
+  // 章を読んだ記録（GTM-10。PostHog の story_chapter_view。同意した方だけ）。1 ページの表示ごとに作り直す
+  onPage(() => watchChapterViews(document));
+</script>

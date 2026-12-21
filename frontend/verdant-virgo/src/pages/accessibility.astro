@@ -2,9 +2,11 @@
 // 画面 11 ウェブアクセシビリティ方針（/accessibility）。01-content-spec.md §4.11、表の様式は 04-accessibility-spec.md §5。
 // 枠は法務テンプレート（§4.10）と同じ: パンくず → h1 → 本文（720px）。目次と CTA は置かない。
 // ページは組み立てだけ。文言と試験の結果は site-content/accessibility.ts から読む。
-// 動き（B〈calm〉）: h1 の下の 5 つの節が、画面に入るとき下から静かに上がる（motion の Reveal。節の見出し・本文は最初から 100% の濃さで読める）。
-// 試験の結果の表は Desktop が表（caption・th scope 付き。1.3.1）、Mobile は 1 行を「番号 ＋ 達成基準」を見出しにした
-// まとまりに組み替える（§4.10 の法務の表と同じ扱い。幅 320px でも横にスクロールさせない）。
+// 動き: h1 の下の 5 つの節が、画面に入るとき下から静かに上がる（motion の Reveal。節の見出し・本文は最初から 100% の濃さで読める）。
+// 試験の結果の表は Desktop が shadcn/ui の Table（caption・th scope 付き。1.3.1）、Mobile は 1 行を「番号 ＋ 達成基準」を見出しにした
+// 1 枚のカードにして横スライド（editorial の TableCards。幅 320px でも横にスクロールさせない）。
+// 2026-12-20（Task 14。設計書 4.5〜4.8 節）: 文字の大きさ（h1 60px／36px・h2 36px／30px）と 12 列の格子（文は左の 8 列・表は 12 列）だけを揃えた（静かなページ。章に分けない）。
+import { TableCards } from '@/modules/editorial';
 import { BaseLayout } from '@/modules/layout';
 import { Reveal } from '@/modules/motion';
 import {
@@ -14,7 +16,7 @@ import {
   type Criterion,
 } from '@/modules/site-content/accessibility';
 import { SEO } from '@/modules/site-content/seo';
-import { AtelierStill } from '@/modules/atelier';
+import { AtelierPlace } from '@/modules/atelier';
 
 const seo = SEO.accessibility;
 const { h1, policy, status, external, results, contact } = accessibilityPage;
@@ -29,11 +31,19 @@ const resultText = (row: Criterion) => {
   if (row.result === null) return PENDING;
   return CRITERION_VALUE_LABELS[row.result];
 };
-// Mobile のまとまりの dt に使う列名。「番号」「達成基準」はまとまりの見出し（h3）が持つので飛ばす
-const [, , levelColumn, applicableColumn, resultColumn, noteColumn] = results.columns;
+// 表は様式（04-accessibility-spec.md §5。WAIC の試験結果と同じ）の 6 列のまま: 番号（行の見出し th scope=row）・達成基準・等級・適用・結果・備考。
+// スマホのカード（1 行 1 枚）の見出しだけ「番号 達成基準」の 1 つにする（columns は 見出し ＋ 残りの列の名前。tableColumns が表の 6 列）
+const cardColumns = [`${results.columns[0]} ${results.columns[1]}`, ...results.columns.slice(2)];
+const resultRows = (rows: readonly Criterion[]) =>
+  rows.map((row) => ({
+    title: `${row.id} ${row.name}`,
+    cells: [row.level, applicableText(row), resultText(row), row.note ?? ''],
+    tableHead: row.id,
+    tableCells: [row.name, row.level, applicableText(row), resultText(row), row.note ?? ''],
+  }));
 
-const sectionClass = 'flex flex-col gap-3';
-const headingClass = 'type-h2 text-text-heading';
+const sectionClass = 'col-span-full flex max-w-[720px] min-w-0 flex-col gap-3 md:col-span-8';
+const headingClass = 'type-h1 phrase text-text-heading';
 const bodyClass = 'type-body text-text-body';
 // 狭い幅（360px 未満）での途中の折り返しは global.css の規則に任せる（セルに anywhere を当てると Desktop の列幅が縮むため）
 const cellText = 'phrase';
@@ -41,12 +51,12 @@ const linkClass = 'text-text-link underline underline-offset-4 hover:text-text-l
 ---
 
 <BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} breadcrumb={breadcrumb} breadcrumbTone="surface">
-  <div class="site-container flex flex-col gap-12 pt-12 pb-16 md:pb-24">
-    {/* 2026-10-29: h1 の上に、アトリエの実績の展示の壁の静止画（本文と同じ 720px 幅・16:9。壁の JIS の額から移る先。spec §7・01-content-spec.md §4.11） */}
-    <AtelierStill page="accessibility" variant="banner" />
-    <h1 class="type-h1 text-text-heading">{h1}</h1>
+  {/* 2026-12-17: 冒頭を 3D の場所の帯（AtelierPlace の band。高さ 4 割ほど）に置き換えた（設計書 §5。見た目の作り込みは第 3〜6 段階）。live でない間は同じ場所の静止画（実績の展示の壁。壁の JIS の額から移る先） */}
+  <AtelierPlace place="accessibility" size="band" />
+  <div class="ed-container flex flex-col gap-12 pt-12 pb-16 md:pb-24">
+    <h1 class="type-display phrase text-text-heading">{h1}</h1>
 
-    <div class="flex max-w-[720px] flex-col gap-12">
+    <div class="ed-grid gap-y-16">
       {/* 11-1 方針 */}
       <Reveal as="section" aria-labelledby={policy.id} class={sectionClass}>
         <h2 id={policy.id} class={headingClass}>{policy.heading}</h2>
@@ -82,72 +92,14 @@ const linkClass = 'text-text-link underline underline-offset-4 hover:text-text-l
         <p class={bodyClass}>{external.followUp}</p>
       </Reveal>
 
-      {/* 11-4 達成基準ごとの試験の結果（表 1 は JIS の 38 基準、表 2 は WCAG 2.1・2.2 の追加の基準〈参考〉） */}
-      <Reveal as="section" aria-labelledby={results.id} class="flex flex-col gap-8">
+      {/* 11-4 達成基準ごとの試験の結果（表 1 は JIS の 38 基準、表 2 は WCAG 2.1・2.2 の追加の基準〈参考〉）。12 列いっぱいの表（shadcn/ui の Table）。Mobile は 1 行 1 枚のカードの横スライド */}
+      <Reveal as="section" aria-labelledby={results.id} class="col-span-full flex min-w-0 flex-col gap-8">
         <h2 id={results.id} class={headingClass}>{results.heading}</h2>
         {
           results.tables.map((table) => (
             <div class="flex flex-col gap-4">
-              <p class={bodyClass}>{table.lead}</p>
-
-              {/* Desktop: 表 */}
-              <table class="hidden w-full border-collapse md:table">
-                <caption class={`type-label pb-2 text-left text-text-heading ${cellText}`}>{table.caption}</caption>
-                <thead>
-                  <tr class="border-b border-border">
-                    {results.columns.map((column) => (
-                      <th scope="col" class={`type-label p-2 text-left align-bottom text-text-body ${cellText}`}>
-                        {column}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {table.rows.map((row) => (
-                    <tr class="border-b border-border">
-                      <th scope="row" class="type-small p-2 text-left align-top font-normal whitespace-nowrap text-text-body">
-                        {row.id}
-                      </th>
-                      <td class={`type-small p-2 align-top text-text-body ${cellText}`}>{row.name}</td>
-                      <td class="type-small p-2 align-top whitespace-nowrap text-text-body">{row.level}</td>
-                      <td class="type-small p-2 align-top whitespace-nowrap text-text-body">{applicableText(row)}</td>
-                      <td class="type-small p-2 align-top whitespace-nowrap text-text-body">{resultText(row)}</td>
-                      <td class={`type-small p-2 align-top text-text-body ${cellText}`}>{row.note ?? ''}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              {/* Mobile: 1 行を 1 つのまとまりに（見出しは「番号 ＋ 達成基準」）。名前は表の caption と同じ文 */}
-              <div class="flex flex-col gap-4 md:hidden">
-                <p id={`${table.id}-caption`} class={`type-label text-text-heading ${cellText}`}>
-                  {table.caption}
-                </p>
-                <ul aria-labelledby={`${table.id}-caption`} class="flex flex-col gap-4">
-                  {table.rows.map((row) => (
-                    <li class="flex flex-col gap-3 rounded-md border border-border bg-surface p-4">
-                      <h3 class={`type-card-title text-text-heading ${cellText}`}>
-                        {row.id} {row.name}
-                      </h3>
-                      <dl class="flex flex-col gap-2">
-                        {[
-                          [levelColumn, row.level],
-                          [applicableColumn, applicableText(row)],
-                          [resultColumn, resultText(row)],
-                          [noteColumn, row.note ?? ''],
-                        ]
-                          .filter(([, value]) => value !== '')
-                          .map(([term, value]) => (
-                            <div class="flex flex-col gap-1">
-                              <dt class="type-caption text-text-muted">{term}</dt>
-                              <dd class={`type-body text-text-body ${cellText}`}>{value}</dd>
-                            </div>
-                          ))}
-                      </dl>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+              <p class={`${bodyClass} max-w-[720px]`}>{table.lead}</p>
+              <TableCards caption={table.caption} columns={cardColumns} tableColumns={results.columns} rows={resultRows(table.rows)} desktop="table" wrap />
             </div>
           ))
         }

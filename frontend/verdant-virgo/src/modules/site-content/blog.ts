@@ -20,7 +20,8 @@ export const blogIndex = {
   // 7-3 導入ヒーロー（HERO）。3 段落・6 文。出典は Caption・role/text-muted で、その数字の段落の直下に置く。
   // 段落 1 と出典 1 は 1 つのまとまりとして組む（03-handoff §0.3）
   hero: {
-    h1: "ブログ",
+    // 文言の一覧 BLG-01（2026-12-20 の Task 13）: 何が書いてあるかを h1 で言う。カテゴリ別・2 ページ目以降の一覧も同じ h1
+    h1: "ブログ：現場の困りごとと、その直し方",
     paragraphs: [
       {
         sentences: [
@@ -50,6 +51,12 @@ export const blogIndex = {
   // 7-4 カテゴリと記事一覧（CONTENT）。タブは blog モジュールの BLOG_CATEGORIES、Mobile は横スクロール
   // Mobile は「前へ」「次へ」と現在のページだけ
   pagination: { previous: "前へ", next: "次へ" },
+  // 7-4 一覧の件数（2026-12-20 の U2）。一覧の頭に出し、タブ・ページ送りで一覧だけを入れ替えたときは同じ文を role="status" で知らせる。
+  // category はカテゴリ名（すべての記事の一覧では null）。2 ページ以上あるときだけ何ページ目かを足す
+  listCount: (category: string | null, total: number, page: number, totalPages: number) =>
+    `${category === null ? "すべての記事" : `「${category}」の記事`} ${total} 件${totalPages > 1 ? `（${page} / ${totalPages} ページ目）` : ""}`,
+  // 一覧の領域の名前（入れ替えの後にフォーカスを移す領域。件数の文と組で読む）
+  listLabel: "記事の一覧",
   // BlogCard の画像が無いときの枠（16:9）
   imagePlaceholder: "画像（準備中）",
 
@@ -86,6 +93,8 @@ export const blogArticle = {
 
   // 8-3 記事ヘッダーのメタ情報。「公開日 YYYY年M月D日」「更新日 …」「著者 亀谷 銀大」の形で値の前に置く
   meta: { published: "公開日", updated: "更新日", author: "著者" },
+  // 8-3b 記事の要点（2026-12-10 に追加）。記事ヘッダーとアイキャッチの間に、Strapi の要約欄（article.description）を出す見出し
+  summaryLabel: "この記事の要点",
   // アイキャッチが無いときの枠（16:9、本文幅いっぱい）
   imagePlaceholder: "画像（準備中）",
 

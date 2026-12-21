@@ -1,0 +1,133 @@
+---
+/**
+ * LoopOrbit（トップの章 06「輪の上を光が回る」。2026-12-20 の Task 13B。設計書 docs/superpowers/specs/2026-12-20-loop-orbit-design.md。2026-12-20 02:19 承認）。
+ * 大きな輪（motion の CometRing。React Bits の CometDial の描き方で尾を引く光）の上に段の名前を置き、右に段の一覧（<ol>）を置く。
+ *
+ * - 幅の広い画面（80rem 以上・高さ 45rem 以上）で、動きを減らす設定でないときは、章を CSS の sticky で留め（5 段 × 60svh ほど）、
+ *   スクロールで光が輪を進む（scrub。client/loop-orbit.ts）。光が着いた名前と一覧の段が灯り、今の段の下へ印が滑る（React Bits の Stepper の glider）。
+ *   最後に「観測」へ戻って輪が閉じる（data-closed）。
+ * - スマホ・幅の狭い画面（80rem 未満・高さ 36rem 以上。2026-12-20 の U4。ユーザーの指示）も章を sticky で留め、輪を画面の中央に置き、
+ *   同じくスクロールで光が 1 段ずつ進む（tip。client/loop-orbit.ts）。光の頭が着いた段の名前と説明を、その名前の近く（輪の上か下の帯）に
+ *   吹き出し（shadcn の Tooltip の見た目。components/ui/tooltip-classes.ts）で出し、名前と吹き出しを細い線で結ぶ。最後に輪が閉じると吹き出しは「観測」へ戻る。
+ *   吹き出しは見た目の写し（aria-hidden。文は <ol> の段から JS が写す）。<ol> は見た目では隠し、読み上げは <ol> が受け持つ。
+ *   最後に輪が閉じると、5 つの名前がすべて濃い札になる（始めの形と見分ける）。
+ *   最初の HTML の吹き出しには「観測」の文が入っていて、動きのモジュールが動く前から見える。モジュールが動き始めない（読めない・失敗した）ときは、
+ *   冒頭の小さなスクリプトの見張りが印を外し、最初の HTML の形（一覧が見える）に戻す（2026-12-20 の U4 の修正 1）。
+ *   幅の広くて高さの低い画面・横向きのスマホは最初の HTML のまま。
+ * - 動きを減らす設定・JS が無いとき: 描き終えた輪・5 つの名前がすべて灯る・一覧は同じ濃さ。章は留めない。
+ * - 読み上げ: 意味は <ol> の 1 回だけ。輪の図（SVG）と輪の上の名前・真ん中の数字・吹き出しは aria-hidden（一覧と二重に読ませない）。
+ * - 文言は置く側が渡す（承認済みの TOP.loop だけ。新しい文は足さない）。
+ * Props:
+ *   steps … 段の見出し（title）と本文（body）
+ *   label … 一覧の名前（章の見出しと同じ言葉。aria-label）
+ *   level … 段の見出しの段（既定 h3）
+ */
+import { cn } from '@/lib/utils';
+import { TOOLTIP_CLASSES } from '@/components/ui/tooltip-classes';
+import { CometRing } from '@/modules/motion';
+import { nodeAngle } from '../client/loop-orbit';
+
+interface Props {
+  steps: readonly { title: string; body: string }[];
+  label: string;
+  level?: 'h3' | 'h4';
+  class?: string;
+}
+
+const { steps, label, level: Heading = 'h3', class: className } = Astro.props;
+const two = (n: number) => String(n + 1).padStart(2, '0');
+// 名前の置き場所（輪の箱の中の %）。輪の半径は箱の 40%（CometRing の viewBox 200 の r 80）
+const names = steps.map((step, i) => {
+  const a = nodeAngle(i, steps.length);
+  return { title: step.title, left: 50 + 40 * Math.cos(a), top: 50 + 40 * Math.sin(a) };
+});
+---
+
+<script is:inline data-astro-rerun>
+  // 最初の描画の前に、動きを減らす設定でないことを <html> に印す（styles/loop.css の sticky はこの印があるときだけ。JS が無いときは留めない）
+  (() => {
+    const html = document.documentElement;
+    const motion = window.matchMedia('(prefers-reduced-motion: no-preference)').matches;
+    html.toggleAttribute('data-loop-orbit-motion', motion);
+    html.removeAttribute('data-loop-orbit-gave-up');
+    if (!motion) return;
+    // 見張り（2026-12-20 の U4 の修正 1）: 読み込みが終わっても動きのモジュール（client/loop-orbit.ts）が動き始めない（読めない・失敗した）ときは、
+    // 印を外して最初の HTML の形（留めず、一覧が見える）に戻す。それまでは最初の HTML の吹き出し（「観測」）が見えている。
+    // 外したことは data-loop-orbit-gave-up で残す（修正 2。後からモジュールが動いても、章が画面の下にあるときしか留め直さない。ずれを出さない）
+    const check = () =>
+      setTimeout(() => {
+        const roots = document.querySelectorAll('[data-loop-orbit]');
+        if (roots.length > 0 && !document.querySelector('[data-loop-orbit-ready]')) {
+          html.removeAttribute('data-loop-orbit-motion');
+          html.setAttribute('data-loop-orbit-gave-up', '');
+        }
+      }, 1500);
+    if (document.readyState === 'complete') check();
+    else window.addEventListener('load', check, { once: true });
+  })();
+</script>
+<div class:list={['loop-orbit', className]} data-loop-orbit data-mode="static">
+  <div class="loop-orbit__track" data-loop-orbit-track>
+    <div class="loop-orbit__stage" data-loop-orbit-stage>
+      <div class="loop-orbit__dial" aria-hidden="true" data-loop-orbit-dial>
+        <CometRing nodes={steps.length} class="loop-orbit__ring" />
+        <span class="loop-orbit__now" data-loop-orbit-now></span>
+        {
+          names.map((name, i) => (
+            <span class="loop-orbit__name" style={`left:${name.left.toFixed(3)}%;top:${name.top.toFixed(3)}%;--i:${i}`} data-orbit-name={i} data-lit="">
+              {name.title}
+            </span>
+          ))
+        }
+      </div>
+      <div class="loop-orbit__list" data-loop-orbit-list>
+        <span class="loop-orbit__glider" aria-hidden="true" data-loop-orbit-glider></span>
+        <ol class="loop-orbit__steps" aria-label={label}>
+          {
+            steps.map((step, i) => (
+              <li class="loop-orbit__step" data-orbit-step={i}>
+                <span class="loop-orbit__no" aria-hidden="true">
+                  {two(i)}
+                </span>
+                <div class="loop-orbit__text">
+                  <Heading class="loop-orbit__title">{step.title}</Heading>
+                  <p class="loop-orbit__body">{step.body}</p>
+                </div>
+              </li>
+            ))
+          }
+        </ol>
+      </div>
+      {
+        /*
+         * スマホの吹き出し（tip のときだけ見える。見た目は shadcn の Tooltip。地と文字の色だけ、輪と同じ navy の濃い地〈ヒーローの役割トークン〉にした）。
+         * 最初の HTML から 1 番目の段（観測）の文を入れておく（2026-12-20 の U4 の修正 1。動きのモジュールが動く前・読めないときも、留めた章で段の文が見える）。
+         * data-slot は shadcn の Tooltip（Base UI の Popup）と取り違えないよう、この部品の名前にした
+         */
+      }
+      <div
+        class={cn(
+          TOOLTIP_CLASSES.content.surface,
+          'loop-orbit__tip w-[min(20rem,100%)] max-w-none flex-col items-start gap-0 px-4 py-3 text-base bg-(--color-role-surface-hero) text-(--color-role-text-inverse)',
+        )}
+        aria-hidden="true"
+        data-slot="loop-orbit-tip"
+        data-loop-orbit-tip
+        data-tip-step="0"
+      >
+        <span class="loop-orbit__tip-text" data-tip-text>
+          <span class="loop-orbit__tip-title" data-tip-title>{steps[0]?.title}</span>
+          <span class="loop-orbit__tip-body" data-tip-body>{steps[0]?.body}</span>
+        </span>
+        <span class={cn(TOOLTIP_CLASSES.arrow.surface, 'loop-orbit__tip-arrow bg-(--color-role-surface-hero) fill-(--color-role-surface-hero)')}></span>
+      </div>
+      <span class="loop-orbit__lead" aria-hidden="true" data-loop-orbit-lead></span>
+    </div>
+  </div>
+</div>
+
+<script>
+  import { initLoopOrbits } from '../client/loop-orbit';
+
+  initLoopOrbits();
+</script>

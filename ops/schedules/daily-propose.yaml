@@ -18,16 +18,21 @@ prompt: |
   - 止めた・起票しなかったときは、SUMMARY の行に、どの検査（番号）で止めたかと対象の ID を書く
   - 状態は draft のまま。approval・applied_at・verification は起票時の固定値のままにする
   - 1 回の実行で起票するのは、検査 5 の当日の上限を超えない範囲まで
+  - GSC を根拠にするときは、定義の「GSC の観測を根拠にするとき」に従う（2026-12-15。設計は docs/superpowers/specs/2026-12-10-search-ctr-and-indexing-design.md）
+    - サイト全体の GSC-ctr・GSC-impressions・GSC-clicks と指名検索（GSC-brand-*）・演算子（GSC-operator-impressions）を、記事を直す根拠にしない。source: gsc の最新の E-12 の GSC-nonbrand-* と「一般検索のページ別の表」の帯を使う。内訳のキーが無い E-12 は根拠にしない
+    - 10 位以内で一般の表示が 35 日で 50 以上の記事だけ、タイトル・説明文の書き換え（expectation.metric は GSC-nonbrand-top10-ctr）。11 位以下で一般の表示が 10 以上の記事は、順位を上げる書き直し（GSC-nonbrand-position）。11 位以下の記事に説明文だけの書き換えを起票しない
+    - 記事を直す提案の change.description には、定義の「記事を直す提案の change.description に必ず書くこと」の表（指標・一次情報の材料のパス・タイトルの約束・狙う語・結論を先に）を書く。材料のパスは Glob で実在を確かめる。外部のリンクを得る提案はしない
 timeout_sec: 900
 max_turns: 40
 # 監視アプリに出す説明（2026-11-06。docs/superpowers/specs/2026-11-06-job-agent-info-design.md の 4 節）
 overview: |
-  観測 2 本（daily-observe-seo・daily-observe-ops）が当日に成功で終わるのを待って（会話と集計は 2026-11-25 から手動。手動で実行した日の結果も 14 日以内なら使う）、Agent proposal-writer を起動する。全 source の E-12 と既存の E-13 を読み、起票前チェック 15 項目をすべて通った改善提案だけを E-13（draft）として書く。承認・適用・PR は行わない（PR は daily-i13-file が作る）。
+  観測 2 本（daily-observe-seo・daily-observe-ops）が当日に成功で終わるのを待って（会話と集計は 2026-11-25 から手動。手動で実行した日の結果も 14 日以内なら使う）、Agent proposal-writer を起動する。全 source の E-12 と既存の E-13 を読み、起票前チェック 15 項目をすべて通った改善提案だけを E-13（draft）として書く。2026-12-15 から、GSC は指名・演算子を除いた一般検索と順位の帯で読み、10 位以内で表示 50 以上の記事にはタイトル・説明文の書き換え、11 位以下で表示 10 以上の記事には順位を上げる書き直し（自社の運用記録の節・タイトルの約束・冒頭の結論）を提案する。外部のリンクを得る提案はしない。承認・適用・PR は行わない（PR は daily-i13-file が作る）。
 stage: propose
 io:
   reads:
     - "E-12（docs/audits/ の全 source）"
     - "E-13（docs/proposals/。却下されたものを含む）"
+    - "一次情報の材料のパスの確認（backend/・middleware/ の README.md、setup/00-setup-overview.md、AA-05 の ADR。2026-12-15）"
   writes:
     - "E-13 の draft（docs/proposals/PRP-*.md。作業ツリー）"
   does_not_write:

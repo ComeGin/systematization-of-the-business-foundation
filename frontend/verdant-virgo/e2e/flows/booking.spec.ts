@@ -33,6 +33,35 @@ test.describe("完了画面の予約枠", () => {
       await expect(page.getByText(BOOKING_TEXT.failedTitle)).toHaveCount(0);
     });
 
+    // 2026-12-20（Task 13）: ClientRouter のもとでは、完了画面へ 2 回目に入ると同じ文書の中で予約枠をマウントし直す。Cal.com の iframe が増えない。
+    // 2 回目は、トップへ移ってから「戻る」（popstate）で入る。利用者が 2 回目に入る自然な経路（修正 1）
+    test("ClientRouter で完了画面へ 2 回入っても（トップから「戻る」で戻る）、予約枠の iframe は 1 つだけ（文書は読み直さない）", async ({
+      page,
+    }) => {
+      await page.goto("/contact/thanks/");
+      await expect(bookingState(page)).toHaveAttribute("data-booking-state", "ready");
+      await expect(page.locator("#booking iframe")).toHaveCount(1);
+      await page.evaluate(() => {
+        (window as unknown as { __sameDocument: boolean }).__sameDocument = true;
+      });
+      await page.getByRole("link", { name: contactThanks.next.backButton.label }).click();
+      // トップの URL だけを待つ（URL の末尾の「/」だけを見ると /contact/thanks/ にも当たり、移動の途中で戻ってしまう）。
+      // そのうえで、歩いて移る間の data-nav-out と入れ替えの間の data-astro-transition が html から外れる（移動が済む）まで待つ
+      await page.waitForURL((u) => u.pathname === "/");
+      await page.waitForFunction(() => {
+        const html = document.documentElement;
+        return location.pathname === "/" && !html.hasAttribute("data-nav-out") && !html.hasAttribute("data-astro-transition");
+      });
+      await page.goBack();
+      await page.waitForURL((u) => u.pathname === "/contact/thanks/");
+      await expect(bookingState(page)).toHaveAttribute("data-booking-state", "ready");
+      await expect(page.locator("#booking iframe")).toHaveCount(1);
+      expect(
+        await page.evaluate(() => (window as unknown as { __sameDocument?: boolean }).__sameDocument === true),
+        "ClientRouter のページ移動（文書を読み直さない）",
+      ).toBe(true);
+    });
+
     test.describe("PostHog に届くイベント", () => {
       test.use({ looksHuman: true });
 

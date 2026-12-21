@@ -1,0 +1,22 @@
+/* 動き（罫線が引かれる）（editorial.css から分けた。2026-12-19 の Task 10C の修正 1。レビューの Minor 6。読む順は editorial.css の @import の順） */
+@layer components {
+  /* 動き（5 節）。対応するブラウザで、動きを減らす設定でないときだけ。対応しないときは最初から引いてある・見えている */
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .ed-index__rule {
+        animation: ed-rule-draw linear both;
+        animation-timeline: view();
+        animation-range: entry 10% cover 30%;
+      }
+    }
+  }
+}
+
+@keyframes ed-rule-draw {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}

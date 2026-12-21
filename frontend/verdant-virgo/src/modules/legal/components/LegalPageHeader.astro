@@ -1,6 +1,7 @@
 ---
 // 法務ページのタイトル（h1）と制定日・改定日（h1 の下、Small・role/text-muted）。
 // 仕様書の 2 つの文を、区切りの文字を足さずに間隔だけで並べる（Figma は「 ／ 」でつないでいるが、仕様書に無い文字のため使わない）。
+// 2026-12-20（Task 14。設計書 4.2 節）: h1 を特大の段（Display 60px／36px）に、制定日・改定日を注記（data-note。14px）にした。h2 は 36px／30px（type-h1）。
 interface Props {
   title: string;
   dates: readonly string[];
@@ -12,8 +13,8 @@ const { title, dates, id } = Astro.props;
 ---
 
 <div class="flex flex-col gap-3">
-  <h1 id={id} class="type-h1 text-text-heading">{title}</h1>
-  <p class="type-small flex flex-wrap gap-x-4 text-text-muted">
+  <h1 id={id} class="type-display phrase text-text-heading">{title}</h1>
+  <p data-note class="type-small flex flex-wrap gap-x-4 text-text-muted">
     {dates.map((date) => <span>{date}</span>)}
   </p>
 </div>

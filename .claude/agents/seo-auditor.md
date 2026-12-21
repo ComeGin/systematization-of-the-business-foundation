@@ -62,10 +62,34 @@ model: sonnet
 2. 期間は**今日の 3 日前を `endDate`、そこから 35 日前を `startDate`**（YYYY-MM-DD。GSC の日付は太平洋時間であることを `note` に併記する）。`dateRange` の既定に頼らない
 3. `get_search_console_performance` を `dimensions: ["page"]`、`dataState: "final"`、`rowLimit: 1000` で呼ぶ。`hasMore` が真なら `startRow` を進めて続きを取る
 4. `metrics` には**サイト全体の合計**を入れる: `GSC-impressions`（合計）、`GSC-clicks`（合計）、`GSC-ctr`（`clicks / impressions`）、`GSC-position`（表示回数で重み付けした平均）。行が 0 件なら `empty_but_ok` とし、`GSC-impressions: 0` と `GSC-clicks: 0` だけを入れる
-5. `target_ref` は `"E-05 url_path=*"`。`measured_at` は `fetch.range.to` の日の終わり。**`fetch.range` に `from` と `to` を必ず書く**。`range.to` は `fetch.measured_at` の 2〜3 日前になる。これは正常で、混同しない
-6. 本文にクリック数の上位 20 ページ（`url_path`・表示回数・クリック数・CTR・平均順位）の表を書く。**`query` ディメンションは使わない。個々の検索クエリを書かない**（件数と傾向だけにする）
-7. OpenSEO が `not_connected` を返したら `fetch.outcome: auth_failed`。**再試行しない。** 人間が OpenSEO の画面で接続し直す
-8. プロンプトが URL 検査（`INDEX-status`）を求めたときだけ、`inspect_urls` を 1 回 10 URL までで呼び、別ファイル（`source: gsc`、`target_ref: "E-05 url_path=*"`）に `INDEX-status`（登録済みの割合。0〜1）を書く。対象 URL はプロンプトが固定した一覧だけ
+5. **内訳と順位の帯（2026-12-10 に追加）。** 同じ期間で `get_search_console_performance` を `dimensions: ["query","page"]`、`dataState: "final"`、`rowLimit: 1000` でもう 1 回呼ぶ（`hasMore` が真なら続きを取る）。各行を次の規則で分け、**件数と平均だけ**を同じ `E-12` の `metrics` に足す（定義は `docs/RequirementDefinition/DA/02-metrics-and-kpi.md` の 4.3 の注記）
+
+   | 分類 | 規則（上から順に当てはめる。大文字・小文字を区別しない） |
+   |---|---|
+   | 演算子 | 語句に `intitle:` `inurl:` `site:` `filetype:` `allintitle:` `allinurl:` のどれかを含む |
+   | 指名 | 語句に `comegin` `カメギン` `かめぎん` `亀谷` のどれかを含む |
+   | 一般 | それ以外 |
+
+   | `metrics` のキー | 値 |
+   |---|---|
+   | `GSC-brand-impressions` / `GSC-brand-clicks` | 指名の行の合計 |
+   | `GSC-operator-impressions` | 演算子の行の表示回数の合計 |
+   | `GSC-nonbrand-impressions` / `GSC-nonbrand-clicks` | 一般の行の合計 |
+   | `GSC-nonbrand-position` | 一般の行の `position` を表示回数で重み付けした平均（一般の表示が 0 なら書かない） |
+   | `GSC-nonbrand-top10-impressions` / `GSC-nonbrand-top10-clicks` | 一般のうち行の `position` が 10 以下の行の合計 |
+   | `GSC-nonbrand-top10-ctr` | 上の 2 つの比（表示が 0 なら書かない） |
+   | `GSC-nonbrand-p2-impressions` | 一般のうち行の `position` が 10 より大きく 20 以下の行の表示回数の合計 |
+   | `GSC-nonbrand-p3plus-impressions` | 一般のうち行の `position` が 20 より大きい行の表示回数の合計 |
+
+   - **語句そのものは `metrics`・本文・`SUMMARY:` のどこにも書かない**（件数と平均だけ。DA-05 の 1.2.1）。分類はあなたの頭の中だけで行う
+   - 2 回目の呼び出しが失敗したら、1 回目（`["page"]`）の値だけで書き、`fetch.note` に「内訳は取れなかった（理由）」と書く。内訳のキーを推測で埋めない。`fetch.outcome` は 1 回目の結果で決める
+   - 2 回目の結果が削られて続きを取れないときは、内訳のキーを書かず、`fetch.note` に「内訳は truncated」と書く
+6. `target_ref` は `"E-05 url_path=*"`。`measured_at` は `fetch.range.to` の日の終わり。**`fetch.range` に `from` と `to` を必ず書く**。`range.to` は `fetch.measured_at` の 2〜3 日前になる。これは正常で、混同しない
+7. 本文に 2 つの表を書く。**個々の検索クエリを書かない**（件数と傾向だけにする）
+   - クリック数の上位 20 ページ（`url_path`・表示回数・クリック数・CTR・平均順位）。1 回目の結果から
+   - **一般検索のページ別の表**（2026-12-10 に追加）: 手順 5 の一般の行を `url_path` ごとにまとめ、表示回数の多い順に 20 ページまで（`url_path`・一般の表示回数・一般のクリック数・表示回数で重み付けした平均順位・帯〈`top10` / `p2` / `p3plus`。重み付けした平均順位で決める〉）。`proposal-writer` はこの表でページごとの帯を読む
+8. OpenSEO が `not_connected` を返したら `fetch.outcome: auth_failed`。**再試行しない。** 人間が OpenSEO の画面で接続し直す
+9. プロンプトが URL 検査（`INDEX-status`）を求めたときだけ、`inspect_urls` を 1 回 10 URL までで呼び、別ファイル（`source: gsc`、`target_ref: "E-05 url_path=*"`）に `INDEX-status`（登録済みの割合。0〜1）を書く。対象 URL はプロンプトが固定した一覧だけ
 
 ## `serp`
 

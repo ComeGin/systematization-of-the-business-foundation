@@ -12,6 +12,7 @@ import {
   categoryDocumentId,
   createArticle,
   deleteArticle,
+  deleteLeftoverE2eArticles,
   deletePendingChatwootContacts,
   publishArticle,
   unreachableServices,
@@ -60,6 +61,10 @@ export default async function globalSetup(_config: FullConfig) {
   }
   // 前回の実行が途中で止まって残したコンタクトがあれば、先に消す
   await deletePendingChatwootContacts();
+  // 同じく、前回の実行が残した記事があれば先に消す（残るとビルドのページが増え、目次などの検査を乱す）
+  const leftovers = await deleteLeftoverE2eArticles();
+  if (leftovers > 0)
+    console.log(`前の回が残した E2E の記事を ${leftovers} 件消した`);
 
   const created: string[] = [];
   const make = async (
@@ -145,6 +150,8 @@ async function warmUp(seed: Seed) {
     "/contact/thanks/",
   ];
   for (const path of paths) {
-    await fetch(`${E2E_BASE_URL}${path}`, { signal: AbortSignal.timeout(120_000) }).catch(() => {});
+    await fetch(`${E2E_BASE_URL}${path}`, {
+      signal: AbortSignal.timeout(120_000),
+    }).catch(() => {});
   }
 }

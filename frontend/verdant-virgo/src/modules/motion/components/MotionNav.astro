@@ -8,7 +8,7 @@
  * - ページ遷移: クリックの時点で形はもう指した先にあるので、次のページの形とつながる（ヘッダーの view-transition-name は layout が持つ）。
  * - Desktop（md 以上かつ hover あり）だけで水和する。Mobile は layout の <dialog> のメニューのまま（React を読まない）。
  *   置く側（SiteHeader）は、この部品を md 未満で隠す枠の中に置く。
- * - interactive が false（C のページ）のときは水和しない。client:* を付けずに描くので、SSR と同じ <nav>・<a>・aria-current だけが残る（R20）。
+ * - interactive が false（quiet のページ。規約・ポリシー）のときは水和しない。client:* を付けずに描くので、SSR と同じ <nav>・<a>・aria-current だけが残る（R20）。
  */
 import GooeyNavIsland from '../islands/GooeyNavIsland';
 import type { MotionNavProps } from '../lib/types';
@@ -39,6 +39,8 @@ const { links, label, interactive = true } = Astro.props;
     left: var(--gn-x);
     height: 2px;
     border-radius: 1px;
-    background: var(--color-role-text-heading);
+    /* 暗い段階（data-header-tone）では段階の文字の色。形（明るい pill）の上でも見えるよう、段階の地の色の 1px の縁を付ける */
+    background: var(--tone-text, var(--color-role-text-heading));
+    box-shadow: 0 0 0 1px var(--tone-surface, transparent);
   }
 </style>

@@ -1,14 +1,22 @@
 ---
 /**
  * 料金カード（料金 4-4 ×5、サービス詳細 3-4 ×2。Figma の PricingCard）。料金表（01-content-spec.md §2）の 1 行 ＝ 1 枚。
- * 上: バッジ・プロダクト名・説明・金額・「期間」と値・備考・罫線。下: 主ボタン（slot="cta"。CTAButton fullWidth）と副リンク（slot="sub-link"）。
- * 上と下のあいだに余白は入れない（Figma は SPACE_BETWEEN で、内容の高さで組むと罫線の直下に主ボタン）。
+ * 上: バッジ・プロダクト名・説明・金額の枠（金額・「期間」と値・備考）。下: 主ボタン（slot="cta"。CTAButton fullWidth）と副リンク（slot="sub-link"）。
+ * 上と下のあいだに余白は入れない（Figma は SPACE_BETWEEN で、内容の高さで組むと金額の枠の直下に主ボタン）。
  * バッジとプロダクト名は同じ行に置き、幅が足りなければバッジが上の行に来る（見出しの基準の幅 260px。
  * それより狭い枠〈幅 320px の画面〉では見出しも縮める。最小幅にすると横にはみ出す。WCAG 1.4.10）。
  * 値は §2 の表から一字一句写す。既定値は持たない（H-16）。カード群の直下に「表示価格はすべて税込です。」を別に置く。
+ * 2026-12-18（Task 10C の Step 5。設計書 4.8 節）: 根を shadcn/ui の Card（components/ui/astro/Card.astro。class は card.tsx と同じ正本）に乗せ直した。
+ * 2026-12-19（Task 11。設計書 4 節の文字の大きさ）: 説明は本文なので 16px（type-body）。備考は金額の注記なので 14px のまま data-note を付ける。
+ * 2026-12-20（ユーザーの修正 U3）: 見た目をサービスのカード（ServiceCard。トップの CHAPTER 08）に合わせた。面（上の罫線・地の色。角は丸めない）と
+ *   金額の白い箱の class は lib/flat-card.ts を ServiceCard と共有する。金額・期間は白い箱の <dl>（金額の名前は読み上げ用に sr-only）。
+ *   カードの区切りの罫線（Separator）は、上の罫線とカードの地の差で足りるので外した。
+ *   章の段階が day でない所（サービス詳細のプランは morning）では、呼び出し側が data-tone-surface="day" を付ける（ServiceCard と同じ。ほかの属性は根に渡す）。
  */
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import Card from '@/components/ui/astro/Card.astro';
+import { FLAT_CARD_BOX_CLASS, FLAT_CARD_CLASS } from '../lib/flat-card';
 import type { HeadingLevel } from '../lib/types';
 
 interface Props {
@@ -22,33 +30,39 @@ interface Props {
   note?: string;
   level?: HeadingLevel;
   class?: string;
+  [attr: string]: unknown;
 }
 
-const { product, badge, description, price, period, note, level = 'h3', class: className } = Astro.props;
+const { product, badge, description, price, period, note, level = 'h3', class: className, ...attrs } = Astro.props;
 const Heading = level;
 ---
 
-<article class={cn('flex flex-col justify-between rounded-md border border-border bg-surface p-6', className)}>
+<Card as="article" data-pricing-card class={cn(FLAT_CARD_CLASS, className)} {...attrs}>
   <div class="flex flex-col gap-4">
     <div class="flex flex-col gap-2">
       <div class="flex flex-wrap items-center gap-3">
         {badge && <Badge variant="secondary">{badge}</Badge>}
         <Heading class="type-card-title min-w-0 flex-[1_1_260px] text-text-heading">{product}</Heading>
       </div>
-      {description && <p class="type-small phrase text-text-muted">{description}</p>}
+      {description && <p class="type-body phrase text-text-body">{description}</p>}
     </div>
-    <div class="flex flex-col gap-1">
-      <p class="type-price text-text-body">{price}</p>
-      <p class="flex items-baseline gap-2">
-        <span class="type-small text-text-muted">期間</span>
-        <span class="type-label text-text-body">{period}</span>
-      </p>
+    <div data-pricing-box class={FLAT_CARD_BOX_CLASS}>
+      <dl class="flex flex-col gap-3">
+        <div class="flex flex-col gap-1">
+          <dt class="sr-only">金額</dt>
+          <dd><span class="type-price text-text-body">{price}</span></dd>
+        </div>
+        <div class="flex items-baseline gap-2">
+          <dt class="type-small text-text-muted">期間</dt>
+          <dd><span class="type-label text-text-body">{period}</span></dd>
+        </div>
+      </dl>
+      {/* 備考は ServiceCard の備考と同じ muted（2026-12-20 の U5。U3 のレビューの M-4。説明は body、備考は muted でそろえる） */}
+      {note && <p class="type-small phrase text-text-muted" data-note>{note}</p>}
     </div>
-    {note && <p class="type-small phrase text-text-body">{note}</p>}
-    <hr class="border-border" />
   </div>
   <div class="flex flex-col items-center gap-4">
     <slot name="cta" />
     <slot name="sub-link" />
   </div>
-</article>
+</Card>

@@ -1,0 +1,109 @@
+---
+/**
+ * LiquidEther（React Bits。2026-12-18 の Task 9C）。暗い箱の中で、色の帯の流体がゆっくり流れる装飾（WebGL2 で速度の場を GPU で解く）。
+ * 20 組の技法の 19（実時間の描画・shader）・20（GPGPU・描画の流れ）・6（後処理の pass。描き先に描いてから、ぼかしの光・周辺減光を合成）を受け持つ
+ * （vendor/react-bits/README.md の対応表）。
+ * 置き場所は締めの CTA バナーの装飾（CONV）。MotionBlobs（MetaBalls。WebGL）と入れ替え、1 ページの WebGL の文脈を増やさない（Task 10〜14）。
+ *
+ * - 箱（[data-liquid-stage]）は navy.900 の暗い面。流体の上に文字は重ねない（コントラストを流体の色に左右させない）。文字・リンクは slot に入れ、箱の下に置く。
+ * - 最初の HTML は静止画（[data-liquid-still]。パレットの色の放射のぼかし。aria-hidden）。JS が無い・動きを減らす設定・GPU が無い・
+ *   WebGL2 が無い・一時停止したまま開いたときは静止画のまま。描けたら canvas（aria-hidden）が上に重なる。
+ * - 5 秒を超えて動くので、一時停止のボタン（MotionPause。tone は dark）を箱の右下に出す。文言は site-content の MOTION_PAUSE・MOTION_PAUSE_TARGETS から渡す。
+ * - 箱の上でポインターを動かすとかき混ぜられ、根の中の要素（slot のリンクなど）へフォーカスが入ると、箱の中心を一吹きする（hover と同じ反応）。
+ * - 画面に入る少し前（rootMargin 200px）に水和する。箱は aspect-ratio で高さを決めてあり、canvas が付いても高さは変わらない（CLS 0）。
+ *
+ * variant="decoration"（2026-12-18 の修正ラウンド 1）: CTABanner の slot="decoration" に置く形。根を aside 全体に absolute（inset 0）で広げ、
+ * 文字とボタンの列（relative z-[1]）の下に回る。根はクリックを受けない（一時停止のボタンだけ受ける）。静止画・canvas は aria-hidden。
+ * - 地は CTA バナーと同じ navy.700。色は暗い帯（navy.600・blue.700・blue.600）で、静止画のいちばん明るい色（blue.600）でも白い文字と約 5.1:1。
+ *   流体は後処理で相対輝度を 0.16 に頭打ちにする（白い文字と約 5.0:1（4.5 以上）。islands/LiquidEtherIsland.tsx の DECORATION_MAX_LUMINANCE）。
+ * - slot（中身）は使わない（文字は CTABanner が持つ）。CTABanner に id を渡し、pauseTarget は MOTION_PAUSE_TARGETS.cta。
+ * - 一時停止のボタンは根の右下（DOM では CTA の後）。hover・フォーカスの反応は aside の中で起こす（CTA のボタンへ移ると一吹き）。
+ */
+import LiquidEtherIsland from '../../islands/LiquidEtherIsland';
+import type { LiquidEtherProps } from '../../lib/types';
+
+type Props = LiquidEtherProps;
+
+const { pauseLabel, resumeLabel, pauseTarget, variant = 'stage', class: className } = Astro.props;
+const decoration = variant === 'decoration';
+---
+
+<div
+  class:list={['liquid-ether', decoration && 'liquid-ether--decoration', className]}
+  data-rb="liquid-ether"
+  data-autoplay
+  data-rb-variant={variant}
+  data-rb-state="still"
+>
+  <div class="liquid-ether__stage" data-liquid-stage>
+    <div class="liquid-ether__still" data-liquid-still aria-hidden="true"></div>
+    <LiquidEtherIsland
+      client:visible={{ rootMargin: '200px' }}
+      variant={variant}
+      pauseLabel={pauseLabel}
+      resumeLabel={resumeLabel}
+      pauseTarget={pauseTarget}
+    />
+  </div>
+  {!decoration && Astro.slots.has('default') && (
+    <div class="liquid-ether__body">
+      <slot />
+    </div>
+  )}
+</div>
+
+<style is:global>
+  .liquid-ether__stage {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    border-radius: var(--radius-lg, 0.75rem);
+    /* token: 暗い面（流体は加算で光る） */
+    background: var(--color-brand-navy-900);
+  }
+  /* token: 静止画。流体と同じパレットの色を放射のぼかしで重ねる（透明度で薄めた面・文字は使わない。端だけ地へ溶かす） */
+  .liquid-ether__still {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(ellipse 42% 55% at 30% 42%, var(--color-brand-navy-600), transparent 70%),
+      radial-gradient(ellipse 38% 48% at 68% 62%, var(--color-brand-blue-500), transparent 72%),
+      radial-gradient(ellipse 22% 28% at 56% 34%, var(--color-brand-blue-300), transparent 75%),
+      var(--color-brand-navy-900);
+  }
+  .liquid-ether__body {
+    margin-top: 1rem;
+  }
+  /* 装飾（CTABanner の slot="decoration"）: aside 全体に広がり、文字の下に回る。クリックは一時停止のボタンだけが受ける */
+  .liquid-ether--decoration {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+  }
+  .liquid-ether--decoration .liquid-ether__stage {
+    position: absolute;
+    inset: 0;
+    aspect-ratio: auto;
+    border-radius: inherit;
+    /* token: CTA バナーの面と同じ navy.700 */
+    background: var(--color-brand-navy-700);
+  }
+  /* 装飾の Mobile の置き場所（2026-12-18 の修正ラウンド 2）: 一時停止のボタン（右下。高さ 32px ＋ 下 8px）が、全幅の CTA の列と重ならないよう、
+     下の余白を広げる（CtaGlow と同じ形）。ボタンが出うる条件（reduced-motion でない・JS あり）と同じときだけ、最初の描画から当てる（CLS なし）。
+     WebGL が無くてボタンが出ない端末でも余白は付く（後から詰めると CLS になるため）。md 以上は p-12 の 48px の中に収まる */
+  @media (max-width: 767px) and (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+    :has(> .liquid-ether--decoration) {
+      padding-bottom: 3.5rem;
+    }
+  }
+  /* token: 装飾の静止画は暗い帯だけ（いちばん明るい blue.600 でも白い文字と約 5.1:1（4.5 以上）） */
+  .liquid-ether--decoration .liquid-ether__still {
+    background:
+      radial-gradient(ellipse 40% 70% at 22% 40%, var(--color-brand-navy-600), transparent 70%),
+      radial-gradient(ellipse 36% 80% at 70% 60%, var(--color-brand-blue-700), transparent 72%),
+      radial-gradient(ellipse 18% 40% at 84% 30%, var(--color-brand-blue-600), transparent 75%),
+      var(--color-brand-navy-700);
+  }
+</style>

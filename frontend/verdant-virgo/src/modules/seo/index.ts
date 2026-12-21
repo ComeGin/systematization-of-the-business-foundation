@@ -5,6 +5,7 @@
 export {
   aboutPageJsonLd,
   blogPostingJsonLd,
+  caseArticleJsonLd,
   homeJsonLd,
   representativePerson,
   schemaIds,

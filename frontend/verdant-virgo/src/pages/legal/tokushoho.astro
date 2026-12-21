@@ -1,6 +1,7 @@
 ---
 // 画面 10-B 特定商取引法に基づく表記（/legal/tokushoho）。01-content-spec.md §4.10。Figma は 46:8705（Desktop）・46:8959（Mobile）。
 // 本文が表 1 つなので目次を置かない。表は 2 列（Mobile も表のまま。項目列 112px）。CTA は置かない。
+// 2026-12-20（Task 14。設計書 4.5 節）: 12 列の格子（本文は左の 8 列）と文字の大きさだけを揃えた。表は shadcn/ui の Table（legal の LegalTable）。
 // 表の幅は §4.10 の共通の枠（本文 720px）と H-10（本文の 1 行は 720px まで）に従う。Figma は 1152px いっぱいに組んでいる（差として報告済み）。
 import { BaseLayout } from '@/modules/layout';
 import { LegalPageHeader, LegalTable, RichTextView, tokushoho } from '@/modules/legal';
@@ -12,21 +13,23 @@ const { title, dates, table, after } = tokushoho;
 const breadcrumb = tokushoho.breadcrumb.slice(1).map((crumb) => ({ ...crumb }));
 ---
 
-<BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} breadcrumb={breadcrumb} breadcrumbTone="surface" motionZone="none">
-  <div class="site-container flex flex-col gap-12 pt-12 pb-16 md:pb-24">
+<BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} breadcrumb={breadcrumb} breadcrumbTone="surface" motionZone="quiet">
+  <div class="ed-container flex flex-col gap-12 pt-12 pb-16 md:pb-24">
     <LegalPageHeader id="tokushoho-heading" title={title} dates={dates} />
-    <div class="flex max-w-[720px] flex-col gap-12">
-      <LegalTable table={table} labelledBy="tokushoho-heading" />
-      {/* 表の下の注記（Small・role/text-muted） */}
-      {
-        after.map((block) =>
-          block.kind === 'paragraph' ? (
-            <p class="type-small text-text-muted">
-              <RichTextView text={block.content} />
-            </p>
-          ) : null,
-        )
-      }
+    <div class="ed-grid">
+      <div class="col-span-full flex max-w-[720px] min-w-0 flex-col gap-12 md:col-span-8">
+        <LegalTable table={table} labelledBy="tokushoho-heading" />
+        {/* 表の下の注記（Small・role/text-muted） */}
+        {
+          after.map((block) =>
+            block.kind === 'paragraph' ? (
+              <p data-note class="type-small text-text-muted">
+                <RichTextView text={block.content} />
+              </p>
+            ) : null,
+          )
+        }
+      </div>
     </div>
   </div>
 </BaseLayout>

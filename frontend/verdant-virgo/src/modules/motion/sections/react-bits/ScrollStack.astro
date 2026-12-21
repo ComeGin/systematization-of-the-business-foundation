@@ -1,0 +1,17 @@
+---
+/**
+ * ScrollStack（React Bits。2026-12-17 の Task 9）。カードが画面の上の方で止まって重なっていく並び（約束・進め方）。
+ * 中身は island（islands/ScrollStackIsland.tsx）。画面に入ってから水和する（client:visible）。重ねる配置（sticky）は CSS だけで効く。高さの低い画面では重ねずに縦に並べる（1.4.10）。
+ * 項目が 0 件なら何も出さない。暗い章の中に置くときも、カードは tone（既定 day）の白い面になる。
+ */
+import ScrollStackIsland from '../../islands/ScrollStackIsland';
+import type { ScrollStackProps } from '../../lib/types';
+
+type Props = ScrollStackProps;
+
+const { items, headingLevel = 3, tone = 'day', ariaLabel, class: className } = Astro.props;
+---
+
+{items.length > 0 && (
+  <ScrollStackIsland client:visible items={items} headingLevel={headingLevel} tone={tone} ariaLabel={ariaLabel} className={className} />
+)}

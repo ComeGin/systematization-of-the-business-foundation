@@ -7,6 +7,10 @@
 // React の island にしない。HTML をサーバーで出しておき（初期は hidden）、直後のインラインのスクリプトが Cookie を読んで
 // 未同意のときだけ表示する。JS の読み込みと水和を待たずに HTML と同時に描かれるので、LCP を遅らせない（Q3 の指摘）。
 // ボタン・再表示・フォーカスの処理は、バンドルする <script> が後から付ける。
+// ページ移動（page-transition の Router。ClientRouter）は <body> ごとバナーを入れ替えるので、
+// インラインのスクリプトは data-astro-rerun（移るたびに判定し直す）、バンドルする <script> は onPage（ページごとに付けて外す）で書く。
+// バナー（section#cookie-banner）は transition:persist="consent"（2026-12-17 の Task 4）。移っても同じ要素のまま残り、出し直し（一瞬消えて出る）をしない。
+// 入れ替えの後も、インラインのスクリプトと onPage は同じ（持ち越した）要素を読む。
 // CONSENT_POLICY_VERSION は PUBLIC_ ではないため、ビルド時に読んで data 属性で JS に渡す。
 import { buttonVariants } from '@/components/ui/button';
 import { CONFIG_ELEMENT_ID } from '../lib/consent';
@@ -26,6 +30,7 @@ const cookieDomain = import.meta.env.PUBLIC_CONSENT_COOKIE_DOMAIN ?? '';
 <div id={CONFIG_ELEMENT_ID} data-policy-version={policyVersion} data-cookie-domain={cookieDomain} hidden></div>
 <section
   id="cookie-banner"
+  transition:persist="consent"
   hidden
   aria-labelledby="cookie-banner-heading"
   aria-describedby="cookie-banner-body"
@@ -48,7 +53,7 @@ const cookieDomain = import.meta.env.PUBLIC_CONSENT_COOKIE_DOMAIN ?? '';
 <!-- Domain 付きで書く設定なのに同じ名前の Cookie が 2 つあれば、先にホストだけの Cookie を消す（lib/consent.ts の clearHostOnlyCookie と同じ）。
      Domain なしで書かれた古い Cookie が先に読まれ、後から選んだ「同意しない」が効かなくなるため（2026-11-02 に起きた）。
      このスクリプトはバンドルする JS より先に動くので、ここで消せば以後の読み取りはすべて Domain 付きの Cookie になる -->
-<script is:inline>
+<script is:inline data-astro-rerun>
   (function () {
     var banner = document.getElementById('cookie-banner');
     var config = document.getElementById('comegin-consent-config');
@@ -68,45 +73,72 @@ const cookieDomain = import.meta.env.PUBLIC_CONSENT_COOKIE_DOMAIN ?? '';
 </script>
 
 <script>
+  import { onPage } from '@/modules/page-transition/client';
   import { onConsentBannerOpenRequest, openConsentBanner, setConsent, setConsentBannerVisible } from '../lib/consent';
 
-  const banner = document.getElementById('cookie-banner') as HTMLElement;
-  const heading = document.getElementById('cookie-banner-heading') as HTMLElement;
-  let opener: HTMLElement | null = null;
+  // バナーの要素はページ移動で入れ替わるので、ページごとに付けて、入れ替えの前に外す
+  onPage(() => {
+    const banner = document.getElementById('cookie-banner');
+    const heading = document.getElementById('cookie-banner-heading');
+    if (!banner || !heading) return;
+    let opener: HTMLElement | null = null;
 
-  // 表示中のバナーの高さを --consent-banner-height に出す（global.css が scroll-padding-bottom に使い、
-  // フォーカスした要素がバナーの下に隠れないようにする。2.4.11）。hidden の間は 0 になるので消す
-  const root = document.documentElement;
-  new ResizeObserver(() => {
-    const height = banner.hidden ? 0 : banner.getBoundingClientRect().height;
-    if (height > 0) root.style.setProperty('--consent-banner-height', `${Math.ceil(height)}px`);
-    else root.style.removeProperty('--consent-banner-height');
-  }).observe(banner);
+    // 表示中のバナーの高さを --consent-banner-height に出す（global.css が scroll-padding-bottom に使い、
+    // フォーカスした要素がバナーの下に隠れないようにする。2.4.11）。hidden の間は 0 になるので消す
+    const root = document.documentElement;
+    const resize = new ResizeObserver(() => {
+      const height = banner.hidden ? 0 : banner.getBoundingClientRect().height;
+      if (height > 0) root.style.setProperty('--consent-banner-height', `${Math.ceil(height)}px`);
+      else root.style.removeProperty('--consent-banner-height');
+    });
+    resize.observe(banner);
 
-  setConsentBannerVisible(!banner.hidden);
+    setConsentBannerVisible(!banner.hidden);
 
-  const show = (from: HTMLElement | null) => {
-    opener = from;
-    banner.hidden = false;
-    setConsentBannerVisible(true);
-    // 再表示したときは見出しにフォーカスを移す（どこに出たかを支援技術に伝える）
-    heading.focus();
-  };
+    const show = (from: HTMLElement | null) => {
+      opener = from;
+      banner.hidden = false;
+      setConsentBannerVisible(true);
+      // 再表示したときは見出しにフォーカスを移す（どこに出たかを支援技術に伝える）
+      heading.focus();
+    };
 
-  banner.addEventListener('click', (event) => {
-    const button = (event.target as Element | null)?.closest<HTMLElement>('[data-consent-choice]');
-    const choice = button?.dataset.consentChoice;
-    if (choice !== 'granted' && choice !== 'denied') return;
-    setConsent(choice);
-    banner.hidden = true;
-    setConsentBannerVisible(false);
-    opener?.focus();
-    opener = null;
+    const ac = new AbortController();
+    banner.addEventListener(
+      'click',
+      (event) => {
+        const button = (event.target as Element | null)?.closest<HTMLElement>('[data-consent-choice]');
+        const choice = button?.dataset.consentChoice;
+        if (choice !== 'granted' && choice !== 'denied') return;
+        setConsent(choice);
+        banner.hidden = true;
+        setConsentBannerVisible(false);
+        opener?.focus();
+        opener = null;
+      },
+      { signal: ac.signal },
+    );
+
+    const stopOpen = onConsentBannerOpenRequest(show);
+    return () => {
+      ac.abort();
+      resize.disconnect();
+      stopOpen();
+    };
   });
 
-  onConsentBannerOpenRequest(show);
+  // バナーの高さ（--consent-banner-height）を、ページ移動の入れ替えをまたいで持ち越す（2026-12-20 の U5 の修正 2 回目）。
+  // 値は <html> の style に書くが、入れ替えは <html> の属性を行き先の文書のものに丸ごと替えるので、行き先の最初の描画では
+  // 既定の 20rem に戻り、上の ResizeObserver が測り直すまで（最初の描画の後）body の padding-bottom が十数 px 動いていた。
+  // ブログの一覧だけの入れ替えでは、その縮みでスクロールが文書の高さで頭打ちになり、タブが下へずれた（page-transition の README の「一覧だけの入れ替え」）。
+  // バナーは行き先でも同じ部品・同じ文なので、今の値をそのまま行き先の <html> に写す（違っていれば ResizeObserver が直す）
+  document.addEventListener('astro:before-swap', (event) => {
+    const height = document.documentElement.style.getPropertyValue('--consent-banner-height');
+    if (height) event.newDocument.documentElement.style.setProperty('--consent-banner-height', height);
+  });
 
-  // フッターの「Cookie 設定」（<button data-consent-open>）でバナーを再表示する（§1.4・§8.1）
+  // フッターの「Cookie 設定」（<button data-consent-open>）でバナーを再表示する（§1.4・§8.1）。
+  // document への委譲なので、ページ移動をまたいで 1 回だけ付ける（モジュールは文書ごとに 1 回だけ実行される）
   document.addEventListener('click', (event) => {
     const target = (event.target as Element | null)?.closest<HTMLElement>('[data-consent-open]');
     if (!target) return;

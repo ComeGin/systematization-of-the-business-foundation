@@ -1,0 +1,159 @@
+/* 章の頭（ChapterHead）（editorial.css から分けた。2026-12-19 の Task 10C の修正 1。レビューの Minor 6。読む順は editorial.css の @import の順） */
+@layer components {
+  /* ------------------------------------------------------------------------------------------------
+   * ChapterHead（章の頭。StoryChapter の pin の中）。左（または右）の列に大きな章番号と章の名前、残りの列に h2・つなぎの文・導入文。
+   * 写真の口（photo）があれば、文の列 7/12（章番号 2 ＋ 文 5）と写真 5/12 にし、写真は画面の端まではみ出す（章の section が overflow-x: clip）
+   * ------------------------------------------------------------------------------------------------ */
+  .ed-head {
+    row-gap: 24px;
+    align-items: start;
+  }
+  .ed-head__no {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .ed-head__number {
+    font-family: "Poppins", var(--font-sans);
+    font-size: 40px;
+    line-height: 1;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    color: var(--tone-text, var(--color-role-text-heading));
+  }
+  .ed-head__meta {
+    display: flex;
+    flex-direction: column;
+  }
+  .ed-head__count {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    color: var(--tone-muted, var(--color-role-text-muted));
+  }
+  .ed-head__label {
+    font-size: 16px;
+    line-height: 1.5;
+    font-weight: 600;
+    color: var(--tone-text, var(--color-role-text-heading));
+  }
+  .ed-head__text {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 24px;
+    min-width: 0;
+  }
+  .ed-head__photo {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  /* 写真を画面の端まで伸ばす長さ（ed-container の外の余白。負の値）。2026-12-19（Task 10B）: 100vw をやめ、章の頭（.chapter-head）の幅を
+     コンテナの単位（100cqw）で使う。100vw はスクロールバーの幅を含むので、スクロールバーが出る環境で写真が横にはみ出し、切り抜きもずれた。
+     章の頭は story の StoryChapter（写真のある章だけ inline-size のコンテナにする。下の :has）。余白の式は grid.css の .ed-container の幅と同じ */
+  .chapter-head:has(> .ed-container > .ed-head[data-photo]) {
+    container-type: inline-size;
+  }
+  .ed-head[data-photo] {
+    --ed-bleed: calc((min(100cqw - 32px, 1280px) - 100cqw) / 2);
+  }
+  /* Mobile: 写真は幅いっぱいの帯（章の頭の文の後。BleedPhoto） */
+  .ed-head[data-photo] .ed-head__photo {
+    margin-inline: var(--ed-bleed);
+  }
+  @media (width >= 48rem) {
+    .ed-head[data-photo] {
+      --ed-bleed: calc((min(100cqw - 64px, 1280px) - 100cqw) / 2);
+    }
+    .ed-head[data-photo] .ed-head__photo {
+      margin-inline: 0;
+    }
+    .ed-head__number {
+      font-size: 60px;
+    }
+    .ed-head__no {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+      grid-row: 1;
+    }
+    .ed-head__text,
+    .ed-head__photo {
+      grid-row: 1;
+    }
+    /* 左: 章番号 1〜2 列・文 4〜12 列 */
+    .ed-head[data-align="left"] .ed-head__no {
+      grid-column: 1 / span 2;
+    }
+    .ed-head[data-align="left"] .ed-head__text {
+      grid-column: 4 / -1;
+    }
+    /* 右: 文 1〜9 列・章番号 11〜12 列（番号と名前は列の右に寄せる） */
+    .ed-head[data-align="right"] .ed-head__text {
+      grid-column: 1 / span 9;
+    }
+    .ed-head[data-align="right"] .ed-head__no {
+      grid-column: 11 / -1;
+      align-items: flex-end;
+      text-align: end;
+    }
+    /* 中央寄り: 番号と文を 3〜10 列に重ねる（文は左揃えのまま） */
+    .ed-head[data-align="center"] .ed-head__no {
+      grid-column: 3 / span 8;
+      flex-direction: row;
+      align-items: center;
+    }
+    .ed-head[data-align="center"] .ed-head__text {
+      grid-column: 3 / span 8;
+      grid-row: 2;
+    }
+    /* 写真あり（10.1 節）: 文の列 7/12 と写真 5/12。章番号は写真の反対の側 */
+    .ed-head[data-photo][data-align="left"] .ed-head__no {
+      grid-column: 1 / span 2;
+    }
+    .ed-head[data-photo][data-align="left"] .ed-head__text {
+      grid-column: 3 / span 5;
+    }
+    .ed-head[data-photo][data-align="left"] .ed-head__photo {
+      grid-column: 8 / -1;
+      margin-inline-end: var(--ed-bleed);
+    }
+    .ed-head[data-photo][data-align="right"] .ed-head__photo {
+      grid-column: 1 / span 5;
+      margin-inline-start: var(--ed-bleed);
+    }
+    .ed-head[data-photo][data-align="right"] .ed-head__text {
+      grid-column: 6 / span 5;
+    }
+    .ed-head[data-photo][data-align="right"] .ed-head__no {
+      grid-column: 11 / -1;
+    }
+  }
+  /* 1 行に詰めた章の頭（compact。2026-12-19 の修正 1。設計書 4.4 節の 07）。列に分けず、番号・章の名前・h2 を横に並べる（幅が足りなければ折り返す）。
+     番号は Mobile と同じ 40px。上の Desktop の規則より後ろに置いて、同じ強さの規則に勝たせる */
+  .ed-head[data-compact] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 32px;
+    row-gap: 16px;
+  }
+  .ed-head[data-compact] .ed-head__no {
+    flex: 0 0 auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 16px;
+    text-align: start;
+  }
+  .ed-head[data-compact] .ed-head__number {
+    font-size: 40px;
+  }
+  .ed-head[data-compact] .ed-head__text {
+    flex: 1 1 20rem;
+    gap: 12px;
+  }
+}

@@ -10,15 +10,26 @@ import type * as Three from "three";
 // motion の client.ts は React の部品も出すので、three の描画（と書き出しの道具）からはトークンだけを直接読む
 import { DURATION, easing } from "@/modules/motion/lib/tokens";
 import type { AvatarFigure, AvatarFigureOptions } from "@/modules/avatar/lib/figure";
+import { PORTRAIT_STILL_ASPECT, portraitLensOf } from "./pages";
 import { PROPS } from "./props";
 import { createRail, LEFT_LANE_DX, type Rail } from "./route";
 import { PHASE_LIGHTS } from "./sky";
 import type { MotionName, Phase, PropId } from "./types";
 import { disposeMaterial } from "./dispose";
 import { frameUvs } from "./frame-uv";
+import type { CamPose } from "./camera-path";
 
 export type AtelierCamera = `cam_${string}` | "walk";
 export type PickId = PropId | `frame:${number}`;
+/** カメラの姿勢と、その設計の画角（縦の fov・横縦比）。ページ移動の歩き（stage/stage-controller.ts）が使う */
+export type CamPoseWithLens = CamPose & { fov: number; aspect: number };
+/** canvas の中で、枠（設計の構図を敷き詰める矩形。CSS px）がある所。歩く間に canvas を画面いっぱいに広げても構図を保つ */
+export interface SceneView {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 export interface AtelierScene {
   render(dtMs: number): void;
@@ -39,6 +50,16 @@ export interface AtelierScene {
   flyTo(camera: `cam_${string}`, ms: number): Promise<void>;
   /** 描くカメラを替える（書き出しの道具が 1 つのシーンで何枚も撮るため） */
   setCamera(camera: AtelierCamera): void;
+  /** そのカメラの姿勢と画角。"walk" はレールの t（右の道・視線は正面）の一人称 */
+  poseOf(camera: AtelierCamera, walkT?: number): CamPoseWithLens;
+  /** 今のカメラの姿勢（位置と、1m 先の見ている点） */
+  pose(): CamPose;
+  /** カメラを姿勢と画角で置く（歩いている途中。setCamera・setWalk で決まった場所に戻るまで、歩く操作に従わない） */
+  setPose(pose: CamPose, fov: number, aspect: number): void;
+  /** 枠の位置（null は canvas 全体が枠）。canvas の大きさ（resize）とは別に持つ */
+  setView(view: SceneView | null): void;
+  /** three の資源の数（漏れの検査。renderer.info.memory） */
+  info(): { geometries: number; textures: number };
   /** glb の rail_NN と anchor_<id> から作った道（歩く仕組みが読む） */
   readonly rail: Rail;
   /** 代表のアバター（spec §6.4）。立つまでは null */
@@ -342,7 +363,8 @@ export async function createAtelierScene(
   camera.far = 400;
   let designAspect = topCam.aspect || 16 / 9;
   let designFov = topCam.fov;
-  let mode: AtelierCamera = cameraName;
+  // free: 歩いている途中（setPose）。setWalk では動かさない
+  let mode: AtelierCamera | "free" = cameraName;
   const walk = { t: 0, look: 0, lane: 0 };
   const fly = {
     from: null as null | { pos: Three.Vector3; quat: Three.Quaternion },
@@ -360,32 +382,63 @@ export async function createAtelierScene(
     const pos = new THREE.Vector3();
     const quat = new THREE.Quaternion();
     c.matrixWorld.decompose(pos, quat, new THREE.Vector3());
-    return { pos, quat, fov: c.fov, aspect: c.aspect || 16 / 9 };
+    let fov = c.fov;
+    let aspect = c.aspect || 16 / 9;
+    // 2026-12-19（Task 12 の修正 1。I1）: 縦長の直し（lib/pages.ts の portrait）。枠が設計より縦長のときだけ、
+    // 視線を右へ yaw 度回し、縦の画角を広げて横の画角を hfov にする。横の画角は「いまの枠と 3:4 の広いほう」の比で決めるので、
+    // 3:4 より縦長の枠は 3:4 の画角のまま左右を切る（縦長の静止画〈ポスター〉の object-fit: cover と同じ構図。ポスターから立体へ替わっても跳ばない）
+    const lens = portraitLensOf(name);
+    const cur = currentAspect();
+    if (lens && cur < aspect) {
+      const ref = Math.max(cur, PORTRAIT_STILL_ASPECT);
+      const need = vfovForHfov(lens.hfov, ref);
+      if (need > fov) {
+        fov = need;
+        aspect = ref;
+      }
+      if (lens.yaw)
+        quat.premultiply(
+          new THREE.Quaternion().setFromAxisAngle(
+            new THREE.Vector3(0, 1, 0),
+            (-lens.yaw * Math.PI) / 180,
+          ),
+        );
+    }
+    return { pos, quat, fov, aspect };
   };
-  const placeWalk = () => {
-    const here = rail.at(walk.t, walk.lane);
-    const ahead = rail.at(Math.min(1, walk.t + LOOK_AHEAD), walk.lane);
-    camera.position.fromArray(here.position);
-    const dir = new THREE.Vector3()
-      .fromArray(ahead.position)
-      .sub(camera.position);
+  /** レールの t・視線・道の一人称の、位置と見ている点 */
+  const walkPose = (t: number, look: number, lane: number) => {
+    const here = rail.at(t, lane);
+    const ahead = rail.at(Math.min(1, t + LOOK_AHEAD), lane);
+    const position = new THREE.Vector3().fromArray(here.position);
+    const dir = new THREE.Vector3().fromArray(ahead.position).sub(position);
     dir.y = 0;
     if (dir.lengthSq() < 1e-6) dir.fromArray(here.forward).setY(0);
     dir
       .normalize()
-      .applyAxisAngle(new THREE.Vector3(0, 1, 0), -walk.look * LOOK_MAX_RAD);
+      .applyAxisAngle(new THREE.Vector3(0, 1, 0), -look * LOOK_MAX_RAD);
     // 目線は少しだけ上（天窓の空が入る）
-    camera.lookAt(
-      camera.position
-        .clone()
-        .add(dir)
-        .add(new THREE.Vector3(0, LOOK_PITCH, 0)),
-    );
+    const target = position
+      .clone()
+      .add(dir)
+      .add(new THREE.Vector3(0, LOOK_PITCH, 0));
+    return { position, target };
+  };
+  const placeWalk = () => {
+    const { position, target } = walkPose(walk.t, walk.look, walk.lane);
+    camera.position.copy(position);
+    camera.lookAt(target);
   };
   let width = 1;
   let height = 1;
+  let view: SceneView | null = null;
+  const currentAspect = () => (view ? view.w / view.h : width / height);
+  /** 横の画角 hfov（度）を横縦比 aspect で保つための縦の画角（度） */
+  const vfovForHfov = (hfov: number, aspect: number) =>
+    (2 * Math.atan(Math.tan((hfov * Math.PI) / 360) / aspect) * 180) / Math.PI;
   const applyProjection = () => {
-    camera.aspect = width / height;
+    // 枠があれば、枠の横縦比で画角を決め（構図は枠に合わせる）、canvas の残りは同じ投影のまま外側へ広げる（setViewOffset）
+    camera.aspect = currentAspect();
     // cover: 枠が設計より横長なら横の画角を保ち（上下を切る）、縦長なら縦の画角を保つ（左右を切る）。ポスターの object-fit: cover と同じ
     camera.fov =
       camera.aspect >= designAspect
@@ -397,6 +450,8 @@ export async function createAtelierScene(
             180) /
           Math.PI
         : designFov;
+    if (view) camera.setViewOffset(view.w, view.h, -view.x, -view.y, width, height);
+    else if (camera.view?.enabled) camera.clearViewOffset();
     camera.updateProjectionMatrix();
   };
   const setCamera = (name: AtelierCamera) => {
@@ -418,6 +473,11 @@ export async function createAtelierScene(
     applyProjection();
   };
   setCamera(cameraName);
+  /** 枠の大きさが変わったとき。カメラの場所（cam_*）で止まっていれば、縦長の直し（視線・画角）ごと置き直す */
+  const refreshProjection = () => {
+    if (mode !== "walk" && mode !== "free" && fly.t >= 1) setCamera(mode);
+    else applyProjection();
+  };
 
   const raycaster = new THREE.Raycaster();
   const pickables: [PickId, Three.Object3D][] = [
@@ -498,7 +558,7 @@ export async function createAtelierScene(
       renderer.setPixelRatio(dpr);
       renderer.setSize(width, height, false);
       if (stars) stars.material.uniforms.pixelRatio.value = dpr;
-      applyProjection();
+      refreshProjection();
     },
     setWalk(t, look, lane = 0) {
       walk.t = Math.min(1, Math.max(0, Number.isFinite(t) ? t : 0));
@@ -510,6 +570,56 @@ export async function createAtelierScene(
       hover = id;
     },
     setCamera,
+    poseOf(name, walkT = 0) {
+      if (name === "walk") {
+        const { position, target } = walkPose(
+          Math.min(1, Math.max(0, Number.isFinite(walkT) ? walkT : 0)),
+          0,
+          0,
+        );
+        return {
+          position: position.toArray() as [number, number, number],
+          target: target.toArray() as [number, number, number],
+          fov: topCam.fov,
+          aspect: topCam.aspect || 16 / 9,
+        };
+      }
+      const p = poseOf(name);
+      const target = new THREE.Vector3(0, 0, -1).applyQuaternion(p.quat).add(p.pos);
+      // 縦長の直し（portrait）は内部の poseOf が当てたもの（歩き〈setPose〉の終わりと setCamera の構図・画角がそろい、着いたときに跳ばない）
+      return {
+        position: p.pos.toArray() as [number, number, number],
+        target: target.toArray() as [number, number, number],
+        fov: p.fov,
+        aspect: p.aspect,
+      };
+    },
+    pose() {
+      const forward = new THREE.Vector3();
+      camera.getWorldDirection(forward);
+      return {
+        position: camera.position.toArray() as [number, number, number],
+        target: camera.position.clone().add(forward).toArray() as [number, number, number],
+      };
+    },
+    setPose(pose, fov, aspect) {
+      mode = "free";
+      fly.t = 1;
+      fly.done = null;
+      camera.position.fromArray(pose.position);
+      camera.lookAt(new THREE.Vector3().fromArray(pose.target));
+      designFov = fov;
+      designAspect = aspect;
+      applyProjection();
+    },
+    setView(next) {
+      view = next && next.w > 0 && next.h > 0 ? { ...next } : null;
+      refreshProjection();
+    },
+    info() {
+      const { geometries, textures } = renderer.info.memory;
+      return { geometries, textures };
+    },
     projectAnchors() {
       const out = new Map<PickId, { x: number; y: number; visible: boolean }>();
       const p = new THREE.Vector3();

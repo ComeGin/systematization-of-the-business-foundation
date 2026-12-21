@@ -1,0 +1,213 @@
+/* 罫線の一覧（IndexList）（editorial.css から分けた。2026-12-19 の Task 10C の修正 1。レビューの Minor 6。読む順は editorial.css の @import の順） */
+@layer components {
+  /* ------------------------------------------------------------------------------------------------
+   * IndexList（罫線の一覧）。項目の頭に 2 桁の番号（aria-hidden。順番は <ol> が伝える）。細い罫線で区切る。箱は無し。
+   * Desktop の 1 列は「番号 1・見出し 4・本文 5」の割合で横に並べる。2 列は番号と見出しの下に本文
+   * ------------------------------------------------------------------------------------------------ */
+  .ed-index {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    column-gap: 48px;
+  }
+  .ed-index__item {
+    position: relative;
+    display: grid;
+    grid-template-columns: 2.5em minmax(0, 1fr);
+    column-gap: 16px;
+    row-gap: 8px;
+    padding-block: 24px;
+    /* 2 列で隣の項目が高いとき、行の間を広げない（上に詰める） */
+    align-content: start;
+  }
+  /* 罫線（shadcn/ui の Separator。飾りなので aria-hidden。設計書 4.8 節）。上の罫と、最後の項目の下の罫。色は Separator の bg-border（--border） */
+  .ed-index__rule {
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    transform-origin: left center;
+  }
+  .ed-index__rule--end {
+    top: auto;
+    bottom: 0;
+    display: none;
+  }
+  .ed-index__item:last-child > .ed-index__rule--end {
+    display: block;
+  }
+  .ed-index__no {
+    grid-column: 1;
+    grid-row: 1;
+    font-family: "Poppins", var(--font-sans);
+    font-size: 20px;
+    line-height: 1.5;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--tone-muted, var(--color-role-text-muted));
+  }
+  .ed-index__title {
+    grid-column: 2;
+    grid-row: 1;
+    margin: 0;
+    font-size: 20px;
+    line-height: 1.5;
+    font-weight: 600;
+    color: var(--tone-text, var(--color-role-text-heading));
+  }
+  .ed-index__body {
+    grid-column: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 42em;
+  }
+  .ed-index__body p {
+    font-size: 16px;
+    line-height: 1.75;
+    color: var(--tone-text, var(--color-role-text-body));
+  }
+  /* 本文の上の小さな注記（サービス詳細の進め方の期間。2026-12-19 の Task 11。注記なので 14px） */
+  .ed-index__body .ed-index__meta {
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--tone-muted, var(--color-role-text-muted));
+  }
+  /* 見出しの無い行（本文だけ。2026-12-19 の Task 11 の修正 1）は、本文を見出しの位置（1 行目）に置く */
+  .ed-index__item--untitled > .ed-index__body {
+    grid-row: 1;
+  }
+  /* 本文の下の箇条（<ul><li>。2026-12-19 の Task 11 の修正 1）。本文と同じ字で、頭に小さな点 */
+  .ed-index__bullets {
+    list-style: disc;
+    margin: 0;
+    padding-inline-start: 1.25em;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 16px;
+    line-height: 1.75;
+    color: var(--tone-text, var(--color-role-text-body));
+  }
+  /* 移り先のある項目は、見出しがリンク。押せる範囲は項目の全体（44×44px 以上。設計書 6 節） */
+  .ed-index__title a {
+    color: var(--tone-link, var(--color-role-text-link));
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .ed-index__title a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  /* 本文の下の外部リンク（実績の一覧の会社のサイトなど。2026-12-20）。見出しのリンクの ::after（項目の全体に広がる）より手前に出して、押せるようにする。
+     見出しのリンクとは入れ子にしない（兄弟の p の中）。色は項目の地（tone）に合わせ、下線で見分ける。押せる範囲は高さ 24px 以上（WCAG 2.2 の 2.5.8） */
+  .ed-index__body .ed-index__external {
+    position: relative;
+    z-index: 1;
+    width: fit-content;
+  }
+  .ed-index__external a {
+    display: inline-block;
+    min-height: 24px;
+    color: var(--tone-link, var(--color-role-text-link));
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  /* 本文の下の移り先の言葉（アトリエの一覧の「見る」。リンクは見出し。2026-12-19 の修正 1） */
+  .ed-index__body .ed-index__more {
+    font-weight: 600;
+    color: var(--tone-link, var(--color-role-text-link));
+  }
+  @media (width >= 48rem) {
+    .ed-index[data-columns="2"] {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .ed-index__title {
+      font-size: 24px;
+    }
+    .ed-index[data-columns="1"] .ed-index__item {
+      grid-template-columns: 1fr 4fr 5fr;
+      column-gap: 24px;
+    }
+    .ed-index[data-columns="1"] .ed-index__body {
+      grid-column: 3;
+      grid-row: 1;
+    }
+    /* 見出しの無い行は、見出しと本文の 2 つの欄をまとめて本文に使う */
+    .ed-index[data-columns="1"] .ed-index__item--untitled > .ed-index__body {
+      grid-column: 2 / -1;
+    }
+    /* 2 列のときは、左右の列の最後の行にも下の罫を引く（片方の列だけ罫が欠けないように） */
+    .ed-index[data-columns="2"] .ed-index__item:nth-last-child(2):nth-child(odd) > .ed-index__rule--end {
+      display: block;
+    }
+  }
+
+  /* 見出しの前の飾りの画像（実績のロゴ。2026-12-18 の Step 5。設計書 4.4 節「ロゴを大きく」）。見出しはその下の行 */
+  .ed-index__image {
+    grid-column: 2;
+    grid-row: 1;
+    width: auto;
+    max-width: 100%;
+    height: 48px;
+    object-fit: contain;
+    object-position: left center;
+  }
+  .ed-index__item:has(> .ed-index__image) > .ed-index__title {
+    grid-row: 2;
+  }
+  /* 実績の一覧（/cases/）はロゴがさらに主役（2026-12-19 の Task 12。設計書 4.5 節「ロゴを大きく」）。縦横比は原本のまま（傾けない・光らせない） */
+  .ed-index--logo-lg .ed-index__image {
+    height: 64px;
+  }
+  @media (width >= 48rem) {
+    .ed-index__image {
+      height: 64px;
+    }
+    .ed-index--logo-lg .ed-index__image {
+      height: 96px;
+    }
+    .ed-index[data-columns="1"] .ed-index__item:has(> .ed-index__image) > .ed-index__body {
+      grid-row: 1 / span 2;
+    }
+  }
+  /* ギャラリー（IndexList の mobile="gallery"。スマホだけ 2 列のパネル。リンクだけの一覧〈アトリエの案内〉。2026-12-18 19:25 のユーザーの指示・設計書 4.6 節）。
+     パネルの見た目は Gallery（MagicBento）と同じ角丸 4px と縁。見出しのリンクがパネルの全体に広がる（.ed-index__title a::after）。モーダルは使わない */
+  @media (width < 48rem) {
+    .ed-index--gallery {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .ed-index--gallery .ed-index__item {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 4px;
+      padding: 16px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background-color: var(--card);
+    }
+    .ed-index--gallery .ed-index__rule {
+      display: none;
+    }
+    .ed-index--gallery :is(.ed-index__no, .ed-index__title, .ed-index__body) {
+      grid-column: 1;
+      grid-row: auto;
+    }
+    .ed-index--gallery .ed-index__no {
+      font-size: 14px;
+    }
+    .ed-index--gallery .ed-index__title {
+      font-size: 18px;
+    }
+    /* 2026-12-19（修正 1。レビューの Minor 5）: パネルでも説明と移り先の言葉を出す（前は隠して文を減らしていた）。狭い列なので折り返す。本文は 16px のまま */
+    .ed-index--gallery .ed-index__body {
+      gap: 4px;
+    }
+    /* パネルの全体が押せる範囲なので、フォーカスもパネルの縁で見せる（リンクのリングは文字の幅だけのため） */
+    .ed-index--gallery .ed-index__item:has(a:focus-visible) {
+      outline: 2px solid var(--ring);
+      outline-offset: 2px;
+    }
+  }
+}

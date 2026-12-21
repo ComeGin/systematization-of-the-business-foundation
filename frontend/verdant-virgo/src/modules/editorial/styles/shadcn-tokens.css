@@ -1,0 +1,15 @@
+/* shadcn/ui の変数を章の段階に合わせる（editorial.css から分けた。2026-12-19 の Task 10C の修正 1。レビューの Minor 6。読む順は editorial.css の @import の順） */
+/*
+ * shadcn/ui の変数を章の段階に合わせる（2026-12-18 の Task 10C の Step 4b。設計書 4.8 節）。editorial の部品の中だけ。
+ * 部品（Card・Separator・Table・Button）は shadcn/ui の変数で色を決め、その変数が章の地（--tone-*）に従う。暗い章で白い箱にならない。
+ */
+:is([data-tone], [data-tone-surface]) :is(.ed-index, .ed-swipe, .ed-gallery, .ed-table) {
+  --card: var(--tone-surface);
+  --card-foreground: var(--tone-text);
+  --foreground: var(--tone-text);
+  --muted-foreground: var(--tone-muted);
+  --border: var(--tone-border);
+  --input: var(--tone-border);
+  --ring: var(--tone-focus);
+  --background: var(--tone-surface);
+}

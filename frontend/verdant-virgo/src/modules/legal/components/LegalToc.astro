@@ -2,6 +2,8 @@
 // 目次（法務 10-A と、ブログ記事 8-4 で使う）。項目はページ内のアンカー。
 // 法務は h2 と同じ番号つきで並べる（§4.10。呼ぶ側が sectionHeading で文字列にして渡す）。
 // variant=sidebar: Desktop の本文の横（枠つき。スクロールに追従）。accordion: Mobile の本文の前（閉じた状態。JS なしの details）。
+// 2026-12-20（Task 14。設計書 4.8 節）: accordion の見た目を shadcn/ui の Accordion（base-nova）のトークンにそろえた（項目の下の罫・押す行は rounded-lg と py-4・hover で下線・山形は muted-foreground。
+//   FAQItem と同じ。箱の枠と地はやめた）。<details> のまま（JS が無くても開く。ブログ記事の目次〔8-4〕も同じ部品）。
 // trackCurrent（既定 false。ブログ記事だけが true）: 目次の「いまここ」の印を受ける準備をする。nav に data-toc-track を付け、リンクに
 // aria-current="location" が付いたときの見た目（項目の左の線・文字の色）のクラスを足す。属性を付け外しするのは motion の TocTracker（JS）で、
 // この部品は JS を持たない。false のとき（規約・ポリシー）は出力が今までと一字も変わらない。
@@ -44,12 +46,12 @@ const trackAttr = trackCurrent ? { 'data-toc-track': '' } : {};
       </ol>
     </nav>
   ) : (
-    <details class:list={['group rounded-md border border-border bg-surface', className]}>
-      <summary class="type-label flex min-h-11 cursor-pointer list-none items-center justify-between px-4 text-text-heading [&::-webkit-details-marker]:hidden">
+    <details data-slot="accordion-item" class:list={['group border-b border-border', className]}>
+      <summary data-slot="accordion-trigger" class="type-label flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-lg py-4 text-left text-text-heading outline-none hover:underline [&::-webkit-details-marker]:hidden">
         {label}
-        <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden="true" />
+        <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
       </summary>
-      <nav aria-label={label} class="border-t border-border px-4 py-3" {...trackAttr}>
+      <nav data-slot="accordion-content" aria-label={label} class="pb-4" {...trackAttr}>
         <ol class="flex flex-col gap-1">
           {items.map((item) => (
             <li class={itemClass}>

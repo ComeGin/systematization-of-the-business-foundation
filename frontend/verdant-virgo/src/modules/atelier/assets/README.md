@@ -13,6 +13,14 @@
 | `sky/{morning,day,dusk}.webp`                          | 天窓から見える空（2048×1024 の equirect）。夜の空は three で描く（星を点で描くため。spec §5.3）                                                      | 同上の段 `sky` → VM で `sharp` が WebP にする                    |
 | `stills/<page>-<phase>[-mobile].webp`・`.anchors.json` | ポスターと下層ページの冒頭の静止画（同じシーンを three で撮ったもの。spec §9 の 1）                                                                  | `pnpm atelier:stills`（開発サーバーを起動してから）              |
 
+## カメラ（`cam_<PageKey>`）を足すとき
+
+カメラの位置・注視点・焦点距離の正本は `tools/blender/build_atelier.py` の `CAMS`（名前は `lib/pages.ts` の `STILL_VIEWS`）。足したら、段 `build` → `bake_async` → `export` で書き出し直し、`tools/blender/fetch-assets.mjs --only glb` で取り込み、`pnpm atelier:stills --only <PageKey>` で静止画を撮る。
+
+- 保存した `atelier.blend` には焼き込みの絵（`bake_*`・`ao_*`。生成した画像で、ファイルにも .blend にも保存していない）が残らない。開き直した .blend から `export` だけを走らせると、置き物と部屋の絵が真っ黒の glb になる。開き直したら必ず `build` からやり直す（`bake_async` が約 12 分）。
+- 焼き込みは決まった結果になる（2026-12-17 に `build`・`bake_async`・`export` をやり直したとき、glb のバイナリの部分〈形・絵〉は前の書き出しとバイト単位で同じだった）。カメラを足しただけなら、変わるのは glb の JSON のノードとカメラだけ。
+- 2026-12-17: `cam_cases`（展示の壁の前）と `cam_notFound`（入口へ戻る途中の通路。404）を足した（物語の作り直し Task 2）。どちらも A の組（16:9 と縦長の `-mobile`）で撮る。
+
 ## 使った素材とライセンス
 
 取り込みは 2026-10-29。Poly Haven・ambientCG は CC0（クレジット不要・再配布可）。BlenderKit は無料の素材だけを使い、ライセンスは素材ごとに下の表のとおり（spec §5.4・A-20）。

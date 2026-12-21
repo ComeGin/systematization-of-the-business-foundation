@@ -1,4 +1,4 @@
-// トップのアトリエの「押せる置き物」と Tips（spec §6.3・§8）。AtelierIsland の中だけで使う（立体が動いている間だけ。動かないときは AtelierList）。
+// トップのアトリエの「押せる置き物」と Tips（spec §6.3・§8）。AtelierHeroControls の中だけで使う（立体が動いている間だけ。動かないときは AtelierList）。
 // - 移り先を持つ置き物 8 つと、移り先を持つ額（jis・掲載許可の出た他社）に、canvas の上へ本物の <button> を重ねる（canvas は aria-hidden）。
 //   位置は毎フレーム scene.projectAnchors()。点どうしを 34px 以上離す（layoutMarkers。2.5.8）。
 //   画面の外・カメラの後ろの置き物のボタンは隠す（一人称では、後ろの置き物を画面の中央へ寄せると、どこを指すのか分からない）。
@@ -8,6 +8,9 @@
 //   Mobile は 1 回目のタップで Tips、Tips の「見る」のタップで移る。置き物の長押しも Tips（歩かない）。
 // - Mobile（767px 以下）は点を重ねず、3D の枠の下端に置き物の名前のボタンを横に並べる（横にスクロール。第 1 版と同じ。計画 Task 6）。
 //   画角が狭く、道の左右の置き物は画面に入らないため（置き物の点に重ねる形では押せない置き物が出る）。Tips は枠の下端の札。
+// - 押し始めで決める（2026-12-20 の 16b の修正 4）: pointerdown が札（置き物・額の名前のボタン）なら、click が札に届かず祖先に落ちても札の動作
+//   （その置き物の Tips を押して開く・開いたまま保つ。閉じるのは札そのものに届いた click だけ）にする。離した所が札の矩形の外なら取り消し（何もしない）。pointerdown が Tips の中なら何もしない。どちらも、その座標で 3D を pick しない
+//   （マウスでは札に乗ると Tips が札に重なって開き、前は奥の別の置き物の Tips に替わって違うページへ移ることがあった）。キーボード（detail 0）は変えない。
 // - 閉じ方: Escape（押したボタンへフォーカスを戻す）・外側を押す（戻さない。第 1 版の最終レビュー I-1）・ヒーローが画面から外れる・閉じるボタン。
 // - Tips が開いている間は歩かない（Review Focus 1。onOpenChange で島に伝える）。
 // perf: 位置は React の再描画をせず、ref で transform を書く。
@@ -62,6 +65,11 @@ const dataId = (id: PickId) =>
   id.startsWith("frame:")
     ? { "data-atelier-frame": id.slice(6) }
     : { "data-atelier-prop": id };
+/** 札（置き物・額の名前のボタン） */
+const ITEM_BUTTON = "[data-atelier-prop], [data-atelier-frame]";
+/** 札のボタンが指す置き物 */
+const idOfButton = (button: HTMLElement) =>
+  (button.dataset.atelierProp ?? `frame:${button.dataset.atelierFrame}`) as PickId;
 
 export default function AtelierTouch({
   copy,
@@ -78,6 +86,9 @@ export default function AtelierTouch({
     position: { left: number; top: number } | null;
     pinned: boolean;
   } | null>(null);
+  // 開いている Tips（ヒーローの click の見張りは effect の中にあるので、そこから今の値を読む）
+  const openRef = useRef(open);
+  openRef.current = open;
   const returnTo = useRef<PickId | null>(null);
   const linkRef = useRef<HTMLAnchorElement | null>(null);
   const focusLink = useRef(false);
@@ -242,6 +253,15 @@ export default function AtelierTouch({
       buttons.current.get(id)?.focus({ preventScroll: true });
   }, []);
 
+  /** 札を押した（クリック・タップ・Enter）。同じ札の Tips が押して開いてあれば閉じ、そうでなければ押して開く */
+  const pressItem = useCallback(
+    (id: PickId) => {
+      const cur = openRef.current;
+      if (cur?.id === id && cur.pinned) close(true);
+      else openTip(id, "press");
+    },
+    [close, openTip],
+  );
   const scheduleHoverClose = useCallback(() => {
     window.clearTimeout(closeTimer.current);
     closeTimer.current = window.setTimeout(
@@ -318,6 +338,14 @@ export default function AtelierTouch({
     const scene3d = box.closest<HTMLElement>('[data-motion="atelier"]');
     let picked: PickId | null = null;
     let press: { id: PickId; timer: number } | null = null;
+    // 押し始め（pointerdown）が札か Tips の中だったら、その要素（16b の修正 4）。マウスでは、札に乗ると Tips がホバーで開いて札に重なり、
+    // 離す先が Tips になる。すると click は札ではなく両者の共通の祖先に届き、前はその座標で 3D を pick して、奥の別の置き物の Tips に替えていた
+    // （押した札と違うページへ移る）。札で始まった押しは札の動作にし、Tips の中で始まった押しでは 3D を pick しない。
+    let pressedOn: Element | null = null;
+    const onDownCapture = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      pressedOn = target?.closest(`${ITEM_BUTTON}, [data-atelier-tips]`) ?? null;
+    };
     const pickAt = (event: PointerEvent | MouseEvent) => {
       const target = event.target as Element | null;
       if (
@@ -349,19 +377,32 @@ export default function AtelierTouch({
       scheduleHoverClose();
     };
     const onClick = (event: MouseEvent) => {
+      const origin = pressedOn;
+      pressedOn = null;
+      // 札そのものに届いた click は札の onClick が扱う（キーボードの Enter・Space もここ。detail が 0 で、押し始めの記録を使わない）
+      if ((event.target as Element | null)?.closest(ITEM_BUTTON)) return;
+      if (origin && event.detail > 0) {
+        // 札の動作は「その置き物の Tips を開く・保つ」。閉じる側（押して開いてある札をもう一度押す）は、札に届いた click だけで行う。
+        // 長押し（タッチ）では押している間に Tips が開いて札に重なり、離した後の click が Tips の中に届く。ここで閉じると長押しの Tips が消える。
+        // 離した所が札の矩形の外なら、押しを取り消したとみなし何もしない（普通のボタンと同じ。16b の修正 5。見直しの Minor 3）
+        const button = origin.closest<HTMLElement>(ITEM_BUTTON);
+        if (button) {
+          const r = button.getBoundingClientRect();
+          const onButton =
+            event.clientX >= r.left && event.clientX <= r.right &&
+            event.clientY >= r.top && event.clientY <= r.bottom;
+          if (onButton) openTip(idOfButton(button), "press");
+        }
+        return;
+      }
       const id = pickAt(event);
       if (id) openTip(id, "press");
     };
     const onDown = (event: PointerEvent) => {
       if (event.pointerType !== "touch") return;
       const target = event.target as Element | null;
-      const fromButton = target?.closest<HTMLElement>(
-        "[data-atelier-prop], [data-atelier-frame]",
-      );
-      const id: PickId | null = fromButton
-        ? ((fromButton.dataset.atelierProp ??
-            `frame:${fromButton.dataset.atelierFrame}`) as PickId)
-        : pickAt(event);
+      const fromButton = target?.closest<HTMLElement>(ITEM_BUTTON);
+      const id: PickId | null = fromButton ? idOfButton(fromButton) : pickAt(event);
       if (!id || !items.current.has(id)) return;
       press = {
         id,
@@ -372,6 +413,7 @@ export default function AtelierTouch({
       if (press) window.clearTimeout(press.timer);
       press = null;
     };
+    hero.addEventListener("pointerdown", onDownCapture, true);
     hero.addEventListener("pointermove", onMove);
     hero.addEventListener("pointerleave", onLeave);
     hero.addEventListener("click", onClick);
@@ -381,6 +423,7 @@ export default function AtelierTouch({
     return () => {
       onUp();
       hero.style.cursor = "";
+      hero.removeEventListener("pointerdown", onDownCapture, true);
       hero.removeEventListener("pointermove", onMove);
       hero.removeEventListener("pointerleave", onLeave);
       hero.removeEventListener("click", onClick);
@@ -432,11 +475,7 @@ export default function AtelierTouch({
             }}
             onFocus={() => setHover(item.id)}
             onBlur={() => setHover((h) => (h === item.id ? null : h))}
-            onClick={() =>
-              open?.id === item.id && open.pinned
-                ? close(true)
-                : openTip(item.id, "press")
-            }
+            onClick={() => pressItem(item.id)}
             className="atelier-point"
           >
             <span aria-hidden="true" className="atelier-point__dot" />

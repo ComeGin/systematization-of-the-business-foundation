@@ -35,3 +35,4 @@ assets-original/
 .a11y/
 test-results/
 playwright-report/
+.tmp-shot/

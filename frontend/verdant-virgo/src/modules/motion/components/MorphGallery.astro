@@ -1,12 +1,18 @@
 ---
 /**
- * MorphGallery（体験の筋書き「知る」）。React Bits の MorphSlider の描画（vendor/react-bits/MorphSlider/engine.ts）＋ 静的な <img> とラジオ。
+ * MorphGallery（体験の筋書き「知る」）。静的な <img> とラジオで、選んだ写真を横に拭き取って切り替える（2026-12-20。U6）。
  *
+ * - 切り替えは「横に拭き取る」: 選んだ写真が、まっすぐな縦の境目で左から右へ現れる（clip-path: inset(0 100% 0 0) → inset(0)。
+ *   技法は Wipe〈techniques/wipe/Wipe.astro〉と同じ系統。時間は --motion-duration-large、緩急は --motion-ease-emphasized のトークン）。
+ *   歪み・ぼかし・拡大はしない。以前は React Bits の MorphSlider（ogl の WebGL。溶ける遷移）だったが、見た目が合わず外した（vendor も消した）。
+ *   WebGL も rAF も使わない（CSS の animation だけ）ので、このページの WebGL は 1 つ減る。
  * - 操作はネイティブのラジオ（矢印キー・選択状態の読み上げが標準で付く）。グループの名前は aria-labelledby で既存の見出しを指す。
  *   切り替わったことはラジオの選択状態の読み上げで足りるので、aria-live は使わない（G-1 前の承認 B）。
- * - JS が無い・失敗したとき: CSS（:has(:checked)）だけで写真が切り替わる。WebGL が無い・reduced-motion: 短いフェードで切り替える。
- * - 見えている間だけ素の <script> が ogl を読み込み、選んだときだけ 2 枚を溶けるようにつなぐ（自動再生しない。動きの規則 3・6）。
- * - React を使わない（perf: このページに React を足さない）。写真は DOM の <img> をそのままテクスチャにする。
+ * - JS が無いとき: CSS（:has(:checked)）だけで写真が切り替わる（短いフェード）。reduced-motion: 拭き取らず、その場で切り替える。
+ * - 拭き取りの途中で別のラジオを選んだら、途中の写真はその場の形（今の clip-path）で止め、その上に次の写真を拭く（跳ばない）。連打しても写真が崩れない。
+ *   ただし土台の写真（拭き取りが始まる前から見えていたもの）へ戻るときだけは、先に途中の写真を確定してから拭く（土台を拭き直すと地の色が見えるため）。
+ *   拭いている間は、行き先の写真だけを支援技術に見せる（出ていく写真は aria-hidden）。
+ * - React を使わない（perf: このページに React を足さない）。写真の枠は先に大きさを確保している（CLS 0）。
  */
 import { Photo } from '@/modules/media';
 import { cn } from '@/lib/utils';
@@ -29,7 +35,7 @@ const noScriptRules = items
 
 <div id={uid} class={cn('motion-gallery grid gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] md:items-center md:gap-8', className)} data-motion-gallery data-motion="gallery">
   <style is:inline set:html={noScriptRules} />
-  {/* 写真の枠。大きさを先に確保する（CLS 0）。canvas は script がこの中に absolute で足す */}
+  {/* 写真の枠。大きさを先に確保する（CLS 0）。写真は重ねて置き、選ばれたものだけを見せる */}
   <div class="relative aspect-[4/3] w-full overflow-hidden md:aspect-[3/2] rounded-md bg-surface-subtle" data-stage>
     {
       items.map((item, i) => (
@@ -63,7 +69,7 @@ const noScriptRules = items
 </div>
 
 <style>
-  /* 選ばれていない写真は見せない（visibility で支援技術からも外す）。切り替えは短いフェード（reduced-motion では global.css が 0 にする） */
+  /* 選ばれていない写真は見せない（visibility で支援技術からも外す）。JS が無いときの切り替えは短いフェード（reduced-motion では global.css が 0 にする） */
   .motion-gallery-slide {
     visibility: hidden;
     opacity: 0;
@@ -74,6 +80,7 @@ const noScriptRules = items
   .motion-gallery-slide[data-active] {
     visibility: visible;
     opacity: 1;
+    z-index: 1;
     transition: opacity var(--motion-duration-small) var(--motion-ease-standard);
   }
   /* JS が動くまで（と JS が無いとき）は :has の規則（noScriptRules）に任せる */
@@ -81,15 +88,42 @@ const noScriptRules = items
     visibility: hidden;
     opacity: 0;
   }
+  /* JS が切り替えるときは、フェードを使わない（外れた写真を一瞬で hidden にする。フェードの 0.2 秒の間、支援技術に見え続けないように。拭き取りと reduced-motion の切り替えは JS の印だけで決める） */
+  .motion-gallery[data-enhanced] .motion-gallery-slide {
+    transition: none;
+  }
+  /* 拭き取っている最中に上へ重なる写真。左から右へ、まっすぐな縦の境目で現れる（歪み・ぼかし・拡大なし）。終わると script が data-active に確定する */
+  .motion-gallery-slide[data-incoming] {
+    visibility: visible;
+    opacity: 1;
+    z-index: 2;
+    transition: none;
+  }
+  /* 拭き取りの途中で次のラジオが選ばれたとき、途中の写真はその場の clip-path（script が style に書く）で止めて残す。重なりの順は script が z-index で決める */
+  .motion-gallery-slide[data-hold] {
+    visibility: visible;
+    opacity: 1;
+    transition: none;
+  }
+  /* a11y: reduced-motion では拭き取らない（script も data-incoming を付けない）。ここでも当てない */
+  @media (prefers-reduced-motion: no-preference) {
+    .motion-gallery-slide[data-incoming] {
+      animation: motion-gallery-wipe var(--motion-duration-large) var(--motion-ease-emphasized) both;
+    }
+  }
+  @keyframes motion-gallery-wipe {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+    }
+  }
   /* 選んでいる項目の見た目（色だけに頼らず、枠を太くする） */
   .motion-gallery-choice:has(input:checked) {
     border-color: var(--color-role-text-heading);
     box-shadow: inset 0 0 0 1px var(--color-role-text-heading);
     background: var(--color-role-surface-accent-subtle);
-  }
-  /* 溶ける遷移の終わりに canvas を外すときは、下の写真をフェードさせずに一瞬で差し替える（ちらつかせない） */
-  .motion-gallery[data-instant] .motion-gallery-slide {
-    transition: none;
   }
   .motion-gallery-choice:hover {
     border-color: var(--color-role-text-heading);
@@ -98,71 +132,134 @@ const noScriptRules = items
 
 <script>
   import { prefersReducedMotion } from '@/modules/a11y/client';
-  import { runWhenVisible } from '../lib/run-when-visible';
-  import { DURATION, easing } from '../lib/tokens';
+  import { onPage } from '@/modules/page-transition/client';
+  import { DURATION } from '../lib/tokens';
 
-  type Engine = import('../vendor/react-bits/MorphSlider/engine').MorphEngine;
+  /** animationend が届かないとき（タブが隠れているなど）でも確定させるための余裕（ms） */
+  const SETTLE_MARGIN = 80;
 
-  const ease = easing('emphasized');
-
-  function enhance(root: HTMLElement) {
-    const stage = root.querySelector<HTMLElement>('[data-stage]');
+  /** 1 つのギャラリーを動かす。戻り値で片付ける（タイマー・イベント） */
+  function enhance(root: HTMLElement): () => void {
     const slides = Array.from(root.querySelectorAll<HTMLElement>('[data-slide]'));
     const inputs = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
-    if (!stage || slides.length === 0) return;
+    if (slides.length === 0) return () => {};
 
-    const show = (index: number) => {
-      slides.forEach((slide, i) => slide.toggleAttribute('data-active', i === index));
-    };
     const checkedIndex = () => Math.max(0, inputs.findIndex((input) => input.checked));
+    /** 今、全部見えている写真（data-active）。拭き取り中でも、いちばん下に残っている写真 */
+    let current = checkedIndex();
+    /** 拭き取り中の写真（data-incoming）。無いときは null */
+    let incoming: number | null = null;
+    /** 途中で止めて残している写真（data-hold）。下から順 */
+    let held: HTMLElement[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopListening: (() => void) | null = null;
+
+    /** 写真を 1 枚だけ見せる（data-active をその 1 枚に。拭き取り・途中止め・aria-hidden の印と style は全部外す） */
+    const show = (index: number) => {
+      slides.forEach((slide, i) => {
+        slide.toggleAttribute('data-active', i === index);
+        slide.removeAttribute('data-incoming');
+        slide.removeAttribute('data-hold');
+        slide.removeAttribute('aria-hidden');
+        slide.style.removeProperty('clip-path');
+        slide.style.removeProperty('z-index');
+      });
+      held = [];
+      current = index;
+    };
+
+    /** 今の拭き取りを終わらせる（途中なら、拭いている写真に確定する。次の拭き取りの前には呼ばない〈跳ぶため〉） */
+    const settle = () => {
+      if (incoming === null) return;
+      clearTimeout(timer);
+      stopListening?.();
+      stopListening = null;
+      const next = incoming;
+      incoming = null;
+      show(next);
+    };
+
+    /** 今の拭き取りを、今の見え方のまま止めて残す（跳ばさない）。止めた写真は次の写真の下に重なる */
+    const holdIncoming = () => {
+      if (incoming === null) return;
+      clearTimeout(timer);
+      stopListening?.();
+      stopListening = null;
+      const slide = slides[incoming];
+      incoming = null;
+      if (!slide) return;
+      // 今の clip-path をそのまま style に固定してから、animation の印を外す（同じフレームなので形は変わらない）
+      slide.style.clipPath = getComputedStyle(slide).clipPath;
+      slide.setAttribute('data-hold', '');
+      slide.removeAttribute('data-incoming');
+      held.push(slide);
+      // 重なりの順: 下の写真（1）< 止めた写真（3, 4, …）< 次に拭く写真（CSS の 2 では足りないので script が上書きする）
+      held.forEach((layer, order) => layer.style.setProperty('z-index', String(3 + order)));
+    };
+
+    const wipeTo = (index: number) => {
+      if (index === current) {
+        if (incoming === null) return;
+        // 土台の写真（data-active）へ戻るときだけは、先に今の拭き取りを確定する。
+        // 土台をもう一度拭くと、土台が 0% から隠れ直し、途中で止めた写真の外側に地の色が見えてしまうため（修正 2 回目）
+        settle();
+      }
+      // 連打: 途中の拭き取りは今の形で止め、その上に次を拭く（崩れない・跳ばない。土台は常に全部見えている）
+      holdIncoming();
+      const slide = slides[index];
+      if (!slide) return;
+      incoming = index;
+      // 止めて残していた写真を選び直したときは、止めた層から外して最初から拭く
+      held = held.filter((layer) => layer !== slide);
+      held.forEach((layer, order) => layer.style.setProperty('z-index', String(3 + order)));
+      slide.style.removeProperty('clip-path');
+      slide.removeAttribute('data-hold');
+      slide.style.setProperty('z-index', String(3 + held.length));
+      slide.setAttribute('data-incoming', '');
+      // a11y: 拭いている間は、行き先の写真だけを支援技術に見せる（出ていく写真・止めた写真は aria-hidden）
+      slides.forEach((other) => {
+        if (other === slide) other.removeAttribute('aria-hidden');
+        else other.setAttribute('aria-hidden', 'true');
+      });
+      const onEnd = (event: AnimationEvent) => {
+        if (event.target === slide) settle();
+      };
+      slide.addEventListener('animationend', onEnd);
+      stopListening = () => slide.removeEventListener('animationend', onEnd);
+      timer = setTimeout(settle, DURATION.large + SETTLE_MARGIN);
+    };
+
     // ここから先は script が切り替える（戻る操作などで checked が初期値と違う場合にも合わせる）
-    show(checkedIndex());
+    show(current);
     root.setAttribute('data-enhanced', '');
 
-    let engine: Engine | null = null;
-    let loading = false;
-
-    // 見えている間だけ WebGL を用意する（画面外では作らない。作ったものは見えなくなっても残すが、rAF は遷移中だけ）
-    runWhenVisible(
-      root,
-      (active) => {
-        if (!active || engine || loading || prefersReducedMotion()) return;
-        loading = true;
-        import('../vendor/react-bits/MorphSlider/engine')
-          .then(({ MorphEngine }) => {
-            engine = MorphEngine.create(stage, {
-              images: slides.map((slide) => slide.querySelector('img')).filter((img): img is HTMLImageElement => img !== null),
-              startIndex: checkedIndex(),
-              transition: 'melt',
-              intensity: 0.55,
-              scale: 2.4,
-              aberration: 0,
-              dprCap: 2,
-            });
-          })
-          .catch(() => {
-            // 読み込みに失敗したら CSS の切り替えのまま（規則 5）
-          });
-      },
-      { rootMargin: '200px' },
-    );
-
-    root.addEventListener('change', (event) => {
+    const onChange = (event: Event) => {
       const input = event.target as HTMLInputElement;
       if (input.type !== 'radio') return;
       const index = Number(input.value);
-      const swap = () => {
-        root.setAttribute('data-instant', '');
+      if (prefersReducedMotion()) {
+        // a11y: 動きを減らす設定では拭き取らず、その場で切り替える
+        clearTimeout(timer);
+        stopListening?.();
+        stopListening = null;
+        incoming = null;
         show(index);
-        requestAnimationFrame(() => root.removeAttribute('data-instant'));
-      };
-      const morphed = !prefersReducedMotion() && engine?.goTo(index, { duration: DURATION.large, ease }, swap);
-      if (!morphed) {
-        engine?.jump(index);
-        show(index);
+      } else {
+        wipeTo(index);
       }
-    });
+    };
+    root.addEventListener('change', onChange);
+
+    return () => {
+      clearTimeout(timer);
+      stopListening?.();
+      root.removeEventListener('change', onChange);
+    };
   }
 
-  document.querySelectorAll<HTMLElement>('[data-motion-gallery]').forEach(enhance);
+  // ページ移動（page-transition の Router）で要素が入れ替わるので、ページごとに作り、入れ替えの前に片付ける
+  onPage(() => {
+    const disposers = Array.from(document.querySelectorAll<HTMLElement>('[data-motion-gallery]'), enhance);
+    return () => disposers.forEach((dispose) => dispose());
+  });
 </script>

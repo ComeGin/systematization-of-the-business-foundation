@@ -1,0 +1,17 @@
+---
+/**
+ * SwipeCarousel（React Bits の Carousel ＋ GradualBlur。2026-12-18 の Task 10C。設計書 4.6・4.7 節）。
+ * スマホ（幅 767px 以下）の横スライド。editorial の Swipe の中で、scroll-snap の静的な一覧の上に載せる（外側に [data-swipe] が要る）。
+ * 中身は island（islands/SwipeCarouselIsland.tsx）。画面の少し手前で水和する（client:visible。rootMargin 400px。差し替えを画面の外で済ませる）。
+ * 最初の HTML には何も出さない（静的な一覧が全件を持つ）。Desktop・JS が無いときは何も描かない。
+ * 2026-12-19（Task 10C の修正 1）: 1 枚の中身を props で受けるのをやめた（本文を島の props に JSON で入れない）。いつも静的な一覧の li の中身を移して見せる。
+ */
+import SwipeCarouselIsland from '../../islands/SwipeCarouselIsland';
+import type { SwipeCarouselProps } from '../../lib/types';
+
+type Props = SwipeCarouselProps;
+
+const { count, label, card = false, class: className } = Astro.props;
+---
+
+{count > 0 && <SwipeCarouselIsland client:visible={{ rootMargin: '400px' }} count={count} label={label} card={card} className={className} />}

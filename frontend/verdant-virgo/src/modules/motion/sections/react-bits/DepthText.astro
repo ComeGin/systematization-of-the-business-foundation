@@ -1,0 +1,91 @@
+---
+/**
+ * DepthText（React Bits。2026-12-18 の Task 9B）。文字を CSS 3D で奥へ押し出す（同じ文字の層を奥へ重ねる）。A のヒーローの h1（HeroHeading）と 404 の数字。
+ *
+ * - 文字は slot（サーバーの HTML）に 1 回だけ。押し出しの層は script（vendor/react-bits/DepthText/depth-text.ts）が足す aria-hidden の写しで、
+ *   層の文字は CSS の attr()（::before）で描く（textContent・読み上げ・検索に 2 回出さない）。見出しの名前は元の文の 1 回だけ。
+ * - 最初の描画から手前の面（[data-depth-face]）が見える（opacity・filter に触らない。LCP を遅らせない）。JS が無いときは層が無い、ふつうの文字。
+ * - 入り（1.2 秒）で層が奥へ伸び、細かいポインターでは、ポインターの向きへ少し傾く（落ち着くと rAF も止まる）。自分では回り続けない（5 秒を超えて動かない）。
+ * - 動きを減らす設定では、静止の押し出し（基準の傾き）だけを出す。
+ * - 層の色は tone ごとのパレットの階調（手前ほど明るい）。dark（navy.900 の地・白の文字）は navy.500〜800、light（白の地・muted の文字）は navy.50〜100。
+ *   どの層も手前の文字との差が 4.5:1 以上（e2e で計算して確かめる）。WebGL は使わない。
+ */
+import type { DepthTextProps } from '../../lib/types';
+
+type Props = DepthTextProps;
+
+const { as: Tag = 'p', tone = 'dark', id, class: className } = Astro.props;
+---
+
+<Tag id={id} class:list={['depth-text', className]} data-depth-text data-rb="depth-text" data-depth-tone={tone}>
+  <span class="depth-text__stage" data-depth-stage><span class="depth-text__face" data-depth-face><slot /></span></span>
+</Tag>
+
+<style is:global>
+  .depth-text {
+    perspective: 900px;
+    perspective-origin: 50% 48%;
+    isolation: isolate;
+  }
+  .depth-text__stage {
+    display: grid;
+    transform-style: preserve-3d;
+    transform-origin: 50% 50%;
+  }
+  /* 基準の傾き（depth-text.ts の DEFAULT_TILT 7.5 から: rotateX = -7.5*0.32、rotateY = 7.5*0.42）。最初の描画から当て、JS は同じ値から動かす。
+     a11y: 動きを減らす設定では当てない（平ら。修正ラウンド 1） */
+  @media (prefers-reduced-motion: no-preference) {
+    .depth-text__stage {
+      transform: rotateX(-2.4deg) rotateY(3.15deg);
+    }
+  }
+  .depth-text__face,
+  .depth-text [data-depth-layer] {
+    grid-area: 1 / 1;
+    display: block;
+  }
+  .depth-text__face {
+    position: relative;
+    transform: translateZ(0.6px);
+  }
+  .depth-text [data-depth-layer] {
+    pointer-events: none;
+    user-select: none;
+  }
+  /* a11y: 層の文字は attr() で描く（DOM の文字にしない） */
+  .depth-text [data-depth-t]::before {
+    content: attr(data-depth-t);
+  }
+
+  /* token: 層の色。手前（band 0）ほど明るく、奥ほど暗い（dark）。light は地に溶ける淡い階調 */
+  .depth-text[data-depth-tone='dark'] [data-depth-band='0'] {
+    color: var(--color-brand-navy-500);
+  }
+  .depth-text[data-depth-tone='dark'] [data-depth-band='1'] {
+    color: var(--color-brand-navy-600);
+  }
+  .depth-text[data-depth-tone='dark'] [data-depth-band='2'] {
+    color: var(--color-brand-navy-700);
+  }
+  .depth-text[data-depth-tone='dark'] [data-depth-band='3'] {
+    color: var(--color-brand-navy-800);
+  }
+  /* light: muted の文字（#546274）との差は navy.50 で 5.5:1、navy.100 で 4.7:1。navy.200（3.7:1）は使わない */
+  .depth-text[data-depth-tone='light'] :is([data-depth-band='0'], [data-depth-band='1']) {
+    color: var(--color-brand-navy-50);
+  }
+  .depth-text[data-depth-tone='light'] :is([data-depth-band='2'], [data-depth-band='3']) {
+    color: var(--color-brand-navy-100);
+  }
+</style>
+
+<script>
+  // ページ移動（page-transition の Router）で要素が入れ替わるので、ページごとに付けて、入れ替えの前に外す（rAF・ポインターの監視も止める）
+  import { onPage } from '@/modules/page-transition/client';
+  import { mountDepthText } from '../../vendor/react-bits/DepthText/depth-text';
+
+  onPage(() => {
+    const disposers = Array.from(document.querySelectorAll<HTMLElement>('[data-depth-text]'), (root) => mountDepthText(root));
+    return () => disposers.forEach((dispose) => dispose());
+  });
+</script>

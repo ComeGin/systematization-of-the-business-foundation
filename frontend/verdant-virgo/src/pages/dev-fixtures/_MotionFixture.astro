@@ -1,0 +1,166 @@
+---
+/**
+ * 作業用のページの中身（/dev-fixtures/motion/。開発のときだけ。2026-12-17 の Task 9）。
+ * React Bits の部品の包み（motion の ScrollStack・SpotlightCard・Magnet・ClickSpark・BlurText・DepthText・LogoLoop）を、
+ * ページに置く前に確かめる（e2e/flows/motion-islands.spec.ts が開く）。文言は作業用（Task 8 で決まる本番の文言ではない）。
+ *
+ * - 冒頭の h1（BlurText）は読み込んだときから画面にある（動かさない）。下の暗い章の h2（BlurText）は画面の外から入ると浮かぶ。
+ * - 自動で動くもの（LogoLoop）は 1 つの画面に 2 つまで（2026-12-18 に FuzzyText を DepthText に替えた。DepthText は入りの後に止まる）。
+ * - #fx-*-before は、e2e がキーボードの Tab を始める目印（tabindex="-1"。見た目は無い）。
+ * - data-fx-empty の箱には、項目 0 件の ScrollStack・LogoLoop を置く（何も出ないこと）。
+ * - 2026-12-18（Task 9C）: 20 組の技法を網羅する部品（LiquidEther・SpriteSheet・TrimPath）を末尾に足した。
+ *   TrimPath は読み込んだときに画面の下にあるよう、長い余白の後に置く（下から入ると描く前の形にする）。
+ * - 2026-12-18（Task 9C の修正ラウンド 1）: MotionPath・Wipe・MatchCut を末尾に足した（どれも読み込んだときに画面の下。入ると 1 回動く）。
+ *   CTA バナーの装飾の LiquidEther は別のページ（/dev-fixtures/motion-cta/。[name].astro）。
+ */
+import { buttonVariants } from '@/components/ui/button';
+import {
+  BlurText,
+  ClickSpark,
+  DepthText,
+  LiquidEther,
+  LogoLoop,
+  Magnet,
+  MatchCut,
+  MotionPath,
+  ScrollStack,
+  SpotlightCard,
+  SpriteSheet,
+  TrimPath,
+  Wipe,
+} from '@/modules/motion';
+import { MOTION_PAUSE, MOTION_PAUSE_TARGETS } from '@/modules/site-content/a11y';
+
+const filler = [
+  '作業用の段落です。部品の動きを確かめるために、スクロールの長さを作ります。',
+  'ここには本番の文言は入りません。文言は別の作業で決まります。',
+];
+const cards = [
+  { title: '一つ目の約束', body: '作業用のカードです。スクロールすると、上の方で止まって次のカードが重なります。' },
+  { title: '二つ目の約束', body: '重なった下のカードは少し小さくなります。動きを減らす設定では小さくなりません。' },
+  { title: '三つ目の約束', body: 'JavaScript が無いときは、カードが縦に並びます。' },
+];
+const tools = ['Astro', 'Strapi', 'Mautic', 'Chatwoot', 'n8n', 'PostHog', 'GA4'].map((label) => ({ label }));
+---
+
+<div class="site-container py-16">
+  <BlurText as="h1" text="部品の作業用のページ" class="type-h1" />
+  <p class="type-body-lg mt-4">React Bits の部品を、ページに置く前に確かめます。</p>
+  {filler.map((text) => <p class="type-body mt-6 max-w-[40em]">{text}</p>)}
+  <div class="h-[110vh]" aria-hidden="true"></div>
+</div>
+
+<section data-tone="night" class="story-chapter py-16">
+  <div class="site-container flex flex-col gap-10">
+    <BlurText as="h2" text="暗い章の見出しが、画面に入ると浮かぶ。" class="type-h2" />
+    {filler.map((text) => <p class="type-body max-w-[40em]">{text}</p>)}
+    <ScrollStack items={cards} ariaLabel="作業用の約束の並び" />
+    <span id="fx-spotlight-before" tabindex="-1"></span>
+    <SpotlightCard tone="day" class="max-w-[28em]">
+      <h3 class="type-h3">光が差すカード</h3>
+      <p class="type-body mt-2">指を載せるか、中のリンクへキーボードで移ると光が差します。</p>
+      <p class="type-body mt-4"><a href="/pricing/">料金を見る</a></p>
+    </SpotlightCard>
+    <span id="fx-cta-before" tabindex="-1"></span>
+    <div>
+      <Magnet>
+        <ClickSpark>
+          <button type="button" class={buttonVariants({ size: 'lg' })}>相談の日時を選ぶ</button>
+        </ClickSpark>
+      </Magnet>
+    </div>
+    <div class="h-[60vh]" aria-hidden="true"></div>
+  </div>
+</section>
+
+<section class="py-16">
+  <div class="site-container flex flex-col gap-6">
+    <h2 class="type-h2">道具の帯</h2>
+    <LogoLoop
+      items={tools}
+      ariaLabel="作業用の道具の帯"
+      pauseLabel={MOTION_PAUSE.pause}
+      resumeLabel={MOTION_PAUSE.resume}
+      pauseTarget={MOTION_PAUSE_TARGETS.marquee}
+    />
+    <div data-fx-empty="scroll-stack"><ScrollStack items={[]} /></div>
+    <div data-fx-empty="logo-loop">
+      <LogoLoop
+        items={[]}
+        ariaLabel="空の帯"
+        pauseLabel={MOTION_PAUSE.pause}
+        resumeLabel={MOTION_PAUSE.resume}
+        pauseTarget={MOTION_PAUSE_TARGETS.marquee}
+      />
+    </div>
+    <div class="h-[110vh]" aria-hidden="true"></div>
+  </div>
+</section>
+
+<section data-tone="night" class="story-chapter py-16">
+  <div class="site-container flex flex-col gap-6">
+    <DepthText as="h2" tone="dark" class="type-display font-bold text-text-inverse">404</DepthText>
+    <p class="type-body">押し出した見出しは、入りの後に止まり、ポインターの向きへ少し傾きます。</p>
+  </div>
+</section>
+
+<section data-tone="night" class="story-chapter py-16">
+  <div class="site-container flex flex-col gap-6">
+    <h2 class="type-h2">流れる光</h2>
+    <LiquidEther pauseLabel={MOTION_PAUSE.pause} resumeLabel={MOTION_PAUSE.resume} pauseTarget={MOTION_PAUSE_TARGETS.cta} class="max-w-[40rem]">
+      <p class="type-body">箱の上でポインターを動かすか、下のリンクへキーボードで移ると、流れがかき混ぜられます。</p>
+      <p class="type-body mt-2"><span id="fx-liquid-before" tabindex="-1"></span><a href="/contact/">相談の案内を見る</a></p>
+    </LiquidEther>
+  </div>
+</section>
+
+<section class="py-16">
+  <div class="site-container flex flex-col gap-6">
+    <h2 class="type-h2">お茶の道具</h2>
+    <SpriteSheet>
+      <h3 class="type-h3">相談の後に</h3>
+      <p class="type-body mt-2">画面に入ると一度だけ跳ね、指を載せるかリンクへ移ると振り向きます。</p>
+      <p class="type-body mt-2"><span id="fx-sprite-before" tabindex="-1"></span><a href="/contact/">相談の流れを見る</a></p>
+    </SpriteSheet>
+    <div class="h-[110vh]" aria-hidden="true"></div>
+  </div>
+</section>
+
+<section class="py-16">
+  <div class="site-container flex flex-col gap-6">
+    <h2 class="type-h2">仕組みのループ</h2>
+    <TrimPath nodes={4} />
+    <div class="h-[110vh]" aria-hidden="true"></div>
+  </div>
+</section>
+
+<section class="py-16">
+  <div class="site-container flex flex-col gap-6">
+    <h2 class="type-h2">相談から導入まで</h2>
+    <MotionPath>
+      <p class="type-body">紙飛行機は、道に沿って向きを変えながら、一度だけ飛びます。</p>
+    </MotionPath>
+    <div class="h-[110vh]" aria-hidden="true"></div>
+  </div>
+</section>
+
+<section class="py-16">
+  <div class="site-container flex flex-col gap-6">
+    <span id="fx-wipe-before" tabindex="-1"></span>
+    <Wipe>
+      <h2 class="type-h2">拭い出す章の頭</h2>
+      <p class="type-body mt-2">章の頭は、画面に入ると左から一度だけ現れます。<a href="/services/">サービスを見る</a></p>
+    </Wipe>
+    <div class="h-[110vh]" aria-hidden="true"></div>
+  </div>
+</section>
+
+<section class="py-16">
+  <div class="site-container flex flex-col gap-6">
+    <h2 class="type-h2">茶碗の縁から、仕組みの輪へ</h2>
+    <MatchCut>
+      <p class="type-body">お茶の時間の続きに、仕組みのループが始まります。</p>
+    </MatchCut>
+    <div class="h-[60vh]" aria-hidden="true"></div>
+  </div>
+</section>

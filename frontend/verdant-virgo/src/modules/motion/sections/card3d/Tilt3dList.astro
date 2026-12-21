@@ -1,0 +1,46 @@
+---
+/**
+ * Tilt3dList（ 3D のカードの一覧。2026-12-19 の Task 10C の修正 1。レビューの Important 1）。トップ 1-7 のサービスカード。
+ * 1 枚ずつの振る舞いは Tilt3d と同じ（React Bits の TiltedCard。傾き・浮き・キーボード・指・動きを減らす設定）。違いは、一覧（<ul>・<li>）ごと
+ * 1 つの island（islands/TiltedCardListIsland.tsx）にしたこと（前は 1 枚ずつ island で、トップに 4 つあった）。
+ * 置き方: default の slot に、根に data-tilt3d-item を付けたカードを並べる（兄弟として。入れ子にしない）。最大 4 枚。
+ *   <Tilt3dList class="…" itemClass="…" swipeItem>{cards.map((c) => <ServiceCard data-tilt3d-item … />)}</Tilt3dList>
+ *   （Astro は map の中の slot={`card${i}`} を map の外で評価するので、名前つきの slot を呼び出し側で作れない。ここで 1 枚ずつに切って渡す）
+ * swipeItem … li に data-swipe-item を付ける（editorial の Swipe の中。スマホの Carousel が li の中身を移して見せる）
+ * 枠（名前つきの slot）は 4 つ（2026-12-19 の修正 2。再レビューの Minor）。Astro は、渡した名前つきの slot のうち React が描かなかったものを
+ *   空の template 要素（data-astro-template）として HTML に残すので、使わない枠（前は card4〜7）を渡さない。5 枚以上にするときは枠を足す。
+ * 水和: 画面の少し手前から（client:visible。rootMargin 400px。Swipe の Carousel と同じ。Carousel はこの island の水和を待ってから中身を移す）。
+ */
+import TiltedCardListIsland from '../../islands/TiltedCardListIsland';
+import './tilt3d.css';
+
+interface Props {
+  maxDeg?: number;
+  class?: string;
+  itemClass?: string;
+  swipeItem?: boolean;
+}
+
+const MAX = 4;
+const { maxDeg = 8, class: className, itemClass, swipeItem = false } = Astro.props;
+const html = await Astro.slots.render('default');
+// 根に data-tilt3d-item の付いた要素の始まり（その前の「<」）で 1 枚ずつに切る。属性の値（Tailwind の class）に「>」が入るので、引用符の中を飛ばして読む
+const starts = [...html.matchAll(/<[a-zA-Z][\w-]*(?:\s+[^\s=>"']+(?:=(?:"[^"]*"|'[^']*'|[^\s>"']+))?)*?\s+data-tilt3d-item(?=[\s=>])/g)].map((m) => m.index!);
+if (starts.length === 0) throw new Error('Tilt3dList: カードの根に data-tilt3d-item を付ける');
+if (starts.length > MAX) throw new Error(`Tilt3dList: カードは ${MAX} 枚まで（${starts.length} 枚）`);
+// 最初のカードの前には、Astro が head に出すはずの <style>・<link>・<script> が来ることがある（dev で、slot を先に描くと
+// maybeRenderHead の中身がここに入る。2026-12-19 の修正 2 で見つかった）。それは島の前にそのまま出し、ほかの中身があれば止める
+const prefix = html.slice(0, starts[0]);
+const HEAD_TAGS = /<(style|script)\b[^>]*>[\s\S]*?<\/\1>|<(link|meta)\b[^>]*>/g;
+if (prefix.replace(HEAD_TAGS, '').trim()) throw new Error('Tilt3dList: 最初のカードの前に別の中身がある');
+const cards = starts.map((start, i) => html.slice(start, starts[i + 1] ?? html.length).trim());
+const count = cards.length;
+---
+
+{prefix.trim() && <Fragment set:html={prefix} />}
+<TiltedCardListIsland client:visible={{ rootMargin: '400px' }} count={count} maxDeg={maxDeg} className={className} itemClassName={itemClass} swipeItem={swipeItem}>
+  {cards[0] !== undefined && <Fragment slot="card0" set:html={cards[0]} />}
+  {cards[1] !== undefined && <Fragment slot="card1" set:html={cards[1]} />}
+  {cards[2] !== undefined && <Fragment slot="card2" set:html={cards[2]} />}
+  {cards[3] !== undefined && <Fragment slot="card3" set:html={cards[3]} />}
+</TiltedCardListIsland>

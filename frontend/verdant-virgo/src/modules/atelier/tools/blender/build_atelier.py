@@ -362,6 +362,13 @@ CAMS = {
     "cam_contact": ((2.1, 12.9, 1.75), (2.0, 15.6, 0.55), 26),
     "cam_contactThanks": ((2.7, 14.1, 1.35), (2.0, 15.6, 0.45), 30),
     "cam_accessibility": ((-1.4, 9.4, 1.65), (-1.4, 12.4, 1.6), 24),
+    # 2026-12-17（物語の作り直し Task 2）: 実績は展示の壁の前（設計書 §9.1）。道の側（右）から少し斜めに、額を正面に入れる。
+    # 真正面の cam_accessibility と構図を分ける。2026-12-19（Task 12）: 額は大きな 3 枚（x = -2.7・-1.4・-0.1）になった。横長では 3 枚とも入る
+    "cam_cases": ((0.0, 9.2, 1.6), (-1.3, 12.4, 1.5), 24),
+    # 404 は入口へ戻る途中の通路で止まる（迷った感じ。設計書 §6.2）。通路の右寄り（協業の机の手前）から、入口の側の何も無い壁と床を向く。
+    # 少し下を向き、床を広く入れる。夜は入口の側にランプが無く、暗く沈む。アバター（avatar_spot。x=0, y=2.4）・表札・鉄の棚は画角の外
+    # （アバターは横の画角の端から約 18 度外。体の幅を見込んでも写らない）。押せるものも写らない
+    "cam_notFound": ((2.0, 3.6, 1.6), (1.5, -3.5, 0.7), 24),
 }
 
 def build():
@@ -522,14 +529,17 @@ def build():
     join("prop_contact_mesh", [ct, a1, a2, hl], p, max_tris=PROP_TRIS)
     tea.name = "thanks_tea"; link(tea, p)
 
-    # 実績の展示の壁: 額の枠（木）と、貼り替える板 frame_00〜06（UV は 0〜1・正面から見て左下が 0,0）
+    # 実績の展示の壁: 額の枠（木）と、貼り替える板 frame_00〜02（UV は 0〜1・正面から見て左下が 0,0）
+    # 2026-12-19（物語の作り直し Task 12・設計書 §9.1）: 額は実績だけの 3 枠（自社の額 4 枚を外した）。7 枠の版（0.48m × 0.63m）より大きくし、
+    # 縦横比は額の絵（lib/frame-art.ts の 640×840 ＝ 480:630）のまま。壁（WALL_X）の真ん中に等しい間隔で並べる
     wx = (WALL_X[0] + WALL_X[1]) / 2
+    FW = 0.9; FH = FW * 630 / 480; FZ = 1.6; GAP = 1.3
     p = prop("wall", (wx, WALL_Y - 0.1)); borders = []
-    for i in range(7):
-        fx = wx + (i - 3) * 0.62; fy = WALL_Y - 0.11
-        borders.append(box(f"fr_b{i}", (0.56, 0.03, 0.71), (fx, fy + 0.005, 1.65), OAK, bevel=0.004))
-        bpy.ops.mesh.primitive_plane_add(size=1, location=(fx, fy - 0.012, 1.65), rotation=(math.radians(90), 0, 0))
-        f = bpy.context.active_object; f.name = f"frame_{i:02d}"; f.scale = (0.48, 0.63, 1)
+    for i in range(3):
+        fx = wx + (i - 1) * GAP; fy = WALL_Y - 0.11
+        borders.append(box(f"fr_b{i}", (FW + 0.08, 0.03, FH + 0.08), (fx, fy + 0.005, FZ), OAK, bevel=0.004))
+        bpy.ops.mesh.primitive_plane_add(size=1, location=(fx, fy - 0.012, FZ), rotation=(math.radians(90), 0, 0))
+        f = bpy.context.active_object; f.name = f"frame_{i:02d}"; f.scale = (FW, FH, 1)
         # 大きさだけを当てる（transform_apply の既定は位置・回転も当て、板の座標が世界の座標になって UV が潰れた。2026-10-29）
         bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
         f.data.materials.append(FRAME_BLANK)
@@ -537,7 +547,7 @@ def build():
         for poly in f.data.polygons:
             for li in poly.loop_indices:
                 v = f.data.vertices[f.data.loops[li].vertex_index].co
-                uvl[li].uv = (v.x / 0.48 + 0.5, v.y / 0.63 + 0.5)  # 板の X → 世界の X（右）、板の Y → 世界の Z（上）
+                uvl[li].uv = (v.x / FW + 0.5, v.y / FH + 0.5)  # 板の X → 世界の X（右）、板の Y → 世界の Z（上）
         link(f, p)
     join("prop_wall_mesh", borders, p, max_tris=PROP_TRIS)
 

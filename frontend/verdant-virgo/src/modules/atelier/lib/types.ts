@@ -14,7 +14,9 @@ export type PageKey =
   | "blog"
   | "contact"
   | "contactThanks"
-  | "accessibility";
+  | "accessibility"
+  | "cases"
+  | "notFound";
 
 /** 置き物（spec §5.2） */
 export type PropId =
@@ -41,17 +43,12 @@ export interface PropDef {
   still: PageKey | null;
 }
 
-/** 展示の壁の額（spec §8） */
-export type FrameId =
-  | "experience"
-  | "jis"
-  | "lighthouse"
-  | "agents"
-  | `case:${"keizu" | "egnity" | "sho-rise"}`;
+/** 展示の壁の額（設計書 §9.1。2026-12-19 の Task 12 で実績だけの 3 枠にした） */
+export type FrameId = `case:${"keizu" | "egnity" | "sho-rise"}`;
 
 export interface FrameDef {
   id: FrameId;
-  kind: "self" | "case";
+  kind: "case";
   /** 実績を裏付けるページ。無ければ Tips を持たない飾りの額 */
   href: string | null;
   still: PageKey | null;
@@ -64,6 +61,19 @@ export interface StillView {
   showsAvatar: boolean;
   /** Mobile 用の縦長の構図を別に書き出す */
   mobile: boolean;
+  /**
+   * 縦長（設計より横縦比が小さい枠）のときだけのカメラの直し。無ければ縦の画角を保つ（左右を切る）。
+   * 2026-12-19（Task 12 の修正 1。I1）: 実績の展示の壁は額 3 枚が横に並ぶので、縦長では左右が切れて額が 1 枚しか入らなかった
+   */
+  portrait?: PortraitLens;
+}
+
+/** 縦長のときのカメラの直し（lib/scene.ts の poseOf が当てる） */
+export interface PortraitLens {
+  /** 縦長の静止画（3:4）で保つ横の画角（度）。3:4 より縦長の枠は、ポスターの cover と同じく左右を切る */
+  hfov: number;
+  /** 視線を右へ回す角度（度。負は左）。額の並びを画の真ん中へ寄せる */
+  yaw: number;
 }
 
 export type Phase = "morning" | "day" | "dusk" | "night";

@@ -1,0 +1,69 @@
+/* 特大の数字（KeyFigure）（editorial.css から分けた。2026-12-19 の Task 10C の修正 1。レビューの Minor 6。読む順は editorial.css の @import の順） */
+@layer components {
+  /* ------------------------------------------------------------------------------------------------
+   * KeyFigure（特大の数字）。数字（Display）と単位、短い見出し（dt）、その下に今の文と出典の注記。比べる印（矢印など）は付けない
+   * ------------------------------------------------------------------------------------------------ */
+  .ed-figures {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .ed-figures__list {
+    display: grid;
+    gap: 32px;
+    margin: 0;
+  }
+  .ed-figure {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 24px;
+    border-top: 1px solid var(--tone-border, var(--color-neutral-200));
+  }
+  .ed-figure__label {
+    font-size: 16px;
+    line-height: 1.5;
+    font-weight: 600;
+    color: var(--tone-text, var(--color-role-text-heading));
+  }
+  .ed-figure__value {
+    margin: 0;
+    font-family: "Poppins", var(--font-sans);
+    font-size: 40px;
+    line-height: 1.1;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    color: var(--tone-text, var(--color-role-text-heading));
+  }
+  /* 単位は数字に密着させる（ブランドガイドライン §6.4-4） */
+  .ed-figure__unit {
+    font-size: 0.5em;
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+  .ed-figures__body {
+    max-width: 42em;
+    font-size: 16px;
+    line-height: 1.75;
+    color: var(--tone-text, var(--color-role-text-body));
+  }
+  .ed-figures__notes {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-width: 48em;
+    font-size: 14px;
+    line-height: 1.75;
+    color: var(--tone-muted, var(--color-role-text-muted));
+  }
+  @media (width >= 48rem) {
+    .ed-figures__list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 48px;
+    }
+    .ed-figure__value {
+      font-size: 60px;
+    }
+  }
+}

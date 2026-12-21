@@ -38,6 +38,8 @@ export const CTAS = {
   dl_top_card: dl('トップ', false),
   dl_top_section: dl('トップ', true),
   consult_top_banner: consult('トップ'),
+  // 約束の章の終わり（GTM-06。2026-12-18 の Task 10。Ghost の小さいボタン「約束の中身を、無料相談で確かめる」）
+  consult_top_promises: consult('トップ'),
   // サービス一覧（11〜13）
   dl_services_card: dl('サービス一覧', false),
   consult_services_banner: consult('サービス一覧'),
@@ -104,6 +106,8 @@ export function isServiceInterest(value: string): value is ServiceInterest {
 /**
  * CTA の要素に付ける data 属性。analytics の CtaTracking がこれを拾う。
  * role・trackView を省いたら一覧の既定値を使う。
+ * source_dl の CTA には data-astro-reload を付ける（ページ移動の Router〈ClientRouter〉に扱わせない。
+ * 押すと source-dl の lib/redirect.ts が zip を開いて無料相談へ移る。Router が先に押下を引き受けると、その処理が動かない）。
  */
 export function ctaDataAttributes(
   ctaId: CtaId,
@@ -117,6 +121,7 @@ export function ctaDataAttributes(
   };
   if (options.service) attrs['data-cta-service'] = options.service;
   if (!(options.trackView ?? def.trackView)) attrs['data-cta-view'] = 'false';
+  if (def.ctaType === 'source_dl') attrs['data-astro-reload'] = '';
   return attrs;
 }
 

@@ -1,0 +1,18 @@
+---
+/**
+ * Split（左右の組み。2026-12-18 の Task 10C。設計書 4.3 節）。文と、図・写真・数字を左右に組む。比率は 7:5 か 5:7。Mobile は縦に積む（start が上）。
+ */
+interface Props {
+  ratio: '7:5' | '5:7';
+  class?: string;
+  /** そのほかの属性（data-* など）は根に渡す */
+  [attr: string]: unknown;
+}
+
+const { ratio, class: className, ...attrs } = Astro.props;
+---
+
+<div class:list={['ed-split', className]} data-ratio={ratio} {...attrs}>
+  <div class="ed-split__start min-w-0"><slot name="start" /></div>
+  <div class="ed-split__end min-w-0"><slot name="end" /></div>
+</div>

@@ -1,0 +1,88 @@
+/*
+ * 明るさの段階（夜 → 朝）のトークン（設計書 §7・§14。2026-12-17 の Task 6）。
+ * 正本は lib/tones.ts の TONES。ここは tokens.css のブランドのランプを指す写しで、tests/modules/story/tones.test.ts が値の一致を確かめる。
+ * 変えるときは tones.ts と同時に変える（コントラストの計算もテストが全段階で行う）。
+ *
+ * 章の面（data-tone="night" など。Task 7 の StoryChapter）が、その中の文字・リンク・枠・フォーカスリングの色をこの 6 つの変数で読む。
+ * 面の色（--tone-surface）は面の背景に当てる。透明度で薄めない（ブランドガイドライン §5.5-6）。
+ *
+ * data-tone-surface="…"（2026-12-17 の修正ラウンド 1）: 章の中に置く部品（白いカードなど）で段階を戻す・替える印。同じ 6 つの変数を出すが、
+ * header-tone-watch は拾わない（章の面〈[data-tone]〉ではないので、ヘッダーの地は替わらない）。地と文字の色は story.css が当てる。
+ *
+ * <html data-header-tone="…">（lib/header-tone-watch.ts が付ける。ヘッダーの下端にある章の面の段階）にも同じ変数を出す。
+ * ヘッダー（layout の SiteHeader）はこの変数でその段階の色になる。属性が無い（章の面の無いページ）ときは何も出さず、ヘッダーは今までの見た目。
+ */
+
+[data-tone="night"],
+[data-tone-surface="night"],
+:root[data-header-tone="night"] {
+  --tone-surface: var(--color-brand-navy-900);
+  --tone-text: var(--color-neutral-0);
+  --tone-muted: var(--color-brand-navy-100);
+  --tone-link: var(--color-brand-blue-200);
+  --tone-border: var(--color-brand-navy-700);
+  --tone-focus: var(--color-neutral-0);
+}
+
+[data-tone="deep"],
+[data-tone-surface="deep"],
+:root[data-header-tone="deep"] {
+  --tone-surface: var(--color-brand-navy-800);
+  --tone-text: var(--color-neutral-0);
+  --tone-muted: var(--color-brand-navy-100);
+  --tone-link: var(--color-brand-blue-200);
+  --tone-border: var(--color-brand-navy-600);
+  --tone-focus: var(--color-neutral-0);
+}
+
+[data-tone="dawn"],
+[data-tone-surface="dawn"],
+:root[data-header-tone="dawn"] {
+  --tone-surface: var(--color-brand-navy-700);
+  --tone-text: var(--color-neutral-0);
+  --tone-muted: var(--color-brand-navy-100);
+  --tone-link: var(--color-brand-blue-200);
+  --tone-border: var(--color-brand-navy-500);
+  --tone-focus: var(--color-neutral-0);
+}
+
+[data-tone="morning"],
+[data-tone-surface="morning"],
+:root[data-header-tone="morning"] {
+  --tone-surface: var(--color-neutral-50);
+  --tone-text: var(--color-brand-navy-800);
+  --tone-muted: var(--color-neutral-600);
+  --tone-link: var(--color-brand-blue-700);
+  --tone-border: var(--color-neutral-300);
+  --tone-focus: var(--color-brand-blue-500);
+}
+
+[data-tone="day"],
+[data-tone-surface="day"],
+:root[data-header-tone="day"] {
+  --tone-surface: var(--color-neutral-0);
+  --tone-text: var(--color-brand-navy-800);
+  --tone-muted: var(--color-neutral-600);
+  --tone-link: var(--color-brand-blue-700);
+  --tone-border: var(--color-neutral-200);
+  --tone-focus: var(--color-brand-blue-500);
+}
+
+/*
+ * 平らなカードの面（--tone-card。2026-12-20 のユーザーの修正 U5。正本は lib/tones.ts の card）。
+ * サービス・料金・関連記事のカード（marketing-ui の lib/flat-card.ts の bg-surface-card）が、置かれた章の地に合わせて読む。
+ * カードは自分に data-tone-surface="day" を付けて段階を昼に戻すので、上の規則（[data-tone-surface] を含む）には入れず、
+ * 章の面（[data-tone]）とページの既定（:root。章の無いページは白い地）にだけ出す。カードは祖先の章の値を受け継ぐ。
+ * morning（neutral.50）の章の中で neutral.50 のカードを置くと地と同じ色になり、カードの輪郭が消えていた（U3 のレビュー I-1）。
+ */
+:root,
+[data-tone="night"],
+[data-tone="deep"],
+[data-tone="dawn"],
+[data-tone="day"] {
+  --tone-card: var(--color-neutral-50);
+}
+
+[data-tone="morning"] {
+  --tone-card: var(--color-neutral-100);
+}

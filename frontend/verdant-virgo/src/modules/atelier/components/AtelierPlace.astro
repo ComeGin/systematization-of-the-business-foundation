@@ -1,0 +1,52 @@
+---
+/**
+ * AtelierPlace（各ページの冒頭の「場所」の画面。設計書 §5。2026-12-17 の Task 4）。
+ *
+ * - <section data-place> の中に、3D の枠（[data-stage-frame]）と、ページの h1・導入文（slot）を置く。
+ *   3D が live の間は、AtelierStage の canvas がこの枠の中に移ってくる（stage/layout.ts）。live でない間（読み込み中・静止画の段階・JS なし）は
+ *   枠の中の静止画（AtelierStill の place）が見える（html:not([data-stage="live"])）。
+ * - 直接の来訪・リロードでは、data-place の場所で 3D を用意する（stage/bind.ts が ensure。歩かずに最初から行き先に置く）。
+ * - size:
+ *   full … 画面いっぱい（ヒーローと同じ高さ）。文字は左下の覆いの板に重ねる（白い文字。data-surface="dark"。slot は白い文字の色で書く）
+ *   band … 高さ 4 割ほどの細い帯（ブログ記事・無料相談のフォーム。設計書 §5 の例外）。文字は帯の下に、いつもの地で続ける
+ * - slim（band のときだけ。2026-12-20 の Task 13）: 帯をさらに低く（画面の高さの 26%。160〜260px）。無料相談と記事は、最初の画面（1366×768・390×844）に
+ *   h1 と最初の入力欄・本文の最初の段落を入れる（Task 13 の Step 1）。40% の帯では入らないため
+ * - 見た目の作り込み（章の面・明るさの段階）は第 3〜6 段階で行う。この段階は各ページの冒頭を置き換えるだけ。
+ * - full の文字の板は下に寄せる（align-items: flex-end）ので、HTML を読む途中（遅い端末・遅い回線で、読みかけのまま 1 度描かれる）に中身が足されると、
+ *   板が上へ伸びて layout-shift に数えられる（CPU 6 倍遅くで /services/environment-setup/ 0.09・/services/ 0.03。2026-12-20 の 16b）。
+ *   板の後に読み終わりの印（.atelier-place__end）を置き、印が読まれるまで板を隠す（atelier.css。:has() が無いブラウザーは今まで通り）。
+ *   印を消す・別の要素で包むと h1 が隠れる（3 秒後の戻しまで。16b の修正 2）。印は .atelier-place__copy の直下の子のままにする。
+ */
+import type { PageKey } from '../lib/types';
+import AtelierStill from './AtelierStill.astro';
+import './atelier.css';
+
+interface Props {
+  place: PageKey;
+  size?: 'full' | 'band';
+  slim?: boolean;
+}
+
+const { place, size = 'full', slim = false } = Astro.props;
+if (slim && size !== 'band') throw new Error('AtelierPlace: slim は size="band" のときだけ');
+const full = size === 'full';
+---
+
+<section data-place={place} data-place-size={size} data-surface={full ? 'dark' : undefined} class={`atelier-place atelier-place--${size}${slim ? ' atelier-place--slim' : ''}`}>
+  <div class="atelier-place__frame" data-stage-frame>
+    <AtelierStill page={place} variant="place" />
+  </div>
+  {
+    full ? (
+      <div class="site-container atelier-place__copy text-text-inverse">
+        <div class="atelier-place__board flex flex-col items-start gap-4">
+          <slot />
+        </div>
+        {/* 読み終わりの印（atelier.css。消したり別の要素で包んだりすると、h1 を含む冒頭の文字が 3 秒の戻しまで隠れる。この印が読まれるまで文字の板を隠す。HTML を読む途中の描画で板が下から伸びて上へずれないように。2026-12-20 の 16b） */}
+        <span class="atelier-place__end" hidden />
+      </div>
+    ) : (
+      <slot />
+    )
+  }
+</section>

@@ -16,8 +16,8 @@ ComeGin の公開サイト。Astro 7 の静的出力（SSG）で、CloudFront �
 | `pnpm astro check` | 型の検査                                                                                                                                                                                                                |
 | `pnpm lh`          | ビルドして Lighthouse CI（トップ・`/blog/`・`/contact/`・記事 1 本を 5 回ずつ。accessibility／best-practices 0.9、SEO 1.0。performance 0.9 は warn〈ADR-29〉）                                                          |
 | `pnpm lh:report`   | 直近の Lighthouse のレポートを開く                                                                                                                                                                                      |
-| `pnpm a11y`        | ビルド済みの `dist` を preview（`localhost:4323`）で配信し、Playwright ＋ axe で全ルートを Desktop・Mobile で検査する（WCAG 2.0〜2.2 の A・AA のタグ）。結果は `./.a11y/`（`summary.json`・`results.json`。追跡しない） |
-| `pnpm a11y:ci`     | ビルドしてから `pnpm a11y`。control-plane の builtin `a11y` ジョブが使う（Lighthouse とは別に走らせるため）                                                                                                             |
+| `pnpm a11y`        | ビルド済みの `dist` を preview（`localhost:4323`）で配信し、Playwright ＋ axe で全ルートを Desktop・Mobile で検査する（WCAG 2.0〜2.2 の A・AA のタグ）。結果は `./.a11y/`（`summary.json`・`results.json`。追跡しない）。全 spec を回す。ページの時計は実行の時刻によらず昼の 12 時（夜の再現は `E2E_FAKE_NOW`。`playwright.config.ts` の冒頭） |
+| `pnpm a11y:ci`     | ビルドしてから、`summary.json` に結果を書く spec（`pages`・`states`・`service-hours`。axe の測定）だけを回す。control-plane の builtin `a11y` ジョブ（`weekly-a11y`）が使う。振る舞いの検査（キーボード・モーション・アトリエなど）は `pnpm a11y` で回す（2026-12-17） |
 | `pnpm e2e`         | E2E（Playwright。`playwright.e2e.config.ts`）。E2E 専用の dev サーバー（`127.0.0.1:4324`）を起動し、開発スタックを本物として通す（下の「E2E」）。ビルドはしない                                                         |
 | `pnpm e2e:report`  | 直近の E2E の HTML レポートを開く（`./playwright-report/e2e/`。追跡しない）                                                                                                                                             |
 

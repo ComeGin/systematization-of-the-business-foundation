@@ -3,9 +3,15 @@
 // 2 列の表: 項目列（Desktop 240px・Mobile 112px。UI/Label）＋ 内容列（role/surface-subtle の地・Body）。Mobile も表のまま。
 // 3 列以上の表: 見出し行 ＋ 内容（Small・地 role/surface-subtle）。セルは最小 5 字幅（「所在する国」「米国」の列が、折り返さない語のある列に押されて細くならないように）。mobile が 'cards' なら Mobile では行ごとのカードに組み替える（§4.10 10-A の D/M）。
 // セルは短い語句が多いので phrase（文節の折り返し）を当てる（「（米｜国）」のような末尾 1 字の行を避ける。2026-10-09 リード判断）。
+// 2026-12-20（Task 14。設計書 4.5〜4.8 節）: 生の <table> を shadcn/ui の Table（Astro の形。components/ui/astro）に替えた。2 列の表は Mobile も表のまま。
+//   3 列以上で mobile が 'cards' の表は、Mobile では 1 行を 1 枚の Card にして横スライド（editorial の Swipe。一覧の li に data-swipe-item。JS が無くても帯で指で送れる）。
+//   行の hover の色（透明度つきの地）は付けない（表は押せないので。色を透明度で薄めない決まり）。
 // リンクを含むセルは地を白にする（role/text-link は role/surface-subtle の上で 4.22:1 になり AA に届かないため。text-link の色は変えない。H-15）。
 import { isLink, LEGAL_KEEP_TOGETHER, toInlines } from '../rich-text';
 import type { LegalTable, LegalTableCell } from '../types';
+import Card from '@/components/ui/astro/Card.astro';
+import Table from '@/components/ui/astro/Table.astro';
+import { Swipe } from '@/modules/editorial';
 import RichTextView from './RichTextView.astro';
 
 interface Props {
@@ -23,87 +29,105 @@ const twoColumns = table.columns.length === 2;
 // anywhere は当てない（Desktop の列幅と行の高さを崩すため）。幅 360px 未満で語が収まらないときの折り返しは global.css の規則に任せる（1.4.10）
 const cellText = 'phrase';
 const hasLink = (cell: LegalTableCell) => linesOf(cell).some((line) => toInlines(line).some(isLink));
+const rowClass = 'border-border hover:bg-transparent';
 const cellSurface = (cell: LegalTableCell) => (hasLink(cell) ? 'bg-surface' : 'bg-surface-subtle');
 ---
 
 {
   twoColumns ? (
-    <table aria-labelledby={labelledBy} class="w-full table-fixed border-collapse">
-      {!labelledBy && <caption class="sr-only">{table.columns.join('・')}</caption>}
+    <Table aria-labelledby={labelledBy} class="table-fixed">
+      {!labelledBy && <Table part="caption" class="sr-only">{table.columns.join('・')}</Table>}
       <colgroup>
         <col class="w-28 md:w-60" />
         <col />
       </colgroup>
-      <tbody>
+      <Table part="body">
         {table.rows.map(([label, value]) => (
-          <tr class="border-b border-border">
-            <th scope="row" class={`type-label p-2 text-left align-middle text-text-body ${cellText}`}>
+          <Table part="row" class={rowClass}>
+            <Table part="head" scope="row" class={`type-label h-auto p-2 align-middle whitespace-normal text-text-body ${cellText}`}>
               {linesOf(label).map((line) => (
                 <RichTextView text={line} keepTogether={LEGAL_KEEP_TOGETHER} />
               ))}
-            </th>
-            <td class={`type-body ${cellSurface(value)} p-2 align-middle text-text-body ${cellText}`}>
+            </Table>
+            <Table part="cell" class={`type-body ${cellSurface(value)} p-2 align-middle whitespace-normal text-text-body ${cellText}`}>
               {linesOf(value).map((line) => (
                 <span class="block">
                   <RichTextView text={line} keepTogether={LEGAL_KEEP_TOGETHER} />
                 </span>
               ))}
-            </td>
-          </tr>
+            </Table>
+          </Table>
         ))}
-      </tbody>
-    </table>
+      </Table>
+    </Table>
   ) : (
     <div>
-      <table aria-labelledby={labelledBy} class:list={['w-full border-collapse', table.mobile === 'cards' && 'hidden md:table']}>
-        <thead>
-          <tr class="border-b border-border">
-            {table.columns.map((column) => (
-              <th scope="col" class={`type-label min-w-[5em] p-2 text-left align-middle text-text-body ${cellText}`}>
-                <RichTextView text={column} keepTogether={LEGAL_KEEP_TOGETHER} />
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {table.rows.map((row) => (
-            <tr class="border-b border-border">
-              {row.map((cell) => (
-                <td class={`type-small ${cellSurface(cell)} min-w-[5em] p-2 align-middle text-text-body ${cellText}`}>
-                  {linesOf(cell).map((line) => (
-                    <span class="block">
-                      <RichTextView text={line} keepTogether={LEGAL_KEEP_TOGETHER} />
-                    </span>
-                  ))}
-                </td>
+      <div class:list={[table.mobile === 'cards' && 'hidden md:block']}>
+        <Table aria-labelledby={labelledBy}>
+          <Table part="header">
+            <Table part="row" class={rowClass}>
+              {table.columns.map((column) => (
+                <Table part="head" scope="col" class={`type-label h-auto min-w-[5em] p-2 align-middle whitespace-normal text-text-body ${cellText}`}>
+                  <RichTextView text={column} keepTogether={LEGAL_KEEP_TOGETHER} />
+                </Table>
               ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+            </Table>
+          </Table>
+          <Table part="body">
+            {table.rows.map((row) => (
+              <Table part="row" class={rowClass}>
+                {row.map((cell) => (
+                  <Table part="cell" class={`type-small ${cellSurface(cell)} min-w-[5em] p-2 align-middle whitespace-normal text-text-body ${cellText}`}>
+                    {linesOf(cell).map((line) => (
+                      <span class="block">
+                        <RichTextView text={line} keepTogether={LEGAL_KEEP_TOGETHER} />
+                      </span>
+                    ))}
+                  </Table>
+                ))}
+              </Table>
+            ))}
+          </Table>
+        </Table>
+      </div>
       {table.mobile === 'cards' && (
-        <ul class="flex flex-col gap-4 md:hidden">
-          {table.rows.map((row) => (
-            <li class="rounded-md border border-border bg-surface p-4">
-              <dl class="flex flex-col gap-3">
-                {row.map((cell, index) => (
-                  <div class="flex flex-col gap-1">
-                    <dt class={`type-caption text-text-muted ${cellText}`}>
-                      <RichTextView text={table.columns[index]} keepTogether={LEGAL_KEEP_TOGETHER} />
-                    </dt>
-                    <dd class={`type-body text-text-body ${cellText}`}>
-                      {linesOf(cell).map((line) => (
+        <Swipe class="md:hidden" label={table.columns.join('・')}>
+          <ul class="ed-table__list" role="list">
+            {table.rows.map((row) => (
+              <li class="ed-table__card" data-swipe-item>
+                <Card class="ed-swipe-card">
+                  <Card part="header">
+                    <Card part="title" class={`ed-swipe-card__title ${cellText}`}>
+                      {linesOf(row[0]).map((line) => (
                         <span class="block">
                           <RichTextView text={line} keepTogether={LEGAL_KEEP_TOGETHER} />
                         </span>
                       ))}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </li>
-          ))}
-        </ul>
+                    </Card>
+                  </Card>
+                  <Card part="content">
+                    <dl class="ed-swipe-card__rows">
+                      {row.slice(1).map((cell, index) => (
+                        <div class="ed-swipe-card__row">
+                          <dt>
+                            <RichTextView text={table.columns[index + 1]} keepTogether={LEGAL_KEEP_TOGETHER} />
+                          </dt>
+                          <dd class={cellText}>
+                            {linesOf(cell).map((line) => (
+                              <span class="block">
+                                <RichTextView text={line} keepTogether={LEGAL_KEEP_TOGETHER} />
+                              </span>
+                            ))}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </Card>
+                </Card>
+              </li>
+            ))}
+          </ul>
+        </Swipe>
       )}
     </div>
   )

@@ -17,6 +17,7 @@ import {
   type SyntheticEvent,
 } from "react";
 import { CircleAlert, Info } from "lucide-react";
+import { navigate } from "astro:transitions/client";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -261,7 +262,8 @@ export default function ContactForm({
     if (outcome.ok) {
       events.submitted();
       dispatchFormSuccess("consult");
-      window.location.assign("/contact/thanks/");
+      // 完了画面へは page-transition の Router（ClientRouter）で移る（文書を読み直さない。2026-12-17 の Task 4。3D の層が歩いて移る）
+      void navigate("/contact/thanks/");
       return;
     }
     unmarkSent(formId, normalizedEmail);

@@ -1,0 +1,236 @@
+# 物語の作り直し — 進める中で決めたこと（Rulings）
+
+計画: `docs/superpowers/plans/2026-12-16-story-scroll-redesign.md`／設計書: `docs/superpowers/specs/2026-12-16-story-scroll-redesign-design.md`
+
+Subagent-driven で進めた間に、利用者の代わりに決めたことの全文（作業の台帳 `progress.md` の `Ruling` を含む行を、書いた順にそのまま写した。2026-12-21）。各行の「誤りなら／代償」は、その判断が違っていたときに掛かる手間。台帳の作業場は 12-21 に消した（変更はコミット 463cd1d9 までに入っている）。
+
+- Ruling: worktree は作らず今のブランチで作業する — git の書き込み禁止（worktree add も状態を変える）。ユーザーが計画を承認済み — 代償: なし（ブランチは main ではない）。
+- Ruling: commit の代わりに作業ツリーの写し（snap.sh → snaps/<名前>）を BASE/HEAD にし、レビューの差分は pkg.sh で作る — git に書けないため — 代償: 写しの対象は frontend/verdant-virgo と docs だけ。他の場所の変更はレビューに出ない。
+- Ruling: Task 5 Step 5（第 1 段階の確認）は止まらずに進め、Task 8 の停止でまとめてユーザーに見てもらう — Task 6・7・9 は文言を変えない — 代償: 第 1 段階の指摘で Task 6・7 を手直しする可能性。
+- Ruling: 実行の順は 1→7、9、8（8 で停止）。Task 8 は設計書 §9「確認を通るまで画面の文言は変えない」に基づくユーザーの判断なので、ここは本当に止まる。
+- Ruling: Task 2 は Blender の MCP（ホスト）が要る。つながらなければ Task 2 を保留（it.todo のまま）にして進め、Task 8 の停止の時にユーザーへ頼む — 代償: cases・notFound の静止画が無いまま第 2 段階へ進む。
+- | T1 自身 | /sitemap/ → top（§6.2 の表）。§6.4 は「サイトマップのカメラを足す」と書くが §6.2 が具体 | Ruling: sitemap は top の場所。カメラは足さない — §6.2 の表が具体的な決定 — 代償: 小 |
+- | T3 ↔ 設計書 §6.6 | T3 が旧 morph/PageTransition を消す ↔ §6.6 は WebGL なし等で「A 案（寄る→静止画が引く）」 | Ruling: mode "still"（NAV_MS.still 480ms）は、行き先の AtelierPlace の静止画を拡大から引いて溶かし入れる CSS の動きで作る（T4 の Router の中）。旧 morph は復活させない — 代償: 押した所へ「寄る」半分は省く |
+- | T7 自身 | 作業用ページを `src/pages/_story-fixture.astro` と書くが、Astro は `_` 始まりをルートにしない。さらに `pnpm a11y` は本番ビルドの preview なので DEV だけのページは出ない | Ruling: 作業用ページは `src/pages/dev-fixtures/[name].astro`（getStaticPaths が DEV のときだけ [{name:"story"}]、本番は []）。story.spec.ts は dev サーバーで動く playwright.e2e.config.ts 側（e2e/flows/story.spec.ts）に置く — 代償: a11y の JSON 集計に入らない |
+- Ruling: Task 2 の cases・notFound の静止画は A の組（16:9 ＋ -mobile）で撮る — 設計書 §5 で全ページの冒頭が全面の 3D の場所になるため — 代償: 撮る枚数が 16 枚に増える。
+- Ruling: notFound-night がほぼ真っ黒なのは受け入れる（入口側にランプが無い。404 の「迷った感じ」と合う）— 代償: 夜の 404 の冒頭が暗い。Task 8 の停止でユーザーに見てもらう項目に入れる。
+- Ruling: Task 4 の e2e の前に、コントローラーが開発スタックを起こす（host-relay・chatwoot・mautic・strapi・n8n・consent-api・faq-bot。setup.mjs --check で 9 つ止まっていた）— e2e の globalSetup が全部を要求する。ローカルで戻せる — 代償: 機械の負荷。Task 3 の a11y の後に起こす。
+- Ruling: Task 3 の a11y の残り 10 件（/ の 4 件・service-hours 6 件）は事前の問題として受け入れ、昼（8 時以降）に回し直して確かめる。昼の回し直しを Task 16 の前に必ず行う — 代償: 昼まで回帰を見逃す可能性。
+- Ruling: Task 4 の懸念 1（GPU の無い機械で 3D の読み込みに約 18 秒固まる・速さの判定の前）は直す。three を読む前にソフトウェア描画（WEBGL_debug_renderer_info の SwiftShader・llvmpipe・Software、failIfMajorPerformanceCaveat）を判定し、当たれば still — 設計書 §6.6・§2 のアンチゴール — 代償: 判定の誤りで GPU のある端末が静止画になる可能性（判定の文字列を限る）。
+- Ruling: a11y の時間切れを Task 4A として計画に足し、Task 4 の承認の後・Task 5 の前に行う（brief: task-4a-brief.md）— 原因は 3 つ（spec の増加で 27 分→30 分超・runPnpmScript が孫を止めず 53〜59 分まで延びる・夜の時計で 3D とフォームが変わる）。ユーザーの直接の依頼 — 誤りなら: 定期実行で回す spec を絞ったことで、集計に要る検査が抜ける恐れ（summary.json の形式は変えない条件で防ぐ）。
+- Ruling: ヘッダーを固定にする作業（設計書 §5 の [固定]）は計画にどのタスクも持っていない → Task 7（進み具合の線をヘッダーに置く）に含める — 仕様が正、Task 7 がヘッダーを触る最初のタスク — 誤りなら: 固定にした高さの分、各ページの頭の余白の調整が Task 10〜14 に波及
+- Ruling: 初回読み込みで暗い章が先頭のとき約 400ms の色の移りが見える → Task 7 で、章を持つページの最初の章の tone を SSR で <html data-header-tone> に出し、最初の設定では transition を効かせない — §6 の『崩れない』— 誤りなら: Router の持ち越しの契約と重なる（行き先の HTML の値を Router が上書きしないよう確かめる）
+- Ruling: ヘッダーは fixed でなく sticky top-0 を了承 — 設計書 §5 の [固定] の意図（スクロールしてもヘッダーが見える）を満たし、告知帯だけが流れる — 誤りなら: header の親が overflow を持つページで効かない（今は body 直下で問題なし）
+- Ruling（ユーザーの決定 20:20）: a11y の全体（pnpm a11y 全 spec・約 65 分）はタスクごとに回さず、最後（Task 16 と最終レビューの後）に 1 回だけ回す。各タスクは変更に関係する a11y の spec だけ。計画の各タスクの Step 4 の『pnpm a11y』は『関係する spec だけ』と読み替える。
+- Ruling（ユーザーの依頼 21:37）: Aceternity の部品 6 つ（Globe・GlowingEffect・TextGenerateEffect・ThreeDCard・ThreeDMarquee・ThreeDPin）をすべて React Bits に置き換え、3D と SVG のパスのモーフィングを優先して採る。Task 9 の範囲に入れて実装者に追加で指示した（sections の Props と文言は変えない・vendor/aceternity と @aceternity のレジストリは消す・WebGL は gpu.ts の判定と client:visible・1 ページに WebGL の文脈は 2 つまでが目安）— 誤りなら: Task 9 の差分が大きくなりレビューが重くなる
+- Ruling: Aceternity の置き換えは Task 9B に分ける（Task 9 は本来の範囲でレビュー）— 差分を分けてレビューを軽くする — 誤りなら: 9B の分だけ遅れる
+- Ruling: 地球儀は React Bits に無いので、Aceternity のコードを使わずに自前の three で書き直す（大阪の所在地の意味と 3D を保つ）— ユーザーの依頼は『Aceternity をすべて置き換え・立体を多く』 — 誤りなら: 書き直しの手間。Radar＋静止の地図に替える案は立体が減るので採らない
+- Ruling: ヒーローの h1 は DepthText（3D の文字）にする。ただし h1 の本文はサーバーで出し、見た目の層は aria-hidden（Task 7 と同じ形）。LCP と SEO を崩さない — 誤りなら: LCP が悪化（9B で計測）
+- Ruling: NAV は GooeyNav（React Bits・SVG）のまま、FOUND（404）は DepthText — 3D で合う NAV の部品が無い — 誤りなら: NAV の立体感が弱い
+- Ruling: island の Props は brief の『vendor の Props＋ariaLabel』ではなく絞った独自の Props で可 — ページが使うのは .astro の包みだけで、使わない Props を表に出さない方が安全 — 誤りなら: 後のページで Props を足す手間
+- Ruling（ユーザーの依頼 12-18 00:17）: 動きの技法 20 組を React Bits の部品で網羅し立体に仕上げる。Task 9C を新設（brief: task-9c-brief.md）。網羅の表を正本にし、既存の部品（アトリエの舞台・Blender のカメラの道筋・VRM・ClientRouter の移動・StoryChapter・GooeyNav など）で満たすものは重ねて作らない。React Bits に無い技法（スプライト・コマ打ち・.lottie のステートマシン・トリムパスなど）は motion/techniques/ の自作で埋める。.lottie は依存が pnpm の規則を通るときだけ。9B の実装者には技法の列を足すよう伝えた。順番は 9B → 9C → 8（止まる）— 誤りなら: Task 8 で止まるのがさらに遅れる
+- Ruling: 弱い 4 行は『無い』と書くのではなく、小さな部品を足して本当に満たす — ユーザーの依頼は 20 組の網羅 — 4 ワイプ: clip-path の inset のワイプ、6 後処理: LiquidEther の中にブルーム等の後処理の pass を足す（WebGL の文脈を増やさない）、8 マッチカット: 形を合わせて切り替える techniques/match-cut、12 パスに沿った自動方向: CSS の offset-path＋offset-rotate:auto の techniques/motion-path — 誤りなら: 部品が増えて重くなる
+- Ruling: WebGL の上限を『アトリエの舞台＋ヘッダーの GooeyNav＋本文の WebGL は 1 つまで』に定め直す（GooeyNav が出る幅では最大 3）— GooeyNav は止まっていると rAF を回さず、費用は文脈 1 つを持つことだけ。上限の目的（アトリエの舞台を落とさない・電池）は本文を 1 つに絞れば保てる。移動のたびに手放すことも確認済み — 誤りなら: 古い GPU で 3 つ目が重い。README と設計書 §10 に書く
+- Ruling: 「Yahoo!オークション」にスペースを入れない — 固有名詞の表記 — 誤りなら: 和欧間の規則に外れて見える 1 か所
+- Ruling: 欧文だけを囲む「（GAS）」2 か所を「 (GAS) 」にする — ガイドライン §6.4-5 に従う（ユーザーが任せた）— 誤りなら: 原文と括弧だけ違う
+- Ruling: Task 10 の Step 4 は pnpm a11y の全体ではなく、トップに関係する spec（pages・motion・keyboard のトップの分）と e2e の navigation・walk・motion-islands だけを回す — ユーザーの決め事（a11y の全体は最後に 1 回）— 誤りなら: 他ページの回帰を最後まで見落とす
+- Ruling: Task 10 の Step 5（開発環境でユーザーに見てもらう）は止まらず、最後の確認の一覧に足す — ユーザーは最後にまとめて見ると決めた — 誤りなら: 見た目の手戻りが後ろに寄る
+- Ruling: GTM-10（章の到達の計測）は StoryChapter に 1 度だけ作り、Task 11〜14 は何も足さずに効く形にする — 同じ仕組みを 4 回作らない — 誤りなら: ページごとの除外が要るときに条件分岐が要る
+- Ruling: §1.3 は承認待ちでも、案の文のまま Task 10 で作らせる — ユーザー自身の指示の中身で、承認で変わるのは文字列だけ — 誤りなら: 文字列の差し替えが 1 回増える
+- Ruling: 「解決できる理由」は約束とスキームの間（05・morning）に置く — 続くスキーム・システムの章が ComeGin 自身の実例として読める（TOP-18 とつながる）— 誤りなら: 章を 1 つ動かす
+- Ruling: services.ts の進め方（棚卸しの基準値・効果測定）は今回変えず、ユーザーに揃えるかを聞く — 指示はトップのカードだけ — 誤りなら: サービス詳細の進め方とトップの約束の言い方がずれる
+- Ruling: ② はユーザーに聞かずに直す（章の初期化を最初の描画の後・画面に入った章から）— 動きは減らさず LCP だけを戻す直しで、ユーザーの「動き優先」と矛盾しない。ADR-29 の warn は LCP の「悪い」帯までは認めていない — 誤りなら: 初回の章の出だしが一瞬遅れる
+- Ruling: Task 10B は Task 10 の完了の後、Task 11 の前に行う — BleedPhoto と生成の仕組みを Task 11〜13 が使う — 誤りなら: 写真を置くために各ページをもう一度開く
+- Ruling（15:24 ユーザー「毎回テスト時間長いね」）: 検証を 3 段に分ける — 修正のたび: 直した所に関係する spec だけ・Desktop の project 1 つ・pnpm lh は / だけ 3 回（--collect.url と --collect.numberOfRuns を CLI で上書き）／タスクの終わり（1 回）: そのタスクの spec を全 project（Mobile・WebKit を含む）・pnpm lh を既定（4 URL × 5 回）／全体の最後: pnpm a11y の全体と全部 — VM は 4 コアで workers 2、LH 20 回で 10〜20 分かかっていた — 誤りなら: Mobile だけの回帰がタスクの終わりまで見つからない
+- Ruling: トップの LCP（8.37 秒）は Task 10 では受け入れて閉じ、Task 10C でトップを組み直すときに直す（下の島を client:visible/idle に、同じ条件で前後を比べる）— 10C はトップの全章を作り直すので、Task 10 の島をいま直すと二度手間になる — 誤りなら 10C の後もトップの LCP が悪いまま（10C の報告で値を確かめ、届かなければユーザーに判断を仰ぐ）
+- Ruling: Task 10 のタスクの終わりの検証（全 project・walk の 50 往復・既定の pnpm lh）は、Task 10C の終わりの検証にまとめる — 10C がトップを作り直すので、いま流しても 10C の後にもう一度流すことになり、1 回あたり 1 時間ほどかかる（ユーザーが「毎回テスト時間長いね」）— 誤りなら Task 10 だけの回帰が 10C の検証で混ざって見える
+- Ruling: CTA の StarBorder は「画面に入ったとき 1 周だけ（5 秒以内）回って止まる」にし、止めるボタンを置かない — 5 秒以内なら 2.2.2 の対象外で、帯に止めるボタンを足すと CTA が散らかる — 誤りなら StarBorder を外して Magnet だけにする
+- Ruling: 同じ中身を HTML に 2 回出すのをやめ、1 つの一覧を CSS で Desktop は格子・Mobile は scroll-snap にし、Carousel は Mobile の幅のときだけ載せる — 2 回出すと検索エンジンに重複の文、読み上げの取り違えの危険がある — 誤りならスマホの見た目の作り直しが少し増える
+- Ruling: 「レイアウト（トップ）」の 3 件の失敗（16px・白い箱・アトリエの案内）は Step 5 の章のための先に書いたテストなので、Step 5 で緑にする — 計画どおりの RED — 誤りなら Step 5 の後も落ちたまま（Step 6 で必ず確かめる）
+- Ruling: 08 のスマホのカードの幅を広げる（画面の約 85%、4.6 節の値）を Step 5 で直す — 担当の懸念 3（行が短い）
+- Ruling: walk:312 の 200ms は計画の値（reduced-motion の入れ替え）なので変えない。島 21→41 で dev の入れ替えが 348–452ms になった件は、タスクレビューに渡して修正ループで島を減らす方向で直す — 本番ビルドでは 86ms で満たしているが、dev で測る検査を緩めると回帰を見逃す — 誤りなら島の統合の手間が無駄になる
+- Ruling: Important 3（作っていない組み）の行き先 — 07 の 1 行の章頭・CTABanner の全幅・06 の輪の周りのステップは 4.4 節のトップの章で 10C の範囲なので修正ループ 1 で作る／05 の図は写真の枠のまま（10B の写真の設計が承認済みで、ChapterHead の写真の枠で埋める）／実績の会社の外部リンクは Task 12（実績の公開と同時）— 設計書が binding、05 と実績は後のタスクが同じ場所を作るため — 誤りなら 05 の図を 10B の後に足す手間
+- Task 10C 修正 1（担当。2026-12-19）: Ruling の記録 — 05 の図は写真の枠のまま（Task 10B が写真で埋める）／実績の会社の外部リンクは Task 12（実績の公開と同時）。どちらも修正 1 では触らない — 設計書が binding、05 と実績は後のタスクが同じ場所を作るため — 誤りなら 05 の図を 10B の後に足す手間
+- Ruling（04:36）: 修正のたびの検証を決めた段階（関係する spec・Desktop・lh ×3）に戻す。t10-final との交互の比較と walk:178 の並べての確認は 10C の最後の検証に 1 回だけ — 修正 1 は検証に 3.8 時間かかった（コントローラーの指示が段階より重かった）— 誤りなら回帰の発見が 1 ラウンド遅れる
+- Ruling（06:05）: chat の 3 件の再確認は 10C を止めず、Task 10B の終わりの全体の実行（昼）で確かめる — 失敗の原因は開発の Chatwoot の夜の不在表示で、10C の差分は chat に触れていない — 誤りなら chat の回帰の発見が 1 タスク遅れる
+- Ruling（07:30）: TBT の約 200ms の悪化は 10C で直さず、最終レビューと Task 16 の性能の確認に回す — performance は ADR-29 で warn（動きを優先）、LCP は改善・CLS は 0・SEO/a11y/BP は 1 — 誤りなら TBT を下げる作業が最後にまとまって来る（CSS の分割・要素の削減）
+- Task 10C: parked — walk:178 の rafIdle の揺れ — Ruling: 未決の rAF の出どころは HEAD と同じで 10C の追加なし。1 回 10〜18 分で判定に足る回数が取れない。最終レビューで HEAD との並べた結果を渡す
+- Task 10C: parked — story-webkit:185 — Ruling: HEAD でも 3/3 落ちる 10C 前からの失敗。最終レビューに渡す
+- Ruling（07:35）: 写真の枠の動き — レイアウトの設計書 4.7 節の ScrollExpand（写真の枠がスクロールで端まで広がる）を、写真の設計書 10.1 節・計画 Step 8 の「JS も WebGL も使わない CSS の scroll-driven animation」で作る。@react-bits の ScrollExpand の有無を先に確かめ、あれば vendor に写して動きの値（広がり方・イージング）を写し、CSS に置き換えたことを README に書く。無ければ README にその旨 — 両方の設計書を満たし、TBT（10C で +200ms）を増やさない — 誤りなら React の島で作り直す手間
+- Ruling（07:45）: 05 の写真は ChapterHead の photo の slot（章の頭の左）に置き、Split の右の無地の枠は外す — 10C の Ruling「05 の図は写真の枠のまま（10B の ChapterHead の写真の枠で埋める）」と brief の topReasons（side left）に合う — 誤りなら 05 の写真の場所を Split に戻す手間
+- Ruling（19:08）: Carousel の水和の競り合いを 10B の修正 1 に足して直す（帯の中のカードがすべて data-rb-ready になってから移す）— 承認済みの設計（スマホでも A の飾り）の不具合で、Task 11 のサービスのページが同じ Swipe を使う — 誤りなら 10C の範囲の変更が 10B のレビューに混ざる（再レビューに明記して見てもらう）
+- Ruling（19:18）: 再レビューの新しい Minor 4 件（SwipeCarouselIsland の定数とコメントの位置・motion-vivid のコメントと空行・band-ready の「印を付けない島」の注意 1 行・band-ready の上限と離れる経路を残るテストに）は、Task 11 の dispatch に持ち込んで直す（Task 11 は同じ Swipe を使い、そのレビューが差分を見る）— ユーザーの「細かい指摘も対応して」に沿い、修正ループをもう 1 周しない — 誤りなら Task 11 の差分が少し広がる
+- Ruling（19:20）: Task 11 の Step 2〜4 の『pnpm a11y && pnpm e2e』は、決めた段階に合わせて pages.spec・top-photos・motion の 2 本・関係する flows（navigation・walk）を 1 回にする。全体の pnpm a11y（約 65 分）は最後に 1 回だけの決定どおり — ユーザーの進み具合の懸念と段階の取り決め — 誤りなら他ページの a11y の回帰の発見が最後まで遅れる
+- Ruling（19:31）: 担当の問い — (1) 冒頭は 3D の AtelierPlace（ページの導入）のまま残し、その後の章を ChapterHead で始める（3D のアトリエのヒーローを残す決定と「アトリエを歩く」遷移のため）／(2) 詳細の写真は 02 プランの章の頭、左右は 4 ページで交互（業務提携は 01 がギャラリー）／(3) ギャラリーの写真は枠の中で中央に見えるものを選ぶ — 承認済みの設計の範囲 — 誤りなら冒頭の組み直し
+- Ruling（21:45）: 懸念 1（/pricing/ の KeyFigure が CounterValue の island を 4 つ持つ）— /pricing/ は B のページで「1 画面に目を引く動きは 1 つ」。KeyFigure に動かない形（静的な値だけ）を足し、/pricing/ はそれを使う。修正の回で直す — 規則 1 が B に効くため — 外れたら島 4 つ分の TBT だけ戻せばよい
+- Ruling（21:45）: 懸念 2（walk の reduced-motion の入れ替え 200 ms が dev で 213–248 ms）— 10C で直した項目の後戻りなので修正の回で 45 分まで調べる（章の組み立てが入れ替えの中で走っていないか）。直らなければ Task 16 へ送る — 本番ビルドは 50–110 ms — 外れても利用者には出ない
+- Ruling（21:45）: 懸念 5・7（GlowGrid と chooser.mobileRecommendPrefix が未使用）は最終レビューの片付けへ。懸念 3・4・6・8・9・10 は記録のみ（4 は 12-18 からの既存、10 は今朝から）
+- Task 11: minor (deferred): 14 chooser.mobileRecommendPrefix が未使用（Ruling 21:45 で最終の片付けへ）
+- Task 11: spec 指摘「写真の検査が pages.spec でなく top-photos.spec」— Ruling（21:56）: そのままでよい（写真の検査は 10B から top-photos.spec に集めてある。置き場の違いだけで検査の中身は満たす）— 外れたら移すだけ
+- Ruling（22:08）: I2 は Ruling 21:45 のとおり Task 16 へ送る（閾値 200 ms は変えない）— 本番ビルドで 50–110 ms・入れ替えの中に章の処理が無いことを確かめた — 外れたら Task 16 で測る仕組み（値の記録）から入る
+- Task 11: parked — I2 walk:320 — Ruling（22:10）: 上限の 5 回より前に止める。dev だけの揺れ（入れ替えの中に章の処理は無い・本番ビルド 50–110 ms）で、修正の回を重ねても値の記録が無いので原因に届かない。ユーザーの「検証を軽く・時間を詰める」方針（12-19）に沿い Task 16 で値の記録から入る — 外れたら Task 16 の最初に戻るだけ
+- Ruling（22:15）: Task 12 の検査は 1 回 — pnpm test・build・pnpm a11y（pages・top-photos・motion-vivid・motion-calm）・flows（navigation・walk）・LH は / ×3、/cases/ と詳細 1 本を各 1 回。全体の pnpm a11y は最後に 1 回の決定どおり — ユーザーの進み具合の方針 — 外れたら最終の通しで拾う
+- 持ち越し（Task 12 へ）: Task 10 minor 150–152（cases.lead の「1件とも」・RSN-07・/cases/<id>/ 未作成）、Task 10C の Ruling（実績の会社の外部リンクは Task 12）、10B 写真の手順（casesIndex を置くなら候補を作って止まる）
+- Ruling（23:31）: 懸念 2（CaseCard・cases/assets の SVG を作らず IndexList と media の case-logos を使う）は受ける — 原本を 2 か所に持たないため — 外れたら部品を足すだけ。懸念 1（ケイズの見出し 63 字が Tips の目安 60 字を超える）は原文を変えない規則が上 — 外れたら Tips 側で省略の表示を足す
+- Ruling（23:31）: 懸念 3（スマホの cam_cases で左右の額が一部しか入らない）は brief の「入らなければ cam_cases を直す」に当たる。見直しの判断を待って修正の回で扱う。懸念 4（トップ章 09 の本文を原文の見出しに替えた）・5・6 は見直しで確かめる
+- Ruling（01:47）: Task 13 の検査は 1 回 — pnpm test・build・pnpm a11y（pages・top-photos・forms・motion-calm）・flows（consult・booking・blog・navigation）・LH は /about/・/contact/・/blog/ と記事 1 本を各 1 回。chat の 3 本は開発の Chatwoot の担当者が全員オフラインなら既知の失敗として報告 — ユーザーの進み具合の方針 — 外れたら最終の通しで拾う
+- Ruling（03:07）: 懸念 4（会社概要 01 の段階を朝にした。文言の一覧は昼）— 写真が朝の場面で、build が食い違いを止めるため受ける — 外れたら一覧の表記を直す。懸念 1（略歴・資格の見出しが無い）は新しい文言なのでユーザーに案を聞く（「略歴」「資格」）。懸念 2（フォームの 12px の注記）・懸念 3（歩きの途中の「戻る」で 1 つ飛ぶ）は見直しで重さを付けてもらう
+- Ruling（04:03）: 懸念 1（約束の Card が Task 10C の「白い箱はサービス 4 枚と DL だけ」に当たる）— 設計書（ユーザー承認 02:19）が Card を決めたので、検査に 06 の約束の Card を 1 つ許す枠を足した形を受ける — 外れたら data-tone-surface を外して地の色にする。懸念 3（留める条件に高さ 40rem 以上を足した）は受ける — 低い画面で留めると中身が入らない。懸念 4（先に落ちることの確認を飛ばした）は記録
+- Ruling（04:03）: 懸念 2（通しの 1 回目でトップ全体の CLS が 0.68 増。単独・3 回・CPU 6 倍では 0。絞った読み込みでヒーロー atelier-hero__inner が 0.17）— 見直しで章の中に原因が無いか確かめてもらい、無ければ Task 16 へ（Task 11 の minor 13〈/services/ の 3D 冒頭の CLS〉と同じ系統）
+- Task 13B: 見直し r0（04:07。task-13B-review.md）— spec ✅（⚠️ 4: 高さ 40rem・先に落ちる確認なし〈Ruling 04:03〉、スマホは輪が進まず一覧の線だけ、CLS の検査の範囲）・Approved。Critical 0・Important 0・Minor 8
+- Ruling（05:28）: ⚠️ 404 の「404」— Task 9B の判断（見出しでない <p> で 1 回だけ読ませ、押し出しの層だけ aria-hidden。h1 は別）を引き継ぐ — ブリーフの「飾りは aria-hidden」は押し出しの層を指すと読む — 外れたら <p> に aria-hidden を足すだけ
+- Ruling（05:28）: ⚠️ 確認の範囲 — 共通部品（TableCards・LegalToc）を変えたので、修正 r1 で blog.spec（flows）と、ブログ記事・料金の表を含む a11y の該当 spec を足して走らせる。全体の a11y は最後の 1 回のまま（ユーザーの方針）
+- Ruling（05:28）: 懸念 3（規約などに章名 A11-02〜06 を出さない）— ブリーフと設計書 4.5 節に求めが無いので出さない。ユーザーに 1 行で伝える
+- Ruling（05:57）: Task 16 を 16a（CLS・古いテスト・walk:320 の値・性能・実機の手順書）と 16b（a11y 全体・e2e 全体・終わりの条件 §15。最終レビューの直しの後に 1 回）に分ける — ユーザーの決定 20:20（a11y 全体は最後に 1 回）と、最終レビューの直しで変わる前に全体を回すと 2 回になるため — 誤りなら 16b を前に出すだけ。ブリーフ task-16a-brief.md。a11y 全体は 8 時以降（受付時間の表示の検査があるため。Ruling Task 3）
+- Ruling（08:27）: 最終の全体レビューを 3 人（opus）に領域で分ける — 差分が base0..今で 62,669 行（1 人で 1 回に読めない）。runtime 17,007・content 14,551・tests 16,773 行、vendor 13,796 行は印の箇所と出典・ラッパー経由だけを runtime が見る — 誤りなら領域の境目の見落としを直しの見直しで拾う。共通の指示 final-review-common.md・台帳の行 final-ledger-items.md
+- Ruling（08:35）: 直しの波は 1 回・1 人（opus）で、3 つの見直しの Important 全部と「直す」に振り分けた台帳の行を final-fix-list.md の 22 項目にまとめる — 指摘ごとに人を分けると高くつく（手順書）— 誤りなら残りを畳んで報告
+- Ruling（08:35）: CHAPTER 06 の見た目の 4 件（台帳 351・353・354・356）は content の見直しが「実機で目で見て決める」として後回しにしたが、直しに入れる — ユーザーが作り直しを求めた所で、354 は設計書の「光がその場所まで進む」との差 — 写しをユーザーに見せて判断を仰ぐ。355（閉じの弱さ）は直さずユーザーに伝える
+- Ruling（08:35）: 台帳 395（ガイドライン §7.5 の「最先端」）は content が「持ち主が直す」としたが、Task 15 でこちらが足した文なので直す — 外のリポジトリの .md 1 か所だけ
+- Ruling（09:50）: 項目 8 と 22 の GlowGrid の食い違いは、担当が部品ごと消したのを認める — どのページも使っていない（tests の見直しの確認）、YAGNI — 違っていたら React Bits の BorderGlow を取り直す（snap final-base に元がある）
+- Ruling（09:50）: 項目 18 は同じ直しの波の続きとして担当を再開して直す（新しい波ではない。一覧の項目が未完のため）。上限 0.01 は緩めない。案 (a)〈最初の HTML で帯の高さを取る／帯と同じ組みにする〉を先に。目安 45 分 — 違っていたら 16b の a11y の全体で scroll-cls が落ちる
+- Ruling（10:15）: Desktop の時々のずれは今回の直しの範囲外（直す前から 0.047 が出ていた・単独では 6 回とも 0）として、16b では scroll-cls を workers=1 で単独に流して判定する。上限 0.01 は緩めない。16b でも落ちたら、ずれた要素の記録を足して残りとしてユーザーに伝える — 違っていたら本物の横のずれを見逃す
+- Ruling（10:22）: 項目 13（スマホで輪が画面にある間は進まない）は、承認済みの設計書〈章を留めない・段が画面に入るたびに光が進む〉どおりの作りとして受け入れ、見え方の 3 案〈小さな輪を留める／輪が見えている間に 5 段を進める／脇の線を輪と同じ段に〉は最後にユーザーへ渡す。2 回目の直しの波は出さない — 違っていたらユーザーが「まだ進まない」と見て作り直しになる
+- Ruling（10:22）: Minor 4 件は文書と注だけなので、16b の前に sonnet 1 人で片付ける（ユーザーの「細かい点も直して」に沿う。コードの動きは変えない）— 違っていたら見直しの外の小さな差分が残る
+- Ruling（11:40）: 無料相談は 4 枚のカードと Swipe だけを消し、見出し「ご契約の前に、現場に伺います」とリードと写真は残す — 「項目は不要」の言い方から。違っていたら見出しごと消す
+- Ruling（11:40）: 導入事例の外部リンクは詳細の社名行と一覧の両方に出し、行き先（Amazon の販売ページ・Instagram）をリンクの名前に入れる — 会社のサイトではないため。違っていたら名前の付け方を直す
+- Ruling（11:40）: 章 06 のスマホの吹き出しは shadcn の Tooltip の見た目で、意味は tooltip にせず aria-hidden の写し、一覧は DOM に残す — スクロールで出す吹き出しはホバーの tooltip ではないため。違っていたら読み上げの形を見直す
+- Ruling（11:40）: ブログのカテゴリは URL を残したまま一覧だけを入れ替える（SEO のページを残す）— 違っていたら方式を作り直す
+- Ruling（11:45）: 「サービス（CHAPTER 08）のカードに合わせる」はトップの章 08（services。ServiceCard）の見た目と読み、詳細ページの関連する記事の 3 枚だけを変える（ブログの一覧の BlogCard は変えない）— 違っていたらブログの一覧も合わせる
+- Ruling（12:03）: U1 の Minor 8 件（urlLabel の判定の兼用・型の不変条件・一覧のリンク名・rel の不揃い・NewTabNotice の手書き・使わない data 属性・services.ts の古い注・文書とテスト）は U5 にまとめて直す — 1 行の import は再レビューの代わりに rg で確かめた。違っていたらビルドで分かる
+- Ruling（12:42）: U3 の Important は U4 が 4323 で検査中のため今は直さず、U5 の最初の項目として直し、U5 の見直しで確かめる（/services/ の同じ現象も一緒に）— 違っていたら U5 の後まで輪郭の消えたカードが残る（公開はしないので害は無い）
+- Ruling（13:30）: 輪の横の空きは A（そのまま）にする — 真ん中の数字と吹き出しで進みは足りていて、目印を足すと同じ情報が 3 か所になり、輪を寄せると段ごとに構図が揺れるため。余白は誌面の間として残す — 違っていたらユーザーが空きを指摘する（C の目印を足す）
+- Ruling（14:03）: 280px 幅の横はみ出しは 1.4.10 の基準（320px）より狭い画面なので今回の対象外とし、記録だけ残す — 違っていたら 320px 未満の端末で横スクロールが出る
+- Ruling（19:07）: keyboard:100 は検査の写しの時期の問題なので Minor 7 を今やる（緩めない）— 違っていたら実際の Tab の欠けを見落とす
+- Ruling（19:07）: atelier:1904 は利用者に影響しうるので、全体の前に 40 分だけ原因を探る。作りの側なら直さず報告で判断 — 違っていたら時間を使って原因が出ない
+- Ruling（19:32）: atelier:1904 は製品を直す（a: 札から始まった押しは pick しない、c: 札と一時停止のボタンを重ねない）。b（ホバーで開かない）はやらない — 違っていたらマウスで狭い窓の人にまだ取り違えが残る
+- Ruling（21:39）: 修正 2〜4 の見直しと全体の流し直し（16c）を並べて始める。見直しは読むだけなので衝突しない — 違っていたら見直しの指摘で全体をもう一度流す
+- Ruling（00:52）: 失敗した spec を単独（--workers=1）でもう一度流し、本物と負荷の揺れを分けてから直す。lh も単独で流し直す — 違っていたら本物の失敗を負荷のせいにする
+- Ruling（02:50）: 単独で再現する 6 件は修正 2〜4 の退行として直す（animation-play-state の !important と hero の pointerdown を先に疑う）。Minor 1〜7 も同時に — 違っていたら別の原因で時間を使う
+- Ruling（05:00）: 修正 5 回目の見直しを opus で依頼（16b-fix5-package.md）。main の週次 a11y（pid 751818）を止めるかは利用者に聞く（作業ツリーの外の監視アプリのジョブのため）
+- Ruling（08:24）: Minor 1（検査の手順 4）と 3（記録）は修正 6 回目で直す。Minor 2 は違反でなく修正 3 からのものなので記録だけ、Minor 4 は原因不明として報告に残す — 違っていたら端のボタンの見た目の指摘が後で戻る
+- Ruling（09:03）: 修正 6 の見直し（sonnet・読むだけ）と全体の流し直し（16d）を並べて始める — 違っていたら見直しの指摘でもう一度流す
+- Ruling（11:12）: 再起動で止まった開発スタック（Strapi 1337・Mautic・faq-bot）をコントローラーが起こす（前の Ruling と同じ。admin-auth と SFU は公開サイトの検査に使わないので起こさない）— 違っていたら e2e の一部が届かず落ちる
+- Ruling（12:47）: 16d は build・a11y・CLS・lh が通り、e2e は開始前の確認で止まった（Mautic が 11:19 に止まっていた。原因はコントローラーが serve.sh を timeout 600 で起こしたこと）。Mautic を時間の制限なしで起こし直し、e2e だけを流し直す — 違っていたら他の段も同じ状態で測り直す必要がある
+
+## 持ち越した細かい指摘・保留（Ruling を含まない行）
+
+- Task 3: minor (deferred): README の「ページ内 # は Router が扱わない」が不正確 / トップへ Router で戻ると h1 へのフォーカスで atelier-hero__copy の板が出る（Task 4・6 で決める）/ h1 フォーカスと route announcer の二重読み上げ（Task 16 の NVDA）/ ContactForm・source-dl/redirect は location.assign のまま（Task 4 で 3D・チャットを持ち越すと切れる → Task 4 に渡す）/ Router の apply() はサーバーが出す data-stage 等を上書きする前提のコメント / ⚠️ pushState の間 document.title が前の題名（解析の題名を Task 16 で本物で確かめる）
+- Task 3: minor (deferred): onPage の navigating が中断された移動で true のまま残りうる / 2 回目のマウントで embed.js の onerror を受けない（15 秒待ちの案内に落ちる）
+- Task 4: minor (deferred): 歩いている途中に still へ落ちると place が出発地のまま（stage-controller.ts:172）/ walk.spec の toHaveURL(/\/$/) がどの URL にも当たる・進むの後の navModes が before-swap と競合しうる / a11y atelier.spec の Mobile の静止画の名前を (-mobile)? に緩めた / 取得が止まったときの白いままの上限が無い / チャットの iframe を読み直さないのは moveBefore のあるブラウザだけ（README・Chromium だけと明記）・chat survives navigation は still の移動でしか見ていない / 向きだけ違う道は 1 フレーム目で向きが飛ぶ / stage-controller.ts 449 行・AtelierHeroControls.tsx 745 行
+- Task 4: minor (deferred → Task 16): chat の e2e は faq-bot が読む 4321 の Astro dev を起こしも確かめもしない（朝の 3 件の失敗の原因。いま 4321 は動いたまま）/ faq-unmatched は status を 1 回だけ読む（open になるまで読み直すべき）
+- Task 4: minor (deferred → 最終レビューで要否を決める): ①GPU の判定が reduced-motion・WebGL なしの e2e を見分けられなくした（presetLive への 1 行の差し替えか、reducedMotion→still の単体テスト。いちばん効く）②覆われている間は速さの判定が止まる（setVeiled の wake 条件に measure.on）③SwiftShader の e2e は GPU のある機械で落ちる（init script で renderer を偽る）④層の rafLoops≤1 の検査を外した ⑤attachment でない PDF で一瞬前のページに戻って見える ⑥保存した live:true が GPU プロセスの落ちた後も優先される
+- Task 4A: minor (deferred → 最終レビュー。1・2 はマージ前に直すのが望ましい): ①SIGKILL の前に starttime を照合していない（pid の再利用）②開発の Ctrl-C で detached の子が残る（process.once('exit') で -pid に SIGKILL）③E2E_FAKE_NOW は a11y では日付しか変えない・昼もページに偽の時計が入ることの記述 ④DD-09・TA-03 に a11y:ci の古い記述 ⑤checkout-job.test の 9 秒の上限が負荷に弱い・SIGTERM を無視する孫の SIGKILL の経路が無い ⑥子が自分で終わった後は同じグループの分しか止めない（コメント）⑦service-hours.spec の clickWhenSettled が CLS を隠していないか
+- Task 5: minor (deferred → 最終レビュー): ①generation.ts:41 の enter が shown を下げうる（Math.max に）②settleStageOnPage が最初の文書の whenIdle を飛ばす ③walk.spec:289/308 は歩いている途中を確かめていない（GPU のある機械で walking:true を一度）④全体の e2e で walk.spec:289 が 300 秒の時間切れ（負荷）⑤bind.ts が page-transition/lib/generation を直接 import ⑥入れ替え直前の競り合いでページビューが 2 回・announcer が古い題名を読む（Astro の仕様。README に一行）
+- Task 6: minor (deferred): ①probeY を getBoundingClientRect().bottom で決めている（固定にすれば解消。Task 7 で確かめる）②router.spec の最後の not.toHaveAttribute は /pricing/ に章が無い前提（ページのタスクで壊れる → 404 など章の無いページに）③tones.test は :root[data-header-tone] のセレクターの typo を見ない ④night・deep で現在地の下線が二重に見える（見た目はユーザーの確認へ）⑤暗い用のロゴを全ページで eager ⑥モバイルの resize ごとに observer を作り直す
+- Task 7: minor (deferred): ①initialTone が手で渡す値（DEV で見張りの計算との違いを warn）②最初の適用で動かさないが全経路では効かない ③reduced-motion を直接 import（// perf: で理由）④章の region の名前と h2 の二重読み上げ（Task 16 の NVDA）⑤縦に短い画面で pin が窮屈（min-height の条件）⑥reduced-motion を途中で切っても戻らない ⑦e2e の抜け（390×844・sticky 後の Mobile メニュー）
+- Task 7: minor (deferred → 最終レビュー。①は Task 8 のページのタスクの前に入れるのが望ましい): ①scroll-intent が世代を見ず、重なった移動で前のページの initChapters が次の位置を取り出す ②ResizeObserver が main だけを見る ③最初の通知を飛ばす / 範囲外: 古い世代の page-load でも initChapters が走る・再読み込みの位置の戻りは e2e なし・暗い章で data-tone-surface の無い明るい地を探す見張りが無い
+- Task 9: minor (deferred): M-2 FuzzyText の点滅の根拠を README に / M-3 BlurText を client:visible＋rootMargin に / M-4 テストの弱い所（SpotlightCard の reduce・ScrollStack の stillFor・ClientRouter の後始末）/ M-5 SpotlightCard がポインター移動ごとに起きる / M-6 will-change が付いたまま / M-7 FuzzyText の canvas が狭い画面で歪む。M-1（BlurText の h1 の文字が HTML に 2 回）は SEO に関わるので修正ラウンド 1 に入れた
+- Task 9: minor (deferred): LogoLoop の一覧→帯の切り替えで CLS（ページに置く Task の受け入れ条件に。rootMargin で早めに水和か min-height）/ 一時停止を覚えているときの一瞬の帯 / LogoLoop の <ul> に role=list / ScrollStack の CSS だけの経路と JS だけの分岐のテストが無い / アドレスバーの出入りで flat が揺れる / types.ts の説明の補足 / BlurText の as="p" は語ごとに読まれる（外すか短い句だけと書く）/ aria-label の見出しを NVDA・VoiceOver で手で確かめる（Task 16）/ 配布物に MIT の表示が無い（第三者の告知のページを検討）+ 先の M-2〜M-7
+- Task 9B: minor (deferred): DepthText が reduce でも基準の傾きを JS で当てる・matchMedia を追わない（修正ラウンドに同梱）/ ToolMarquee の ul に role=list（同梱）/ StarBorder の radius 直書き / 一時停止のボタンの hover で流れが止まる / TiltedCard の使わない光沢の層 / @react-three/fiber が未使用で残る / 404 の light の押し出しがほぼ見えない（デザイン判断）/ CLS のテスト名
+- Task 9B: minor (deferred): 狭い画面で水和前の一覧（約 370px）が面（15rem）より高く、切り替えでずれる〈CLS の検査は desktop だけ〉/ DepthText の基準の傾きが JS なしでも出る / reduce の後始末で --depth-text-grow が残る / Globe の画面外 rAF の揺れ（再発したらどの rAF か調べる）/ 帯が描かれる前も一時停止のボタンが出る
+- Task 9C: minor (deferred): play-once の root 成長（RO）経路の e2e 無し / observe() に watching の守り / e2e のスクロールのループに上限 / 9C 初回レビューの Minor（ポインター・e2e の弱さ・単体テストの空入力の規則・TrimPath に文字の口が無い・WebGL1 の流れ・canRunFluid が reduce でも文脈を試す）
+- Task 10: minor (deferred): cases.lead(1) が「1件とも」（Task 12 で 3 件 granted なら出ない）
+- Task 10: minor (deferred): RSN-07「3件の導入事例」が事例 0 件の画面に出る（Task 12 で解消）
+- Task 10: minor (deferred): /cases/<id>/ のページが Task 12 まで無い（hasCases が偽の間は出ない）
+- Task 10: minor (deferred): StatRow が未使用（消すか README に理由）
+- Task 10: minor (deferred): walk.spec が通しの実行だけ 2 件落ちる（原因未特定）
+- Task 10: minor (deferred): 既存の失敗（faq-export 2・/blog/ CountUp 1）を直すタスクが決まっていない → 最後のまとめで
+- Task 10: minor (deferred): motion-vivid の reduce の検査を poll 5 秒に緩めた（初期化の完了の印を待って 1 秒に）
+- Task 10: minor (deferred): rAF の除外が関数の文字列の形に頼る（GSAP の版をコメントに）
+- Task 10: minor (deferred): .gitignore の .tmp-shot/ に理由のコメントが無い
+- Task 10: minor (deferred): 開発の Strapi に e2e の記事が 5 組残る（flows の後片付けが記事の削除で HTTP 401。build が 32→41 ページ、motion-calm の目次 4 件の失敗の原因）→ 後片付けのトークンを直すか人が消す。最後のまとめの前に片付ける
+- E2E の記事の残り（17:22〜17:40）: ユーザーが管理画面で手で消した（Content Manager の一覧で e2e- の記事 0 件を確認）。原因は Strapi 5 の管理者の鍵の寿命 30 分（accessTokenLifespan の既定）で、全体の最後の後片付けが 401。e2e/flows/support/devstack.ts の contentManager に「401 なら 1 回だけログインし直す」、deleteLeftoverE2eArticles（slug が e2e- の記事を消す）を足し、global-setup の始めで呼ぶ。開発の Strapi で一覧 200・0 件、不正な鍵で 401 を確認。台帳の deferred の項目は解消
+- Task 10: minor (deferred): r1 の Minor 10 件（task-10-r1-review.md）。予約の margin・動きを減らす設定の予約の検査・速いスクロールは Task 10C の計画に引き継いだ。残り（モジュール読み込み失敗時の空白、途中で reduced に替えたときの rAF、_stateProps の増加、motion.spec の同一文書の確かめ、WebKit e2e のコメント、README の 250ms の戻し方、# 付きで来たときの長いタスク）は最後のまとめで扱う
+- Task 10C: minor (deferred): Swipe.astro:44-63 の script が ClientRouter の遷移で走り直さない → Task 11 の dispatch に必ず持っていく（他ページで Swipe を使う前に onPage で包む）
+- Task 10C: minor (deferred): FAQItem.astro:28 のフォーカスの印が global.css のリングと 2 重・不透明度で薄めている
+- Task 10C: minor (deferred): editorial/README.md:19-20・editorial.css:11 の説明が古い（script・島がある）
+- Task 10C: minor (deferred): budoux の依存（約 13）とライセンスの確認が未・報告の「lockfile 不変」は誤り
+- Task 10C: minor (deferred): アトリエの一覧がスマホで説明と CTA の文を隠す（editorial.css:332-333、報告に無し）
+- Task 10C: minor (deferred): editorial.css が 754 行（部品ごとに分割）
+- Task 10C: minor (deferred): e2e の判定が甘い（h2 の OR・重なりは上端だけ・[data-note] で 16px の検査を外せる）
+- Task 10C: minor (deferred): tone-blend.ts が Tone 型を client の入口から読む・ChapterHead.astro:25 の import 位置・Gallery の島がサーバーの属性値を書き換える
+- Task 10C: ユーザーの指示（00:01「細かい点も直して」）で Minor 8 件も修正ループ 1 に入れた（deferred の 8 行は修正 1 で解消予定。再レビューで ADDRESSED を確かめる）
+- Task 10C: minor (deferred): CTA の星の光が Safari では帯の縁で切れる（overflow-clip-margin 非対応。装飾だけ）／Tilt3dList の空のスロット card4〜7 が dist に出る
+- Task 10C: minor (deferred): chapter-head.css:104・108 の写真の口も 100vw で広げている（overflow-x: clip で横スクロールは出ないが、スクロールバーのある環境で切り取りが少しずれる）→ Task 10B の BleedPhoto で 100% に替える
+- Task 10C: complete (snaps t10c-base..t10c-final, 2 parked)
+- Task 10B: minor (deferred): e2e のコントラストの検査が今の組みでは 0 件で空振り（pages.spec.ts:954）／CLS の検査の page.route が当たったか確かめていない（:1036）／photoAlt をソースの正規表現で読む（:851）／Mobile の 844*0.4 の決め打ち（:971）／マスクの実際の形を見ていない／Mobile でも枠の動きが走る（BleedPhoto.astro:105。README に意図を書くか 48rem 以上に限る）／WebP が長辺 1536（設計書 7 節の 2000 との違いを README に）／CLI: 書き込み失敗が other・--select が途中で止まると書きかけが残る・--sheet を --scenes なしで空の画像／photos.test の空入力が形だけ／ScrollExpand は CLI でなく手で写した／motion-vivid:509・540 の検査が見えている要素を選ぶように直す／pages.spec.ts が 1,088 行（トップの写真を別ファイルに）
+- Task 11: minor (deferred): 1 gsap.ticker.sleep() は GSAP 全体を止める（ScrollTrigger の登録を章を組むときだけにする方が安全）
+- Task 11: minor (deferred): 2 walk 50 往復の検査で 2 つの数を読む時点がずれる（1 回の evaluate で読む）
+- Task 11: minor (deferred): 3 GLOW_ROUTE = null で光の縁の検査が飛ぶ（最終の片付けで部品を消すか検査を戻す）
+- Task 11: minor (deferred): 4 BlogCard・PricingCard の 16px が /blog/ と記事にも効く（写しが無い）
+- Task 11: minor (deferred): 5 pages.spec:948 の HTML 文字の検査が <script> の中身も数える
+- Task 11: minor (deferred): 6 CTA バナーの h3 が内容の違う章の h2 の下に入る
+- Task 11: minor (deferred): 7 chapter() の関数が 3 ページに重複（editorial へ）
+- Task 11: minor (deferred): 8 photos.ts のコメントの章番号が実際と違う
+- Task 11: minor (deferred): 9 band-ready.test.ts の「空入力」の置き場所
+- Task 11: minor (deferred): 10 chapter.ts の整形だけの変更 3 か所
+- Task 11: minor (deferred): 11 01-content-spec.md の組みの記述が古いまま
+- Task 11: minor (deferred): 12 検査の出力の雑音（Invalid hook call ×51 ほか）
+- Task 11: minor (deferred): 13 /services/ LH の 1 回で CLS 0.0878（12-18 からの既存）
+- Task 11: minor (deferred): 15 「向いている方」の ul に 2 桁の番号の飾りが残り、順序があるように見える（読み上げからは隠してある。最終レビューで消すか決める）
+- Task 11: minor (deferred): 16 /pricing/ の TBT は GSAP の ScrollTrigger（113KB）が主。Task 16 へ
+- Task 11: complete (snaps t11-base..t11-r1, 1 parked)
+- Task 12: minor (deferred): 1 トップ章 09 の本文を 10-28 のユーザーの summary から原文の見出しへ替えた（承認済みの文だが、ユーザーに伝える）
+- Task 12: minor (deferred): 2 一覧の導入文と description の「3件」が固定（掲載不可に戻ると食い違う）
+- Task 12: minor (deferred): 3 空入力のテストが比較を自前で組み直している
+- Task 12: minor (deferred): 4 ours の (英数字) の戻し方が広い
+- Task 12: minor (deferred): 5 設計書 4.5「4 つの段落の見出しは大きな番号付き」に対し 3 章＋コメントの h3
+- Task 12: minor (deferred): 6 検査の出力のノイズ（motion-vivid:1329 を撮影の preview と並走させた）
+- Task 12: minor (deferred): 7 縦長の cam_cases は 62° で天井と床が多く額の文字が小さい（Blender で縦長用のカメラを作れば詰められる。約 14 分）
+- Task 12: minor (deferred): 8 story.css の「文節は短い（8 字ほど）」の古いコメント／見出しの右端の検査は 390px だけ
+- Task 13: minor (deferred): 1 forms.spec の iframe 数が ≤1 で 0 でも通る
+- Task 13: minor (deferred): 2 pages.spec の最初の画面の検査が dist の最初の記事の .typeset > p に頼る
+- Task 13: minor (deferred): 3 _ArticleCard の「画像（準備中）」が直書き
+- Task 13: minor (deferred): 4 _BlogListing の section の名前が導入の段落の全文
+- Task 13: minor (deferred): 5 PhotoHead が ChapterHead の写真ありの計算を写して重複
+- Task 13: minor (deferred): 6 Timeline（指摘なし・確認のみ）
+- Task 13: minor (deferred): 7 _ArticleCard の row で日付とカテゴリが見出しの前（1.3.2 には当たらない）
+- Task 13: minor (deferred): 8 about.ts の values.cards[].icon が未使用
+- Task 13: minor (deferred): 9 ImagePlaceholder の data-note が全ページで注記として数えられる
+- Task 13: minor (deferred): 10 /about/ の LH perf 0.64・LCP 6.1 秒（Task 16 へ）
+- Task 13: minor (deferred): 11 アイキャッチを lazy にしたので、最初の画面に一部入るとき LCP が遅れうる（最終の通しの LH で記事 1 本を前後比較）
+- Task 13: minor (deferred): 12 最初の rich-text が <p> で始まらず h2 も無い記事は、アイキャッチが本文の後ろに回る
+- Task 13: minor (deferred): 13 読み上げの検査は「同じ要素で空にしてすぐ同じ文」を 1 回にまとめてしまう
+- Task 13B: minor (deferred・最終レビューで直す側に推す): 1 1280×640 付近で留めている間の一覧が上下 16px はみ出す（safe center か高さの条件を上げる）
+- Task 13B: minor (deferred): 2 ずれの検査が章の中の要素だけ
+- Task 13B: minor (deferred・最終レビューで直す側に推す): 3 光の頭と灯る段がわずかにずれる（ringProgress = progress / 0.9…）
+- Task 13B: minor (deferred・最終レビューで直す側に推す): 4 スマホは輪が進まず一覧の脇の線だけが伸びる（設計書「光がその場所まで進む」との差）
+- Task 13B: minor (deferred・最終レビューで直す側に推す): 5 閉じたときの「観測へ戻る」が弱い
+- Task 13B: minor (deferred・最終レビューで直す側に推す): 6 尾が玉の連なりに見える（CometRing の tail path）
+- Task 13B: minor (deferred): 7 コントラストの検査の地が glider を見ていない
+- Task 13B: minor (deferred): 8 comet-ring.test の空入力の置き方
+- Task 14: minor (deferred): 1 表の caption が中央揃え（.ed-table__caption に text-align: start）
+- Task 14: minor (deferred): 2 TableCards の行の hover の地が LegalTable とそろっていない
+- Task 14: minor (deferred): 3 table-cards.css の white-space: normal が utilities に負けて効かず、wrap は迂回の口（根で直すかコメントを直す）
+- Task 14: minor (deferred): 4 LegalTable が editorial の BEM クラス（ed-table__*・ed-swipe-card__*）に依存
+- Task 14: minor (deferred): 5 規約の表の横スライドの名前が列名の羅列（節の h2 で名付ける）
+- Task 14: minor (deferred): 6 方針のスマホのカードの下が約 150px 空く（帯の高さが最も高いカードに合う）
+- Task 14: minor (deferred): 7 walk.spec:247（/about/ に章が無い前提が古い）・:178（rafIdle 3、揺れの疑い）を既知の失敗に足す → 既知の失敗に追加。247 は Task 16 で前提を直す
+- Task 14: minor (deferred): 8 サイトマップの順序の無い一覧に Desktop で「01」の番号が見える（aria-hidden。見た目の意図を確かめる）
+- Task 14: minor (deferred): 9 pages.spec の失敗時のメッセージが「備考」（列名は「注記」）
+- Task 15: minor (deferred・最終レビューで直す側に推す): 1 AGENTS.md の onPage の場所は公開口 @/modules/page-transition/client と書く
+- Task 15: minor (deferred・直す側に推す): 2 ADR-34 決定 2 の planNavigation は atelier ではなく page-transition/lib/plan.ts
+- Task 15: minor (deferred・直す側に推す): 3 KeyFigure の 516.6 の出どころは site-content/top.ts:274（pricing.ts ではない）
+- Task 15: minor (deferred・ユーザーに伝える): 4 ブランド文案のロゴの行を「許可を得た導入事例だけ載せる」に緩めたが、改訂メモと「決めてほしいこと」に書いていない
+- Task 15: minor (deferred): 5 04-a11y §3.11 の preventScroll はコード（常に true）より狭い書き方
+- Task 15: minor (deferred・Task 16 の CLS の結果で直す): 6 story/README.md:26 の「CLS にならない」
+- Task 15: minor (deferred・直す側に推す): 7 ガイドライン §7.5 に禁止語「最先端」（§8）
+- Task 15: minor (deferred): 8 実装者の報告の食い違い — photos.ts:2 の長辺 2000px（実 1536）・types.ts などの A（vivid）／B（calm）のコメント・01-content §7 に /cases/ の SEO 行なし
+- Task 16a: minor (deferred・直す側に推す): 1 chapter.ts:373 読書中に reduced-motion を on→off に戻すとそのページの間だけ頭が留まらない（no-preference 側で印を付け直す）
+- Task 16a: minor (deferred・直す側に推す): 2 ChapterHead.astro:5 の注が pin の前提のまま
+- Task 16a: minor (deferred): 3 router.spec の 200 ms が負荷 6.9 で 191 ms（16b で重い spec の直後に回さない）
+- Task 16a: minor (deferred): 4 頭の留まりが「終わる」ことを e2e で確かめていない
+- Task 16a: minor (deferred): 5 留まる見た目の写しが無い（実機の手順書 2-3・3-3 で確かめる）
+- Task 16a: minor (deferred): 6 表紙 lazy の前後比較なし（LCP 要素はヒーローの画像）
+- U4: complete（u3-head..u4-fix2、修正 2 回。Minor 3 件は deferred。e2e は全体の実行で初めて動く）
+- Task U4: minor (deferred): O-1 gave-up の往復の e2e が無い／O-2 狭く低い画面で最初の描画が切り替わる（章の中のずれ）／O-3 repin の高さの基準（安全側）
+- Task U6: minor (deferred): 土台へ戻る途中確定の小さな跳び（地が見えるより良い）／枠に isolate／story-scroll-copy.md:202 の MorphSlider（U5 の後に片付け）
+- U5 修正 2 回目の再見直し: 結果（14:57。承認。N-1〜N-3・持ち越し ADDRESSED。Minor N-4〈帯の高さの持ち越しを直接見る試験なし〉）
+- Task U5: minor (deferred): N-4 帯の高さの持ち越しの直接の試験なし（短い一覧の試験で間接に見ている）
+
+## 完了の後の対応（2026-12-21 13:30〜）
+
+- Ruling（13:33）: /about/ の「略歴」「資格」の見出しはユーザーが判断を任せた → 付ける（h3。資格の名前は h4 に下げる。年表のスワイプの領域の名前も「略歴」）。読み上げの見出しの移動で年表と資格の一覧に直接行けるため — 違っていたら about.astro の 2 つの h3 を外し、IndexList の level を戻すだけ。検査: /about/ の a11y 17 通過・単体 667 通過。
+- Ruling（13:35）: チャットの e2e のために、4321 の Astro dev を検査の間だけ起こして止める（ユーザーが選んだ）。
+- 不具合の修正（13:36）: e2e の補助関数 chatwootAgentsOnline が、chatwootApi の包み（{ status, json, text }）に .some を呼んで TypeError になっていた。最終レビューの直し 19 で足した後、4321 が止まっていて手前で飛ばされ、一度も動いていなかった。json を見て状態の番号も確かめる形に直した。チャットの e2e 4 件通過（担当者をオンラインにした開発の Chatwoot）。
+- 2 回目の実行で一度だけ、Playwright の読み込みの構文エラー（playwright-core の utilsBundle の Octal escape）が出た。ファイルは 10 月から変わっておらず、直後の起動と 3 回目の実行は正常。原因は不明のまま記録だけ残す。

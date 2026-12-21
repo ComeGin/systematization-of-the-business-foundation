@@ -59,6 +59,28 @@
   padding-top: 1.5rem;
   padding-bottom: 2.5rem;
 }
+/* 読み終わりの印（.atelier-hero__end・.atelier-place__end）が読まれるまで、冒頭の文字を隠す（2026-12-20 の 16b）。
+   文字は下に寄せてあるので、HTML を読む途中（遅い端末・遅い回線で、読みかけのまま 1 度描かれる）に中身が足されると、文字の塊が上へ伸びて
+   layout-shift に数えられた（CPU 6 倍遅く・Desktop 1440×900 で / 0.18・/services/environment-setup/ 0.09・/services/ 0.03。3 回のうち 1〜2 回）。
+   隠している間の描画は数えず、読み終わった時点の位置で現れる（待つのは板の後ろの残り約 2〜3 KB の解析だけ）。印は HTML にあるので JS は要らない。
+   :has() が無いブラウザーではこの規則ごと無視され、今まで通り。
+   印が届かないとき（転送が途中で切れた・後の編集で印が消えたり包まれたりした）は、3 秒後に遅らせた animation で見える状態へ戻す（16b の修正 2）。
+   - 動きを減らす設定（global.css）は animation-duration と iteration-count だけを上書きし、delay は上書きしないので、この戻しはそのまま 3 秒後に効く。
+     その設定でも、読み終わる前には戻らない（隠す働きは変わらない）。
+   - 一時停止（global.css の [data-motion-paused] の animation-play-state: paused !important）にも止められないよう、running を !important で持つ。
+     これは動きではなく、1 回だけの見え方の戻しである（3 Hz の点滅にもならない）
+   - 印が届けば selector が外れて animation ごと外れる（遅れて戻る処理は残らない） */
+.atelier-hero__inner:not(:has(> .atelier-hero__end)),
+.atelier-place__copy:not(:has(> .atelier-place__end)) {
+  visibility: hidden;
+  animation: atelier-copy-reveal 0s linear 3s 1 forwards;
+  animation-play-state: running !important;
+}
+@keyframes atelier-copy-reveal {
+  to {
+    visibility: visible;
+  }
+}
 @media (min-width: 1280px) {
   .atelier-hero {
     min-height: max(560px, calc(100svh - 6.25rem));
@@ -425,13 +447,15 @@
 .atelier-hero:has(.atelier[data-atelier-live="true"]) + .atelier-list {
   display: none;
 }
-.atelier-list__image {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  border-radius: 10px;
+/* 一覧は白い地（ページの地）。根（:root）の段階はヘッダーの段階（入口の暗い色）なので、一覧の中の罫線の一覧（editorial の IndexList）が
+   その色を受け継がないよう、昼の段階の値（story の tones.css の day と同じ）を置く。data-tone-surface は付けない（白い箱の印ではないため。2026-12-18 の Step 5） */
+.atelier-list {
+  --tone-surface: var(--color-neutral-0);
+  --tone-text: var(--color-brand-navy-800);
+  --tone-muted: var(--color-neutral-600);
+  --tone-link: var(--color-brand-blue-700);
+  --tone-border: var(--color-neutral-200);
+  --tone-focus: var(--color-brand-blue-500);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -509,28 +533,23 @@
   }
 }
 
-/* Tips から下層ページへ（spec §9 の 3）。トップのアトリエの枠が、移り先の冒頭の静止画の枠へ大きさを変えてつながる。
-   名前（vt-atelier）は遷移の間だけ、移る側（AtelierIsland の pageswap）と移り先（AtelierStill の inline script）が付ける。
-   reduced-motion では global.css の規則で動かない */
-::view-transition-old(vt-atelier),
-::view-transition-new(vt-atelier) {
-  animation-duration: var(--motion-duration-large);
-  animation-timing-function: var(--motion-ease-emphasized);
-  height: 100%;
-  overflow: clip;
-  object-fit: cover;
-}
 /* Mobile: 置き物の名前のボタンを、3D の枠の下端に横に並べる（横にスクロール。一時停止のボタンの左まで） */
 .atelier-points--list {
   /* 右端は「動きを止める」（右下の一時停止のボタン。「再開する」に替わると幅が少し伸びる）の手前で終える。帯の中の余白で避けると、
      スクロールの端でしか効かず、最初の表示で名前が一時停止のボタンの下に潜った（2026-10-30 ユーザーの報告） */
-  inset: auto 10.5rem 0 0;
+  /* 2026-12-20（16b の修正 4）: 10.5rem → 11.5rem。止めた後の「動きを再開する（アトリエ）」は「止める」より広く、一覧の右端との間が 10px しか
+     なかった。どちらの文字でも一時停止のボタンとの間を 24px 以上あける（2.5.8。atelier.spec の「札の列と一時停止のボタンが重ならない」で確かめる） */
+  inset: auto 11.5rem 0 0;
   display: flex;
   gap: 8px;
   overflow-x: auto;
   padding: 8px 12px 12px;
   /* 右へ続きがあることを、右端をふわっと消して示す */
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 calc(100% - 20px),
+    transparent
+  );
   mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
   pointer-events: auto;
   scrollbar-width: none;
@@ -557,4 +576,93 @@
   opacity: 1;
   padding: 0;
   background: none;
+}
+
+/* 3D の層（AtelierStage。全ページで 1 つ。2026-12-17 の Task 4）。置き場所は stage/layout.ts が data-stage-at で伝える。
+   frame … 冒頭の枠（[data-stage-frame]）の中に敷く（ポスター・静止画の上、操作の部品の下）。ページと一緒にスクロールする
+   lifted … 歩く間。画面に固定し、ページの中身（data-page-content）の後ろに置く（中身が溶けると見える。ヘッダーは上に残る）
+   hidden … 枠の無いページ（規約・ポリシー）。3D が live でない間（読み込み中・静止画・失敗）も出さない */
+.atelier-stage {
+  display: none;
+  pointer-events: none;
+}
+html[data-stage="live"] .atelier-stage[data-stage-at="frame"] {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+html[data-stage="live"] .atelier-stage[data-stage-at="lifted"] {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+}
+
+/* 冒頭の場所（AtelierPlace。設計書 §5）。3D が live の間は枠が透けて後ろの canvas を見せ、それ以外（読み込み中・静止画の段階・JS なし）は静止画を出す。
+   見た目の作り込み（章の面・明るさの段階）は第 3〜6 段階で行う。この段階は「場所の画面に置き換える」だけ */
+.atelier-place {
+  position: relative;
+  isolation: isolate;
+}
+.atelier-place__frame {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--atelier-veil);
+}
+.atelier-place--full .atelier-place__frame {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+.atelier-place--full {
+  display: flex;
+  align-items: flex-end;
+  min-height: max(560px, calc(100svh - 6.25rem));
+}
+.atelier-place--band .atelier-place__frame {
+  height: 40svh;
+  min-height: 240px;
+}
+/* 低い帯（slim。2026-12-20 の Task 13。無料相談と記事。最初の画面に h1 と最初の入力欄・本文の最初の段落を入れる） */
+.atelier-place--band.atelier-place--slim .atelier-place__frame {
+  height: clamp(160px, 26svh, 260px);
+  min-height: 0;
+}
+html[data-stage="live"] .atelier-place__frame [data-atelier-still] {
+  opacity: 0;
+}
+.atelier-place__frame [data-atelier-still] {
+  position: absolute;
+  inset: 0;
+  transition: opacity var(--motion-duration-medium) var(--motion-ease-standard);
+}
+/* 全面の場所の文字は、左下の板に重ねる（トップのヒーローの 1280px 以上と同じ覆い。白い絵の上でも白い文字が 4.5:1。1.4.3） */
+.atelier-place__copy {
+  /* 幅は site-container に任せる（ここで width を書くと、層の外の指定が勝ってページの幅の列から外れる） */
+  position: relative;
+  z-index: 1;
+  padding-top: 6rem;
+  padding-bottom: 2.5rem;
+}
+.atelier-place__board {
+  max-width: 44rem;
+  padding: 1.5rem 1.5rem 1.75rem;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--atelier-veil) 88%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+@media (min-width: 768px) {
+  .atelier-place__copy {
+    padding-bottom: 4rem;
+  }
+  .atelier-place__board {
+    padding: 2rem 2.25rem 2.25rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .atelier-place__frame [data-atelier-still] {
+    transition: none;
+  }
 }

@@ -1,0 +1,150 @@
+---
+/**
+ * MatchCut（自作。2026-12-18 の Task 9C の修正ラウンド 1）。前の場面（上から見た茶碗。無料相談の完了の場所のお茶の道具）の縁と、
+ * 次の場面（仕組みのループの輪。TrimPath と同じ形）の輪を、同じ位置・同じ大きさ（中心 120・半径 92）にそろえて切り替える（match cut）。
+ * 20 組の技法の 8（場面の切り替え: match cut）を受け持つ（vendor/react-bits/README.md の対応表。cross dissolve は page-transition の View Transitions）。
+ *
+ * - 図は飾り（svg は aria-hidden）。意味は slot の文字が持つ。2 つの場面は同じ svg の中の g で、形の目印（[data-cut-shape]）が同じ円。
+ * - 最初の HTML は次の場面（輪）。JS が無い・動きを減らす設定・読み込んだときに見えていたときはそのまま。
+ *   読み込んだときに画面の下にあったものだけ、前の場面にしておき（armed）、画面に入ると前の場面を 0.7 秒保ってから、
+ *   0.18 秒の溶かし 1 回で輪に切り替える（play-once/machine.ts の MATCH_CUT。点滅しない）。
+ * - 5 秒以内に終わり、自分では動き続けない（一時停止のボタンは要らない）。hover・フォーカスで動き直さない。
+ * - 面は TrimPath と同じ奥へ倒した傾き（静止）。色はパレットだけ（茶碗の縁と輪は navy.500、お茶は blue.300、輪の下地は navy.100）。
+ */
+import { MATCH_CUT } from '../play-once/machine';
+import { nodePositions } from '../trim-path/progress';
+import type { MatchCutProps } from '../../lib/types';
+
+type Props = MatchCutProps;
+
+const { nodes = 4, class: className } = Astro.props;
+const CENTER = 120;
+const RADIUS = 92;
+const points = nodePositions(nodes).map((position) => {
+  const angle = -Math.PI / 2 + position * Math.PI * 2;
+  return { x: CENTER + RADIUS * Math.cos(angle), y: CENTER + RADIUS * Math.sin(angle) };
+});
+const vars = `--match-cut-hold: ${MATCH_CUT.holdMs}ms; --match-cut-dissolve: ${MATCH_CUT.dissolveMs}ms`;
+---
+
+<div class:list={['match-cut', className]} data-rb="match-cut" data-match-cut data-rb-state="static" style={vars}>
+  <svg class="match-cut__plane" viewBox="0 0 240 240" aria-hidden="true" focusable="false">
+    <g class="match-cut__scene match-cut__scene--before" data-cut-scene="before">
+      <!-- 上から見た茶碗: 取っ手・お茶の面・縁（縁が次の場面の輪と同じ円） -->
+      <rect class="match-cut__handle" x={CENTER + RADIUS - 4} y={CENTER - 14} width="34" height="28" rx="14" />
+      <circle class="match-cut__cup" cx={CENTER} cy={CENTER} r={RADIUS} />
+      <circle class="match-cut__tea" cx={CENTER} cy={CENTER} r={RADIUS - 20} />
+      <circle class="match-cut__rim" cx={CENTER} cy={CENTER} r={RADIUS} data-cut-shape />
+    </g>
+    <g class="match-cut__scene match-cut__scene--after" data-cut-scene="after">
+      <circle class="match-cut__track" cx={CENTER} cy={CENTER} r={RADIUS} />
+      <circle class="match-cut__ring" cx={CENTER} cy={CENTER} r={RADIUS} data-cut-shape />
+      {points.map((point) => <circle class="match-cut__node" cx={point.x} cy={point.y} r="9" />)}
+    </g>
+  </svg>
+  {Astro.slots.has('default') && (
+    <div class="match-cut__body">
+      <slot />
+    </div>
+  )}
+</div>
+
+<style is:global>
+  .match-cut {
+    perspective: 900px;
+    max-width: 20rem;
+  }
+  .match-cut__plane {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    /* TrimPath と同じ奥へ倒した面（静止。動きではない） */
+    transform: rotateX(32deg) rotateZ(-8deg);
+    transform-origin: 50% 60%;
+  }
+  /* 最初の HTML は次の場面（輪） */
+  .match-cut__scene--before {
+    opacity: 0;
+  }
+  .match-cut__scene--after {
+    opacity: 1;
+  }
+  /* token: 茶碗（白い磁器）・取っ手・縁は navy.500、お茶は blue.300 */
+  .match-cut__cup,
+  .match-cut__handle {
+    fill: var(--color-neutral-0);
+    stroke: var(--color-brand-navy-500);
+    stroke-width: 6;
+  }
+  .match-cut__tea {
+    fill: var(--color-brand-blue-300);
+  }
+  .match-cut__rim,
+  .match-cut__ring,
+  .match-cut__track {
+    fill: none;
+    stroke-width: 10;
+  }
+  .match-cut__rim,
+  .match-cut__ring {
+    stroke: var(--color-brand-navy-500);
+  }
+  /* token: 輪の下地は navy.100、節は navy.500 に白の縁（TrimPath と同じ） */
+  .match-cut__track {
+    stroke: var(--color-brand-navy-100);
+  }
+  .match-cut__node {
+    fill: var(--color-brand-navy-500);
+    stroke: var(--color-neutral-0);
+    stroke-width: 3;
+  }
+  .match-cut__body {
+    margin-top: 1rem;
+  }
+  /* a11y: 動きを減らす設定では、最初の描画から次の場面のまま（JS の状態に関わらず当てない） */
+  /* a11y: 印刷では armed などの途中の形を当てない（screen だけ。印刷した紙で中身が欠けない。2026-12-18 の修正ラウンド 2） */
+  @media screen and (prefers-reduced-motion: no-preference) {
+    .match-cut[data-rb-state='armed'] .match-cut__scene--before {
+      opacity: 1;
+    }
+    .match-cut[data-rb-state='armed'] .match-cut__scene--after {
+      opacity: 0;
+    }
+    /* 前の場面を保ってから（delay）、1 回だけ溶かして切り替える */
+    .match-cut[data-rb-state='play'] .match-cut__scene--before {
+      animation: match-cut-out var(--match-cut-dissolve) linear var(--match-cut-hold) both;
+    }
+    .match-cut[data-rb-state='play'] .match-cut__scene--after {
+      animation: match-cut-in var(--match-cut-dissolve) linear var(--match-cut-hold) both;
+    }
+  }
+  @keyframes match-cut-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes match-cut-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+</style>
+
+<script>
+  import { onPage } from '@/modules/page-transition/client';
+  import { mountPlayOnce } from '../play-once/play-once';
+
+  onPage(() => {
+    const disposers = Array.from(document.querySelectorAll<HTMLElement>('[data-match-cut]'), (root) =>
+      mountPlayOnce(root, { endAnimation: 'match-cut-in' }),
+    );
+    return () => disposers.forEach((dispose) => dispose());
+  });
+</script>

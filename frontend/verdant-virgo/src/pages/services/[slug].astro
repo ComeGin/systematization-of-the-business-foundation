@@ -1,32 +1,36 @@
 ---
 // 画面 3 サービス詳細（/services/<slug>）。01-content-spec.md §4.3（受託開発）・§4.3+（環境構築・コンサル・業務提携）。
 // Figma は受託開発だけ（Service detail / Desktop 1440〈46:9432〉・Mobile 390〈47:8950〉）。残り 3 件は同じ型に §4.3+ の文言を入れる。
-// 枠: パンくず → 導入ヒーロー（写真つき）→（業務提携だけ 写真の並び）→ プラン → こんな方に → 進め方 → よくある質問 → 関連記事 → CTA バナー。
 // 短い文が並ぶセクションには phrase（文節で折り返す）を付ける（H-18。トップと同じ）。
-import { Check } from 'lucide-react';
+//
+// 2026-12-19（Task 11。物語の作り直し。レイアウトの設計書 docs/superpowers/specs/2026-12-18-editorial-layout-design.md の 4.5〜4.7 節、
+// 文言の一覧 docs/superpowers/specs/2026-12-16-story-scroll-copy.md の §3）: 冒頭（全面の 3D の場所〈AtelierPlace〉と PageIntro）は残し、
+// その後を ChapterHead で始まる章（story の StoryChapter）にした。章の名前は 4 本で共通（SERVICE_DETAIL_CHAPTERS）、h2 は今の見出しのまま。つなぎの文は置かない。
+//   （業務提携だけ 提携する事業〈morning。MorphGallery〉→）プラン（morning。写真）→ 向いている方（morning）→ 進め方（day）→ よくある質問（day）→ 関連する記事（day）
+//   章の番号は業務提携が 01〜06、ほかの 3 本が 01〜05。CTA バナーは最後の章の後（章の中の最後。帯は画面の幅いっぱい）。
+// - 写真（2026-12-19 のコーディネーターの判断）: プランの章の頭（BleedPhoto）。左右は 4 本で交互（環境構築 右・受託開発 左・コンサル 右・業務提携 左）。
+//   今の「向いている方」の横の 4:3 の角丸の写真は外した。
+// - 向いている方: 番号つきの罫線の一覧（IndexList）。見出しのあるまとまり（受託開発の 2 プラン）は見出しと箇条、見出しの無いまとまりは 1 行ずつ。
+//   短い項目なのでスマホでも縦のまま。見出しのバッジ「要確認」は 2026-12-20 に外した（ユーザーの指示）。
+//   白いカードと光の縁（GlowGrid〈BorderGlow〉）はやめた（トップと同じ。白い箱は数を絞る）。
+// - 進め方: 番号つきの罫線の一覧（IndexList。スマホは横スライド）。期間（3-6 だけ）は本文の上の小さな注記（meta）。
+// - 関連する記事: 3 枚のカード（BlogCard）。スマホは横スライド（editorial の Swipe。設計書 4.6 節「ブログの記事」）。
+//   2026-12-20（ユーザーの修正 U3）: トップの CHAPTER 08 のサービスのカードと同じ見た目（BlogCard の variant="service"。画像の枠〈準備中〉は残す）。プランの PricingCard も同じ面（章が morning なので data-tone-surface="day"）。
 import { BLOG_CATEGORIES } from '@/modules/blog';
+import { AtelierPlace } from '@/modules/atelier';
+import { IndexList, Swipe, blendFor, type IndexItem } from '@/modules/editorial';
 import { BaseLayout, PageIntro } from '@/modules/layout';
-import { Photo } from '@/modules/media';
-import { CtaGlow, GlowGrid, MorphGallery } from '@/modules/motion';
-import { AtelierStill } from '@/modules/atelier';
-import {
-  BlogCard,
-  CTABanner,
-  CTAButton,
-  FAQItem,
-  IconCard,
-  PricingCard,
-  Section,
-  SectionHeading,
-  Steps,
-} from '@/modules/marketing-ui';
-import { VT } from '@/modules/page-transition';
+import { BleedPhoto } from '@/modules/media';
+import { CtaGlow, MorphGallery } from '@/modules/motion';
+import { BlogCard, CTABanner, CTAButton, FAQItem, PricingCard } from '@/modules/marketing-ui';
+import { StoryChapter, type Tone } from '@/modules/story';
 import { MOTION_PAUSE, MOTION_PAUSE_TARGETS } from '@/modules/site-content/a11y';
 import { blogCardSample } from '@/modules/site-content/blog';
 import { PRICING, TAX_NOTE } from '@/modules/site-content/pricing';
 import { SEO } from '@/modules/site-content/seo';
 import {
   ctaHref,
+  SERVICE_DETAIL_CHAPTERS,
   SERVICE_DETAILS,
   SERVICE_ORDER,
   type ServiceDetailCopy,
@@ -44,11 +48,20 @@ const SEO_BY_SLUG = {
   partnership: SEO.servicePartnership,
 } as const satisfies Record<ServiceSlug, unknown>;
 
+// プランの章の頭の写真の側（4 本で交互。2026-12-19 のコーディネーターの判断）。章番号の列は写真の反対の側
+const PHOTO_SIDE = {
+  'environment-setup': 'right',
+  development: 'left',
+  consulting: 'right',
+  partnership: 'left',
+} as const satisfies Record<ServiceSlug, 'left' | 'right'>;
+
 const slug = Astro.params.slug as ServiceSlug;
 const detail: ServiceDetailCopy = SERVICE_DETAILS[slug];
 const seo = SEO_BY_SLUG[slug];
 const from = Astro.url.pathname;
 const { h1, breadcrumb, hero, gallery, plans, fit, steps, faq, related, banner } = detail;
+const photoSide = PHOTO_SIDE[slug];
 
 const categoryLabel = (intent: (typeof related.cardIntents)[number]) => {
   const category = BLOG_CATEGORIES.find((c) => c.intent === intent);
@@ -58,139 +71,146 @@ const categoryLabel = (intent: (typeof related.cardIntents)[number]) => {
 
 // 同じ cta_id を複数のカードで使う画面だけ、cta_clicked に service を付けて内訳を分ける（§6.3。consult_development_card）
 const splitByService = plans.cards.length > 1;
+
+// 章の並びと明るさ（文言の一覧 §3: 冒頭の後は morning／day）。番号は冒頭を数えない
+type ChapterId = 'detail-gallery' | 'detail-plans' | 'detail-fit' | 'detail-steps' | 'detail-faq' | 'detail-related';
+const ORDER: readonly { id: ChapterId; tone: Tone; label: string; heading: string }[] = [
+  ...(gallery ? [{ id: 'detail-gallery' as const, tone: 'morning' as const, label: SERVICE_DETAIL_CHAPTERS.gallery, heading: gallery.heading }] : []),
+  { id: 'detail-plans', tone: 'morning', label: SERVICE_DETAIL_CHAPTERS.plans, heading: plans.heading },
+  { id: 'detail-fit', tone: 'morning', label: SERVICE_DETAIL_CHAPTERS.fit, heading: fit.heading },
+  { id: 'detail-steps', tone: 'day', label: SERVICE_DETAIL_CHAPTERS.steps, heading: steps.heading },
+  { id: 'detail-faq', tone: 'day', label: SERVICE_DETAIL_CHAPTERS.faq, heading: faq.heading },
+  { id: 'detail-related', tone: 'day', label: SERVICE_DETAIL_CHAPTERS.related, heading: related.heading },
+];
+const chapter = (id: ChapterId) => {
+  const index = ORDER.findIndex((c) => c.id === id);
+  const found = ORDER[index];
+  if (!found) throw new Error(`services/[slug].astro: 章「${id}」がありません。`);
+  return { id, index: index + 1, total: ORDER.length, label: found.label, heading: found.heading, tone: found.tone, blend: blendFor(ORDER, id) };
+};
+
+// 向いている方（順序の無い一覧〈<ul>〉。2026-12-19 の Task 11 の修正 1。レビューの Important 3）:
+// 見出しのあるまとまり（受託開発の 2 プラン）は 1 行に見出しと箇条（<ul><li>。元の形）、
+// 見出しの無いまとまりは条件の 1 文ずつを見出しの段を持たない行にする（条件の文を h3 にしない）
+const fitItems: IndexItem[] = fit.groups.flatMap((group): IndexItem[] =>
+  group.title ? [{ title: group.title, body: [], bullets: group.items }] : group.items.map((item) => ({ body: item })),
+);
+
+const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
 ---
 
-<BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} breadcrumb={breadcrumb.slice(1)} breadcrumbTone="surface" motionZone="vivid">
-  {/* 導入ヒーロー（Badge・h1・本文・主 CTA）。A（vivid）なので地は navy。背景はアトリエのそのサービスの置き物の静止画（AtelierStill。spec §7）。パンくずの帯は白（surface） */}
-  {/* h1 は vt-service-title を静的に持つ（トップ・サービス一覧のカードの見出しから形がつながる。page-transition） */}
-  <PageIntro tone="dark" title={h1} badge={hero.badge} titleViewTransitionName={VT.serviceTitle}>
-    <div slot="body" class="type-body-lg phrase max-w-[720px] text-text-on-hero-muted">
-      {hero.body.map((paragraph) => <p>{paragraph}</p>)}
-    </div>
-    <CTAButton slot="actions" ctaId={hero.cta.ctaId} href={ctaHref(hero.cta, from)} size="lg" fullWidth="mobile">
-      {hero.cta.label}
-    </CTAButton>
-    {/* 2026-10-29: 背景はアトリエのこのサービスの置き物の正面の静止画（AtelierStill の backdrop。atelier spec §7）。写真はヒーローの直下（2026-10-28。H-12） */}
-    <AtelierStill slot="backdrop" page={`service:${slug}`} variant="backdrop" />
-  </PageIntro>
+<BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} breadcrumb={breadcrumb.slice(1)} breadcrumbTone="surface">
+  {/* 導入ヒーロー（Badge・h1・本文・主 CTA）。2026-12-17: 冒頭を 3D の場所の画面（AtelierPlace）に置き換えた（設計書 §5）。
+      live でない間は同じ場所の静止画（そのサービスの置き物の正面）。パンくずの帯は白（surface） */}
+  <AtelierPlace place={`service:${slug}`}>
+    <PageIntro tone="place" title={h1} badge={hero.badge}>
+      <div slot="body" class="type-body-lg phrase max-w-[720px] text-text-on-hero-muted">
+        {hero.body.map((paragraph) => <p>{paragraph}</p>)}
+      </div>
+      <CTAButton slot="actions" ctaId={hero.cta.ctaId} href={ctaHref(hero.cta, from)} size="lg" fullWidth="mobile">
+        {hero.cta.label}
+      </CTAButton>
+    </PageIntro>
+  </AtelierPlace>
 
-
-
-  {/* 写真の並び（業務提携だけ）。MorphGallery が 3 分野の写真をラジオで切り替える。名前は見出しを指す（新しい文言を足さない） */}
+  {/* 章 01 提携する事業（業務提携だけ）。MorphGallery が 3 分野の写真をラジオで切り替える。名前は章の h2 を指す（新しい文言を足さない） */}
   {
     gallery && (
-      <Section labelledby="detail-gallery" class="phrase">
-        <SectionHeading id="detail-gallery" title={gallery.heading} />
-        <MorphGallery items={[...gallery.items]} labelledby="detail-gallery" class="mt-8 md:mt-12" />
-      </Section>
+      <StoryChapter {...chapter('detail-gallery')}>
+        <div class="ed-container phrase">
+          <MorphGallery items={[...gallery.items]} labelledby="detail-gallery-h" />
+        </div>
+      </StoryChapter>
     )
   }
 
-  {/* プラン（PricingCard。カードの直下に税込の注記） */}
-  <Section labelledby="detail-plans" class="phrase">
-    <SectionHeading id="detail-plans" title={plans.heading} />
-    {/* カードが 1 枚のページも、2 列の型の左の列に置く（Figma の 2 列のカード幅のまま） */}
-    <div class="mt-8 grid gap-4 md:mt-12 md:grid-cols-2 md:gap-6">
-      {
-        plans.cards.map((card) => {
-          const row = PRICING[card.key];
-          return (
-            <PricingCard
-              product={row.product}
-              badge={card.badge ?? undefined}
-              description={card.description}
-              price={row.price}
-              period={row.period}
-              note={row.note ?? undefined}
-            >
-              <CTAButton
-                slot="cta"
-                ctaId={card.cta.ctaId}
-                href={ctaHref(card.cta, from)}
-                service={splitByService && card.cta.target.type === 'contact' ? card.cta.target.service : undefined}
-                fullWidth
+  {/* プラン（PricingCard。カードの直下に税込の注記）。章の頭に写真（BleedPhoto。4 本で左右を交互に） */}
+  <StoryChapter {...chapter('detail-plans')} align={photoSide === 'right' ? 'left' : 'right'}>
+    <BleedPhoto slot="photo" photo={hero.photo} side={photoSide} tone="morning" />
+    <div class="ed-container phrase">
+      {/* カードが 1 枚のページも、2 列の型の左の列に置く（Figma の 2 列のカード幅のまま） */}
+      <div class="grid gap-4 md:grid-cols-2 md:gap-6">
+        {
+          plans.cards.map((card) => {
+            const row = PRICING[card.key];
+            return (
+              <PricingCard
+                data-tone-surface="day"
+                product={row.product}
+                badge={card.badge ?? undefined}
+                description={card.description}
+                price={row.price}
+                period={row.period}
+                note={row.note ?? undefined}
               >
-                {card.cta.label}
-              </CTAButton>
-              {card.sourceDlLink && (
-                <CTAButton slot="sub-link" ctaId={card.sourceDlLink.ctaId} href={ctaHref(card.sourceDlLink, from)} variant="link" icon="download">
-                  {card.sourceDlLink.label}
+                <CTAButton
+                  slot="cta"
+                  ctaId={card.cta.ctaId}
+                  href={ctaHref(card.cta, from)}
+                  service={splitByService && card.cta.target.type === 'contact' ? card.cta.target.service : undefined}
+                  fullWidth
+                >
+                  {card.cta.label}
                 </CTAButton>
-              )}
-            </PricingCard>
-          );
-        })
-      }
+                {card.sourceDlLink && (
+                  <CTAButton slot="sub-link" ctaId={card.sourceDlLink.ctaId} href={ctaHref(card.sourceDlLink, from)} variant="link" icon="download">
+                    {card.sourceDlLink.label}
+                  </CTAButton>
+                )}
+              </PricingCard>
+            );
+          })
+        }
+      </div>
+      <p data-note class:list={[TONE_NOTE, 'mt-8 md:mt-12']}>{TAX_NOTE}</p>
     </div>
-    <p class="type-small mt-8 text-text-muted md:mt-12">{TAX_NOTE}</p>
-  </Section>
+  </StoryChapter>
 
-  {/* こんな方に向いています（見出しの右に Badge「要確認」。§0.1） */}
-  <Section labelledby="detail-fit" class="phrase">
-    {/* 2026-10-28: 見出しの右に、ヒーローから移した写真（4:3。H-12。置き場所はユーザーが決めた） */}
-    <div class="grid gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] md:items-center md:gap-12">
-      <SectionHeading id="detail-fit" title={fit.heading} badge={fit.headingBadge} badgeVariant="outline" />
-      <Photo photo={hero.photo} sizes="(min-width: 768px) 320px, 100vw" class="aspect-[4/3] w-full rounded-lg" />
+  {/* こんな方に向いています（罫線の一覧。スマホも縦のまま）。見出しの Badge「要確認」は 2026-12-20 に外した */}
+  <StoryChapter {...chapter('detail-fit')}>
+    <div class="ed-container phrase">
+      <IndexList mobile="stack" ordered={false} items={fitItems} />
     </div>
-    <GlowGrid class="mt-8 grid gap-4 md:mt-12 md:grid-cols-2 md:gap-6">
-      {
-        fit.groups.map((group) => {
-          const list = (
-            <ul class="type-body flex flex-col gap-3 text-text-body">
-              {group.items.map((item) => (
-                <li class="flex items-start gap-3">
-                  <Check aria-hidden="true" strokeWidth={3} className="mt-1 size-5 shrink-0 text-text-heading" />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-          );
-          // 見出しのあるカード（受託開発の 2 プラン）は IconCard、見出しの無いカード（残り 3 件）は枠だけ
-          return group.title ? (
-            <IconCard data-glow-card title={group.title}>
-              <Fragment slot="body">{list}</Fragment>
-            </IconCard>
-          ) : (
-            <div data-glow-card class="rounded-md border border-border bg-surface p-6">{list}</div>
-          );
-        })
-      }
-    </GlowGrid>
-  </Section>
+  </StoryChapter>
 
-  {/* 進め方（Desktop は 3 列 ＋ 2 列 または 2 列 ×2 段、Mobile 縦 1 列） */}
-  <Section labelledby="detail-steps" class="phrase">
-    <SectionHeading id="detail-steps" title={steps.heading} />
-    <Steps items={[...steps.items]} columns={steps.desktopLayout === '2x2' ? 2 : 3} class="mt-8 md:mt-12" />
-  </Section>
+  {/* 進め方（罫線の一覧。スマホは横スライド）。期間は本文の上の小さな注記 */}
+  <StoryChapter {...chapter('detail-steps')}>
+    <div class="ed-container phrase">
+      <IndexList
+        label={steps.heading}
+        columns={steps.desktopLayout === '2x2' ? 2 : 1}
+        items={steps.items.map(({ title, period, body }) => ({ title, body, meta: period }))}
+      />
+    </div>
+  </StoryChapter>
 
-  {/* よくある質問（最初の 1 件だけ開く） */}
-  <Section labelledby="detail-faq">
-    <SectionHeading id="detail-faq" title={faq.heading} />
-    <div class="mt-8 md:mt-12">
+  {/* よくある質問（最初の 1 件だけ開く。開け閉めの一覧なのでスマホも縦のまま） */}
+  <StoryChapter {...chapter('detail-faq')}>
+    <div class="ed-container">
       {faq.items.map((item, i) => <FAQItem question={item.question} answer={item.answer} open={i === 0} marker={item.marker} />)}
     </div>
-  </Section>
+  </StoryChapter>
 
-  {/* 関連記事（BlogCard ×3。ダミー。中身はブログ一覧 7-4 と同じ） */}
-  <Section labelledby="detail-related" class="phrase">
-    <SectionHeading id="detail-related" title={related.heading} />
-    <div class="mt-8 grid gap-4 md:mt-12 md:grid-cols-3 md:gap-6">
-      {
-        related.cardIntents.map((intent) => (
-          <BlogCard href="/blog/" title={blogCardSample.title} excerpt={blogCardSample.excerpt} date={blogCardSample.date} category={categoryLabel(intent)} />
-        ))
-      }
+  {/* 関連する記事（BlogCard ×3。ダミー。中身はブログ一覧 7-4 と同じ）。スマホは横スライド。最後に CTA バナー（主 CTA。帯は画面の幅いっぱい） */}
+  <StoryChapter {...chapter('detail-related')}>
+    <div class="ed-container phrase">
+      <Swipe label={related.heading}>
+        <ul class="ed-swipe__list gap-4 md:grid md:grid-cols-3 md:gap-6" role="list">
+          {
+            related.cardIntents.map((intent) => (
+              <li class="ed-swipe__item" data-swipe-item>
+                <BlogCard variant="service" href="/blog/" title={blogCardSample.title} excerpt={blogCardSample.excerpt} date={blogCardSample.date} category={categoryLabel(intent)} />
+              </li>
+            ))
+          }
+        </ul>
+      </Swipe>
     </div>
-  </Section>
-
-  {/* CTA バナー（主 CTA） */}
-  <Section>
-    <CTABanner id="cta-banner" title={banner.title} body={banner.body}>
+    <CTABanner id="cta-banner" title={banner.title} body={banner.body} level="h3" class="ed-cta-bleed">
       <CTAButton slot="cta" ctaId={banner.cta.ctaId} href={ctaHref(banner.cta, from)} size="lg" fullWidth="mobile">
         {banner.cta.label}
       </CTAButton>
       <CtaGlow slot="decoration" pauseLabel={MOTION_PAUSE.pause} resumeLabel={MOTION_PAUSE.resume} pauseTarget={MOTION_PAUSE_TARGETS.cta} />
     </CTABanner>
-  </Section>
+  </StoryChapter>
 </BaseLayout>

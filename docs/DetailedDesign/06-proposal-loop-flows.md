@@ -362,7 +362,10 @@ AA-02 の 3.5 の 5 手順を、この層の観点で補う。
 | 表示回数 | `GSC-impressions` | 件 |
 | クリック数 | `GSC-clicks` | 件 |
 | CTR | `GSC-ctr` | 比率 |
+| 指名・演算子・一般の内訳（2026-12-10） | `GSC-brand-*`・`GSC-operator-impressions`・`GSC-nonbrand-*` | 件・順位 |
+| 一般検索の順位の帯（同上） | `GSC-nonbrand-top10-*`・`GSC-nonbrand-p2-impressions`・`GSC-nonbrand-p3plus-impressions` | 件・比率 |
 
+- **内訳と帯は語句 × ページで取って、件数だけを残す**（2026-12-10）。`agent/seo-auditor` が `dimensions: ["query","page"]` の行を、DA-02 の 4.3 の注記の規則で指名・演算子・一般と順位の帯に分け、`E-12` には**件数と平均だけ**を書く（語句は書かない。DA-05 の 1.2.1）。サイト全体の `GSC-ctr` は 3 つを混ぜた値なので、改善の判断に使わない
 - **ページ単位で取る**（`target.kind: page`、`identifier` はサイト内パス）。クエリ単位の分解は `E-01 Keyword` との対応が必要になるが、`api::keyword.keyword` が未作成のため現時点では取らない。
 - **`E-12` の入れ物は Lighthouse と同じ**。GSC から LHCI にデータが流れる訳ではなく、`agent/seo-auditor` が `.lighthouse/` と OpenSEO の MCP の両方を読んで `E-12` に正規化する（AA-01 の 4 節）。
 - **同じ経路で `SERP-position`（`source: serp`）・`INDEX-status`（`inspect_urls`）・`SITE-issues`（`source: site_audit`）も取れる**（DA-02 の 4.3）。いずれも保存済みの結果を読むだけで費用は発生しない。**`GSC-position` と `SERP-position` を同じ `metric` として扱わない**（定義が違う）。

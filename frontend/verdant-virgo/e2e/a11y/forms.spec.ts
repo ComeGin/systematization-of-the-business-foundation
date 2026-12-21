@@ -13,9 +13,10 @@ import {
 } from "../support/forms";
 import { liveRegionTexts } from "../support/dom";
 import { open } from "./axe";
-import { BASE_URL, distRoutes } from "./routes";
+import { BASE_URL, articleRoute } from "./routes";
 import { VALIDATION } from "../../src/modules/forms/lib/messages";
 import { blogIndex } from "../../src/modules/site-content/blog";
+import { contactThanks } from "../../src/modules/site-content/contact";
 import { isSourceZipUrl } from "../../src/modules/source-dl/lib/release";
 
 // 入力目的のある欄（1.3.5）。tel の欄を足したら tel も足す
@@ -44,6 +45,75 @@ test.describe("無料相談のフォーム", () => {
       expect(
         new URLSearchParams(sent[0].body ?? "").get("mauticform[email]"),
       ).toBe(email);
+    });
+
+    // 2026-12-20（Task 13）: 完了画面へは ClientRouter のページ移動（文書を読み直さない）。送信中の読み上げ（SendStatusAnnouncer）は 1 回だけで、
+    // 移った後に古い読み上げの文が残らない。完了画面の予約枠（BookingEmbed）は 1 つだけで、2 回目に入っても増えない
+    test("送ると ClientRouter で完了画面へ移り、「送信中…」の読み上げは 1 回だけ。移った後に読み上げの文は残らず、予約枠は 1 つ（2 回目に入っても 1 つ）", async ({
+      page,
+    }) => {
+      await open(page, "/contact/");
+      const form = await consultForm(page);
+      await fillConsult(form);
+      // 読み上げの領域（role="status" の [data-motion="send-status"]）に入った文を、文書の中で記録する（ページ移動の後も残る）。
+      // ClientRouter は移動のときに body ごと差し替えるので、差し替わらない html（documentElement）を見る（2026-12-20 の修正 1）。
+      // 同じ文でも、空になってから入り直したときと、別の要素（差し替えた後の body の中）に入ったときは、もう 1 回の読み上げとして数える
+      await page.evaluate(() => {
+        const w = window as unknown as { __announced: string[]; __sameDocument: boolean };
+        w.__announced = [];
+        w.__sameDocument = true;
+        let lastEl: Element | null = null;
+        let lastText = "";
+        new MutationObserver(() => {
+          const el = [...document.querySelectorAll('[data-motion="send-status"]')].find((e) => (e.textContent ?? "").trim()) ?? null;
+          const text = (el?.textContent ?? "").trim();
+          if (el && (el !== lastEl || text !== lastText)) w.__announced.push(text);
+          lastEl = el;
+          lastText = text;
+        }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+      });
+      /** ClientRouter の移動が済む（歩いて移る間の data-nav-out、入れ替えの間の data-astro-transition が html から外れる）まで待つ */
+      const settled = (pathname: string) =>
+        page.waitForFunction((pathname) => {
+          const html = document.documentElement;
+          return location.pathname === pathname && !html.hasAttribute("data-nav-out") && !html.hasAttribute("data-astro-transition");
+        }, pathname);
+      const announced = () =>
+        page.evaluate(() => {
+          const w = window as unknown as { __announced?: string[]; __sameDocument?: boolean };
+          return {
+            sameDocument: w.__sameDocument === true,
+            announced: w.__announced ?? [],
+            left: [...document.querySelectorAll('[data-motion="send-status"]')].map((el) => (el.textContent ?? "").trim()).filter(Boolean),
+          };
+        });
+      await form.getByRole("button", { name: CONSULT_TEXT.submit }).click();
+      await page.waitForURL((u) => u.pathname === "/contact/thanks/");
+      await settled("/contact/thanks/");
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      // 移った後の body の中で読み上げが入り直すなら、少し遅れて起きる。待ってから数える
+      await page.waitForTimeout(1_000);
+      const after = await announced();
+      expect(after.sameDocument, "ClientRouter のページ移動（文書を読み直さない）").toBe(true);
+      expect(after.announced.filter((t) => t === CONSULT_TEXT.submitting)).toHaveLength(1);
+      expect(after.left).toEqual([]);
+      await expect(page.locator("[data-booking-state]")).toHaveCount(1);
+      expect(await page.locator("#booking iframe").count()).toBeLessThanOrEqual(1);
+      // 2 回目: トップへ移り、「戻る」（popstate）で完了画面へ戻る（どちらも ClientRouter の移動）。利用者が 2 回目に入る自然な経路。
+      // トップの URL だけを待つ（URL の末尾の「/」だけを見ると /contact/thanks/ にも当たり、移動の途中で戻ってしまう。2026-12-20 の修正 1）
+      await page.getByRole("link", { name: contactThanks.next.backButton.label }).click();
+      await page.waitForURL((u) => u.pathname === "/");
+      await settled("/");
+      await page.goBack();
+      await page.waitForURL((u) => u.pathname === "/contact/thanks/");
+      await settled("/contact/thanks/");
+      await expect(page.locator("[data-booking-state]")).toHaveCount(1);
+      await page.waitForTimeout(1_000);
+      expect(await page.locator("#booking iframe").count()).toBeLessThanOrEqual(1);
+      const again = await announced();
+      expect(again.sameDocument, "2 回目も ClientRouter の移動").toBe(true);
+      expect(again.announced.filter((t) => t === CONSULT_TEXT.submitting), "2 回目に入っても読み上げは増えない").toHaveLength(1);
+      expect(again.left).toEqual([]);
     });
 
     test("すべての欄に見えるラベルがある（姓・名を含む）", async ({ page }) => {
@@ -201,7 +271,8 @@ test.describe("無料相談のフォーム", () => {
 // 2026-10-20 に、ブログ（7-5・8-8）の無料 DL ブロックをメールのフォームから「ソースコードを無料 DL」の CTA にした（トップの 1-9 と同じ部品）。
 // 押すと別のタブで zip を開き、元のタブは無料相談へ移る（source-dl の lib/redirect.ts）。外部の GitHub には届かせないよう window.open を差し替える。
 const firstArticle = () => {
-  const route = distRoutes().find((r) => /^\/blog\/(?!category\/|page\/)[^/]+\/$/.test(r));
+  // routes.ts の articleRoute（開発の Strapi に残った e2e- の記事は除く。最終レビューの直し 20）
+  const route = articleRoute();
   if (!route) throw new Error("dist に記事のページがありません（Strapi の記事を取り込んでビルドしてください）");
   return route;
 };

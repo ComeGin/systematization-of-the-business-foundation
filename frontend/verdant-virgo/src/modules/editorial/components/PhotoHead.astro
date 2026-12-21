@@ -1,0 +1,24 @@
+---
+/**
+ * PhotoHead（章に分けないページの、節の頭の写真の組み。2026-12-20 の Task 13）。
+ * 無料相談・ブログ一覧は章に分けない（文言の一覧 CNT-02・BLG-02）ので、StoryChapter の ChapterHead は使えない。
+ * ChapterHead の写真あり（設計書 4.1 節・写真の設計書 10.1 節）と同じ割り付けを、章番号なしで組む:
+ * - Desktop: 文の列 7/12 と写真 5/12。写真は side の側の画面の端まで伸ばす（media の BleedPhoto が文の側の端をぼかす）。
+ * - Mobile: 文の後に、画面の幅いっぱいの写真の帯。
+ * slots: default（文の列。見出し・導入文・一覧など）、photo（BleedPhoto）
+ */
+interface Props {
+  /** 写真の側（文の列は反対の側） */
+  side: 'left' | 'right';
+  class?: string;
+}
+
+const { side, class: className } = Astro.props;
+---
+
+<div class:list={['ed-photohead', className]}>
+  <div class="ed-container ed-grid ed-photohead__grid" data-side={side}>
+    <div class="ed-photohead__text"><slot /></div>
+    <div class="ed-photohead__photo"><slot name="photo" /></div>
+  </div>
+</div>

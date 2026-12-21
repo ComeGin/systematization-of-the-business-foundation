@@ -1,0 +1,34 @@
+/* 章の下の端のグラデーション（ToneBlend）（editorial.css から分けた。2026-12-19 の Task 10C の修正 1。レビューの Minor 6。読む順は editorial.css の @import の順） */
+@layer components {
+  /* ------------------------------------------------------------------------------------------------
+   * ToneBlend（章の境目）。StoryChapter の下の端に置く空の帯（aria-hidden）。その章の地の色から次の章の地の色へ。
+   * 高さは --blend-h（画面の高さの 24%。svh なのでアドレスバーの出入りで変わらない。CSS で先に決まるので CLS にならない）。
+   * この範囲に文字を置かない（章の本文の下の余白を、同じ高さだけ広げたことになる）。data-tone は付けない（ヘッダーの段階の見張りが拾うため）
+   * ------------------------------------------------------------------------------------------------ */
+  .story-chapter {
+    --blend-h: 24svh;
+  }
+  .tone-blend {
+    height: var(--blend-h);
+    background-image: linear-gradient(
+      to bottom,
+      var(--tone-surface),
+      var(--blend-to, var(--tone-surface))
+    );
+  }
+  .tone-blend[data-to="night"] {
+    --blend-to: var(--color-brand-navy-900);
+  }
+  .tone-blend[data-to="deep"] {
+    --blend-to: var(--color-brand-navy-800);
+  }
+  .tone-blend[data-to="dawn"] {
+    --blend-to: var(--color-brand-navy-700);
+  }
+  .tone-blend[data-to="morning"] {
+    --blend-to: var(--color-neutral-50);
+  }
+  .tone-blend[data-to="day"] {
+    --blend-to: var(--color-neutral-0);
+  }
+}

@@ -1,12 +1,15 @@
 // GlobeOsaka の island（3D の地球儀 ＋ MotionPause）。GlobeOsaka.astro からだけ使う。
 // 静止画（GlobeOsaka.astro が最初の HTML に出す）を先に見せ、three で描けたら canvas に替える（動きの規則 5）。
-// perf: three・three-globe・R3F は重いので、(1) WebGL が使えて reduced-motion でないときだけ（2026-10-20 から Mobile でも）、(2) 画面に入り、一時停止でなく、
+// 2026-12-18（Task 9B）: 描き方を lib/globe/Globe.ts（素の three ＋ three-globe〈MIT〉）に替えた（React Three Fiber の包みを使わない）。
+//   ソフトウェア描画の端末（atelier/lib/gpu.ts の softwareRendering）では three を読まず、静止画のまま（ボタンも出さない）。
+// perf: three・three-globe は重いので、(1) GPU の WebGL が使えて reduced-motion でないときだけ（2026-10-20 から Mobile でも）、(2) 画面に入り、一時停止でなく、
 //       (3) ページの読み込みが終わって手が空いてから、動的 import で読む。静止画のまま止めて開いたページ（sessionStorage）では読まない。
 // a11y: 5 秒を超えて自動で動くので MotionPause を付ける（2.2.2）。画面外・タブ非表示・一時停止の間は rAF を止める（規則 6）。
 //       reduced-motion のときは何も動かさず、ボタンも出さない。
-import { useEffect, useRef, useState, type ComponentType } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MotionPause, useReducedMotion } from "@/modules/a11y/client";
-import type { GlobeConfig, GlobeMarker } from "../vendor/aceternity/Globe/Globe";
+import { softwareRendering } from "@/modules/atelier/lib/gpu";
+import type { GlobeConfig, GlobeHandle, GlobeMarker } from "../lib/globe/Globe";
 import { canUseWebGL, loadThree, OSAKA } from "../lib/three";
 import { cssColor, DURATION } from "../lib/tokens";
 import { useVisible } from "../lib/use-visible";
@@ -18,12 +21,7 @@ interface Props {
   pauseTarget: string;
 }
 
-interface WorldProps {
-  globeConfig: GlobeConfig;
-  markers: GlobeMarker[];
-  active: boolean;
-  onReady?: () => void;
-}
+type CreateGlobe = typeof import("../lib/globe/Globe").createGlobe;
 
 const STORAGE_KEY = "motion:globe";
 // 正面（大阪）を軸に左右へ振れる幅（度）と往復の時間。遠近のカメラが球の中心から見込む角は約 70.5 度で、
@@ -74,7 +72,7 @@ export default function GlobeIsland({
   const [userPaused, setUserPaused] = useState(false);
   const [stateKnown, setStateKnown] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [World, setWorld] = useState<ComponentType<WorldProps> | null>(null);
+  const [createGlobe, setCreateGlobe] = useState<CreateGlobe | null>(null);
   const [config, setConfig] = useState<GlobeConfig | null>(null);
   // 点は大阪だけ（弧は出さない）
   const [markers, setMarkers] = useState<GlobeMarker[]>([]);
@@ -82,7 +80,8 @@ export default function GlobeIsland({
   const startedRef = useRef(false);
 
   useEffect(() => {
-    setWebgl(canUseWebGL());
+    // perf: ソフトウェア描画（GPU の無い端末）では three を読まない（読み込みと最初の描画でメインスレッドが長く止まる）
+    setWebgl(canUseWebGL() && !softwareRendering());
     try {
       if (window.sessionStorage.getItem(STORAGE_KEY) === "paused")
         setUserPaused(true);
@@ -101,11 +100,8 @@ export default function GlobeIsland({
       return;
     startedRef.current = true;
     cancelRef.current = whenIdle(() => {
-      // three を先に取りに行く（loadThree が three のチャンクの唯一の入口。地球儀の原本の R3F も同じチャンクを指す）
-      Promise.all([
-        loadThree(),
-        import("../vendor/aceternity/Globe/Globe"),
-      ])
+      // three を先に取りに行く（loadThree が three のチャンクの唯一の入口。lib/globe/Globe.ts も同じチャンクを指す）
+      Promise.all([loadThree(), import("../lib/globe/Globe")])
         .then(([, mod]) => {
           setConfig({
             // token: 地球の面は navy の階調、点と輪と大気は brand.sky、陸地は navy.300 を薄く
@@ -132,7 +128,7 @@ export default function GlobeIsland({
           setMarkers([
             { lat: OSAKA.lat, lng: OSAKA.lng, color: cssColor("--color-brand-sky") },
           ]);
-          setWorld(() => mod.World);
+          setCreateGlobe(() => mod.createGlobe);
         })
         .catch((error: unknown) => {
           // 読み込みに失敗したら静止画のまま（ボタンも出さない）。原因を追えるようにコンソールには出す
@@ -145,8 +141,38 @@ export default function GlobeIsland({
   useEffect(() => () => cancelRef.current?.(), []);
 
   // a11y: reduced-motion が途中で有効になったときも止める（live は reduced-motion でないことを含む）。canvas は最後の 1 枚が残る
-  const active = live && visible && !userPaused && World !== null;
-  const showCanvas = World !== null && ready;
+  const active = live && visible && !userPaused && createGlobe !== null;
+  const showCanvas = createGlobe !== null && ready;
+
+  // 地球儀の canvas を作る（1 回だけ）。止める・動かすは setActive で伝える
+  const stageRef = useRef<HTMLDivElement>(null);
+  const globeRef = useRef<GlobeHandle | null>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!createGlobe || !config || !stage) return undefined;
+    let handle: GlobeHandle;
+    try {
+      handle = createGlobe(stage, config, markers, {
+        active: activeRef.current,
+        // 組み立てた直後の 1 枚が描かれてから静止画と入れ替える
+        onReady: () => requestAnimationFrame(() => setReady(true)),
+      });
+    } catch (error) {
+      console.error("[globe] 3D の読み込みに失敗しました", error);
+      setFailed(true);
+      return undefined;
+    }
+    globeRef.current = handle;
+    return () => {
+      handle.dispose();
+      globeRef.current = null;
+    };
+  }, [createGlobe, config, markers]);
+  useEffect(() => {
+    globeRef.current?.setActive(active);
+  }, [active]);
 
   // 静止画との入れ替え・止まっているかを、根（GlobeOsaka.astro の [data-motion="globe"]）の属性で伝える（CSS・e2e が読む）
   useEffect(() => {
@@ -160,24 +186,13 @@ export default function GlobeIsland({
 
   return (
     <div ref={rootRef} className="pointer-events-none absolute inset-0">
-      {World !== null && config !== null && (
+      {createGlobe !== null && config !== null && !failed && (
         <div
+          ref={stageRef}
           aria-hidden="true"
           className="absolute -inset-[10%] transition-opacity duration-[var(--motion-duration-medium)] ease-[var(--motion-ease-standard)]"
           style={{ opacity: showCanvas ? 1 : 0 }}
-        >
-          <World
-            globeConfig={config}
-            markers={markers}
-            active={active}
-            onReady={() => {
-              // 組み立てた直後の 1 枚が描かれてから静止画と入れ替える
-              requestAnimationFrame(() =>
-                requestAnimationFrame(() => setReady(true)),
-              );
-            }}
-          />
-        </div>
+        />
       )}
       {live && stateKnown && (
         // Mobile は左下（2026-10-20 に、当時のヒーローの背景〈HeroBackdrop。2026-10-29 に消した〉の一時停止のボタンと重ならないよう決めた位置）

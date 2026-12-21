@@ -105,13 +105,18 @@ async function contentManager<T>(
   suffix: string,
   init: { method?: string; body?: unknown } = {},
 ) {
-  return http<T>(
-    `${DEV.strapi}/content-manager/collection-types/${uid}${suffix}`,
-    {
+  const send = async () =>
+    http<T>(`${DEV.strapi}/content-manager/collection-types/${uid}${suffix}`, {
       ...init,
       headers: { authorization: `Bearer ${await strapiAdminJwt()}` },
-    },
-  );
+    });
+  const res = await send();
+  if (res.status !== 401) return res;
+  // 管理者の鍵は 30 分で切れる（Strapi 5 の admin.auth.sessions.accessTokenLifespan の既定）。
+  // E2E の全体はそれより長く流れるため、最後の後片付けで 401 になっていた（2026-12-18）。
+  // 切れていたら 1 回だけログインし直す（ログインは 5 分に 5 回までなので、くり返さない）
+  strapiJwt = undefined;
+  return send();
 }
 
 /** 公開サイトのビルドと同じ読み取り専用トークンで Content API を読む */
@@ -163,6 +168,25 @@ export async function publishArticle(documentId: string): Promise<void> {
     throw new Error(
       `Strapi の記事 ${documentId} を公開できない（HTTP ${res.status}）`,
     );
+}
+
+/**
+ * 前の回が途中で止まって残した E2E の記事（slug が e2e- で始まる。support/env.ts の e2eName）を消す。
+ * 止めた回は後片付けが走らないため、次の回の始めに消す（Chatwoot のコンタクトと同じ考え方）。
+ * 本物の記事の slug は e2e- で始まらない。消した件数を返す
+ */
+export async function deleteLeftoverE2eArticles(): Promise<number> {
+  const res = await contentManager<{ results?: { documentId: string }[] }>(
+    ARTICLE,
+    "?page=1&pageSize=100&filters[$and][0][slug][$startsWith]=e2e-",
+  );
+  if (res.status !== 200 || !Array.isArray(res.json?.results))
+    throw new Error(
+      `Strapi の E2E の記事の一覧を読めない（HTTP ${res.status}）`,
+    );
+  for (const { documentId } of res.json.results)
+    await deleteArticle(documentId);
+  return res.json.results.length;
 }
 
 /** 後片付け。既に無ければ何もしない */
@@ -588,4 +612,45 @@ export async function unreachableServices(): Promise<string[]> {
     }),
   );
   return results.filter((r): r is string => r !== null);
+}
+
+/**
+ * 開発の faq-bot が読む faq.json（backend/faq-bot/.env.example の FAQ_URL。開発の Astro dev〈4321〉の /faq.json）。
+ * 2026-12-20（最終レビューの直し 19）: faq-bot の /healthz は faq.json を読まないので、4321 が止まっていても「生きている」に見え、
+ * チャットの検査はボットの返事を 60 秒待ってから分かりにくく落ちていた。E2E の dev サーバー（4324）は faq-bot の読み先ではない。
+ * E2E からは 4321 を起こさない（人が止めることがある）ので、チャットの検査だけがこれを見て、届かなければ理由を書いて飛ばす
+ */
+export const FAQ_BOT_SOURCE = "http://127.0.0.1:4321/faq.json";
+
+/** faq-bot が読む faq.json に届かなければ、その理由（届けば null） */
+export async function faqBotSourceProblem(): Promise<string | null> {
+  try {
+    const res = await fetch(FAQ_BOT_SOURCE, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok)
+      return `faq-bot が読む faq.json（${FAQ_BOT_SOURCE}）が HTTP ${res.status}`;
+    const body = (await res.json()) as { items?: unknown[] };
+    return Array.isArray(body.items) && body.items.length > 0
+      ? null
+      : `faq-bot が読む faq.json（${FAQ_BOT_SOURCE}）に FAQ が無い`;
+  } catch {
+    return `faq-bot が読む faq.json（${FAQ_BOT_SOURCE}。開発の Astro dev）に届かない。astro dev を 4321 で起動してから流す`;
+  }
+}
+
+/**
+ * 開発の Chatwoot の担当者（agents）に、オンラインの人が 1 人でもいるか。全員オフラインだとウィジェットが
+ * 「オフライン」の表示になり、会話を始める手順が変わる（最終レビューの直し 19）
+ */
+export async function chatwootAgentsOnline(): Promise<boolean> {
+  // 2026-12-21: chatwootApi は本文を { status, json, text } に包んで返す（以前は包みに .some を呼んで TypeError。4321 が止まっていて手前で飛ばされ、表に出ていなかった）
+  const res = await chatwootApi<{ availability_status?: string }[]>(
+    "/agents",
+  );
+  if (res.status !== 200 || !Array.isArray(res.json))
+    throw new Error(
+      `開発の Chatwoot の担当者の一覧を読めない（HTTP ${res.status}）`,
+    );
+  return res.json.some((agent) => agent.availability_status === "online");
 }

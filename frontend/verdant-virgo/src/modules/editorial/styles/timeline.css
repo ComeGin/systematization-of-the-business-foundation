@@ -1,0 +1,48 @@
+/* 年表（Timeline。2026-12-20 の Task 13。設計書 4.5 節）。左の列に年、右の列に内容。罫線で区切る（IndexList と同じ罫の色）。箱は無し */
+@layer components {
+  .ed-timeline {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .ed-timeline__item {
+    display: grid;
+    gap: 4px;
+    padding-block: 20px;
+    border-top: 1px solid var(--tone-border, var(--color-neutral-200));
+  }
+  .ed-timeline__item:last-child {
+    border-bottom: 1px solid var(--tone-border, var(--color-neutral-200));
+  }
+  .ed-timeline__period {
+    font-size: 16px;
+    line-height: 1.75;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--tone-text, var(--color-role-text-heading));
+  }
+  .ed-timeline__body {
+    font-size: 16px;
+    line-height: 1.75;
+    max-width: 42em;
+    color: var(--tone-text, var(--color-role-text-body));
+  }
+  @media (width >= 48rem) {
+    .ed-timeline__item {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 9fr);
+      column-gap: 24px;
+      padding-block: 24px;
+    }
+  }
+  /* スマホの横スライドの 1 枚（Swipe の card が Card で包む）。罫は箱があるので消す */
+  @media (width < 48rem) {
+    .ed-swipe__track .ed-timeline__item,
+    .ed-swipe-card .ed-timeline__item {
+      border: 0;
+    }
+  }
+  .ed-swipe-card__inner > .ed-timeline__period,
+  .ed-swipe-card__inner > .ed-timeline__body {
+    max-width: none;
+  }
+}

@@ -2,8 +2,10 @@
 /**
  * 実績の数値のダミーカード（Figma の StatCard）。値は必ず「—」（架空の数値を入れない）ので props に持たない。
  * 複数枚で出典が 1 つのときは caption を省き、カードの外に Caption を 1 本置く。
+ * 2026-12-18（Task 10C の Step 5。設計書 4.8 節）: 根を shadcn/ui の Card（components/ui/astro/Card.astro。class は card.tsx と同じ正本）に乗せ直した。
  */
 import { cn } from '@/lib/utils';
+import Card from '@/components/ui/astro/Card.astro';
 
 interface Props {
   label: string;
@@ -14,8 +16,8 @@ interface Props {
 const { label, caption, class: className } = Astro.props;
 ---
 
-<div class={cn('flex flex-col gap-1 rounded-md border border-border bg-surface p-6', className)}>
+<Card class={cn('text-base gap-1 rounded-md p-6', className)}>
   <p class="type-label phrase text-text-muted">{label}</p>
   <p data-stat-value class="type-price text-text-heading">—</p>
   {caption && <p class="type-caption phrase text-text-muted">{caption}</p>}
-</div>
+</Card>

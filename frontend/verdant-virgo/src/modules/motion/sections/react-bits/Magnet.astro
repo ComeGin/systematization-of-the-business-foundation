@@ -1,0 +1,14 @@
+---
+/**
+ * Magnet（React Bits。2026-12-17 の Task 9）。主 CTA が指に少し寄り、キーボードのフォーカスでは少し持ち上がる。
+ * 中身は slot（ボタン・リンク 1 つ）。画面に入ってから水和する（client:visible）。タッチ・動きを減らす設定では動かない。
+ */
+import MagnetIsland from '../../islands/MagnetIsland';
+import type { MagnetProps } from '../../lib/types';
+
+type Props = MagnetProps;
+
+const { maxOffset = 10, class: className } = Astro.props;
+---
+
+<MagnetIsland client:visible maxOffset={maxOffset} className={className}><slot /></MagnetIsland>

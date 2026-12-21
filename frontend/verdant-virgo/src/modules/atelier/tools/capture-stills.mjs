@@ -1,6 +1,6 @@
 // アトリエのポスターと下層ページの静止画を書き出す（pnpm atelier:stills）。計画 Task 3 の Step 6。spec §7・§9 の 1・§10。
 //   PageKey × 時間帯（朝・昼・夕方・夜）ごとに <key>-<phase>.webp と、押せるものの位置 <key>-<phase>.anchors.json（画像に対する %）
-//     トップ・サービス一覧・サービス詳細 4 本（A） … 1600×900（16:9。背景に全面で敷く）と、Mobile 用の縦長 780×1040（-mobile）
+//     トップ・サービス一覧・サービス詳細 4 本・実績・404（A） … 1600×900（16:9。背景に全面で敷く）と、Mobile 用の縦長 780×1040（-mobile）
 //     会社概要・料金・ブログ一覧・お問い合わせ・送信完了（B） … 960×720（4:3 の媒体の枠）
 //     アクセシビリティ … 1440×810（h1 の上の 16:9）
 //   トップは、歩くカメラの出発点（walk・t=0）で撮る（ポスターから立体へ替わる瞬間に構図がずれないように）。ほかは glb の cam_<key>。
@@ -8,6 +8,7 @@
 // 撮り方: 実行時と同じ lib/scene.ts を、開発サーバーの Vite から読んで frozen で 1 枚ずつ描く（Blender の別のレンダラーで描かない）。
 //   1 つの時間帯・大きさでシーンを 1 回だけ作り、カメラを替えて撮る（glb の展開とシェーダーの準備を何度もしない）。
 // 前提: 開発サーバー（astro dev --background。既定 http://localhost:4321）が動いていること。--base で宛先を変える。--only <key> で 1 ページだけ。
+//   --mobile で縦長（-mobile）の組だけを撮る（2026-12-19。Task 12 の修正 1。縦長の構図だけを直したとき、16:9 の絵を書き直さない）。
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +24,9 @@ const A_KEYS = [
   "service:development",
   "service:consulting",
   "service:partnership",
+  // 2026-12-17: 実績・404 も冒頭が全面の 3D の場所になる（物語の作り直し 設計書 §5）ので、A の組（16:9 と縦長）で撮る
+  "cases",
+  "notFound",
 ];
 const B_KEYS = ["about", "pricing", "blog", "contact", "contactThanks"];
 /** 予算（spec §10）。超えたら品質を下げて書き直す */
@@ -37,10 +41,11 @@ const GROUPS = [
 ];
 
 function parseArgs(argv) {
-  const args = { base: "http://localhost:4321", only: null };
+  const args = { base: "http://localhost:4321", only: null, mobile: false };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--base") args.base = argv[++i];
     else if (argv[i] === "--only") args.only = argv[++i];
+    else if (argv[i] === "--mobile") args.mobile = true;
     else if (argv[i] === "--help" || argv[i] === "-h") args.help = true;
   }
   return args;
@@ -58,23 +63,22 @@ async function initInPage({ phase, width, height }) {
   document.documentElement.dataset.atelierPhase = phase;
   const url = async (p) =>
     (await import(/* @vite-ignore */ `${p}?url`)).default;
-    const [{ loadThree }, { createAtelierScene }, { drawFrameArt }, { wallFrames }, { ATELIER }, { CASES }] = await Promise.all([
+    const [{ loadThree }, { createAtelierScene }, { renderFrameArt }, { wallFrameArts }, { CASES }] = await Promise.all([
     import("/src/modules/motion/lib/three.ts"),
     import("/src/modules/atelier/lib/scene.ts"),
     import("/src/modules/atelier/lib/frame-art.ts"),
     import("/src/modules/atelier/lib/frames.ts"),
-    import("/src/modules/site-content/atelier.ts"),
     import("/src/modules/site-content/cases.ts"),
   ]);
-  // 展示の壁の額の文字（AtelierHero と同じ組み立て。他社は掲載許可の出た件だけ）
-  const frameTextures = wallFrames(CASES).map((f) => {
-    if (!f) return null;
-    if (f.kind === "case") {
-      const c = CASES.find((x) => `case:${x.id}` === f.id);
-      return c ? drawFrameArt({ title: c.company, body: c.summary }) : null;
-    }
-    return drawFrameArt({ title: ATELIER.frames[f.id].title, body: ATELIER.frames[f.id].body });
-  });
+  // 展示の壁の額（実績の 3 枠。AtelierStage と同じ組み立て。掲載許可の出た件だけ。2026-12-19 の Task 12）。
+  // ロゴの URL は Vite の ?url で取る（ページは Astro の画像の src。同じ原本 media/assets/cases/*.svg）
+  const logoUrls = {
+    keizu: await url("/src/modules/media/assets/cases/keizu.svg"),
+    "sho-rise": await url("/src/modules/media/assets/cases/sho-rise.svg"),
+  };
+  const frameTextures = await Promise.all(
+    wallFrameArts(CASES, (key) => logoUrls[key] ?? null).map((art) => (art ? renderFrameArt(art) : null)),
+  );
   const three = await loadThree();
   const skyUrls = {
     morning: await url("/src/modules/atelier/assets/sky/morning.webp"),
@@ -117,7 +121,7 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     console.log(
-      "使い方: pnpm atelier:stills [--base http://localhost:4321] [--only <PageKey>]（先に astro dev --background で開発サーバーを起動する）",
+      "使い方: pnpm atelier:stills [--base http://localhost:4321] [--only <PageKey>] [--mobile]（先に astro dev --background で開発サーバーを起動する）",
     );
     return;
   }
@@ -141,6 +145,7 @@ async function main() {
   try {
     for (const phase of PHASES) {
       for (const group of GROUPS) {
+        if (args.mobile && group.suffix !== "-mobile") continue;
         const keys = group.keys.filter((k) => !args.only || k === args.only);
         if (keys.length === 0) continue;
         const context = await browser.newContext({

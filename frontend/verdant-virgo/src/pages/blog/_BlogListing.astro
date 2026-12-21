@@ -3,15 +3,23 @@
 // すべての記事の一覧（/blog、/blog/page/<n>）とカテゴリ別の一覧（/blog/category/<slug>…）が共通で使う。
 // ヘッダーの「無料相談」は Outline（F2）。主 CTA は無料 DL（強調版。§6.3 の #26 dl_blog_section）。
 // カテゴリのタブとページ送りは JS を使わないリンク（計画 P-4）。ページ間の移動なので計測しない。
-// 動き（B〈calm〉）: 導入 7-3 の 72.2%・53.8%・50.8% は画面に入ったとき 1 回だけ 0 から数え上がる（motion の CountUp。最終値は最初の HTML にあり、読み上げはそれだけ）。
-// 記事のカードは画面に入るとき下から静かに上がる（motion の Reveal）。
+// 動き: 導入 7-3 の 72.2%・53.8%・50.8% は画面に入ったとき 1 回だけ 0 から数え上がる（motion の CountUp。最終値は最初の HTML にあり、読み上げはそれだけ）。
+// 記事の一覧は罫線が左から右へ引かれる（editorial の罫線の動きは使わず、静かな組み）。2026-12-20 に Reveal をやめた（先頭の 1 本は最初の画面の近くに出るため）。
+// 2026-12-20（Task 13。レイアウトの設計書 4.5・4.6 節。章には分けない〈文言の一覧 BLG-02〉。h1 は BLG-01）:
+// - 記事の一覧の頭を、写真（blogIndex。左）と文の組み（editorial の PhotoHead）にした。文の列は導入の 3 段落目（3 つの段階の案内。カテゴリのタブの説明）とタブ。
+// - 一覧は先頭の 1 本を大きく（_ArticleCard の feature。shadcn/ui の Card）、残りを罫線の一覧（row）にした。スマホは残りを横スライド（Swipe。設計書 4.6 節）。
+// 2026-12-20（U2）: カテゴリのタブとページ送りで、ヒーローとタブを残して一覧（件数・記事の行・ページ送り）だけを入れ替える（page-transition の
+// 一覧だけの入れ替え。lib/partial.ts の印: data-nav-keep・data-nav-sync・data-nav-anchor・data-nav-partial・data-nav-focus・data-nav-status）。
+// JS が無いときは今まで通り普通のリンクで各ページ（URL・title・canonical・JSON-LD はページごと）を開く。
 // ファイル名の先頭の _ でページにならない（Astro のルーティングの対象外）。
 import { ALL_CATEGORIES_LABEL, BLOG_CATEGORIES, type Article } from '@/modules/blog';
 import { BaseLayout, PageIntro, type BreadcrumbItem } from '@/modules/layout';
-import { AtelierStill } from '@/modules/atelier';
+import { AtelierPlace } from '@/modules/atelier';
 import { Section } from '@/modules/marketing-ui';
+import { PhotoHead, Swipe } from '@/modules/editorial';
+import { BleedPhoto } from '@/modules/media';
 import { SourceDlBlock } from '@/modules/source-dl';
-import { CountUp, Reveal } from '@/modules/motion';
+import { CountUp } from '@/modules/motion';
 import { blogIndex } from '@/modules/site-content/blog';
 import type { PageSeo } from '@/modules/site-content/seo';
 import { cn } from '@/lib/utils';
@@ -25,12 +33,17 @@ interface Props {
   /** 1 から始まるページ番号 */
   page: number;
   totalPages: number;
+  /** この一覧（すべて、またはカテゴリ）の記事の総数（件数の文） */
+  totalArticles: number;
   /** カテゴリ別の一覧のときのカテゴリの slug（すべての一覧では省く） */
   categorySlug?: string;
 }
 
-const { seo, articles, page, totalPages, categorySlug } = Astro.props;
+const { seo, articles, page, totalPages, totalArticles, categorySlug } = Astro.props;
 const { hero, pagination, sourceDownload } = blogIndex;
+// 一覧の件数の文（一覧の頭に出し、一覧だけを入れ替えたときは role="status" でも知らせる）
+const categoryLabel = categorySlug ? (BLOG_CATEGORIES.find((category) => category.slug === categorySlug)?.label ?? null) : null;
+const countText = blogIndex.listCount(categoryLabel, totalArticles, page, totalPages);
 
 // 一覧の URL（canonical・sitemap と同じ末尾スラッシュ付き）。1 ページ目は /blog/ または /blog/category/<slug>/、2 ページ目以降は …/page/<n>/
 const basePath = categorySlug ? `/blog/category/${categorySlug}/` : '/blog/';
@@ -50,68 +63,104 @@ const breadcrumb: BreadcrumbItem[] = blogIndex.breadcrumb.slice(1).map((crumb) =
 const PERCENT = /(\d+(?:\.\d+)?%)/;
 const segmentsOf = (sentence: string) => sentence.split(PERCENT).filter((part) => part !== '');
 const isPercent = (part: string) => /^\d+(?:\.\d+)?%$/.test(part);
+// 導入の段落: 冒頭の板には数字の 2 段落、3 段落目（3 つの段階の案内）は記事の一覧の頭（タブの前）に置く
+const introParagraphs = hero.paragraphs.slice(0, -1);
+const listLead = hero.paragraphs.at(-1)!;
+const [feature, ...rest] = articles;
 const pageLinkClass = (current: boolean) =>
   cn(buttonVariants({ variant: current ? 'outline' : 'ghost', size: 'sm' }), 'min-w-8 px-2.5 text-sm font-medium text-text-body', current && 'border-border');
 ---
 
 <BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} breadcrumb={breadcrumb} headerCta="outline" sourceDlOnPage>
   {/* 7-3 導入ヒーロー。段落 1 と出典 1 を 1 つのまとまりで組む（03-handoff §0.3）。出典は Caption・role/text-muted */}
-  {/* 2026-10-29: 媒体の枠に、アトリエの記事の本棚の静止画（AtelierStill。spec §7） */}
-  <PageIntro title={hero.h1}>
-    <AtelierStill slot="media" page="blog" variant="media" />
+  {/* 2026-12-17: 冒頭を 3D の場所の画面（AtelierPlace）に置き換えた（設計書 §5。見た目の作り込みは第 3〜6 段階）。live でない間は同じ場所の静止画（記事の本棚） */}
+  {/* 2026-12-20（U2）: 一覧どうしの移動では、冒頭（3D の場所と h1・導入）を同じ要素のまま残す（data-nav-keep） */}
+  <div data-nav-keep="blog-hero">
+  <AtelierPlace place="blog">
+  <PageIntro tone="place" title={hero.h1}>
     <div slot="body" class="phrase flex max-w-[720px] flex-col gap-4">
       {
-        hero.paragraphs.map((paragraph) => (
+        introParagraphs.map((paragraph) => (
           <>
-            <p class="type-body-lg text-text-muted">
+            <p class="type-body-lg text-text-on-hero-muted">
               {paragraph.sentences.map((sentence) =>
                 segmentsOf(sentence).map((part) => (isPercent(part) ? <CountUp value={part} /> : part)),
               )}
             </p>
-            {'source' in paragraph && <p class="type-caption text-text-muted">{paragraph.source}</p>}
+            {'source' in paragraph && <p class="type-small text-text-on-hero-muted" data-note>{paragraph.source}</p>}
           </>
         ))
       }
     </div>
   </PageIntro>
-  {/* Figma の導入の地の下端（96px）に合わせる。PageIntro の下の余白 64px に 32px を足す */}
-  <div aria-hidden="true" class="hidden h-8 bg-surface-subtle md:block"></div>
+  </AtelierPlace>
+  </div>
 
-  {/* 7-4 カテゴリと記事一覧（Desktop 3 列 ×3 行、Mobile 1 列） */}
-  <Section>
-    {/* 狭い幅ではタブを折り返す（§4.7 の 7-4 の「Mobile は横スクロール」から変えた。2026-10-18）。
-        横スクロールの枠では、幅 320px で最後のタブ「導入を検討する」が枠から 76px はみ出し、Tab でフォーカスしても
-        Chromium は枠を送らなかった（一部が見えているため）。フォーカスしたタブが欠けて見えるので折り返す（2.4.7・2.4.11） */}
-    <nav aria-label="カテゴリ">
-      <ul class="flex flex-wrap gap-2">
-        {
-          tabs.map((tab) => (
-            <li>
-              <a
-                href={tab.href}
-                aria-current={tab.active ? 'page' : undefined}
-                class={cn(
-                  'type-label flex min-h-8 items-center rounded-md px-2 py-1 whitespace-nowrap text-text-body',
-                  tab.active ? 'bg-surface shadow-sm ring-1 ring-border' : 'hover:bg-surface-subtle',
-                )}
-              >
-                {tab.label}
-              </a>
-            </li>
-          ))
-        }
-      </ul>
-    </nav>
+  {/* 7-4 カテゴリと記事一覧。頭は写真（左）と文（右）。先頭の 1 本は大きく、残りは罫線の一覧（スマホは横スライド）
+      2026-12-20（最終レビュー。台帳 329）: section の名前を導入の段落の全文（aria-labelledby）から短い名前にした（ランドマークの一覧で長い文が読まれていた） */}
+  <section aria-label="記事の案内" class="phrase pt-12 md:pt-16" data-blog-head data-nav-keep="blog-head">
+    <PhotoHead side="left">
+      <p class="type-body-lg ed-lead text-text-body" data-lead>{listLead.sentences.join('')}</p>
+      {/* 狭い幅ではタブを折り返す（§4.7 の 7-4 の「Mobile は横スクロール」から変えた。2026-10-18）。
+          横スクロールの枠では、幅 320px で最後のタブ「導入を検討する」が枠から 76px はみ出し、Tab でフォーカスしても
+          Chromium は枠を送らなかった（一部が見えているため）。フォーカスしたタブが欠けて見えるので折り返す（2.4.7・2.4.11） */}
+      {/* 一覧どうしの移動では、タブは同じ要素のまま残り、aria-current と見た目だけ行き先のものになる（data-nav-sync）。画面の上の位置も保つ（data-nav-anchor） */}
+      <nav aria-label="カテゴリ" data-nav-anchor>
+        <ul class="flex flex-wrap gap-2">
+          {
+            tabs.map((tab) => (
+              <li>
+                <a
+                  href={tab.href}
+                  data-nav-sync
+                  aria-current={tab.active ? 'page' : undefined}
+                  class={cn(
+                    'type-label flex min-h-8 items-center rounded-md px-2 py-1 whitespace-nowrap text-text-body',
+                    tab.active ? 'bg-surface shadow-sm ring-1 ring-border' : 'hover:bg-surface-subtle',
+                  )}
+                >
+                  {tab.label}
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </nav>
+      <BleedPhoto slot="photo" photo="blogIndex" side="left" tone="morning" />
+    </PhotoHead>
+  </section>
 
-    <ul class="mt-8 grid gap-4 md:grid-cols-3 md:gap-8">
-      {
-        articles.map((article, i) => (
-          <Reveal as="li" class="flex" step={(i % 3) as 0 | 1 | 2}>
-            <ArticleCard article={article} context="ブログ一覧のカバー" level="h2" />
-          </Reveal>
-        ))
-      }
-    </ul>
+  <Section class="pt-8 md:pt-12">
+    {/* 一覧だけを入れ替えたときの知らせ（role="status"）。残す要素なので、最初の表示では空（読ませない）。文は入れ替えの後に Router が入れる（data-nav-message） */}
+    <p class="sr-only" role="status" data-nav-keep="blog-status" data-nav-status data-nav-message={countText}></p>
+    {/* 入れ替える一覧の領域（件数・記事の行・ページ送り）。入れ替えの後はここへフォーカスを移す */}
+    <div role="region" aria-label={blogIndex.listLabel} tabindex="-1" data-nav-partial="blog-listing" data-nav-focus data-blog-list>
+    <p class="type-small mb-4 text-text-muted md:mb-6" data-note data-blog-count>{countText}</p>
+    {feature && <ArticleCard article={feature} context="ブログ一覧のカバー" level="h2" variant="feature" />}
+
+    {
+      rest.length >= 3 ? (
+        <Swipe label={hero.h1} card class="mt-8 md:mt-12">
+          <ul class="ed-swipe__list ed-article-rows" data-article-rows>
+            {rest.map((article) => (
+              <li class="ed-swipe__item ed-article-rows__item" data-swipe-item>
+                <ArticleCard article={article} context="ブログ一覧のカバー" level="h2" variant="row" />
+              </li>
+            ))}
+          </ul>
+        </Swipe>
+      ) : (
+        rest.length > 0 && (
+          <ul class="ed-article-rows mt-8 md:mt-12" data-article-rows>
+            {rest.map((article) => (
+              <li class="ed-article-rows__item">
+                <ArticleCard article={article} context="ブログ一覧のカバー" level="h2" variant="row" />
+              </li>
+            ))}
+          </ul>
+        )
+      )
+    }
 
     {
       totalPages > 1 && (
@@ -146,6 +195,7 @@ const pageLinkClass = (current: boolean) =>
         </nav>
       )
     }
+    </div>
   </Section>
 
   {/* 7-5 無料 DL ブロック（主 CTA。トップの 1-9 と同じ CTA ＝ zip のダウンロード ＋ 無料相談への遷移。部品が id="source-dl" を持つ） */}

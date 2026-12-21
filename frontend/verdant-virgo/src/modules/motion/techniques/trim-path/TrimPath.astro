@@ -1,0 +1,94 @@
+---
+/**
+ * TrimPath（自作。2026-12-18 の Task 9C）。設計書 §10 の「仕組みのループの図（自作。スクロールで輪が閉じる）」。
+ * 輪の線（pathLength=1）を stroke-dashoffset で描き（trim path・light-on）、進み具合はスクロールの位置で決まる（scrub）。
+ * 20 組の技法の 11（trim path）・7（scrub）を受け持つ（4 の matte・wipe は techniques/wipe の Wipe。2026-12-18 の修正ラウンド 1）。輪は CSS 3D で奥へ倒した面に載せる（静止の傾き）。
+ *
+ * - 図は飾り（svg は aria-hidden）。仕組みの段の名前・説明は、置く章の文字（見出し・一覧）が持つ。nodes はその段の数（輪の上の節の数）。
+ * - 最初の HTML は描き終えた輪と、灯った節（JS が無い・動きを減らす設定でもそのまま）。読み込んだときに画面の下にある輪だけを、
+ *   描く前の形にしてからスクロールで描く（画面に見えている輪を消し直さない。progress.ts の armOnLoad）。
+ * - 時間では動かない（スクロールを止めれば止まる）ので、一時停止のボタンは要らない。動きを減らす設定は CSS が最初の描画から止める。
+ * - 色: 下の輪は navy.100、描く線と灯った節は navy.500、まだの節は白地に navy.300 の縁（パレットの色だけ。透明度で薄めない）。
+ */
+import { nodePositions } from './progress';
+import type { TrimPathProps } from '../../lib/types';
+
+type Props = TrimPathProps;
+
+const { nodes = 4, class: className } = Astro.props;
+const CENTER = 120;
+const RADIUS = 92;
+// 輪は真上から時計回り（半円の弧を 2 つ）
+const ring = `M ${CENTER} ${CENTER - RADIUS} a ${RADIUS} ${RADIUS} 0 1 1 0 ${RADIUS * 2} a ${RADIUS} ${RADIUS} 0 1 1 0 ${-RADIUS * 2}`;
+const points = nodePositions(nodes).map((position) => {
+  const angle = -Math.PI / 2 + position * Math.PI * 2;
+  return { x: CENTER + RADIUS * Math.cos(angle), y: CENTER + RADIUS * Math.sin(angle) };
+});
+---
+
+<div class:list={['trim-path', className]} data-rb="trim-path" data-trim-path data-rb-state="static">
+  <svg class="trim-path__plane" viewBox="0 0 240 240" aria-hidden="true" focusable="false">
+    <path class="trim-path__track" d={ring} pathLength="1" />
+    <path class="trim-path__stroke" d={ring} pathLength="1" data-trim-stroke />
+    {points.map((point) => <circle class="trim-path__node" cx={point.x} cy={point.y} r="9" data-trim-node data-lit="" />)}
+  </svg>
+</div>
+
+<style is:global>
+  .trim-path {
+    perspective: 900px;
+    max-width: 20rem;
+  }
+  .trim-path__plane {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    /* 奥へ倒した面（静止。動きではない） */
+    transform: rotateX(32deg) rotateZ(-8deg);
+    transform-origin: 50% 60%;
+  }
+  .trim-path__track,
+  .trim-path__stroke {
+    fill: none;
+    stroke-width: 10;
+  }
+  /* token: 下の輪 */
+  .trim-path__track {
+    stroke: var(--color-brand-navy-100);
+  }
+  /* token: 描く線。最初の HTML は描き終えた形（dashoffset 0） */
+  .trim-path__stroke {
+    stroke: var(--color-brand-navy-500);
+    stroke-linecap: round;
+    stroke-dasharray: 1 1;
+    stroke-dashoffset: 0;
+  }
+  .trim-path__node {
+    fill: var(--color-brand-navy-500);
+    stroke: var(--color-neutral-0);
+    stroke-width: 3;
+  }
+  /* a11y: 動きを減らす設定では、最初の描画から描き終えた形のまま（JS が scrub にしても当てない） */
+  /* a11y: 印刷では armed などの途中の形を当てない（screen だけ。印刷した紙で中身が欠けない。2026-12-18 の修正ラウンド 2） */
+  @media screen and (prefers-reduced-motion: no-preference) {
+    .trim-path[data-rb-state='scrub'] .trim-path__stroke {
+      /* 進み具合は script が 1 − progress の数（--trim-offset）にして書く（calc() のままだと算出値が数にならない） */
+      stroke-dashoffset: var(--trim-offset, 1);
+    }
+    .trim-path[data-rb-state='scrub'] .trim-path__node:not([data-lit]) {
+      fill: var(--color-neutral-0);
+      stroke: var(--color-brand-navy-300);
+    }
+  }
+</style>
+
+<script>
+  import { onPage } from '@/modules/page-transition/client';
+  import { mountTrimPath } from './trim-path';
+
+  onPage(() => {
+    const disposers = Array.from(document.querySelectorAll<HTMLElement>('[data-trim-path]'), (root) => mountTrimPath(root));
+    return () => disposers.forEach((dispose) => dispose());
+  });
+</script>

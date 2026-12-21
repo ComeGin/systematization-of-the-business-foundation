@@ -23,6 +23,6 @@ type Props = MotionBlobsProps;
 const { pauseLabel, resumeLabel, pauseTarget, externalPause = false, class: className } = Astro.props;
 ---
 
-<div class:list={['hidden md:contents', className]}>
+<div data-autoplay class:list={['hidden md:contents', className]}>
   <BlobsIsland client:visible pauseLabel={pauseLabel} resumeLabel={resumeLabel} pauseTarget={pauseTarget} externalPause={externalPause} />
 </div>

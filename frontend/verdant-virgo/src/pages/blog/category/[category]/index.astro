@@ -9,8 +9,9 @@ import BlogListing from '../../_BlogListing.astro';
 export const getStaticPaths = (async () =>
   Promise.all(
     BLOG_CATEGORIES.map(async (category) => {
-      const pages = paginate(await getArticlesByCategory(category.slug));
-      return { params: { category: category.slug }, props: { label: category.label, articles: pages[0], totalPages: pages.length } };
+      const all = await getArticlesByCategory(category.slug);
+      const pages = paginate(all);
+      return { params: { category: category.slug }, props: { label: category.label, articles: pages[0], totalPages: pages.length, totalArticles: all.length } };
     }),
   )) satisfies GetStaticPaths;
 
@@ -18,10 +19,11 @@ interface Props {
   label: string;
   articles: Article[];
   totalPages: number;
+  totalArticles: number;
 }
 
 const { category } = Astro.params;
-const { label, articles, totalPages } = Astro.props;
+const { label, articles, totalPages, totalArticles } = Astro.props;
 ---
 
-<BlogListing seo={blogCategorySeo(label, 1)} articles={articles} page={1} totalPages={totalPages} categorySlug={category} />
+<BlogListing seo={blogCategorySeo(label, 1)} articles={articles} page={1} totalPages={totalPages} totalArticles={totalArticles} categorySlug={category} />

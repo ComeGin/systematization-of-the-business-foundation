@@ -1,0 +1,59 @@
+---
+/**
+ * Wipe（自作。2026-12-18 の Task 9C の修正ラウンド 1）。章の頭（見出し・一文・リンク）や絵を、clip-path: inset() で左から拭い出す（matte・wipe）。
+ * 20 組の技法の 4（matte・wipe）を受け持つ（vendor/react-bits/README.md の対応表）。
+ *
+ * - 中身は slot（文字は HTML に 1 回だけ）。clip-path は見た目だけを切り、読み上げ・フォーカスには関わらない。
+ * - 切るのは内側の層（[data-wipe-mask]）。根は切らない（IntersectionObserver は根の見えている面積で入りを測る。根を切ると 0 のまま入らない）。
+ * - 最初の HTML は全部見える形（clip-path なし）。JS が無い・動きを減らす設定・読み込んだときに見えていたときはそのまま。
+ *   読み込んだときに画面の下にあったものだけ、右端まで隠してから（armed）、画面に入ると 1 回拭い出す（0.7 秒。play-once/machine.ts）。
+ * - 隠している間に中へフォーカスが入ると、すぐ全部見せる（拭い出しを待たない。キーボードで隠れた要素に移らない）。
+ * - 5 秒以内に終わり、自分では動き続けない（一時停止のボタンは要らない）。hover・フォーカスで動き直さない。
+ * - 画面より高い根でも、画面の高さの半分が見えたら入ったとみなす（play-once.ts の entered。修正ラウンド 2）。印刷では隠さない（@media screen だけ）。
+ */
+import { WIPE_MS } from '../play-once/machine';
+import type { WipeProps } from '../../lib/types';
+
+type Props = WipeProps;
+
+const { class: className } = Astro.props;
+---
+
+<div class:list={['wipe', className]} data-rb="wipe" data-wipe data-rb-state="static" style={`--wipe-ms: ${WIPE_MS}ms`}>
+  <div class="wipe__mask" data-wipe-mask>
+    <slot />
+  </div>
+</div>
+
+<style is:global>
+  /* a11y: 動きを減らす設定では、最初の描画から全部見える形（JS の状態に関わらず当てない） */
+  /* a11y: 印刷では armed などの途中の形を当てない（screen だけ。印刷した紙で中身が欠けない。2026-12-18 の修正ラウンド 2） */
+  @media screen and (prefers-reduced-motion: no-preference) {
+    .wipe[data-rb-state='armed'] .wipe__mask {
+      clip-path: inset(0 100% 0 0);
+    }
+    .wipe[data-rb-state='play'] .wipe__mask {
+      animation: wipe-in var(--wipe-ms) var(--motion-ease-emphasized) both;
+    }
+  }
+  @keyframes wipe-in {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+</style>
+
+<script>
+  import { onPage } from '@/modules/page-transition/client';
+  import { mountPlayOnce } from '../play-once/play-once';
+
+  onPage(() => {
+    const disposers = Array.from(document.querySelectorAll<HTMLElement>('[data-wipe]'), (root) =>
+      mountPlayOnce(root, { endAnimation: 'wipe-in' }),
+    );
+    return () => disposers.forEach((dispose) => dispose());
+  });
+</script>

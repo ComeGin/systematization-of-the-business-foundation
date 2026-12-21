@@ -3,3 +3,5 @@
 export { default as AtelierHero } from "./components/AtelierHero.astro";
 export { default as AtelierStill } from "./components/AtelierStill.astro";
 export * from "./client";
+export { default as AtelierPlace } from "./components/AtelierPlace.astro";
+export { default as AtelierStage } from "./components/AtelierStage.astro";

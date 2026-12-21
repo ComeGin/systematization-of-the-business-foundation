@@ -1,0 +1,38 @@
+---
+// 実績の詳細（/cases/<id>/。3 本）。2026-12-19（物語の作り直し Task 12。設計書 docs/superpowers/specs/2026-12-16-story-scroll-redesign-design.md §9.1、
+// レイアウトの設計書 2026-12-18-editorial-layout-design.md の 4.5 節、文言の一覧 §8 の CAS-05〜16）。
+// - 掲載の許可（permission: 'granted'）がある件だけページを作る（publishedCases）。許可の無い件は 404。
+// - 冒頭は 3D の場所の帯（AtelierPlace の band。読むページなので帯。設計書 §5 の例外と同じ扱い）。その下に記事（cases の CaseArticle）。
+// - パンくずは ホーム → 導入事例 → 社名。構造化データは Article（seo の caseArticleJsonLd。Review は置かない）。
+import type { GetStaticPaths } from 'astro';
+import { AtelierPlace } from '@/modules/atelier';
+import { CaseArticle } from '@/modules/cases';
+import { BaseLayout } from '@/modules/layout';
+import { caseArticleJsonLd, JsonLd } from '@/modules/seo';
+import { CASES_PAGE, publishedCases, type CaseStudy } from '@/modules/site-content/cases';
+import { caseSeo } from '@/modules/site-content/seo';
+
+export const getStaticPaths = (() => publishedCases().map((study) => ({ params: { id: study.id }, props: { study } }))) satisfies GetStaticPaths;
+
+interface Props {
+  study: CaseStudy;
+}
+
+const { study } = Astro.props;
+const seo = caseSeo(study);
+const url = new URL(`/cases/${study.id}/`, Astro.site ?? Astro.url);
+const jsonLd = caseArticleJsonLd(study, url);
+---
+
+<BaseLayout
+  title={seo.title}
+  description={seo.description}
+  noindex={seo.noindex}
+  ogType={seo.ogType}
+  breadcrumb={[{ label: CASES_PAGE.h1, href: '/cases/' }, { label: study.company }]}
+  breadcrumbTone="surface"
+>
+  <JsonLd slot="head" data={jsonLd} />
+  <AtelierPlace place="cases" size="band" />
+  <CaseArticle study={study} />
+</BaseLayout>

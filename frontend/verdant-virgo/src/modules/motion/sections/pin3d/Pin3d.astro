@@ -1,14 +1,14 @@
 ---
 /**
- * Pin3d（A〈vivid〉の 3D Animated Pin。トップ 1-8 導入事例の 3 枚と 1-9 無料 DL のカード）。2026-10-19。
+ * Pin3d（ 3D Animated Pin。トップ 1-8 導入事例の 3 枚と 1-9 無料 DL のカード）。2026-10-19。
  *
  * hover とフォーカスで、カードが奥へ倒れ、上にピン（線と点。brand.sky）が立つ。見た目の変化は CSS だけ（水和も rAF も無い）。
  * 2026-10-20 から、指（タッチ・ペン）で押している間も同じ変化を起こす（小さな素の script が data-touch-press を付ける。lib/touch-press.ts）。hover の無い iPhone でも触れたら応える。
- * Aceternity の 3D Animated Pin の見せ方（rotateX で倒れる面と、上に立つ線と点）を再現した。
- * 原本（vendor/aceternity/ThreeDPin）は使わない。理由は vendor/aceternity/README.md の表のとおり
- * （hover を React の状態で持つ。ピンの波紋が motion/react の無限の animation〔6 秒〕で、止められない。カードが黒地・外部リンク専用）。
+ * 倒れる面と、上に立つ線と点のピンは自作の層（CSS だけ）。2026-12-18（Task 9B）から、倒れる面の中のカードを React Bits の TiltedCard
+ * （islands/TiltedCardIsland.tsx の kind="pin3d"。CSS 3D）で包み、細かいポインターの位置へ小さく（最大 4 度）傾ける。倒れ（rotateX 8 度）と傾きが重なり、
+ * ピンを軸にカードが揺れる見え方にした。TiltedCard は拡大せず、影も出さない（倒れの scale・影と二重にしない）。
  *
- * - 構成: 根（ポインターを聞く。動かない）→ 倒れる面（[data-pin3d-body]）→ slot のカード。ピン（[data-pin3d-pin]）は倒れる面の中にあり、
+ * - 構成: 根（ポインターを聞く。動かない）→ 倒れる面（[data-pin3d-body]）→ TiltedCard（[data-pin3d-tilt]）→ slot のカード。ピン（[data-pin3d-pin]）は倒れる面の中にあり、
  *   カードの上の辺の真ん中に立つ。面ごと倒れるので、ピンの根元がカードの辺から離れない。倒れる面でなく根が hover を聞くので、縁でちらつかない（Tilt3d と同じ）。
  * - hover（hover のある端末）: ピンが opacity 1 になり、立つ（scaleY）。細かいポインターで動きを減らす設定でないときは、カードが奥へ倒れる。
  * - 指で押している間（[data-touch-press]。動きを減らす設定でないとき）: 同じ見た目の変化。素早いタップでも --motion-duration-medium の間は見える。
@@ -20,6 +20,7 @@
  * - 高さ: 外側の grid の高さをそろえるため、根と面は grid にして、中のカードを引き伸ばす。
  * - ピンが立つ高さ（2.5rem）は、カードの上の余白（セクションの見出しとの間 32〜48px）の中に収まる。
  */
+import TiltedCardIsland from '../../islands/TiltedCardIsland';
 import type { Pin3dProps } from '../../lib/types';
 
 type Props = Pin3dProps;
@@ -29,7 +30,7 @@ const { class: className } = Astro.props;
 
 <div data-pin3d data-motion="pin3d" class={className}>
   <div data-pin3d-body>
-    <slot />
+    <TiltedCardIsland client:visible kind="pin3d"><slot /></TiltedCardIsland>
     <div data-pin3d-pin aria-hidden="true"></div>
   </div>
 </div>
@@ -45,6 +46,10 @@ const { class: className } = Astro.props;
   }
   [data-pin3d-body] {
     position: relative;
+  }
+  /* 影（倒れたとき）をカードの角に合わせる */
+  [data-pin3d-tilt] {
+    border-radius: var(--radius-md);
   }
 
   /* ピン: 線は上へ向けて消え、根元に点（と薄い輪）。brand.sky だけ。静止時は見えない（opacity 0。立っていない） */
@@ -101,25 +106,29 @@ const { class: className } = Astro.props;
   /* 倒れる: 動きを減らす設定でないときだけ。hover は細かいポインターのとき、フォーカスは常に。
      静止時は transform: none（常時 3D の層を作らない）。倒れる量は perspective() 込みの 1 つの transform で、根に perspective を持たせない */
   @media (prefers-reduced-motion: no-preference) {
+    /* 中の TiltedCard の奥行き（reduced-motion では付けない。TiltedCard も何もしない） */
+    [data-pin3d-tilt] {
+      perspective: 1000px;
+    }
     [data-pin3d-body] {
       transition: transform var(--motion-duration-medium) var(--motion-ease-emphasized);
     }
-    [data-pin3d-body] > :not([data-pin3d-pin]) {
+    [data-pin3d-body] [data-pin3d-tilt] {
       transition: box-shadow var(--motion-duration-medium) var(--motion-ease-standard);
     }
     [data-pin3d]:has(:focus-visible) [data-pin3d-body],
     [data-pin3d][data-touch-press] [data-pin3d-body] {
       transform: perspective(1000px) rotateX(8deg) scale(0.985);
     }
-    [data-pin3d]:has(:focus-visible) [data-pin3d-body] > :not([data-pin3d-pin]),
-    [data-pin3d][data-touch-press] [data-pin3d-body] > :not([data-pin3d-pin]) {
+    [data-pin3d]:has(:focus-visible) [data-pin3d-body] [data-pin3d-tilt],
+    [data-pin3d][data-touch-press] [data-pin3d-body] [data-pin3d-tilt] {
       box-shadow: var(--shadow-lg);
     }
     @media (hover: hover) and (pointer: fine) {
       [data-pin3d]:hover [data-pin3d-body] {
         transform: perspective(1000px) rotateX(8deg) scale(0.985);
       }
-      [data-pin3d]:hover [data-pin3d-body] > :not([data-pin3d-pin]) {
+      [data-pin3d]:hover [data-pin3d-body] [data-pin3d-tilt] {
         box-shadow: var(--shadow-lg);
       }
     }
@@ -128,7 +137,12 @@ const { class: className } = Astro.props;
 
 <script>
   // 指（タッチ・ペン）で押している間だけ data-touch-press を付ける（見た目の変化は上の CSS）。reduced-motion では付けない
+  // ページ移動（page-transition の Router）で要素が入れ替わるので、ページごとに付けて、入れ替えの前に外す
+  import { onPage } from '@/modules/page-transition/client';
   import { watchTouchPress } from '../../lib/touch-press';
 
-  document.querySelectorAll<HTMLElement>('[data-pin3d]').forEach((pin) => watchTouchPress(pin));
+  onPage(() => {
+    const disposers = Array.from(document.querySelectorAll<HTMLElement>('[data-pin3d]'), (pin) => watchTouchPress(pin));
+    return () => disposers.forEach((dispose) => dispose());
+  });
 </script>

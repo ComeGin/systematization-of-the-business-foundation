@@ -2,7 +2,7 @@
 // 1 ページの検査が重いので、テンプレートごとに 1 本のルートで回す（routes.ts の templateRoutes）。
 // 「順序が見た目と合う」は、正の tabindex が無く Tab の順が DOM の順と一致することで確かめる（見た目との一致は Q2 の手動で見る）。
 import { expect, test } from "../support/fixtures";
-import { focusStep, markTabbables, walkFocus } from "../support/dom";
+import { focusStep, markTabbables, settleSwipeBands, walkFocus } from "../support/dom";
 import { open } from "./axe";
 import { NOT_FOUND_ROUTE, templateRoutes } from "./routes";
 
@@ -24,6 +24,8 @@ test.describe("キーボードの操作", () => {
           } catch {}
         });
         await open(page, route);
+        // 横スライドの帯の置き換えが全部決まってから写しを取る（途中で置き換わると番号が数え違う。16b の修正 3）
+        await settleSwipeBands(page);
         const total = await markTabbables(page);
         const positive = await page
           .locator("[tabindex]:not([tabindex='0']):not([tabindex^='-'])")
@@ -110,6 +112,7 @@ test.describe("キーボードの操作", () => {
         } catch {}
       });
       await open(page, "/");
+      await settleSwipeBands(page);
       const total = await markTabbables(page);
       // 最後の要素から逆にたどる
       await page.locator(`[data-e2e-tab="${total - 1}"]`).focus();

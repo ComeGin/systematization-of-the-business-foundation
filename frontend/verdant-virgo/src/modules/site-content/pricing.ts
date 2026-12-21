@@ -31,6 +31,10 @@ export const ENVIRONMENT_SETUP_PRICE = '23,000円';
 export const ENVIRONMENT_SETUP_PERIOD = '1日';
 /** 要件定義〜運用保守の月額。文中（3-7 の Q2、1-4c の注記）でも使う */
 export const DEVELOPMENT_FULL_PRICE = '500,000円／月';
+/** コンサルの 1 回の金額（「／回」を付けない形）。文中（トップの よくある質問 GTM-09「1回 31,250円のコンサル」）でも使う */
+export const CONSULTING_PRICE_PER_SESSION = '31,250円';
+/** コンサルの最少の回数（備考）。文中でも使う */
+export const CONSULTING_MIN_SESSIONS = '4回から';
 /** 保守のみの月額。§2 の備考の中の値で、文中（2-4 カード 2、3-6 の 5、1-4c の注記）でも使う */
 export const MAINTENANCE_PRICE = '150,000円／月';
 
@@ -60,9 +64,9 @@ export const PRICING: Readonly<Record<PricingKey, PricingRow>> = {
   consulting: {
     key: 'consulting',
     product: 'コンサル',
-    price: '31,250円／回',
+    price: `${CONSULTING_PRICE_PER_SESSION}／回`,
     period: '4時間／回',
-    note: '4回から',
+    note: CONSULTING_MIN_SESSIONS,
   },
   partnership: {
     key: 'partnership',
@@ -131,6 +135,16 @@ export interface PricingPageCopy {
   readonly breadcrumb: readonly { readonly label: string; readonly href?: string }[];
   /** 4-3 導入ヒーロー */
   readonly intro: readonly string[];
+  /**
+   * 章の名前（2026-12-19 の Task 11。文言の一覧 PRC-02〜06）。章 01 の h2 だけ新しい（PRC-03）。カードの見出しと「料金一覧」は h3 に下げる。
+   * 章 02〜04 の h2 は estimate・paymentAndContract・faq の heading（今の見出しのまま）
+   */
+  readonly chapters: {
+    readonly cards: { readonly label: string; readonly heading: string };
+    readonly estimate: { readonly label: string };
+    readonly payment: { readonly label: string };
+    readonly faq: { readonly label: string };
+  };
   /** 4-4 料金カード。Desktop は 3 列 ＋ 2 列（上段 1〜3、下段 4〜5）、Mobile は 1 列 */
   readonly cards: {
     /** 期間のラベル。金額のラベルは付けない */
@@ -183,6 +197,12 @@ export const PRICING_PAGE: PricingPageCopy = {
   breadcrumb: [{ label: 'ホーム', href: '/' }, { label: '料金' }],
   // 4-3
   intro: ['すべてのサービスの金額と期間です。表示価格はすべて税込です。'],
+  chapters: {
+    cards: { label: '料金', heading: 'サービスごとの料金と期間' },
+    estimate: { label: '見積もり' },
+    payment: { label: 'お支払いと契約' },
+    faq: { label: 'よくある質問' },
+  },
   // 4-4
   cards: {
     periodLabel: '期間',

@@ -5,6 +5,8 @@
 // 「（準備中）」などの印は消さない。架空の社名・人名・数値を足さない。
 
 import {
+  CONSULTING_MIN_SESSIONS,
+  CONSULTING_PRICE_PER_SESSION,
   DEVELOPMENT_FULL_PRICE,
   ENVIRONMENT_SETUP_PERIOD,
   ENVIRONMENT_SETUP_PRICE,
@@ -22,6 +24,20 @@ import type {
   StepCopy,
 } from "./services";
 
+/** 料金表の「500,000円／月」から円の数（500000）を読む。読めなければ例外（黙って NaN を出さない） */
+function yenOf(price: string): number {
+  const match = /^([\d,]+)円/.exec(price);
+  if (!match) throw new Error(`top.ts: 料金「${price}」から金額を読めません。`);
+  return Number(match[1].replace(/,/g, ""));
+}
+
+/**
+ * 約束の章の特大の数字 2 の金額（万円）。受託開発 3か月と保守 9か月の合計（料金表からの試算。2026-12-18 の Task 10C）。
+ * 承認済みの文（promises.cards[0].body）の「285万円」と食い違ったら、ビルドを止める（料金を改めたら、文も承認を取り直す）
+ */
+const YEAR_TRIAL_MAN =
+  (yenOf(DEVELOPMENT_FULL_PRICE) * 3 + yenOf(MAINTENANCE_PRICE) * 9) / 10_000;
+
 /** Lucide のアイコン名（kebab-case）。部品側で lucide のコンポーネントに引き当てる */
 export type LucideIconName = string;
 
@@ -34,6 +50,19 @@ export interface IconCardCopy {
 }
 
 const CONSULT_LABEL = "無料で相談する";
+
+/**
+ * 章の文言（2026-12-18 の Task 10。物語の作り直し。文言の一覧 docs/superpowers/specs/2026-12-16-story-scroll-copy.md の §1）。
+ * label は「CHAPTER 0n / 0m — 」の後ろとヘッダーの進み具合に出す章の名前、heading は章の h2、bridge は h2 の下のつなぎの一文。
+ */
+export interface ChapterCopy {
+  readonly label: string;
+  readonly heading: string;
+  readonly bridge?: string;
+}
+
+/** 実績の件数が入る文（掲載の許可をいただいた件数から作る。site-content/cases.ts の publishedCases）。件数は「3件」「3社」のように数字と単位を密着させる */
+const casesCount = (count: number, unit: "件" | "社") => `${count}${unit}`;
 
 export const TOP = {
   // 1-1 告知バナー（AnnouncementBanner。ヘッダーの上。閉じるボタンなし）
@@ -75,6 +104,8 @@ export const TOP = {
       "足りないのは予算ではなく、予算を使って業務に合わせられる人です。",
       "ComeGin は人を雇わず、外部委託もせず、その 1人分を引き受けます。",
       "福祉と IT の両方の現場で培った、再現性の高い作り方でお応えします。",
+      // 2026-12-18（GTM-03）: 4 文目。ポジショニングの主語「大阪府の中小企業」とペルソナ（経営者）に合わせた
+      "大阪を拠点に、中小企業の経営者の方と一緒に進めます。",
     ],
     /** 主。Primary / Large。Mobile は全幅で上 */
     primaryCta: {
@@ -90,14 +121,28 @@ export const TOP = {
     } satisfies CtaCopy,
     /** ボタンの下の小さい文字 */
     note: "相談は無料です。しつこい営業はいたしません。",
-    /** 写真（右側。4:3）。Mobile は本文の下。写真と alt は media モジュールの PHOTOS（2026-10-14 に画像枠から差し替え） */
-    photo: "workOfficeWheelchair" satisfies PhotoKey,
+    /** 章の名前（TOP-02）。入口はアトリエの場所で、h2 を持たない（h1 がこの章の見出し） */
+    chapterLabel: "入口",
+    /**
+     * 入口の最後の帯（GTM-05）。ComeGin が支援した会社のロゴ（alt は社名）と、導入事例の一覧へのリンク。動きは付けない。
+     * 掲載の許可をいただいた実績がある間だけ出す（件数は publishedCases から）
+     */
+    proof: {
+      text: (count: number) => `ComeGin が支援した ${casesCount(count, "社")}`,
+      link: { label: "導入事例を見る", href: "/cases/" } satisfies LinkCopy,
+    },
   },
 
   // 1-4a 業務理念と、それを実現する 5つの方法。Desktop は 3 列 ＋ 2 列（上段 1〜3、下段 4〜5）、Mobile 1 列
+  // 2026-12-18（Task 10）: 章 03「ComeGin の理念」。h2 の上の 1 行「ComeGin の業務理念」は消した（TOP-05。章の名前が同じ役を持つ）
   philosophy: {
-    /** h2 の上の 1 行。JP/Small、色 role/text-brand（1-3 のタグラインと同じ組み方） */
-    eyebrow: "ComeGin の業務理念",
+    chapter: {
+      label: "ComeGin の理念",
+      // h2 は業務理念のまま（TOP-06）。章の見出しは改行の指定を持たない（StoryChapter の h2 は 1 つの文）
+      heading: "社内に IT 人材がいなくても、1人分の予算で実現する業務改善。",
+      // GTM-02（TOP-07 に代わる）。困りごとの後に置くので、困りごとから理念へつなぐ
+      bridge: "3つの困りごとに、ComeGin は冒頭の一文と同じ業務理念で応えます。",
+    } satisfies ChapterCopy,
     /** 創業計画書 第1項の業務理念と一字一句同じ（句点まで） */
     // 見出しの指定改行（H-19）。Desktop「…、／1人分の予算で実現する業務改善。」、Mobile「…、／1人分の予算で実現する／業務改善。」
     heading: {
@@ -141,30 +186,45 @@ export const TOP = {
 
   // 1-4b こんなことが起きていませんか。Desktop 3 列、Mobile 1 列
   // 3 枚はサービスと 1 対 1（カード 1 ＝ 受託開発、2 ＝ 環境構築、3 ＝ コンサル）
+  // 2026-12-18（Task 10）: 章 02「困りごと」。見出しを章の h2 に改めた（TOP-09。旧「こんなことが起きていませんか」）
+  // 2026-12-18 09:31（ユーザーの指示）: 困りごとを「IT 人材がいない・外に頼むと高い・相談相手がいない」に替えた
+  //   （文言の一覧 §1.3 の PRB-01〜05。09:37 にユーザーが承認）。
+  //   旧: h2「現場の時間を取っているのは、たとえば次の 3つです」（TOP-09）、カード「二度書き・電話の問い合わせ・相談相手」
   problems: {
-    heading: "こんなことが起きていませんか",
+    chapter: {
+      label: "困りごと",
+      heading: "社内に IT 人材がいない。外に頼むと高い。",
+      bridge: "人も予算も足りないまま、業務の改善が後回しになっています。",
+    } satisfies ChapterCopy,
     cards: [
       {
-        icon: "file-text",
-        title: "同じことを、二度書いている",
-        body: "業務ソフトに入れた内容を、請求や報告のために別の様式へ書き写している。",
+        icon: "user-round-x",
+        title: "社内に、IT を任せられる人がいない",
+        body: "業務に合わせて仕組みを直せる人が、社内にいません。採用しようにも、誰を選べばよいかを判断できる人がいません。",
       },
       {
-        icon: "unplug",
-        title: "問い合わせが電話だけで、記録が残らない",
-        body: "商談や相談の連絡が電話とメールに散らばり、誰にいつ何を伝えたかを後から辿れない。",
+        icon: "banknote",
+        title: "外に頼むと、費用が高くつく",
+        body: "開発会社に頼むと、人月の単価と体制の費用が価格に乗ります。小さな改善を頼みたいだけでも、見積もりが大きくなりがちです。",
       },
       {
-        icon: "user-round",
-        title: "相談できる相手が、社内にいない",
-        body: "何をどう直せばよいかを判断できる人がいないため、提案を受けても良し悪しを決められない。",
+        icon: "message-circle-question",
+        title: "何から始めればよいか、相談できる相手がいない",
+        body: "どこに時間がかかっているのか、何から直せばよいのかを、一緒に考える相手が社内にも社外にもいません。",
       },
     ] satisfies readonly IconCardCopy[],
   },
 
   // 1-4c 選ばれる理由（画面の見出しは「ComeGin がお約束すること」）。Desktop 3 列 ×2 段、Mobile 1 列
   // カード群の直下に TAX_NOTE（カード 1 が料金からの金額を出すため）
+  // 2026-12-18（Task 10）: 章 04「約束」。1-4c と 1-4d を 1 つの章に入れ、今の見出しは h3 に下げた（TOP-14・TOP-15）
   promises: {
+    chapter: {
+      label: "約束",
+      heading: "費用と進め方と辞め方を、ComeGin は先にお約束します",
+      bridge: "3つの困りごとを直す前に、ComeGin が守ることをお伝えします。",
+    } satisfies ChapterCopy,
+    /** 章の中の見出し（h3。TOP-14） */
     heading: "ComeGin がお約束すること",
     lead: "費用、進め方、成果物の扱いについて、次の 6つをお約束します。",
     cards: [
@@ -188,7 +248,7 @@ export const TOP = {
       {
         icon: "ruler",
         title: "効果を、数字でお見せします",
-        body: "着手の前に業務時間の基準値を測り、導入の後に同じ方法で測り直してお見せします。",
+        body: "現場で実際に使って効果を確かめ、導入の後もヒアリングで使われ方を見守ります。業務時間などの数字と現場の声の両方で評価し、システムを改善します。",
       },
       {
         icon: "key-round",
@@ -206,6 +266,24 @@ export const TOP = {
         body: "ComeGin が自社で使う事業経営基盤を、無償でお使いいただけます。マーケティングから事業管理まで、使い方の設計をご一緒します。",
       },
     ] satisfies readonly IconCardCopy[],
+    /**
+     * 特大の数字（KeyFigure。2026-12-18 の Task 10C。見出しは TOP-38・TOP-39〈16:13 にユーザーが承認〉）。
+     * 比べる印は付けない。その下に cards[0] の文と出典の注記（caption）をそのまま置く。285万円は料金表の定数から作る
+     */
+    figures: [
+      { label: "IT 人材 1人の年収（平均）", value: "516.6", unit: "万円" },
+      {
+        label: "ComeGin に 1年任せた場合の試算（税込）",
+        value: String(YEAR_TRIAL_MAN),
+        unit: "万円",
+      },
+    ],
+    /** 章の最後の CTA（GTM-06。Ghost の小さいボタン。物語の途中で足す CTA はこの 1 つだけ） */
+    cta: {
+      label: "約束の中身を、無料相談で確かめる",
+      ctaId: "consult_top_promises",
+      target: { type: "contact" },
+    } satisfies CtaCopy,
   },
 
   // 1-4d 体験の約束（2026-10-13 に新設。創業計画書 第3項「体験の約束」の 3 つの軸）。Desktop 3 列、Mobile 1 列
@@ -243,11 +321,42 @@ export const TOP = {
     ] satisfies readonly IconCardCopy[],
   },
 
+  // 章 05「解決できる理由」（2026-12-18 09:31 のユーザーの指示で新設。文言の一覧 §1.3 の RSN-02〜08。09:37 にユーザーが承認）。
+  // 約束の章とスキームの章の間に置き、続く 2 章（スキーム・システム）への橋にする
+  reasons: {
+    chapter: {
+      label: "解決できる理由",
+      heading: "業種を問わず解決できるのは、スキームから作るからです",
+      bridge: "続く 2つの章では、ComeGin が自分の事業のために作ったスキームとシステムをお見せします。",
+    } satisfies ChapterCopy,
+    lead: "ComeGin は、お客さまへのヒアリングをもとに要件定義（スキーム）を作り、その上に仕組み（システム）を構築します。業務の形から作るので、業種を問わずお応えできます。",
+    cards: [
+      {
+        icon: "clipboard-list",
+        title: "スキーム：お話を伺い、要件を決める",
+        body: "現場の業務と、この先どうなってほしいかを伺い、要件定義として書き起こします。",
+      },
+      {
+        icon: "workflow",
+        title: "システム：要件の上に、仕組みを作る",
+        body: "決めた要件に合わせて、仕組みを構築します。現場がすでに使っている道具を、入口にします。",
+      },
+      {
+        icon: "building-2",
+        title: "業種が違っても、同じ進め方で",
+        body: "就労継続支援B型事業所、物販事業、ドリフトシミュレーター体験施設。3件の導入事例は、業種も支援の形も異なります。",
+      },
+    ] satisfies readonly IconCardCopy[],
+  },
+
   // 1-5 仕組み。Desktop は 3 列 ＋ 2 列（段の中は arrow-right）、Mobile 縦 1 列（arrow-down）
+  // 2026-12-18（Task 10）: 章 05「スキーム」。つなぎの文は h2 の上から h2 の下へ移した（TOP-18。文は変えない）
   loop: {
-    /** セクション見出しの上のつなぎの 1 文 */
-    bridge: "ComeGin が自分の事業で回している仕組みを、そのままお渡しします。",
-    heading: "観測から検証までを、ひとつのループに",
+    chapter: {
+      label: "スキーム",
+      heading: "観測から検証までを、ひとつのループに",
+      bridge: "ComeGin が自分の事業で回している仕組みを、そのままお渡しします。",
+    } satisfies ChapterCopy,
     lead: "ComeGin の事業経営基盤は、次の 5つのステップを繰り返します。AI エージェントが観測と改善案の下書きを担います。採用するかどうかは人が決めます。ここは自動化しません。",
     steps: [
       {
@@ -271,21 +380,17 @@ export const TOP = {
         body: "反映からおよそ 30日後に効果を測り、その結果を次の改善の根拠にします。",
       },
     ] satisfies readonly StepCopy[],
-    /** 約束の枠（Card。面は白 ＋ border） */
-    guardrails: {
-      heading: "暴走させないための、設計上の約束",
-      items: [
-        "記事の公開や配信など、外部に出る操作は人が行います。",
-        "1か月に反映する改善は 3件まで。どの変更が効いたのかを後から説明できるようにします。",
-        "SEO の品質スコアが基準を下回ったら、改善の反映を止めます。",
-        "すべての改善案に、元に戻す手順を先に書きます。",
-      ],
-    },
+    // 2026-12-20: 「暴走させないための、設計上の約束」の枠（guardrails。Card）をユーザーの指示で外した
   },
 
   // 1-6 使うツール（Badge Outline ×10 を折り返して並べる。ロゴは使わない）
+  // 2026-12-18（Task 10）: 章 06「システム」（TOP-20。旧見出し「使うツール」）
   tools: {
-    heading: "使うツール",
+    chapter: {
+      label: "システム",
+      heading: "システムを支える、10 のツール",
+      bridge: "ループを回すための仕組みも、隠さずにお見せします。",
+    } satisfies ChapterCopy,
     lead: "用途ごとに実績のあるツールを組み合わせ、データの正本を用途ごとに 1つに決めてつなぎます。",
     badges: [
       "Astro（サイト）",
@@ -303,10 +408,15 @@ export const TOP = {
 
   // 1-7 サービス。カードの中身は services.ts の SERVICE_CARDS（2-4 と共有）。Desktop 2 列 ×2 段、Mobile 1 列
   // カード群の直下に TAX_NOTE
+  // 2026-12-18（Task 10）: 章 07「サービス」（TOP-23。旧見出し「サービス」）
   services: {
-    heading: "サービス",
+    chapter: {
+      label: "サービス",
+      heading: "ComeGin との関わり方は、4つあります",
+      bridge: "どこまでを ComeGin に任せるかは、お客さまが選べます。",
+    } satisfies ChapterCopy,
     // 仕様書の 2 文を、Figma（42:3143）のとおり 1 段落に続けて組む
-    lead: "自分で立ち上げたい方から、作り込みと運用まで任せたい方まで、4つの関わり方があります。二度書き、問い合わせの記録、相談相手。この 3つに、それぞれ対応します。",
+    lead: "自分で立ち上げたい方から、作り込みと運用まで任せたい方まで、4つの関わり方があります。人がいない、頼むと高い、相談できる相手がいない。この 3つに、それぞれ対応します。", // 2 文目は PRB-06（2026-12-18 09:31。09:37 に承認。旧「二度書き、問い合わせの記録、相談相手。」）
     /** 環境構築のカードの「ソースコードを無料 DL」の cta_id（サービス一覧は dl_services_card） */
     sourceDlCtaId: "dl_top_card" satisfies CtaId,
     /** セクション末尾のリンク（CTA ではない） */
@@ -316,28 +426,40 @@ export const TOP = {
     } satisfies LinkCopy,
   },
 
-  // 1-8 導入事例（ダミー）。見出しの右に Badge「準備中」
+  // 1-8 導入事例。2026-12-18（Task 10）: 章 08「ComeGin が支援した現場」。ダミーの枠（ロゴ枠・お客さまの声・数値の「—」）と「準備中」の印を外し、
+  // 掲載の許可をいただいた実績（site-content/cases.ts の publishedCases）だけを出す。0 件のあいだは章ごと出さない（TOP-25〜31）
   cases: {
-    heading: "導入事例",
-    headingBadge: "準備中",
-    lead: "導入事例とお客さまの声は、掲載の許可をいただいたものから順に公開します。現在は準備中です。",
-    /** ロゴ枠 ×6（Desktop 6 列、Mobile 3 列 ×2 行） */
-    logoPlaceholder: "ロゴ（準備中）",
-    logoCount: 6,
-    /** お客さまの声 ×3。人名・社名・肩書き・星の数を入れない */
-    // badge は仕様書に無く、Figma（42:3741）の印「準備中」を採った
-    testimonial: {
-      badge: "準備中",
-      title: "お客さまの声（準備中）",
-      body: "掲載準備中です。",
+    chapter: (count: number): ChapterCopy => ({
+      label: "ComeGin が支援した現場",
+      heading: `掲載の許可をいただいた、${casesCount(count, "件")}の導入事例`,
+      bridge: "サービスの中身は、実際にお受けした支援でご確認ください。",
+    }),
+    lead: (count: number) =>
+      `${casesCount(count, "件")}とも、ComeGin が会社ごとに個別にお受けした支援です。業種も支援の形も、それぞれ異なります。`,
+    /** 各カードから /cases/<id>/ へ（TOP-30） */
+    readMoreLabel: "導入事例の全文を読む",
+    /** 章の最後から /cases/ へ（TOP-31） */
+    listLink: { label: "導入事例の一覧を見る", href: "/cases/" } satisfies LinkCopy,
+  },
+
+  // 2026-12-18（Task 10）: 章 09「相談」。1-9 無料 DL・1-10 よくある質問・1-11 CTA バナーを入れ、3 つの見出しは h3 に下げた（TOP-35）
+  consult: {
+    chapter: {
+      label: "相談",
+      heading: "次の一歩は、オンラインの無料相談です",
+      bridge: "ComeGin に相談する道と、ご自身で始める道の 2つがあります。",
+    } satisfies ChapterCopy,
+    /** 章の最初の代表のカード（GTM-11）。写真は media の memberKamegin。年数は創業計画書 第2項から */
+    representative: {
+      photo: "memberKamegin" satisfies PhotoKey,
+      name: "亀谷 銀大",
+      lines: [
+        "ご相談を受けるのは、代表の亀谷 銀大です。",
+        "システムエンジニアとして 6年、介護の現場に入る技術者として 1年7か月、業務のシステムを作ってきました。AWS Certified Solutions Architect – Professional を取得しています。",
+      ],
+      // # の前にスラッシュ（/about/ が正。トレイリングスラッシュの URL。2026-11-04）
+      link: { label: "代表の経歴を見る", href: "/about/#about-career" } satisfies LinkCopy,
     },
-    testimonialCount: 3,
-    /** 実績数値 ×3 */
-    stats: [
-      { label: "導入社数", value: "—", note: "公開準備中" },
-      { label: "公開記事数", value: "—", note: "公開準備中" },
-      { label: "改善の反映件数", value: "—", note: "公開準備中" },
-    ],
   },
 
   // 1-9 無料 DL ブロック（控えめ版。id="source-dl"）。トップ専用の文言（サービス一覧・料金・環境構築の中立版は 2026-10-18 にやめた）
@@ -393,6 +515,22 @@ export const TOP = {
         answer:
           "オンラインで 30分から1時間ほど、いまの業務がこの先どのようになってほしいかを伺います。ご相談の内容は、まだあいまいなままで構いません。業務提携や請負の案件のご相談も受け付けています。ご契約の前には、ComeGin が現場を訪問し、実際の業務の内容や課題を伺ったうえで、ご提案資料をご用意します。現場訪問の料金は、交通費だけをいただきます。",
       },
+      // 2026-12-18（Task 10。GTM-07〜09）: 反論への返事を 3 つ足した。faq-export を通じて FAQ ボットの回答にもなる（id は top-7〜9）
+      {
+        question: "1人の会社に頼んで、大丈夫ですか？",
+        answer:
+          "納品したシステムは、著作権ごとお客さまに譲渡し、ソースコードと手順書もお渡しします。ComeGin との契約が終わっても、ほかの開発会社や社内で引き継げます。設計は、AWS Solutions Architect – Professional の水準で行います。",
+      },
+      {
+        question: "いま使っているシステムやベンダーがあっても、頼めますか？",
+        answer:
+          "はい。いまのシステムを置き換えるのではなく、いまのシステムでは吸収できない個別の業務から始めます。",
+      },
+      {
+        question: "まず小さく試せますか？",
+        // 金額は pricing.ts の定数から（このファイルに金額を書かない）
+        answer: `はい。ソースコードの無料 DL のほか、${ENVIRONMENT_SETUP_PRICE}の環境構築や、1回 ${CONSULTING_PRICE_PER_SESSION}のコンサル（${CONSULTING_MIN_SESSIONS}）から始められます。`,
+      },
     ],
   } satisfies FaqSection,
   /** 1-10 で最初から開いておく項目の添字 */
@@ -401,7 +539,8 @@ export const TOP = {
   // 1-11 CTA バナー（主 CTA。Desktop は見出しと本文が左・ボタンが右、Mobile は縦積みでボタン全幅）
   banner: {
     title: "どこに時間がかかっているかを、一緒に数えます",
-    body: "現場に伺い、業務時間を数えるところから始めます。相談は無料です。",
+    // 2026-12-18（TOP-36）: 2026-11-20 の流れ（無料相談はオンライン、現場訪問はご契約の前）に合わせた。旧「現場に伺い、業務時間を数えるところから始めます。相談は無料です。」
+    body: "オンラインの無料相談で、いまの業務を伺います。現場に伺うのは、ご契約の前です。",
     cta: {
       label: CONSULT_LABEL,
       ctaId: "consult_top_banner",
@@ -409,3 +548,10 @@ export const TOP = {
     },
   } satisfies CtaBannerCopy,
 } as const;
+
+// 約束の章の特大の数字（料金表からの試算）と、承認済みの文の金額が食い違っていないか（ビルドのときに確かめる）
+if (!TOP.promises.cards[0].body.includes(`${YEAR_TRIAL_MAN}万円`)) {
+  throw new Error(
+    `top.ts: 料金表からの試算 ${YEAR_TRIAL_MAN}万円 が、約束のカード 1 の文と食い違っています。`,
+  );
+}

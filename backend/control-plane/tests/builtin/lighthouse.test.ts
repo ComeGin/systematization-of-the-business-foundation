@@ -96,6 +96,8 @@ describe("lighthouse の起動", () => {
       expect(args).toEqual(["lh"]);
       expect(options.cwd).toBe(mainVV());
       expect(options.stdio).toEqual(["ignore", "ignore", "pipe"]);
+      // 時間切れ・停止要求でグループごと止めるため、新しいプロセスのグループの長として起動する（checkout-job.test.ts）
+      expect(options.detached).toBe(true);
       expect(spawnedEnv().SITE_URL).toBe("https://comegin.com");
     });
 

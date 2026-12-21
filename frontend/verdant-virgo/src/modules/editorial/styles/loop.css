@@ -1,0 +1,414 @@
+/*
+ * トップの章 06「輪の上を光が回る」（LoopOrbit。2026-12-20 の Task 13B。設計書 docs/superpowers/specs/2026-12-20-loop-orbit-design.md）。
+ * 2026-12-20: 以前の .ed-loop（TrimPath の周りに IndexList を時計回りに置く組み。2026-12-19 の Task 10C の修正 1）を、この組みに書き直した。
+ *
+ * - 色は段階のトークン（--tone-*）とパレット（navy・neutral）だけ。文字・面・罫を透明度で薄めない。薄い段の文字も 4.5:1 以上
+ *   （morning の地 neutral.50 に neutral.600 で約 5.9:1。名前の白い札の上の neutral.600 は約 6.3:1）。
+ * - 時間とゆるみは --motion-duration-*・--motion-ease-*（印の滑り。vendor/react-bits/Stepper/stepper-glider.ts）。
+ * - 留める（sticky）のは、幅 80rem 以上・高さ 45rem 以上（2026-12-20 の最終レビューの直し 11。40rem〈1280×640〉では一覧が舞台より高く上下にはみ出した）・動きを減らす設定でなく、最初の描画の前に <html data-loop-orbit-motion> が付いたとき（JS がある）。
+ *   留める長さは最初の HTML の CSS で決まる（track の高さ）。JS で枠を足さないので、レイアウトはずれない（CLS 0）。
+ * - スマホ・幅の狭い画面（80rem 未満・高さ 36rem 以上。2026-12-20 の U4）も同じ印があるときに留め、輪を舞台の真ん中に置く。輪の上と下に吹き出しの帯（--tip-room）を空け、
+ *   光の頭が着いた段の吹き出し（shadcn の Tooltip の見た目。aria-hidden）を名前に近い方の帯に出す。<ol> は見た目では隠す（読み上げは <ol>）。
+ *   吹き出しと名前を結ぶ線は navy.700。吹き出しは translate、線は translate と scale だけで動く（ほかの要素を押さない。CLS 0）。
+ *   吹き出しの最初の置き場所（「観測」の上）は CSS だけで決まる（動きのモジュールが動く前から、文が見える。U4 の修正 1）。
+ * - ヘッダー（SiteHeader）は h-14（3.5rem）の sticky。舞台はその下端で留まる。
+ */
+@layer components {
+  .loop-orbit__stage {
+    display: grid;
+    gap: 48px;
+  }
+
+  /* 輪と、輪の上の名前（aria-hidden。意味は <ol>） */
+  .loop-orbit__dial {
+    position: relative;
+    width: min(100%, 20rem);
+    aspect-ratio: 1;
+    margin-inline: auto;
+  }
+  .loop-orbit__ring {
+    position: absolute;
+    inset: 0;
+  }
+  .loop-orbit__name {
+    position: absolute;
+    translate: -50% -50%;
+    padding: 2px 12px;
+    border: 2px solid var(--color-neutral-300);
+    border-radius: 9999px;
+    background: var(--color-neutral-0);
+    color: var(--color-neutral-600);
+    font-size: 14px;
+    line-height: 1.6;
+    font-weight: 700;
+    white-space: nowrap;
+    transition:
+      background-color var(--motion-duration-small) var(--motion-ease-standard),
+      border-color var(--motion-duration-small) var(--motion-ease-standard),
+      color var(--motion-duration-small) var(--motion-ease-standard);
+  }
+  /* 光が着いた名前（最初の HTML・動きを減らす設定ではすべて） */
+  .loop-orbit__name[data-lit] {
+    border-color: var(--color-brand-navy-500);
+    color: var(--color-brand-navy-800);
+  }
+  /* 今の名前（光の頭がいる段） */
+  .loop-orbit__name[data-current] {
+    border-color: var(--color-brand-navy-700);
+    background: var(--color-brand-navy-700);
+    color: var(--color-neutral-0);
+  }
+  /*
+   * スマホで輪が閉じた形（2026-12-20 の U4 の修正 1。始めの形と見分ける）: 5 つの名前がすべて濃い札になる。
+   * 1 番目から順に 60ms ずつずらして替わる（1 回だけの色の替わり。点滅ではない。動きを減らす設定では tip にならない）
+   */
+  .loop-orbit[data-mode="tip"][data-closed] .loop-orbit__name {
+    border-color: var(--color-brand-navy-700);
+    background: var(--color-brand-navy-700);
+    color: var(--color-neutral-0);
+    transition-delay: calc(var(--i, 0) * 60ms);
+  }
+  /* 真ん中の大きな数字（今の段。aria-hidden。光が動くとき〈scrub・tip〉だけ） */
+  .loop-orbit__now {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-family: "Poppins", var(--font-sans);
+    font-weight: 700;
+    font-size: clamp(40px, 9cqi, 96px);
+    line-height: 1;
+    color: var(--color-brand-navy-800);
+    font-variant-numeric: tabular-nums;
+  }
+  .loop-orbit[data-mode="static"] .loop-orbit__now {
+    display: none;
+  }
+  .loop-orbit__dial {
+    container-type: inline-size;
+  }
+
+  /* 段の一覧（<ol>）。番号は飾り（aria-hidden。順番は <ol> が伝える） */
+  .loop-orbit__list {
+    position: relative;
+  }
+  .loop-orbit__steps {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .loop-orbit__step {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: 2.5em minmax(0, 1fr);
+    column-gap: 16px;
+    padding: 12px 16px 12px 20px;
+    color: var(--tone-text);
+  }
+  .loop-orbit__no {
+    font-family: "Poppins", var(--font-sans);
+    font-weight: 600;
+    font-size: 16px;
+    line-height: 1.9;
+    color: var(--tone-muted);
+  }
+  .loop-orbit__title {
+    font-size: 20px;
+    line-height: 1.5;
+    font-weight: 700;
+    color: var(--tone-text);
+  }
+  .loop-orbit__body {
+    margin-top: 4px;
+    font-size: 16px;
+    line-height: 1.75;
+    color: var(--tone-text);
+  }
+  @media (width >= 48rem) {
+    .loop-orbit__title {
+      font-size: 24px;
+    }
+  }
+
+  /* 段の脇の線（幅の狭い画面で留めないとき。横向きのスマホなど）。最初の HTML・動きを減らす設定では、引き終えた線（光が通った後）のまま */
+  .loop-orbit__step::before,
+  .loop-orbit__step::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 3px;
+    border-radius: 3px;
+  }
+  .loop-orbit__step::before {
+    background: var(--color-neutral-200);
+  }
+  .loop-orbit__step::after {
+    background: var(--color-brand-navy-500);
+    transform-origin: 50% 0;
+  }
+  /* 段が画面に入るたびに、脇の光がその段の下まで進む（CSS の scroll-driven animation。JS を使わない。対応しないブラウザは引き終えた形のまま） */
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      :root[data-loop-orbit-motion] .loop-orbit__step::after {
+        animation: loop-orbit-rail linear both;
+        animation-timeline: view();
+        animation-range: entry 30% cover 50%;
+      }
+    }
+  }
+
+  /* 印（React Bits の Stepper の glider）。今の段の下へ滑る。scrub のときだけ見える */
+  .loop-orbit__glider {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 0;
+    border-left: 4px solid var(--color-brand-navy-500);
+    border-radius: 4px;
+    background: var(--color-brand-navy-50);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .loop-orbit:not([data-mode="scrub"]) .loop-orbit__glider {
+    display: none;
+  }
+
+  /*
+   * スマホの吹き出し（2026-12-20 の U4。tip のときだけ見える。aria-hidden の見た目の写し）。形・角・余白は shadcn の Tooltip（components/ui/tooltip-classes.ts の class）。
+   * 置き場所は client/loop-orbit.ts の tipPlacement が --tip-x・--tip-y・--tip-arrow-x に入れる（舞台の左上から）。入る前は、下の @media の既定（「観測」の上）。
+   * 同じ帯の中では名前から名前へ滑る（translate）。帯が替わる（輪の上 ↔ 下）ときは輪の上を横切らないよう、その場に置き直し、
+   * 箱を矢印の側から拭き取るように出す（data-reveal。clip-path: inset()。透明度は使わない）。名前と結ぶ線は吹き出しの側から伸びる
+   */
+  .loop-orbit__tip {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    visibility: hidden;
+    translate: var(--tip-x, 0) var(--tip-y, 0);
+    transition: translate var(--motion-duration-large) var(--motion-ease-emphasized);
+    pointer-events: none;
+  }
+  .loop-orbit__tip[data-instant] {
+    transition: none;
+  }
+  .loop-orbit__tip[data-reveal="top"] {
+    animation: loop-orbit-tip-rise var(--motion-duration-large) var(--motion-ease-emphasized) both;
+  }
+  .loop-orbit__tip[data-reveal="bottom"] {
+    animation: loop-orbit-tip-drop var(--motion-duration-large) var(--motion-ease-emphasized) both;
+  }
+  /* 文（見出しと説明）。替わるたびに左から右へ拭き取るように出る（サイトの Wipe と同じ系統の clip-path: inset()） */
+  .loop-orbit__tip-text {
+    display: grid;
+    gap: 2px;
+  }
+  .loop-orbit__tip-text[data-enter] {
+    animation: loop-orbit-tip-in var(--motion-duration-large) var(--motion-ease-emphasized) both;
+  }
+  .loop-orbit__tip-title {
+    font-size: 16px;
+    line-height: 1.5;
+    font-weight: 700;
+    color: var(--color-role-text-inverse);
+  }
+  /* navy.100 は navy.900 の地に 4.5:1 以上（theme.css の on-hero-muted） */
+  .loop-orbit__tip-body {
+    font-size: 16px;
+    line-height: 1.7;
+    color: var(--color-role-text-on-hero-muted);
+  }
+  /*
+   * 矢印（shadcn の Tooltip の菱形）。名前の真上〈真下〉で、吹き出しの下の縁（輪の上の帯）か上の縁（輪の下の帯）。
+   * 置き場所は --tip-arrow-x・--tip-arrow-y（client/loop-orbit.ts）。left・top・bottom で動かすとずれ（layout shift）に数えられるので translate だけで動かす
+   */
+  .loop-orbit__tip-arrow {
+    position: absolute;
+    top: 0;
+    left: 0;
+    translate: calc(var(--tip-arrow-x, 0px) - 50%) var(--tip-arrow-y, 0px);
+    transition: translate var(--motion-duration-large) var(--motion-ease-emphasized);
+  }
+  /* 動きのモジュールが置くまで（data-side が付くまで）は矢印を出さない（置き場所が決まっていない） */
+  .loop-orbit__tip:not([data-side]) .loop-orbit__tip-arrow {
+    visibility: hidden;
+  }
+  .loop-orbit__tip[data-instant] .loop-orbit__tip-arrow {
+    transition: none;
+  }
+  /* 吹き出しと名前を結ぶ線（縦。高さ 1px の線を scale で伸ばす） */
+  .loop-orbit__lead {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    width: 1.5px;
+    height: 1px;
+    background: var(--color-brand-navy-700);
+    visibility: hidden;
+    transform-origin: 50% 0;
+    translate: calc(var(--lead-x, 0px) - 0.75px) var(--lead-y, 0px);
+    scale: 1 var(--lead-length, 0);
+    transition:
+      translate var(--motion-duration-large) var(--motion-ease-emphasized),
+      scale var(--motion-duration-large) var(--motion-ease-emphasized);
+    pointer-events: none;
+  }
+  .loop-orbit[data-mode="tip"] .loop-orbit__lead[style] {
+    visibility: visible;
+  }
+  .loop-orbit__lead[data-instant] {
+    transition: none;
+  }
+
+  /*
+   * スマホ・幅の狭い画面で留める（幅 80rem 未満・高さ 36rem 以上・動きを減らす設定でない・JS がある。2026-12-20 の U4）。条件は client/loop-orbit.ts の TIP_QUERY と同じ。
+   * 留める長さは幅の広い画面と同じ 5 段 × 60svh。輪は舞台の真ん中で、上下に吹き出しの帯（--tip-room）を空ける。
+   * 帯の高さは、いちばん長い段の吹き出し（幅 20rem で 3 行。約 132px）＋ 矢印の間 14px。幅 22.5rem 未満は吹き出しが細く行が増えるので高くする。
+   * それでも足りない（文字の間隔を広げたときなど）ときは、client/loop-orbit.ts が 5 段の吹き出しを測って --tip-room を広げる（輪と重ねない）。
+   * 広げると輪が TIP_MIN_DIAL（160px）より小さくなるときは、[data-tip-cramped] を付けて留めない（最初の HTML の形。一覧が見える。U4 の修正 2）。
+   * 輪の大きさは幅と高さの小さい方で決まる（390×844 で 358px〈幅で決まる〉、390×600 で 244px、280×653 で 193px）
+   */
+  @media (width < 80rem) and (height >= 36rem) and (prefers-reduced-motion: no-preference) {
+    :root[data-loop-orbit-motion] .loop-orbit:not([data-tip-cramped]) {
+      --tip-room: calc(8.5rem + 14px);
+      --tip-stage: calc(100svh - 3.5rem);
+      /* 100cqw は舞台の幅（舞台を inline-size の container にする） */
+      --tip-dial: min(100cqw, 26rem, max(0px, calc(var(--tip-stage) - 2 * var(--tip-room))));
+    }
+    :root[data-loop-orbit-motion] .loop-orbit:not([data-tip-cramped]) .loop-orbit__track {
+      height: calc(100svh - 3.5rem + 300svh);
+    }
+    :root[data-loop-orbit-motion] .loop-orbit:not([data-tip-cramped]) .loop-orbit__stage {
+      position: sticky;
+      top: 3.5rem;
+      height: var(--tip-stage);
+      padding-block: var(--tip-room);
+      align-content: center;
+      container-type: inline-size;
+    }
+    :root[data-loop-orbit-motion] .loop-orbit:not([data-tip-cramped]) .loop-orbit__dial {
+      width: var(--tip-dial);
+    }
+    /*
+     * 吹き出しは、留めている間はいつも見える（2026-12-20 の U4 の修正 1）。動きのモジュールが置く前は「観測」の上（輪の箱の上端から矢印の間だけ上）。
+     * 「観測」は輪の真上の名前なので、横は舞台の真ん中。モジュールが置く場所（tipPlacement）と同じなので、受け渡しで動かない
+     */
+    :root[data-loop-orbit-motion] .loop-orbit:not([data-tip-cramped]) .loop-orbit__tip {
+      visibility: visible;
+      translate: var(--tip-x, calc((100cqw - 100%) / 2))
+        var(--tip-y, calc((var(--tip-stage) - var(--tip-dial)) / 2 - 14px - 100%));
+    }
+    /* 一覧は見た目では隠す（読み上げは <ol>。中にフォーカスを受ける要素は無いが、入ったときは見える形に戻す） */
+    :root[data-loop-orbit-motion] .loop-orbit:not([data-tip-cramped]) .loop-orbit__list:not(:focus-within) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+  /* 幅 22.5rem 未満（280〜359px）: 吹き出しが細く、説明が 5 行ほどになる */
+  @media (width < 22.5rem) and (height >= 36rem) and (prefers-reduced-motion: no-preference) {
+    :root[data-loop-orbit-motion] .loop-orbit:not([data-tip-cramped]) {
+      --tip-room: calc(11.75rem + 14px);
+    }
+  }
+
+  /* 幅の広い画面: 左に大きな輪、右に一覧（留めないときも 2 列） */
+  @media (width >= 80rem) {
+    .loop-orbit__stage {
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+      align-items: center;
+      column-gap: 64px;
+    }
+    .loop-orbit__dial {
+      width: min(100%, 36rem);
+    }
+    .loop-orbit__name {
+      padding: 4px 18px;
+      font-size: 20px;
+    }
+  }
+
+  /* 留める（幅 80rem 以上・高さ 45rem 以上・動きを減らす設定でない・JS がある）。留める長さは 5 段 × 60svh。条件は client/loop-orbit.ts の PIN_QUERY と同じ */
+  @media (width >= 80rem) and (height >= 45rem) and (prefers-reduced-motion: no-preference) {
+    :root[data-loop-orbit-motion] .loop-orbit__track {
+      height: calc(100svh - 3.5rem + 300svh);
+    }
+    :root[data-loop-orbit-motion] .loop-orbit__stage {
+      position: sticky;
+      top: 3.5rem;
+      height: calc(100svh - 3.5rem);
+      align-content: center;
+    }
+    :root[data-loop-orbit-motion] .loop-orbit__dial {
+      width: min(100%, 44rem, calc(100svh - 3.5rem - 6rem));
+    }
+    :root[data-loop-orbit-motion] .loop-orbit__step::before,
+    :root[data-loop-orbit-motion] .loop-orbit__step::after {
+      display: none;
+    }
+    /* scrub の間は、今の段のほかを薄くする（色を替える。透明度では薄めない。neutral.600 は地に 4.5:1 以上） */
+    .loop-orbit[data-mode="scrub"]
+      .loop-orbit__step:not([data-current])
+      :is(.loop-orbit__title, .loop-orbit__body, .loop-orbit__no) {
+      color: var(--color-neutral-600);
+    }
+    .loop-orbit[data-mode="scrub"]
+      .loop-orbit__step[data-current]
+      .loop-orbit__no {
+      color: var(--color-brand-navy-500);
+    }
+    .loop-orbit[data-mode="scrub"] .loop-orbit__name:not([data-lit]) {
+      border-color: var(--color-neutral-300);
+    }
+    .loop-orbit__title,
+    .loop-orbit__body,
+    .loop-orbit__no {
+      transition: color var(--motion-duration-small) var(--motion-ease-standard);
+    }
+  }
+}
+
+@keyframes loop-orbit-tip-in {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+/* 帯が替わるときの吹き出しの出方。輪の上の帯（矢印は下の縁）は下から、輪の下の帯（矢印は上の縁）は上から拭き取るように出す。矢印のはみ出し（5px）も切らない */
+@keyframes loop-orbit-tip-rise {
+  from {
+    clip-path: inset(calc(100% + 8px) -8px -8px -8px);
+  }
+  to {
+    clip-path: inset(-8px);
+  }
+}
+@keyframes loop-orbit-tip-drop {
+  from {
+    clip-path: inset(-8px -8px calc(100% + 8px) -8px);
+  }
+  to {
+    clip-path: inset(-8px);
+  }
+}
+
+@keyframes loop-orbit-rail {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}

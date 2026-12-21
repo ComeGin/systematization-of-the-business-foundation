@@ -1,0 +1,95 @@
+---
+/**
+ * AnimatedIndexList（React Bits の AnimatedList。2026-12-18 の Task 10C。設計書 4.7 節）。editorial の IndexList の中身。
+ * 番号つきの罫線の一覧（<ol>／<ul> と <li>）。行が順に現れる。選ぶ動き（矢印キー・hover）は使わない。
+ *
+ * 2026-12-19（Task 10C の修正 1。レビューの Important 1）: island をやめた（トップで 7 つ。本文が島の props にも JSON で入り、HTML に 2〜3 回出ていた）。
+ * 一覧はサーバーの HTML だけで描く（本文は HTML に 1 回だけ）。行が順に現れる動きは、AnimatedList の原本から写した DOM の関数
+ * （vendor/react-bits/AnimatedList/reveal-list.ts）を、ページに 1 本の script（onPage）が全部の一覧に当てる（見張りの IntersectionObserver も 1 つ）。
+ * JS が無いとき・動きを減らす設定・読み込んだときにもう画面にある一覧は、最初から出ている。
+ * 罫線はサイトの土台 shadcn/ui の Separator（飾りなので aria-hidden。設計書 4.8 節）。上の罫と、最後の行の下の罫（下の罫は CSS が最後の行でだけ見せる）。
+ * swipeItem … li に data-swipe-item を付ける（editorial の Swipe の中。スマホの Carousel が li の中身を移して見せる）
+ * 2026-12-19（Task 11 の修正 1。レビューの Important 3）: 見出しの無い項目（title が無い）は見出しの段を持たない行（本文だけ）。
+ * 本文の下の箇条（bullets）は <ul><li>（順序の無い一覧。サービス詳細の「向いている方」）。
+ * 2026-12-20（最終レビュー）: ordered が偽（<ul>）のときは 2 桁の番号を描かない。
+ * 2026-12-20（ユーザーの修正 U1）: external（本文の下の外部リンク。実績の一覧の会社のサイト・販売ページ・Instagram）。新しいタブ・rel="noopener noreferrer"・
+ * 外部リンクの印と読み上げの告知。見出しのリンク（::after で項目の全体に広がる）の上に重ね（CSS の .ed-index__external）、見出しのリンクとは入れ子にしない。
+ * 2026-12-20（U5。U1 のレビューの Minor 4・5）: rel はサイトの多数（フッター・RichText・実績の詳細）と同じ noopener noreferrer。
+ * 読み上げの告知は、ほかの外部リンクと同じ a11y の NewTabNotice（.tsx を client:* なしで置くので JS は出ない）。
+ */
+import { ExternalLink } from 'lucide-react';
+import { Separator } from '@/components/ui/separator';
+import { NewTabNotice } from '@/modules/a11y';
+import type { AnimatedIndexListProps } from '../../lib/types';
+
+type Props = AnimatedIndexListProps;
+
+const { items, ordered = true, columns = 1, level = 'h3', galleryBody = false, swipeItem = false, class: className } = Astro.props;
+const List = ordered ? 'ol' : 'ul';
+const Heading = level;
+---
+
+{
+  items.length > 0 && (
+    <List class:list={['ed-index phrase', className]} data-index-list data-columns={String(columns)} role={ordered ? undefined : 'list'}>
+      {items.map((item) => (
+        <li class:list={['ed-index__item', !item.title && 'ed-index__item--untitled']} data-swipe-item={swipeItem ? '' : undefined}>
+          <Separator className="ed-index__rule" aria-hidden="true" />
+          {/* 2 桁の番号は順序のある一覧（<ol>）だけ。順序の無い一覧（サイトマップ・「向いている方」・資格）に番号を見せると、順序があるように見える
+              （2026-12-20 の最終レビュー。台帳 285・373）。番号の欄は空けたまま（行の組みは同じ） */}
+          {ordered && (
+            <span class="ed-index__no" data-index-no aria-hidden="true">
+              {item.no}
+            </span>
+          )}
+          {/* 実績のロゴ（飾り。社名は見出しにある） */}
+          {item.image && <img class="ed-index__image" src={item.image.src} width={item.image.width} height={item.image.height} alt="" loading="lazy" decoding="async" />}
+          {item.title && <Heading class="ed-index__title">{item.href ? <a href={item.href}>{item.title}</a> : item.title}</Heading>}
+          {(item.body.length > 0 || item.more || item.meta || item.external || (item.bullets?.length ?? 0) > 0) && (
+            <div class="ed-index__body" data-gallery-body={galleryBody ? '' : undefined}>
+              {item.meta && (
+                <p class="ed-index__meta" data-note>
+                  {item.meta}
+                </p>
+              )}
+              {item.body.map((text) => (
+                <p>{text}</p>
+              ))}
+              {item.bullets && item.bullets.length > 0 && (
+                <ul class="ed-index__bullets" role="list">
+                  {item.bullets.map((text) => (
+                    <li>{text}</li>
+                  ))}
+                </ul>
+              )}
+              {item.external && (
+                <p class="ed-index__external" data-index-external>
+                  <a href={item.external.href} target="_blank" rel="noopener noreferrer">
+                    {item.external.label}
+                    <ExternalLink aria-hidden="true" className="ms-1 inline size-4 align-[-0.125em]" />
+                    <NewTabNotice text={item.external.notice} />
+                  </a>
+                </p>
+              )}
+              {item.more && (
+                <p class="ed-index__more">
+                  {item.more}
+                  <span aria-hidden="true"> →</span>
+                </p>
+              )}
+            </div>
+          )}
+          <Separator className="ed-index__rule ed-index__rule--end" aria-hidden="true" />
+        </li>
+      ))}
+    </List>
+  )
+}
+
+<script>
+  // ページ移動（page-transition の Router）で要素が入れ替わるので、ページごとに付けて、入れ替えの前に外す
+  import { onPage } from '@/modules/page-transition/client';
+  import { revealIndexLists } from '../../vendor/react-bits/AnimatedList/reveal-list';
+
+  onPage(() => revealIndexLists([...document.querySelectorAll<HTMLElement>('[data-index-list]')]));
+</script>

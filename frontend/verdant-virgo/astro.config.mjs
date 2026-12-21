@@ -97,14 +97,17 @@ export default defineConfig({
         "@base-ui/react/select",
         "@base-ui/react/separator",
         "@base-ui/react/use-render",
-        // React Bits のモーフィング（src/modules/motion/vendor/react-bits）
+        // React Bits の部品（src/modules/motion/vendor/react-bits）。ogl は 2026-12-20 に MorphSlider を外して依存ごと消した
         "motion/react",
-        "ogl",
         "gsap",
-        // Aceternity の原本・アバター（src/modules/motion/vendor/aceternity、src/modules/avatar）。three は 1 つの版で共有する
+        // 2026-12-18（Task 10C。設計書 4.7 節）: Shuffle・ScrollReveal（gsap のプラグインと @gsap/react）
+        "gsap/ScrollTrigger",
+        "gsap/SplitText",
+        "@gsap/react",
+        // 地球儀（src/modules/motion/lib/globe。three-globe を素の three で描く）・アバター（src/modules/avatar）。three は 1 つの版で共有する
+        // （2026-12-18 の Task 9B で地球儀の R3F をやめた。@react-three/fiber はどこからも import しない）
         "three",
         "three-globe",
-        "@react-three/fiber",
         "@pixiv/three-vrm",
         "three/examples/jsm/loaders/GLTFLoader.js",
         // ヒーローのアトリエ（src/modules/atelier）。glb の形は meshopt で圧縮している

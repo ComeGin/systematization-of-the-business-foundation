@@ -3,14 +3,17 @@
 // Figma は Contact Thanks / Desktop（42:3939）・Mobile（42:4117）。予約枠の読み込み失敗は 128:13538 / 128:13551（booking の部品が出す）。
 // 並び: h1 と本文 → 自動返信の文 → 6'-2 予約（主 CTA）→ 6'-3 カード → トップへ戻るボタン（予約をカードより上に置く）。
 // ページは組み立てだけ。文言は site-content/contact.ts（予約枠の注記・失敗の文言は booking モジュール）。
-// 動き（B〈calm〉）: 最初の画面の h1・本文は最初の描画から動かさない（motion の Reveal を使わない）。その下の自動返信の文・「ご連絡までの間に」の見出しとカードが、
+// 動き: 最初の画面の h1・本文は最初の描画から動かさない（motion の Reveal を使わない）。その下の自動返信の文・「ご連絡までの間に」の見出しとカードが、
 // 画面に入るとき下から静かに上がる。予約枠（外部の埋め込み）には動きを付けない。
+// 2026-12-20（Task 13。章には分けない〈文言の一覧 CNT-04〉）: 自動返信の文を誌面の本文の列（最大 42em）にし、「ご連絡までの間に」のカードを
+// shadcn/ui の Card（Astro の形。カード全体が <a>）に乗せた。予約枠（BookingEmbed）は 1 つだけ（ClientRouter で 2 回目に入っても増やさない。booking の部品）。
 import { CircleCheck } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
+import Card from '@/components/ui/astro/Card.astro';
 import { cn } from '@/lib/utils';
 import { BookingEmbed } from '@/modules/booking';
 import { BaseLayout, PageIntro } from '@/modules/layout';
-import { AtelierStill } from '@/modules/atelier';
+import { AtelierPlace } from '@/modules/atelier';
 import { Section, SectionHeading } from '@/modules/marketing-ui';
 import { Reveal } from '@/modules/motion';
 import { contactThanks } from '@/modules/site-content/contact';
@@ -27,14 +30,14 @@ const cardCta = (href: string) => (href === '/#source-dl' ? ctaDataAttributes('d
 
 <BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} breadcrumb={breadcrumb}>
   {/* 6'-1 完了画面（h1 の上の Badge は Figma から採った。語はパンくずの「受付完了」） */}
-  {/* 2026-10-29: 媒体の枠に、相談の席にお茶が置かれた静止画（「話が始まった」後の同じ場所。AtelierStill。spec §5.2） */}
-  <PageIntro title={hero.h1} badge={hero.badge} badgeIcon={CircleCheck} body={hero.body}>
-    <AtelierStill slot="media" page="contactThanks" variant="media" />
-  </PageIntro>
+  {/* 2026-12-17: 冒頭を 3D の場所の画面（AtelierPlace）に置き換えた（設計書 §5。見た目の作り込みは第 3〜6 段階）。live でない間は同じ場所の静止画（相談の席にお茶が置かれた、「話が始まった」後の同じ場所） */}
+  <AtelierPlace place="contactThanks">
+    <PageIntro tone="place" title={hero.h1} badge={hero.badge} badgeIcon={CircleCheck} body={hero.body} />
+  </AtelierPlace>
 
   {/* 6'-1 本文 2（自動返信メールを設定する場合のみ。【要確認】）。Figma どおり予約の上の白い面に置く */}
   <Section class="pb-0 md:pb-0" width="article">
-    <Reveal as="div"><p class="type-body phrase text-text-muted">{hero.autoReply}</p></Reveal>
+    <Reveal as="div"><p class="type-body phrase ed-body text-text-muted">{hero.autoReply}</p></Reveal>
   </Section>
 
   {/* 6'-2 オンライン面談の予約（主 CTA。id="booking" は部品が持つ） */}
@@ -49,14 +52,15 @@ const cardCta = (href: string) => (href === '/#source-dl' ? ctaDataAttributes('d
       {
         next.cards.map((card, i) => (
           <Reveal as="li" class="flex" step={i === 0 ? 0 : i === 1 ? 1 : 2}>
-            <a
+            <Card
+              as="a"
               href={card.href}
               {...cardCta(card.href)}
-              class="flex w-full flex-col gap-3 rounded-md border border-border bg-surface p-6 transition-colors hover:bg-surface-subtle"
+              class="w-full gap-3 px-6 py-6 transition-colors hover:bg-surface-subtle"
             >
               <h3 class="type-card-title text-text-heading">{card.title}</h3>
               <p class="type-body text-text-muted">{card.body}</p>
-            </a>
+            </Card>
           </Reveal>
         ))
       }

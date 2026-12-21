@@ -46,6 +46,16 @@ describe.each(GLBS)("$file", ({ file, max }) => {
       }
     });
 
+    // 2026-12-17: 実績（展示の壁の前）と 404（入口へ戻る途中の通路）のカメラ（設計書 §6.2・§9.1）
+    it.each(["cam_cases", "cam_notFound"])(
+      "%s がカメラ付きのノードにある",
+      (camera) => {
+        const node = (load(file).nodes ?? []).find((x) => x.name === camera);
+        expect(node, camera).toBeDefined();
+        expect(node?.camera, camera).toBeTypeOf("number");
+      },
+    );
+
     it("rail_ が 2 本以上、番号が 00 から欠けずに続く", () => {
       const rails = [...names(file)]
         .filter((x): x is string => !!x && /^rail_\d{2}$/.test(x))
@@ -56,7 +66,7 @@ describe.each(GLBS)("$file", ({ file, max }) => {
       );
     });
 
-    it("frame_00〜frame_06・avatar_spot・skylight_glass・lamp_00 がある", () => {
+    it("frame_00〜frame_02（実績の 3 枠。2026-12-19 の Task 12）・avatar_spot・skylight_glass・lamp_00 がある", () => {
       const n = names(file);
       for (let i = 0; i < FRAME_SLOTS; i++)
         expect(n).toContain(`frame_${String(i).padStart(2, "0")}`);
@@ -99,18 +109,70 @@ describe("readGlbJson", () => {
   });
 });
 
+// 2026-12-17: 実績と 404 の冒頭も全面の 3D の場所になる（設計書 §5）。A の組（16:9 と -mobile の縦長）で、時間帯 4 つずつ撮る
+describe("stills の一覧", () => {
+  describe("正常系", () => {
+    it.each(["cases", "notFound"])(
+      "%s の静止画と押せるものの位置が、時間帯 4 つ × 横長・縦長（-mobile）ずつある",
+      (key) => {
+        for (const phase of ["morning", "day", "dusk", "night"])
+          for (const suffix of ["", "-mobile"])
+            for (const ext of [".webp", ".anchors.json"]) {
+              const file = `${key}-${phase}${suffix}${ext}`;
+              expect(
+                fs.existsSync(path.join(ASSETS, "stills", file)),
+                file,
+              ).toBe(true);
+            }
+      },
+    );
+  });
+});
+
+// 2026-12-19（Task 12 の修正 1。I1）: 実績の展示の壁の額 3 枚（FRAME_SLOTS）が、横長でも縦長（-mobile）でも静止画に入り、押せる。
+// 縦長は cam_cases の縦の画角のままだと左右が切れて額が 1 枚（frame:1）しか入らなかった（lib/pages.ts の portrait で視線を寄せ、横の画角を保つ）。
+// 押せるものの位置（anchors）は額の中心なので、額の枠まで入るよう、中心が左右の端から 15% より内にあることを見る（背の高いスマホでポスターの左右が 4% ずつ切れても枠が欠けない）
+describe("stills の実績の額", () => {
+  describe("正常系", () => {
+    it.each(
+      ["morning", "day", "dusk", "night"].flatMap((phase) =>
+        ["", "-mobile"].map((suffix) => `cases-${phase}${suffix}`),
+      ),
+    )("%s の押せるものに frame:0〜2 がそろい、どれも画像の左右 15〜85%・上下 0〜100% にある", (name) => {
+      const anchors = JSON.parse(
+        fs.readFileSync(path.join(ASSETS, "stills", `${name}.anchors.json`), "utf8"),
+      ) as Record<string, { x: number; y: number }>;
+      for (let i = 0; i < FRAME_SLOTS; i++) {
+        const at = anchors[`frame:${i}`];
+        expect(at, `frame:${i}`).toBeDefined();
+        expect(at.x, `frame:${i}`).toBeGreaterThanOrEqual(15);
+        expect(at.x, `frame:${i}`).toBeLessThanOrEqual(85);
+        expect(at.y, `frame:${i}`).toBeGreaterThanOrEqual(0);
+        expect(at.y, `frame:${i}`).toBeLessThanOrEqual(100);
+      }
+    });
+  });
+});
+
 // 2026-10-29: 静止画の額が空白だった（板の UV の張り直しが高さの軸を見落としていた）。壁の静止画（accessibility）の
 // 左端の額（「この体験そのもの」。文字を持つ）の中が一色でないこと＝額の絵（文字）が写っていることを確かめる。4 つの時間帯すべて
 describe("stills の額", () => {
   describe("正常系", () => {
-    it.each(["morning", "day", "dusk", "night"])("accessibility-%s の左端の額に文字が写る（一色でない）", async (phase) => {
-      const { default: sharp } = await import("sharp");
-      const file = path.join(ASSETS, "stills", `accessibility-${phase}.webp`);
-      // 1440×810 の絵の左端の額の内側（枠を除く）。stats() は入力の画像を測るので、切り出した絵を作り直してから測る
-      const crop = await sharp(file).extract({ left: 50, top: 300, width: 140, height: 180 }).greyscale().png().toBuffer();
-      const { channels } = await sharp(crop).stats();
-      expect(channels[0].stdev).toBeGreaterThan(8);
-    });
+    it.each(["morning", "day", "dusk", "night"])(
+      "accessibility-%s の左端の額に文字が写る（一色でない）",
+      async (phase) => {
+        const { default: sharp } = await import("sharp");
+        const file = path.join(ASSETS, "stills", `accessibility-${phase}.webp`);
+        // 1440×810 の絵の左端の額の内側（枠を除く）。stats() は入力の画像を測るので、切り出した絵を作り直してから測る
+        const crop = await sharp(file)
+          .extract({ left: 50, top: 300, width: 140, height: 180 })
+          .greyscale()
+          .png()
+          .toBuffer();
+        const { channels } = await sharp(crop).stats();
+        expect(channels[0].stdev).toBeGreaterThan(8);
+      },
+    );
   });
 });
 
@@ -118,7 +180,8 @@ describe("stills の額", () => {
 describe("左の道", () => {
   describe("正常系", () => {
     it("LEFT_LANE_DX の数は rail_NN の数と同じ。左の道はアバターから 0.8m 以上、左の置き物から 1.2m 以上離れる（床の上の距離）", async () => {
-      const { LEFT_LANE_DX, createRail } = await import("@/modules/atelier/client");
+      const { LEFT_LANE_DX, createRail } =
+        await import("@/modules/atelier/client");
       // GlbJson の型は名前とカメラだけを持つので、位置（translation）を足した形で読む
       type Node = { name?: string; translation?: [number, number, number] };
       const nodes = (load("atelier.glb").nodes ?? []) as Node[];
@@ -135,13 +198,21 @@ describe("左の道", () => {
       };
       const obstacles = [
         { name: "avatar_spot", min: 0.8 },
-        ...["prop_nameplate", "prop_consulting", "prop_envSetup", "prop_pricing"].map((name) => ({ name, min: 1.2 })),
+        ...[
+          "prop_nameplate",
+          "prop_consulting",
+          "prop_envSetup",
+          "prop_pricing",
+        ].map((name) => ({ name, min: 1.2 })),
       ];
       for (let i = 0; i <= 200; i++) {
         const p = rail.at(i / 200, 1).position;
         for (const o of obstacles) {
           const [x, z] = floor(o.name);
-          expect(Math.hypot(p[0] - x, p[2] - z), `${o.name}（t=${i / 200}）`).toBeGreaterThanOrEqual(o.min);
+          expect(
+            Math.hypot(p[0] - x, p[2] - z),
+            `${o.name}（t=${i / 200}）`,
+          ).toBeGreaterThanOrEqual(o.min);
         }
       }
     });

@@ -6,9 +6,11 @@
  * - 右から出るパネル（幅 320）: 閉じる → リンク 4 つ（各 48px）→ Separator → 無料相談（全幅）→ ソースコードを無料 DL（Link）
  * - ダイアログの名前は「メニュー」、中の nav は Desktop のナビと同じ「メイン」（同じナビなので名前をそろえる。同時に支援技術に出ることはない）
  * - 背景の暗幕は role/text-body の 50%。暗幕を押しても閉じる。リンクを押したら閉じる（同じページの #source-dl のため）
- * - 動かす JS は下の <script> だけ（数百バイト。Astro が外部ファイルにするので CSP のインラインの許可は要らない）
+ * - 動かす JS は下の <script> だけ（数百バイト。Astro が外部ファイルにするので CSP のインラインの許可は要らない）。
+ *   ページ移動（page-transition の Router）をまたいで動くよう、page-transition の onPage でページごとに付けて外す
  */
 import { DownloadIcon, MenuIcon, XIcon } from 'lucide-react';
+import { Separator } from '@/components/ui/separator';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -70,7 +72,8 @@ const iconButton = cn(buttonVariants({ variant: 'ghost', size: 'icon' }), 'size-
         }
       </ul>
     </nav>
-    <hr class="border-border" />
+    {/* 罫線は shadcn/ui の Separator（2026-12-18 の Task 10C の Step 5。設計書 4.8 節） */}
+    <Separator />
     <a
       href={consult.href}
       {...consult.attrs}
@@ -132,19 +135,37 @@ const iconButton = cn(buttonVariants({ variant: 'ghost', size: 'icon' }), 'size-
 </style>
 
 <script>
-  const dialog = document.querySelector<HTMLDialogElement>('#mobile-menu');
-  const opener = document.querySelector<HTMLButtonElement>('[data-mobile-menu-open]');
-  if (dialog && opener) {
+  import { onPage } from '@/modules/page-transition/client';
+
+  // ヘッダーは <body> の中にあり、ページ移動（ClientRouter）で入れ替わるので、ページごとに付けて、入れ替えの前に外す
+  onPage(() => {
+    const dialog = document.querySelector<HTMLDialogElement>('#mobile-menu');
+    const opener = document.querySelector<HTMLButtonElement>('[data-mobile-menu-open]');
+    if (!dialog || !opener) return;
+    const ac = new AbortController();
+    const signal = ac.signal;
     const setExpanded = (open: boolean) => opener.setAttribute('aria-expanded', String(open));
-    opener.addEventListener('click', () => {
-      dialog.showModal();
-      setExpanded(true);
-    });
-    dialog.addEventListener('close', () => setExpanded(false));
-    dialog.querySelector('[data-mobile-menu-close]')?.addEventListener('click', () => dialog.close());
-    dialog.addEventListener('click', (event) => {
-      // 暗幕（<dialog> 自身の外側）を押したら閉じる。リンクを押したら閉じる（同じページの #source-dl へ移るとき）
-      if (event.target === dialog || (event.target as Element).closest('a')) dialog.close();
-    });
-  }
+    opener.addEventListener(
+      'click',
+      () => {
+        dialog.showModal();
+        setExpanded(true);
+      },
+      { signal },
+    );
+    dialog.addEventListener('close', () => setExpanded(false), { signal });
+    dialog.querySelector('[data-mobile-menu-close]')?.addEventListener('click', () => dialog.close(), { signal });
+    dialog.addEventListener(
+      'click',
+      (event) => {
+        // 暗幕（<dialog> 自身の外側）を押したら閉じる。リンクを押したら閉じる（同じページの #source-dl へ移るとき・ほかのページへ移るとき）
+        if (event.target === dialog || (event.target as Element).closest('a')) dialog.close();
+      },
+      { signal },
+    );
+    return () => {
+      ac.abort();
+      if (dialog.open) dialog.close();
+    };
+  });
 </script>

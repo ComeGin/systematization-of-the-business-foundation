@@ -1,5 +1,5 @@
 // サービス一覧の地球儀（GlobeOsaka）が使う陸地のデータを作る。出力は 2 つ。
-//   1. src/modules/motion/vendor/aceternity/Globe/globe.json … 3D の地球儀が読む陸地（GeoJSON）。
+//   1. src/modules/motion/lib/globe/globe.json … 3D の地球儀が読む陸地（GeoJSON）。
 //      three-globe の例（Natural Earth の 110m。パブリックドメイン）から、大阪を正面にしたときに見える範囲の国だけを残す。
 //      地球儀は大阪を軸に左右へゆっくり振れるだけで一周しないので、見えない側の国は要らない（約 480KB → 小さく）。
 //      プロパティは描画に使わないので落とし、座標は小数 1 桁（約 11km。hex の一辺より細かい）に丸める。
@@ -17,7 +17,7 @@ const SOURCE = resolve(
 );
 const OUT_JSON = resolve(
   root,
-  "src/modules/motion/vendor/aceternity/Globe/globe.json",
+  "src/modules/motion/lib/globe/globe.json",
 );
 const OUT_SVG = resolve(
   root,

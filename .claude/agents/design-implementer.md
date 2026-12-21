@@ -53,7 +53,7 @@ model: sonnet
 - [ ] 文字を分割して動かす部品（`SplitText` など）は、元の文を `aria-label` か sr-only で 1 回だけ読ませ、分割した文字は `aria-hidden` にする
 - [ ] hover で起きることは `:focus-visible` でも起きる。ポインターの動きだけに頼る操作を作らない
 - [ ] WebGL が無い・JS が失敗したときも、静的な HTML（SVG・`<img>`・`<a>`）で内容が欠けない
-- [ ] ページとレイアウトからは `src/modules/motion/index.ts` のラッパーだけを使う。取り込んだ原本（`src/modules/motion/vendor/react-bits/`）を変えるときは `// a11y:`／`// perf:` の印を付ける。`gsap` は MorphSlider が使うので消さない
+- [ ] ページとレイアウトからは `src/modules/motion/index.ts` のラッパーだけを使う。取り込んだ原本（`src/modules/motion/vendor/react-bits/`）を変えるときは `// a11y:`／`// perf:` の印を付ける。`gsap` は章（StoryChapter）・Shuffle・ScrollReveal が使うので消さない
 
 **そのほかの UI（H-22〜H-32）**
 

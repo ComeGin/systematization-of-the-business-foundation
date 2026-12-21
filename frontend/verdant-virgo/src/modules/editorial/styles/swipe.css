@@ -1,0 +1,129 @@
+/* スマホの横スライド（Swipe）（editorial.css から分けた。2026-12-19 の Task 10C の修正 1。レビューの Minor 6。読む順は editorial.css の @import の順） */
+/* スマホの横スライド（Swipe。設計書 4.6・4.7 節）。Desktop では帯にしない（今の組みのまま） */
+@layer components {
+  .ed-swipe__carousel {
+    position: relative;
+  }
+  @media (width < 48rem) {
+    /* 静的な帯（JS が無くても指で送れる）。1 枚は幅の約 85%、次の 1 枚の端が見える */
+    .ed-swipe__track {
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      overscroll-behavior-x: contain;
+      padding-block-end: 8px;
+    }
+    .ed-swipe__track :is(.ed-index, .ed-table__list, .ed-swipe__list) {
+      display: flex;
+      gap: 12px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .ed-swipe__track :is(.ed-index__item, .ed-table__card, .ed-swipe__item) {
+      flex: 0 0 85%;
+      scroll-snap-align: start;
+    }
+    /* 2026-12-20（最終レビューの直し 18）: JS があるときは、静的な帯の下に Carousel の前後のボタンの列の分を空けておく（1 枚の下の間 20px +
+       ボタン 44px の 64px。出どころは Carousel の操作の列で、`motion/vendor/react-bits/Carousel/Carousel.tsx` の ROOT_BARE の `gap-5`（20px。島は `frame={false}`）と ARROW の `h-11`（44px）。そこが変わったらこの値も合わせる。島の読み込みに失敗すると、この空きだけが残る（見た目だけで CLS は 0 のまま）。今の下の余白 8px を含む。2026-12-20 に Pixel 7 の幅 390px で Carousel の高さ − 1 枚の高さ = 64px を測った）。差し替えで帯の高さが変わらず、下の文が動かない（スクロールを通した CLS。e2e/a11y/scroll-cls.spec.ts）。
+       1 枚の高さは SwipeCarouselIsland が静的な li の高さ以上にする。JS が無いとき（scripting: none）は Carousel が載らないので空けない */
+    @media (scripting: enabled) {
+      .ed-swipe__track {
+        padding-block-end: 64px;
+      }
+    }
+    /* Carousel を載せたら、静的な帯は隠す（同じ文を 2 回読ませない） */
+    .ed-swipe[data-swipe-enhanced] > .ed-swipe__track {
+      display: none;
+    }
+    /* Carousel の見切れ（原本の bleed。カードの幅の 12%・最大 48px）は帯の外へはみ出す。帯の幅いっぱい（Step 5）にしたら、
+       画面の外まで出てページが横に広がった（Mobile の幅 412px で 441px）。箱を画面の両端まで広げ（中身の幅はそのまま）、そこで切る。
+       2026-12-18。章の section の切り取りは Step 4c で章の頭へ移したため、ここで受ける */
+    .ed-swipe__carousel {
+      margin-inline: calc(50% - 50vw);
+      padding-inline: calc(50vw - 50%);
+      overflow-x: clip;
+    }
+  }
+  /* 一覧の li の中身を移して見せる 1 枚（items を省いた Swipe。05 の理由・08 のサービス。2026-12-18 19:25 の Step 4c）。
+     高さは中身のまま（fitContent が測る）。中のカードは帯の中で幅いっぱい */
+  .ed-swipe-adopted {
+    display: flex;
+    flex-direction: column;
+  }
+  .ed-swipe-adopted > * {
+    width: 100%;
+  }
+  .ed-swipe__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  /* li の中のカード（TiltedCard の根・IconCard）を、並びの行の高さいっぱいに伸ばす（Desktop の格子・スマホの静的な帯で、高さと下のリンクの位置がそろう）。
+     2026-12-19（修正 1）: トップのサービスは一覧ごと 1 つの島（Tilt3dList）になり、li の直下が TiltedCard の根になった（前は li > astro-island > 根） */
+  .ed-swipe__item {
+    display: flex;
+    flex-direction: column;
+  }
+  .ed-swipe__item > * {
+    flex: 1 1 auto;
+  }
+  /* Carousel の 1 枚（shadcn/ui の Card）。文字の大きさはブランドの決まり（本文 16px・注記 14px・見出しは 3 段まで） */
+  /* 高さは中身のまま（Carousel の fitContent がこの高さを測って、帯の高さにする。100% にすると測れない） */
+  .ed-swipe-card {
+    border-radius: var(--radius);
+  }
+  /* 罫線の一覧（IndexList）の行を移して包んだ 1 枚（2026-12-19 の修正 1。Swipe の card）。中身は静的な li の子（番号・見出し・本文）そのもの。
+     罫は箱があるので隠す。見出しのリンクの押せる範囲（::after の inset: 0）はこの 1 枚の全体 */
+  .ed-swipe-card--adopted {
+    position: relative;
+  }
+  .ed-swipe-card__inner {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-inline: var(--card-spacing);
+  }
+  .ed-swipe-card__inner > .ed-index__rule {
+    display: none;
+  }
+  .ed-swipe-card__inner > .ed-index__no {
+    font-size: 16px;
+  }
+  .ed-swipe-card__inner > .ed-index__title {
+    font-size: 20px;
+  }
+  .ed-swipe-card__title {
+    font-size: 20px;
+    line-height: 1.5;
+    font-weight: 600;
+  }
+  .ed-swipe-card__title a {
+    color: var(--tone-link, var(--color-role-text-link));
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .ed-swipe-card__row dd {
+    font-size: 16px;
+    line-height: 1.75;
+  }
+  .ed-swipe-card__rows {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+  }
+  .ed-swipe-card__row dt {
+    font-size: 14px;
+    line-height: 1.5;
+    font-weight: 600;
+    color: var(--muted-foreground);
+  }
+  .ed-swipe-card__row dd {
+    margin: 0;
+  }
+  /* 前後のボタン（shadcn/ui の buttonVariants の outline）。押せる大きさは 44×44px 以上 */
+  .ed-swipe__button {
+    width: 44px;
+    height: 44px;
+  }
+}

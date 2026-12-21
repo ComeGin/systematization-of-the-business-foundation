@@ -4,6 +4,8 @@
 //   data-cta-view="false" の要素は送らない（§6.3 のイベントの列に cta_viewed が無い行）。
 // - cta_clicked: 押したとき。data-cta-click="false" の要素（無料 DL ブロックのように form_* を送るもの）は送らない。
 // どちらも同意が無ければ送らない。観測は同意の後に始め、撤回で止める（同意前の表示を溜めて後から送らない）。
+// ページ移動（page-transition の Router。ClientRouter）は文書を読み直さないので、「1 ページの表示」の区切りは boot.ts が
+// onPage で作る（移るたびに resetCtaViews で記録を空にし、入れ替わった <body> を観測し直す）。
 import { track } from './posthog';
 
 const SELECTOR = '[data-cta-id]';
@@ -54,6 +56,11 @@ export function startCtaViewTracking(): void {
     for (const record of records) record.addedNodes.forEach((node) => node instanceof Element && observeTree(node));
   });
   mutation.observe(document.body, { childList: true, subtree: true });
+}
+
+/** 1 ページの表示ごとの記録（同じ CTA を 1 回だけ送る）を空にする。ページ移動のたびに呼ぶ */
+export function resetCtaViews(): void {
+  viewed.clear();
 }
 
 export function stopCtaViewTracking(): void {

@@ -1,0 +1,166 @@
+---
+/**
+ * BleedPhoto（章の頭の写真。2026-12-19 の Task 10B。写真の設計書 docs/superpowers/specs/2026-12-18-site-photos-design.md の 7 節・10.1 節）。
+ *
+ * editorial の ChapterHead の photo の口（StoryChapter の slot="photo"）に入れる写真の部品。default の slot は持たない
+ * （ブリーフの「章の頭を包む」から改めた。Task 10C で章の頭が ChapterHead になったため。2026-12-19 のコーディネーターの判断）。
+ * - Desktop（48rem 以上）: ChapterHead が写真の列（5/12）を side の側の画面の端まで伸ばす（chapter-head.css）。ここでは文の側の端を
+ *   mask-image で透明へぼかす（幅 --bleed-fade＝写真の幅の 40%）。上下の端も少しだけぼかす。章の地の色に溶けるので、どの明るさの章でも同じ仕組み。
+ * - Mobile: 画面の幅いっぱいの帯（章の頭の文の後）。高さは画面の 40% まで。下の端を地へぼかす。
+ * - 文字は写真に重ねない（ChapterHead の列が分かれている。重なる範囲の 4.5:1 は e2e の「トップの写真」で確かめる）。
+ * - 配信: Astro の <Picture>（AVIF と WebP の srcset。幅 640・960・1280・1600 のうち原本の幅以下）。lazy・async。縦横 3:2 の枠を先に取る（CLS 0）。
+ * - 動き: React Bits の ScrollExpand の値を CSS の scroll-driven animation（animation-timeline: view()）へ移した（JS も WebGL も使わない。
+ *   motion/vendor/react-bits/ScrollExpand/README.md）。枠が文の側と上下へ広がり（Desktop だけ）、中の写真が横へ 3% から 0 へ・1.06 倍から等倍へ戻る。
+ *   対応しないブラウザと prefers-reduced-motion: reduce では動かさない（最後の形のまま）。
+ * - tone は、写真を作った場面（prompts/scenes.json）の明るさと同じであることをビルドのときに確かめる（side も同じ）。違えば止める
+ *   （光の具合が章の明るさと食い違う写真を置かないため。設計書 3 節）。data-tone は付けない（ヘッダーの段階の見張りが章の面として拾うため）。
+ */
+import { Picture } from 'astro:assets';
+import { cn } from '@/lib/utils';
+import { PHOTOS, type PhotoAsset, type PhotoKey } from '../lib/photos';
+import scenes from '../prompts/scenes.json';
+
+type Tone = 'night' | 'deep' | 'dawn' | 'morning' | 'day';
+
+interface Props {
+  photo: PhotoKey;
+  /** 写真の側（文の列は反対の側） */
+  side: 'left' | 'right';
+  /** 置く章の明るさ */
+  tone: Tone;
+  class?: string;
+}
+
+const { photo, side, tone, class: className } = Astro.props;
+const { src, alt, focus, scene }: PhotoAsset = PHOTOS[photo];
+if (scene) {
+  const made = (scenes as Record<string, { tone: string; side: string }>)[scene];
+  if (!made) throw new Error(`BleedPhoto: ${photo} の scene「${scene}」が prompts/scenes.json に無い`);
+  if (made.tone !== tone || made.side !== side) {
+    throw new Error(`BleedPhoto: ${photo} は ${made.tone}・${made.side} の場面として作った写真（置く所は ${tone}・${side}）`);
+  }
+}
+const widths = [640, 960, 1280, 1600].filter((w) => w <= src.width);
+---
+
+<div class={cn('bleed-photo', className)} data-bleed-photo data-side={side} data-light={tone}>
+  <Picture
+    src={src}
+    alt={alt}
+    formats={['avif', 'webp']}
+    fallbackFormat="webp"
+    widths={widths}
+    sizes="(min-width: 48rem) 45vw, 100vw"
+    loading="lazy"
+    decoding="async"
+    class="bleed-photo__img not-typeset"
+    style={focus ? `object-position: ${focus}` : undefined}
+  />
+</div>
+
+<style>
+  .bleed-photo {
+    /* 文の側のぼかしの幅（写真の幅の 35〜45%。設計書 7 節）。e2e が読む */
+    --bleed-fade: 40%;
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    aspect-ratio: 3 / 2;
+    /* Mobile: 下の端を地へぼかす。高さは画面の 40% まで（設計書 7 節） */
+    max-height: 40svh;
+    mask-image: linear-gradient(to bottom, #000 72%, transparent);
+  }
+  .bleed-photo :global(picture) {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .bleed-photo :global(img) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    object-fit: cover;
+  }
+  @media (width >= 48rem) {
+    .bleed-photo {
+      max-height: none;
+      /* 文の側の端を透明へ（--bleed-fade の幅）。上下の端も 6% だけぼかす。2 つの面の重なりだけを残す */
+      mask-composite: intersect;
+    }
+    .bleed-photo[data-side='right'] {
+      mask-image:
+        linear-gradient(to right, transparent, #000 var(--bleed-fade)),
+        linear-gradient(to bottom, transparent, #000 6%, #000 94%, transparent);
+    }
+    .bleed-photo[data-side='left'] {
+      mask-image:
+        linear-gradient(to left, transparent, #000 var(--bleed-fade)),
+        linear-gradient(to bottom, transparent, #000 6%, #000 94%, transparent);
+    }
+  }
+
+  /* 動き（React Bits の ScrollExpand の値。motion/vendor/react-bits/ScrollExpand/README.md）。画面に入り始めてから真ん中に来るまでに、
+     枠が文の側（12%）と上下（6%）へ広がり、角丸 24px が 0 に、中の写真が横へ 3% から 0・1.06 倍から等倍へ戻る。緩急は smoothstep に近い ease-in-out */
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .bleed-photo,
+      .bleed-photo :global(img) {
+        animation-duration: auto;
+        animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+        animation-fill-mode: both;
+        animation-timeline: view();
+        animation-range: entry 0% cover 50%;
+      }
+      /* 枠が広がる動きは Desktop だけ（2026-12-19 の修正 1。レビューの Minor 6）。Mobile は幅いっぱいの帯なので、入り始めに片側 12%・上下 6% を
+         切らない（帯の形のまま）。中の写真の横の動き（3% 以内・1.06 倍）は Mobile でも走る（枠の中で動くだけで、帯の端は空かない） */
+      @media (width >= 48rem) {
+        .bleed-photo[data-side='right'] {
+          animation-name: bleed-photo-frame-right;
+        }
+        .bleed-photo[data-side='left'] {
+          animation-name: bleed-photo-frame-left;
+        }
+      }
+      .bleed-photo[data-side='right'] :global(img) {
+        animation-name: bleed-photo-shift-right;
+      }
+      .bleed-photo[data-side='left'] :global(img) {
+        animation-name: bleed-photo-shift-left;
+      }
+    }
+  }
+  @keyframes bleed-photo-frame-right {
+    from {
+      clip-path: inset(6% 0 6% 12% round 24px);
+    }
+    to {
+      clip-path: inset(0 round 0);
+    }
+  }
+  @keyframes bleed-photo-frame-left {
+    from {
+      clip-path: inset(6% 12% 6% 0 round 24px);
+    }
+    to {
+      clip-path: inset(0 round 0);
+    }
+  }
+  /* 横の視差は 3% 以内（Task 10B の上限）。1.06 倍で左右に 3% ずつ余るので、3% ずらしても枠の端は空かない */
+  @keyframes bleed-photo-shift-right {
+    from {
+      transform: translateX(-3%) scale(1.06);
+    }
+    to {
+      transform: none;
+    }
+  }
+  @keyframes bleed-photo-shift-left {
+    from {
+      transform: translateX(3%) scale(1.06);
+    }
+    to {
+      transform: none;
+    }
+  }
+</style>

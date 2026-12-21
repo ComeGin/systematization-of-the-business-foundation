@@ -47,6 +47,8 @@ export const sitemapPage = {
       links: [
         { label: "トップページ", href: "/" },
         { label: "会社概要", href: "/about/" },
+        // 2026-12-19（Task 12。CAS-15・MAP-03）: 実績の一覧（詳細 3 本は一覧から辿れる）
+        { label: "導入事例", href: "/cases/" },
         { label: "無料相談", href: "/contact/" },
       ],
     },
