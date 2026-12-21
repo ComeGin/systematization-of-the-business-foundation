@@ -104,8 +104,15 @@ const companyCell = 'type-body px-2 py-3 align-middle whitespace-normal text-[va
         <p class={TONE_BODY}>{career.strength}</p>
         <p data-note class={TONE_NOTE}>{career.note}</p>
       </div>
-      <Timeline label={chapters.career} events={career.timeline} />
-      <IndexList ordered={false} columns={2} mobile="gallery" items={career.credentials.map((c) => ({ title: c.name, body: [], href: 'href' in c ? c.href : undefined }))} />
+      {/* 小見出し（h3）。2026-12-21: 年表と資格の一覧に見出しを付けた（スワイプの領域の名前も見える見出しと同じ言葉にする。資格の名前は h3「資格」の下なので h4） */}
+      <div class="flex flex-col gap-6">
+        <h3 id="about-timeline" class="type-h3 text-[var(--tone-text)]">{career.timelineHeading}</h3>
+        <Timeline label={career.timelineHeading} events={career.timeline} />
+      </div>
+      <div class="flex flex-col gap-6">
+        <h3 id="about-credentials" class="type-h3 text-[var(--tone-text)]">{career.credentialsHeading}</h3>
+        <IndexList ordered={false} columns={2} mobile="gallery" level="h4" items={career.credentials.map((c) => ({ title: c.name, body: [], href: 'href' in c ? c.href : undefined }))} />
+      </div>
     </div>
   </StoryChapter>
 

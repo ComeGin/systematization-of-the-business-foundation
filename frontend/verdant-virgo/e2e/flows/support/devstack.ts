@@ -644,8 +644,13 @@ export async function faqBotSourceProblem(): Promise<string | null> {
  * 「オフライン」の表示になり、会話を始める手順が変わる（最終レビューの直し 19）
  */
 export async function chatwootAgentsOnline(): Promise<boolean> {
-  const agents = await chatwootApi<{ availability_status?: string }[]>(
+  // 2026-12-21: chatwootApi は本文を { status, json, text } に包んで返す（以前は包みに .some を呼んで TypeError。4321 が止まっていて手前で飛ばされ、表に出ていなかった）
+  const res = await chatwootApi<{ availability_status?: string }[]>(
     "/agents",
   );
-  return agents.some((agent) => agent.availability_status === "online");
+  if (res.status !== 200 || !Array.isArray(res.json))
+    throw new Error(
+      `開発の Chatwoot の担当者の一覧を読めない（HTTP ${res.status}）`,
+    );
+  return res.json.some((agent) => agent.availability_status === "online");
 }

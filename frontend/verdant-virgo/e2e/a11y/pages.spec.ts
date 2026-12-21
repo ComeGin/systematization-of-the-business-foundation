@@ -1618,6 +1618,11 @@ test.describe("レイアウト（会社概要・無料相談・ブログ）", ()
         expect(row.leftColumn, row.period).toBe(true);
         expect(row.sameRow, row.period).toBe(true);
       }
+      // 2026-12-21: 年表と資格の一覧に小見出し（h3「略歴」「資格」）。資格の名前はその下の h4。年表のスワイプの領域の名前も「略歴」
+      await expect(career.getByRole("heading", { level: 3, name: about.career.timelineHeading, exact: true })).toBeVisible();
+      await expect(career.getByRole("heading", { level: 3, name: about.career.credentialsHeading, exact: true })).toBeVisible();
+      await expect(career.locator("[data-index-list] li h4")).toHaveCount(about.career.credentials.length);
+      await expect(career.locator("[data-index-list] li h3")).toHaveCount(0);
       const names = await career.locator("[data-index-list] li :is(h3, h4)").allTextContents();
       expect(names.map((n) => n.trim())).toEqual(about.career.credentials.map((c) => c.name));
       const links = await career.locator('[data-index-list] a[href^="https://www.credly.com/badges/"]').evaluateAll((els) => els.map((el) => el.getAttribute("href")));
