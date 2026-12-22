@@ -1,16 +1,40 @@
 // I-13 ローカル → GitHub（起票）。DD-06 の 2 節。
 // 起票するのはエージェントではなく、この決定論的な処理（GitHub のトークンをエージェントに渡さない。DD-01 の 8.2 の T2）。
 // 対象は CONTROL_WORKTREE の未コミットの docs/proposals/*.md のうち approval.state が draft で PR が無いもの。
+// PR を作ったら、今の周に E-13 の項目（kind: proposal）を作って PR 番号を cycle_items に残し、その後で作業場の写しの diff_ref に書き戻す。
+// main の版は diff_ref: null のままなので、作業場を origin/main に合わせる（cycle-open・人の手の checkout）と写しの PR 番号は消える。
+// cycle-collect が先に動いていなくても、マージを確かめられるようにするため（周の設定が無ければ項目は作らない）。
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { BuiltinHandler, RunResult } from "../context.js";
+import type { BuiltinHandler, EngineContext, RunResult } from "../context.js";
 import { PROPOSALS_DIR } from "../constants/paths.js";
+import type { CycleItemState } from "../contract.js";
+import { cycleOf } from "../cycle/calendar.js";
+import { proposalItemInput } from "../cycle/proposal-item.js";
 import { type Proposal, parseProposal, setDiffRef } from "../definitions/proposal.js";
 import { GitHubClient } from "../integrations/github.js";
 import { IntegrationError } from "../integrations/http.js";
 import { logLine } from "../log.js";
 
 const PROPOSAL_FILE = /^PRP-\d{4}-\d{4}\.md$/;
+/** 中身を書き換えてよい項目の状態（cycle-collect と同じ。Ruling 4） */
+const OPEN_STATES: readonly CycleItemState[] = ["preparing", "awaiting_review"];
+
+/**
+ * 起票した E-13 の項目を今の周に作り、PR 番号を残す。冪等（(kind, source_ref) で upsert）。
+ * 周の設定（CONTROL_CYCLE_ANCHOR）が無ければ作らない。awaiting_review より先に進んだ項目は書き換えない。
+ * 作ったら true
+ */
+function recordFiledItem(ctx: EngineContext, proposal: Proposal, pullNumber: number, repository: string): boolean {
+  const anchor = ctx.config.cycleAnchor;
+  if (!anchor) return false;
+  const existing = ctx.cycles.findItem("proposal", proposal.proposal_id);
+  if (existing && !OPEN_STATES.includes(existing.state)) return false;
+  const now = cycleOf(new Date(), anchor);
+  ctx.cycles.openCycle(now.cycleId, now.startsAt, now.endsAt, false);
+  ctx.cycles.upsertItem(proposalItemInput(proposal, now.cycleId, { number: pullNumber, state: "open", repository }));
+  return true;
+}
 
 export function proposalBranch(issueNumber: number, proposalId: string): string {
   return `${issueNumber}-feature-proposal-${proposalId}`;
@@ -93,6 +117,10 @@ export const i13File: BuiltinHandler = async ({ ctx, signal }): Promise<RunResul
         if (!(await github.requestReviewer(pullNumber, config.reviewer))) {
           logLine("WARN", "I-13", `${proposal.proposal_id}: Reviewer を指定できなかった（PR #${pullNumber} は作成済み）`);
         }
+      }
+      // PR 番号を周の項目に残してから（失敗しても次の実行で同じ PR を見つけて作り直す）、写しに書き戻す
+      if (!recordFiledItem(ctx, proposal, pullNumber, config.repository)) {
+        logLine("INFO", "I-13", `${proposal.proposal_id}: 周の項目は作らなかった（周の設定が無い・項目が先に進んでいる）`);
       }
       // PR 番号を書き戻す。ローカルの Git の状態は変えない（ファイルの 1 行だけ）
       const current = await readFile(file, "utf8");

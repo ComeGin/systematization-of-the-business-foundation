@@ -30,7 +30,7 @@ const AGENT_WRITTEN_DIRS = ["docs/audits/", "docs/proposals/", "docs/cycles/"] a
 /**
  * E-13 の写し。origin/main に同じパスがあれば、中身が違っても消してよい（Ruling 22）。
  * i13-file は diff_ref: null の本文を PR にコミットし、作業場の写しにだけ diff_ref: PR #n を書き戻すため、マージ後も必ず中身が違う。
- * main の版が承認を経た正本
+ * main の版が承認を経た正本。PR 番号は i13-file が起票の時点で cycle_items にも残すので、写しを消しても cycle-collect はマージを確かめられる
  */
 const PROPOSAL_COPY = /^docs\/proposals\/PRP-\d{4}-\d{4}\.md$/;
 
