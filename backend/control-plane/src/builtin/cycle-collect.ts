@@ -25,6 +25,7 @@ import {
   createdOf,
   segmentNameOf,
 } from "../cycle/previews.js";
+import { evidenceOf, proposalItemInput, titleOf } from "../cycle/proposal-item.js";
 import { itemShapeOf, readProposals } from "../cycle/proposals.js";
 import { listRecentItems, markReflections } from "../cycle/reflection.js";
 import type { Proposal } from "../definitions/proposal.js";
@@ -33,7 +34,6 @@ import { IntegrationError } from "../integrations/http.js";
 import { MauticReader } from "../integrations/mautic.js";
 import { StrapiClient } from "../integrations/strapi.js";
 import { logLine } from "../log.js";
-import { redactSummary } from "../pii.js";
 import type { UpsertCycleItemInput } from "../store/cycles.js";
 import { toIsoJst } from "../time.js";
 import { closeStaleCycles, skipped } from "./cycle.js";
@@ -41,7 +41,6 @@ import { closeStaleCycles, skipped } from "./cycle.js";
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** 実行の記録を見る範囲（今の周の始まりから遡る日数。前の周の終わりに動いた作用のジョブを拾う） */
 const RUN_LOOKBACK_DAYS = 14;
-const TITLE_MAX = 100;
 const PROPOSAL_ID = /^PRP-\d{4}-\d{4}$/;
 /** 作用のジョブのエージェントと、作る項目の種類 */
 const AGENT_KIND: Record<string, CycleItemKind> = {
@@ -53,14 +52,6 @@ const AGENT_KIND: Record<string, CycleItemKind> = {
 const KEYWORD_FALLBACK_MAX = 3;
 /** 中身を書き換えてよい状態 */
 const OPEN_STATES: readonly CycleItem["state"][] = ["preparing", "awaiting_review"];
-
-function titleOf(text: string): string {
-  return redactSummary(Array.from(text).slice(0, TITLE_MAX).join("")).text;
-}
-
-function evidenceOf(proposal: Proposal): CycleItem["evidence"] {
-  return proposal.evidence.map((e) => ({ auditId: e.audit_id, summary: redactSummary(e.summary).text }));
-}
 
 const isFinishedOk = (run: RunRecord) => run.status === "finished" && (run.outcome === "success" || run.outcome === "partial");
 
@@ -130,17 +121,7 @@ async function collectProposals(
       const source = draft ?? main;
       let item = existing;
       if (source) {
-        const written = c.upsertIfOpen({
-          kind: "proposal",
-          stage: "propose",
-          sourceRef: proposalId,
-          proposalId,
-          title: titleOf(source.change.description),
-          summary: titleOf(`${source.change.kind}: ${source.target.entity} ${source.target.identifier}`),
-          evidence: evidenceOf(source),
-          preview: { kind: "proposal", prNumber, prState, prUrl: repository && prNumber !== null ? `https://github.com/${repository}/pull/${prNumber}` : null },
-          state: "awaiting_review",
-        });
+        const written = c.upsertIfOpen(proposalItemInput(source, c.cycleId, { number: prNumber, state: prState, repository }));
         if (written) {
           item = written;
           c.counts.proposals++;
