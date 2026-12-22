@@ -3,6 +3,10 @@
 // Desktop は左下に幅 420px のカード（右下は Chatwoot のため避ける）、Mobile は下端いっぱいのパネル。
 // 2 つのボタンは同じ見た目の重み（どちらも Outline）。バナーの操作自体は計測しない。
 // 寸法と色は Figma の CookieBanner（42:4936）: 余白 24・間隔 16、見出し 20px Bold・role/text-body、本文 Small・role/text-muted。
+// 2026-12-22（記事の最初の画面。spec: docs/superpowers/specs/2026-12-21-consent-banner-first-screen-design.md の A・C）:
+//   Mobile の間隔を 8px・上下の余白を 12px・見出しの行の高さを 1.25 にし、「詳しくはプライバシーポリシー」を本文の段落の末尾へ移した
+//   （文言・本文の文字の大きさと行の高さは同じ。298.5px → 約 258px。本文は 6 行で、これ以上は文を変えないと縮まない）。
+//   Desktop の記事ではカードを右下に置く（global.css。バナーの間は Chatwoot のランチャーが無い・隠れる〈K3・K4〉）。
 //
 // React の island にしない。HTML をサーバーで出しておき（初期は hidden）、直後のインラインのスクリプトが Cookie を読んで
 // 未同意のときだけ表示する。JS の読み込みと水和を待たずに HTML と同時に描かれるので、LCP を遅らせない（Q3 の指摘）。
@@ -34,14 +38,11 @@ const cookieDomain = import.meta.env.PUBLIC_CONSENT_COOKIE_DOMAIN ?? '';
   hidden
   aria-labelledby="cookie-banner-heading"
   aria-describedby="cookie-banner-body"
-  class="fixed inset-x-0 bottom-0 z-50 grid gap-4 border border-border bg-card p-4 text-card-foreground shadow-md md:inset-x-auto md:bottom-6 md:left-6 md:w-[420px] md:rounded-lg md:p-6"
+  class="fixed inset-x-0 bottom-0 z-50 grid gap-2 border border-border bg-card px-4 py-3 text-card-foreground shadow-md md:inset-x-auto md:bottom-6 md:left-6 md:w-[420px] md:gap-4 md:rounded-lg md:p-6"
 >
-  <h2 id="cookie-banner-heading" tabindex="-1" class="text-xl leading-normal font-bold text-foreground outline-none">Cookie の利用について</h2>
+  <h2 id="cookie-banner-heading" tabindex="-1" class="text-xl leading-tight font-bold text-foreground outline-none md:leading-normal">Cookie の利用について</h2>
   <p id="cookie-banner-body" class="phrase text-sm leading-[1.75] text-muted-foreground">
-    サイトの改善とチャットでのお問い合わせのために、Cookie などを使います。同意いただいた場合に限り、Google アナリティクスと PostHog で閲覧の記録を取り、チャット（Chatwoot）を読み込みます。記録したデータは米国のサーバーに送られます。
-  </p>
-  <p class="text-sm leading-5">
-    <a href="/legal/privacy/" class="text-text-link underline hover:text-text-link-hover">詳しくはプライバシーポリシー</a>
+    サイトの改善とチャットでのお問い合わせのために、Cookie などを使います。同意いただいた場合に限り、Google アナリティクスと PostHog で閲覧の記録を取り、チャット（Chatwoot）を読み込みます。記録したデータは米国のサーバーに送られます。<a href="/legal/privacy/" class="text-text-link underline hover:text-text-link-hover">詳しくはプライバシーポリシー</a>
   </p>
   <div class="grid grid-cols-2 gap-3">
     <button type="button" class={buttonClass} data-consent-choice="granted">同意する</button>
@@ -68,13 +69,19 @@ const cookieDomain = import.meta.env.PUBLIC_CONSENT_COOKIE_DOMAIN ?? '';
       var state = params.get('s');
       decided = (state === 'granted' || state === 'denied') && (params.get('v') || '') === version;
     }
-    if (!decided) banner.hidden = false;
+    if (!decided) {
+      banner.hidden = false;
+      // 記事の最初の画面（2026-12-22。spec: docs/superpowers/specs/2026-12-21-consent-banner-first-screen-design.md の B）:
+      // 同じときに <html> に印を付け、global.css がバナーの間だけ記事の冒頭の帯（data-fold-while-consent）を畳む。
+      // 描画の前に決まるので画面はずれない。選んだ後も外さない（そのページで帯を戻すと本文が跳ねる。次のページの文書には印が無い）
+      document.documentElement.setAttribute('data-consent-pending', '');
+    }
   })();
 </script>
 
 <script>
   import { onPage } from '@/modules/page-transition/client';
-  import { onConsentBannerOpenRequest, openConsentBanner, setConsent, setConsentBannerVisible } from '../lib/consent';
+  import { getConsent, onConsentBannerOpenRequest, openConsentBanner, setConsent, setConsentBannerVisible } from '../lib/consent';
 
   // バナーの要素はページ移動で入れ替わるので、ページごとに付けて、入れ替えの前に外す
   onPage(() => {
@@ -135,6 +142,14 @@ const cookieDomain = import.meta.env.PUBLIC_CONSENT_COOKIE_DOMAIN ?? '';
   document.addEventListener('astro:before-swap', (event) => {
     const height = document.documentElement.style.getPropertyValue('--consent-banner-height');
     if (height) event.newDocument.documentElement.style.setProperty('--consent-banner-height', height);
+    // 帯を畳む印（data-consent-pending）も、同じ理由（入れ替えは <html> の属性を行き先の文書のものに替える）で持ち越す。
+    // 上のインラインのスクリプトも行き先で付け直すが、入れ替えの後に動くので、それを待つと行き先の帯が一瞬出る。
+    // 持ち越すかどうかは、行き先のインラインのスクリプトと同じ Cookie の判定（getConsent が 'unset'。同じ版）で決める。
+    // 選んだ後・「Cookie 設定」の出し直し（同じページで選んでから出し直したときも）は同意済みなので持ち越さない。
+    // Cookie を書けないブラウザは、選んでもどのページでも未同意のままなので持ち越す（行き先の帯が一瞬出てから消えるのを防ぐ。2026-12-22）
+    if (getConsent() === 'unset') {
+      event.newDocument.documentElement.setAttribute('data-consent-pending', '');
+    }
   });
 
   // フッターの「Cookie 設定」（<button data-consent-open>）でバナーを再表示する（§1.4・§8.1）。

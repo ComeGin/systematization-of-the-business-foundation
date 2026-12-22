@@ -5,7 +5,7 @@ export {
   createNavGenerations,
   type NavGenerations,
 } from "./lib/generation";
-export { classifyPath, listingGroup, type Place, type PathKind } from "./lib/places";
+export { classifyPath, foldsWhileConsent, listingGroup, type Place, type PathKind } from "./lib/places";
 export {
   planNavigation,
   walkDurationMs,

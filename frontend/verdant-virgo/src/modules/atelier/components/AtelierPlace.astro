@@ -25,14 +25,20 @@ interface Props {
   place: PageKey;
   size?: 'full' | 'band';
   slim?: boolean;
+  /**
+   * 同意バナーを出している間だけ畳む（記事の帯。2026-12-22）。<section> に data-fold-while-consent を付け、
+   * global.css が html[data-consent-pending] の間 display: none にする。3D の舞台は畳んだ場所を「場所が無い」として扱う（stage/bind.ts）
+   */
+  foldWhileConsent?: boolean;
 }
 
-const { place, size = 'full', slim = false } = Astro.props;
+const { place, size = 'full', slim = false, foldWhileConsent = false } = Astro.props;
 if (slim && size !== 'band') throw new Error('AtelierPlace: slim は size="band" のときだけ');
+if (foldWhileConsent && size !== 'band') throw new Error('AtelierPlace: foldWhileConsent は size="band" のときだけ');
 const full = size === 'full';
 ---
 
-<section data-place={place} data-place-size={size} data-surface={full ? 'dark' : undefined} class={`atelier-place atelier-place--${size}${slim ? ' atelier-place--slim' : ''}`}>
+<section data-place={place} data-place-size={size} data-fold-while-consent={foldWhileConsent ? '' : undefined} data-surface={full ? 'dark' : undefined} class={`atelier-place atelier-place--${size}${slim ? ' atelier-place--slim' : ''}`}>
   <div class="atelier-place__frame" data-stage-frame>
     <AtelierStill page={place} variant="place" />
   </div>

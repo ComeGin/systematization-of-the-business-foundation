@@ -1196,6 +1196,7 @@ Run: `git status --short`
 
 - `/blog/<slug>/` と `/contact/` では、冒頭が `size="band"` になる。1366×768 と 390×844 の最初の画面に、h1 と、本文の最初の段落（記事）または最初の入力欄（フォーム）が入ること。
   - **2026-12-21 に改めた（ユーザーの決定。D＋A＋E）:** 記事は「h1 と**要点の枠**（`ArticleSummary`。`data-article-summary`）」が入ること（Desktop・Mobile とも）。本番の題名（23〜33 字）では、390×844 で 6 本中 4 本の最初の段落が入らなかった（889〜992px。h1 が 4 行・パンくずの現在地が 2 行・12-10 の要点の枠が h1 と本文の間にある）。開発の dist の記事（検証用。17〜19 字）でしか確かめていなかった。合わせて、記事のパンくずの現在地を 1 行で「…」に省き（`Breadcrumb` の `truncate`。`04-accessibility-spec.md` の 1.4.4 の例外）、テストは冒頭が高くなりやすい記事（題名が最も長い・バッジ付きで題名が最も長い・要点が最も長い、の最大 3 本。`e2e/a11y/routes.ts` の `tallOpeningArticleRoutes`）をすべて測る。
+  - **2026-12-22 に足した（ユーザーの決定）:** 初めての訪問（同意バナーが出ている）でも、h1 と要点の枠がバナーに隠れないこと。バナーの間は記事の帯を畳み、Mobile はバナーを詰め、Desktop の記事はカードを右下に置く（`docs/superpowers/specs/2026-12-21-consent-banner-first-screen-design.md`・`docs/superpowers/plans/2026-12-22-consent-banner-first-screen.md`）。
 - 完了画面へは、送信のあとに `ClientRouter` の移動で入る。Cal.com の埋め込みが 1 つだけ表示されること。完了画面へ 2 回目に入ったときも、埋め込みが 1 つだけであること（二重に作らない）。
 - 送信の成功・失敗の読み上げ（`SendStatusAnnouncer`）が、移動のあとも 1 回だけ読まれること。
 

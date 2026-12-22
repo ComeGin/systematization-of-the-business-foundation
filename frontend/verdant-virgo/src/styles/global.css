@@ -370,6 +370,36 @@ html:has(#cookie-banner:not([hidden])) body {
   padding-bottom: calc(var(--consent-banner-height, 20rem) + 1rem);
 }
 /*
+ * 初めての訪問で同意バナーを出している間は、記事の冒頭の帯を畳む（2026-12-22。spec: docs/superpowers/specs/2026-12-21-consent-banner-first-screen-design.md の B）。
+ * バナーが最初の画面の下を覆い、h1 と要点の枠（記事の答え）が隠れるため。印（data-consent-pending）は描画前のインラインのスクリプトが付け、
+ * 選んだ後もそのページでは外さない（帯を戻すと本文が跳ねる）。:has(#cookie-banner:not([hidden])) で決めないのは、選んだ瞬間に帯が戻るから
+ */
+html[data-consent-pending] [data-fold-while-consent] {
+  display: none;
+}
+/*
+ * Desktop の記事では、同意バナーのカードを左下ではなく右下に置く（2026-12-22。同じ spec の C）。左下のカード（幅 420px）が要点の枠の書き出しを覆うため。
+ * 右下を避けた理由（Chatwoot のランチャー）は、バナーの間は当てはまらない: 初回は同意の前なので読み込んでいない（K3）、出し直しのときは隠す（K4）。
+ * 右の目次の下の方が隠れるのは受け入れた（ユーザーの決定）。境目は ConsentBanner の md:（48rem）と同じ
+ */
+@media (min-width: 48rem) {
+  html:has([data-fold-while-consent]) #cookie-banner {
+    left: auto;
+    right: 1.5rem;
+  }
+  /*
+   * 右下のカードは、記事の横の目次（sticky。上端 5rem）の下の方に重なる。目次は画面に追従するので scroll-padding では出せず、
+   * Tab で進んだリンクがカードの下に隠れる（2.4.11。2026-12-22 の最終レビュー）。カードを出している間だけ、目次の高さを
+   * カードの上（下端からカードの高さ＋1.5rem の余白＋1.5rem のすき間）までに抑え、中でスクロールさせる。フォーカスしたリンクは目次の中で見える位置へ移る。
+   * 上端は、追従を始める前の位置（帯を畳んだ記事でヘッダー 3.5rem・1 行のパンくず・本文の上の余白 2rem。実測 126px≒7.9rem）で見積もり、8.5rem とする。
+   * 追従中（上端 5rem）は下に 3.5rem ほど余るが、隠れるよりよい。帯が出ている記事（出し直し）では目次はまだページと一緒に動くので、scroll-padding-bottom が効く
+   */
+  html:has([data-fold-while-consent]):has(#cookie-banner:not([hidden])) [data-toc-sidebar] {
+    max-height: calc(100svh - 8.5rem - var(--consent-banner-height, 20rem) - 3rem);
+    overflow-y: auto;
+  }
+}
+/*
  * ページ移動（同じオリジンの移動）は page-transition の Router（Astro の ClientRouter）が View Transitions でつなぐ（計画書の「迷わず進む」）。
  * ヘッダーは view-transition-name: site-header で、ナビの現在地の形が次のページへ続く。対応していないブラウザは動かさずに入れ替える（fallback="swap"）。
  * 時間と緩急はトークン（形が移るだけ。拡大・回転・光は足さない）。reduced-motion では下の規則で animation: none になる。

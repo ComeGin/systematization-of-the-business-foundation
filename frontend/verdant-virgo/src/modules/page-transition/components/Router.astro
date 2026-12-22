@@ -10,6 +10,9 @@
  * - 入れ替えは <html> の属性を行き先のものに丸ごと替える（swapRootAttributes）。そのため訪問の中で続く値
  *   （時間帯 data-atelier-phase・3D の状態 data-stage・ヘッダーの地 data-header-tone）を astro:before-swap で控え、行き先へ持ち越す。
  *   ヘッダーの地だけは、行き先の HTML が値を出していれば（BaseLayout の initialTone）そちらを使う（2026-12-17 の Task 7）。
+ *   ほかに consent（ConsentBanner.astro）が自分の astro:before-swap で、バナーの高さ --consent-banner-height（style）と、
+ *   帯を畳む印 data-consent-pending（未同意のとき。2026-12-22）を持ち越す。Router の持ち越しを変えるときは、この 2 つを消さない。
+ * - 未同意のまま記事（/blog/<slug>/。places.ts の foldsWhileConsent）へ移るときは歩かず quiet にする（記事の帯は同意バナーの間は畳まれる。2026-12-22）。
  * - 移ったあと、フォーカスを行き先の main h1（無ければ #main）へ移す（読み上げの位置を本文の頭にそろえる）。
  *   ページ名の読み上げは ClientRouter の route announcer（aria-live）に任せる。
  * - 計測のページビューはここで送らない（GA4 の「ブラウザの履歴の変更」・PostHog の history_change が pushState を数える。1 回の移動で 1 回）。
@@ -45,9 +48,11 @@ import './router.css';
     settleStageOnPage,
     visitPhase,
   } from '@/modules/atelier/client';
+  import { getConsent } from '@/modules/consent/client';
   import {
     classifyPath,
     clearKeepMarks,
+    foldsWhileConsent,
     focusAndAnnounce,
     navGenerations,
     planNavigation,
@@ -166,8 +171,16 @@ import './router.css';
     const to = classifyPath(event.to.pathname);
     const distance = to.kind === 'place' ? stage.distanceTo(to.place) : null;
     const plan = planNavigation(event.from.pathname, event.to.pathname, { reducedMotion, stage: stageKind() }, distance);
-    // 行き先が場所でない（見つからないページ）ときは歩かない
-    const mode: NavMode = plan.mode === 'walk' && to.kind !== 'place' ? 'swap' : plan.mode;
+    // 行き先が場所でない（見つからないページ）ときは歩かない。
+    // 未同意のまま記事へ移るときも歩かない（記事の帯は同意バナーの間は畳まれ、歩き着いた場所が見えない。3D を覆って静かに移る〈quiet〉。2026-12-22）
+    const mode: NavMode =
+      plan.mode !== 'walk'
+        ? plan.mode
+        : to.kind !== 'place'
+          ? 'swap'
+          : foldsWhileConsent(event.to.pathname) && getConsent() === 'unset'
+            ? 'quiet'
+            : 'walk';
     navMode = mode;
     root.setAttribute('data-nav', mode);
     root.style.setProperty('--nav-ms', `${plan.durationMs}ms`);
