@@ -36,6 +36,9 @@
 //     Google の API を読むだけ）。エージェント（seo-auditor・analytics-reporter）は domain が comegin.com のプロジェクトを list_projects で
 //     探すので、そのプロジェクトが 1 つだけあることも確かめる（2026-11-04 の夜の観測は、それが無くて GSC も GA4 も読めなかった）。
 //     申告のキーは要らなくなった（書いてあっても使わない）
+//   - Project settings → Context（2026-12-23）: 正本は onprem/openseo/project-context.json。check は get_project_context（無料・参照）で
+//     正本と比べ、apply（--target prod の段階 google）は違えば update_project_context（無料・書き込み。WRITE_TOOLS）で書く。
+//     正本に無い項目（SAM やエージェントが足した競合など）は消さない。調査記録（research log）は扱わない
 //
 // 設定のキー（~/.config/comegin/setup/<target>.conf。雛形は setup/setup.conf.example）:
 //   DATAFORSEO_API_KEY            DataForSEO の login:password を base64 にした値（ダッシュボードの API キーそのものではない）
@@ -66,7 +69,7 @@
 //   src/server/mcp/tools/google-analytics-tools.ts（get_google_analytics_measurement_health は GA4 の Admin API を読むだけ。接続済みなら structuredContent.source.propertyId）
 //   /mcp は local_noauth で認証が無く、initialize を送らずに tools/call 1 回で応答する（2026-11-04 に 0.1.8 で curl して確かめた。応答は JSON）
 //   画面: プロジェクトの Domain は Project settings → General、Google の接続は Project settings → Integrations（src/routes/_project/p/$projectId/settings*）
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export const meta = { id: "openseo", title: "OpenSEO（SEO のデータ。Search Console と GA4 の接続は prod の google、常駐の確認は prod の operate）", targets: ["dev", "prod"], phases: ["google", "operate"], after: [] };
@@ -77,7 +80,13 @@ const GSC_REDIRECT_URI = "http://localhost:3001/api/gsc/oauth/callback";
 const GA4_REDIRECT_URI = "http://localhost:3001/api/ga4/oauth/callback";
 const MCP_URL = `${BASE_URL}/mcp`;
 // setup から呼んでよい OpenSEO の MCP のツール（費用が出ない・書き込まないものだけ。ここに無い名前は callTool が断る）
-const FREE_TOOLS = new Set(["list_projects", "get_search_console_performance", "get_google_analytics_measurement_health"]);
+const FREE_TOOLS = new Set(["list_projects", "get_search_console_performance", "get_google_analytics_measurement_health", "get_project_context"]);
+// 費用は出ないが書き込むツール（2026-12-23）。Project settings → Context を正本（CONTEXT_FILE）で書くときだけ、apply から呼ぶ
+const WRITE_TOOLS = new Set(["update_project_context"]);
+// Project settings → Context の正本（事業の概要・目標・立ち位置・書き方・競合・主要ページ。2026-12-23）。
+// SAM と改善ループのエージェント（keyword-researcher・knowledge-scout・seo-auditor ほか）が get_project_context で最初に読む
+const CONTEXT_FILE = "onprem/openseo/project-context.json";
+const CONTEXT_SECTIONS = ["business_overview", "current_goal", "positioning", "writing_preferences"];
 // 常駐とみなす再起動の設定（上流の compose.yaml は unless-stopped。動いている間に落ちたときの回復）
 const RESIDENT_POLICIES = new Set(["unless-stopped", "always"]);
 // 起動時に上げる systemd のユニット（雛形は onprem/systemd/comegin-openseo.service。置くのは人）
@@ -165,7 +174,7 @@ const googleConfigured = (health) => String(health.checks?.gsc?.detail ?? "").st
 
 /** MCP のツールを 1 回呼び、{ structured, text, isError } を返す。費用の出るツールは呼ばない（FREE_TOOLS） */
 async function callTool(ctx, name, args = {}) {
-  if (!FREE_TOOLS.has(name)) throw new Error(`setup から呼ばない OpenSEO のツール: ${name}（FREE_TOOLS に無い）`);
+  if (!FREE_TOOLS.has(name) && !WRITE_TOOLS.has(name)) throw new Error(`setup から呼ばない OpenSEO のツール: ${name}（FREE_TOOLS・WRITE_TOOLS に無い）`);
   const body = await ctx.http(`OpenSEO MCP ${name}`, MCP_URL, {
     method: "POST",
     headers: { Accept: "application/json, text/event-stream" },
@@ -211,10 +220,90 @@ async function probeGa4(ctx, project) {
   return { connected: false, detail: (r.structured?.reason ?? r.text ?? "").slice(0, 200) || "未接続" };
 }
 
-/** プロジェクトと Google の接続をまとめて確かめる。{ ok, notes, missing: { project, gsc, ga4 } } */
+// ---------------------------------------------------------------------------
+// Project settings → Context（正本は CONTEXT_FILE。2026-12-23）
+//   正本にある項目だけを比べて書く。SAM やエージェントが足した競合・主要ページ・自由欄は消さない（件数だけ知らせる）。
+//   画面で直した文は次の apply で正本に戻るので、直したら正本にも写す
+// ---------------------------------------------------------------------------
+
+/** 正本を読む。承認済みの main のチェックアウトから --check するときは、そのチェックアウトの正本と比べる */
+function readContextSource(ctx) {
+  const path = join(ctx.W, CONTEXT_FILE);
+  if (!existsSync(path)) throw new Error(`Context の正本 ${CONTEXT_FILE} が無い`);
+  return JSON.parse(readFileSync(path, "utf8"));
+}
+
+const same = (a, b) => String(a ?? "").trim() === String(b ?? "").trim();
+
+/** 正本と今の Context の違い。{ diffs: string[], extras: string[] } */
+function contextDiff(source, current) {
+  const diffs = [];
+  for (const key of CONTEXT_SECTIONS) {
+    const now = (current.sections ?? []).find((s) => s.key === key);
+    if (!same(now?.content, source.sections?.[key])) diffs.push(`欄 ${key}`);
+  }
+  for (const c of source.customSections ?? []) {
+    const now = (current.customSections ?? []).find((s) => s.slug === c.slug);
+    if (!now || !same(now.content, c.content) || !same(now.title, c.title)) diffs.push(`自由欄 ${c.slug}`);
+  }
+  for (const c of source.competitors ?? []) {
+    const now = (current.competitors ?? []).find((x) => x.domain === c.domain);
+    if (!now || !same(now.name, c.name) || !same(now.notes, c.notes)) diffs.push(`競合 ${c.domain}`);
+  }
+  for (const k of source.keyPages ?? []) {
+    const now = (current.keyPages ?? []).find((x) => x.url === k.url);
+    if (!now || now.role !== k.role || !same(now.topic, k.topic) || !same(now.notes, k.notes)) diffs.push(`主要ページ ${k.url}`);
+  }
+  const extras = [
+    ...(current.customSections ?? []).filter((s) => !(source.customSections ?? []).some((c) => c.slug === s.slug)).map((s) => `自由欄 ${s.slug}`),
+    ...(current.competitors ?? []).filter((x) => !(source.competitors ?? []).some((c) => c.domain === x.domain)).map((x) => `競合 ${x.domain}`),
+    ...(current.keyPages ?? []).filter((x) => !(source.keyPages ?? []).some((k) => k.url === x.url)).map((x) => `主要ページ ${x.url}`),
+  ];
+  return { diffs, extras };
+}
+
+/** 正本を update_project_context の操作にする（欄は上書き、競合と主要ページは domain・url で上書きか追加） */
+function contextUpdates(source) {
+  const updates = [
+    ...CONTEXT_SECTIONS.map((key) => ({ section: key, content: String(source.sections?.[key] ?? "") })),
+    ...(source.customSections ?? []).map((c) => ({ customSection: c.slug, title: c.title, content: c.content })),
+  ];
+  if (source.competitors?.length) updates.push({ addCompetitors: source.competitors });
+  if (source.keyPages?.length) updates.push({ addKeyPages: source.keyPages });
+  return updates;
+}
+
+/** Context が正本と同じか。{ ok, notes, source } */
+async function inspectContext(ctx, project) {
+  let source;
+  try {
+    source = readContextSource(ctx);
+  } catch (e) {
+    return { ok: false, notes: [`Context: 正本を読めない（${String(e?.message ?? e).split("\n")[0]}）`] };
+  }
+  const { structured } = await callTool(ctx, "get_project_context", { projectId: project.id });
+  const { diffs, extras } = contextDiff(source, structured ?? {});
+  const notes = [diffs.length ? `Context: 正本（${CONTEXT_FILE}）と違う（${diffs.join("・")}）` : `Context: 正本（${CONTEXT_FILE}）と同じ`];
+  if (extras.length) notes.push(`Context: 正本に無いもの ${extras.length} 件（SAM やエージェントが足したもの。消さない）: ${extras.join("・")}`);
+  return { ok: diffs.length === 0, notes, source };
+}
+
+/** 正本と違えば update_project_context で書く（費用は出ない） */
+async function syncContext(ctx, project) {
+  const r = await inspectContext(ctx, project);
+  if (r.ok || !r.source) {
+    for (const n of r.notes) ctx.log(n);
+    return;
+  }
+  const w = await callTool(ctx, "update_project_context", { projectId: project.id, updates: contextUpdates(r.source) });
+  if (w.isError) throw new Error(`OpenSEO MCP update_project_context: ${w.text.slice(0, 300)}`);
+  ctx.log(`Context を正本（${CONTEXT_FILE}）で書いた（${r.notes[0].replace(/^Context: /, "")}）`);
+}
+
+/** プロジェクトと Google の接続をまとめて確かめる。{ ok, notes, missing: { project, gsc, ga4, context } } */
 async function inspectProduction(ctx) {
   const notes = [];
-  const missing = { project: false, gsc: false, ga4: false };
+  const missing = { project: false, gsc: false, ga4: false, context: false };
   const found = await findProject(ctx);
   if (!found.project) {
     missing.project = true;
@@ -238,6 +327,12 @@ async function inspectProduction(ctx) {
       ok = false;
     }
     if (r.mismatch) ok = false;
+  }
+  const context = await inspectContext(ctx, found.project);
+  notes.push(...context.notes);
+  if (!context.ok) {
+    missing.context = true;
+    ok = false;
   }
   return { ok, notes, missing };
 }
@@ -553,6 +648,7 @@ async function applyOperate(ctx) {
     await ctx.confirm("operate", "OpenSEO に足りないものがある（上の行）。onprem/README.md の「常駐させる（OpenSEO）」と setup/manual-steps.md の 7.4〜7.6", [
       `常駐が足りないなら（ユニットが無い・enabled でない）: onprem/README.md の「常駐させる（OpenSEO）」のとおり、人が ${UNIT_TEMPLATE} を /etc/systemd/system に置いて sudo systemctl enable --now ${UNIT}`,
       "Google の接続・プロジェクトが足りないなら: node setup/setup.mjs --target prod --phase google --only openseo を実行し、画面の操作の案内に従う（setup/manual-steps.md の 7.4〜7.6）",
+      `Context が正本と違うなら: 同じ node setup/setup.mjs --target prod --phase google --only openseo が ${CONTEXT_FILE} で書き直す（画面で直した文を残すなら、先に正本へ写す）`,
       "済んだら同じコマンドを実行し直す。足りないまま運用を始めると判断したときだけ yes",
     ]);
 }
@@ -585,6 +681,8 @@ export async function apply(ctx) {
 
   const found = await findProject(ctx);
   if (!found.project) ctx.manual("project", `OpenSEO に本番のドメイン（${found.domain}）のプロジェクトを 1 つだけ用意する`, projectSteps(ctx, found));
+
+  if (found.project) await syncContext(ctx, found.project);
 
   const prod = await inspectProduction(ctx);
   for (const n of prod.notes) ctx.log(n);

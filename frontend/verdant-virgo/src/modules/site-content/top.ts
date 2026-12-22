@@ -11,6 +11,7 @@ import {
   ENVIRONMENT_SETUP_PERIOD,
   ENVIRONMENT_SETUP_PRICE,
   MAINTENANCE_PRICE,
+  TAX_NOTE,
 } from "./pricing";
 import type { BreakableHeading } from "@/modules/marketing-ui";
 import type { CtaId } from "./cta";
@@ -232,7 +233,7 @@ export const TOP = {
         icon: "wallet",
         title: "IT 人材 1人分より、低い予算で",
         // 516.6万円は統計からの算出値、285万円は料金表からの試算（料金表の 1 行ではないので数字のまま置く）
-        body: "IT 人材を 1人雇うと、年収だけで平均 516.6万円かかります。たとえば受託開発 3か月と保守 9か月なら、ComeGin は 1年で 285万円（税込）です。",
+        body: "IT 人材を 1人雇うと、年収だけで平均 516.6万円かかります。たとえば受託開発 3か月と保守 9か月なら、ComeGin は 1年で 285万円（税別）です。",
         caption: [
           "出典: 厚生労働省「令和6年賃金構造基本統計調査」（ソフトウェア作成者・企業規模 10〜99人）",
           "年収は月の給与の 12か月分と年間賞与の合計で、法定福利費と採用費は含みません。",
@@ -273,7 +274,7 @@ export const TOP = {
     figures: [
       { label: "IT 人材 1人の年収（平均）", value: "516.6", unit: "万円" },
       {
-        label: "ComeGin に 1年任せた場合の試算（税込）",
+        label: "ComeGin に 1年任せた場合の試算（税別）",
         value: String(YEAR_TRIAL_MAN),
         unit: "万円",
       },
@@ -472,7 +473,7 @@ export const TOP = {
       body: [
         "公開しているのは、ComeGin が自分の事業で使っている基盤一式です。",
         "構築の手順書も、ソースコードに同梱しています。",
-        `構築を任せたい場合は、環境構築サービス（${ENVIRONMENT_SETUP_PRICE}・${ENVIRONMENT_SETUP_PERIOD}、税込）もご利用いただけます。`,
+        `構築を任せたい場合は、環境構築サービス（${ENVIRONMENT_SETUP_PRICE}・${ENVIRONMENT_SETUP_PERIOD}、税別）もご利用いただけます。`,
       ],
     } satisfies SourceDlCopy,
     buttonLabel: "ソースコードを無料 DL",
@@ -496,8 +497,8 @@ export const TOP = {
           "ありません。AI エージェントが行うのは、観測、改善案の作成、記事の下書きまでです。記事の公開や配信など外部に出る操作は、人が承認してから行います。",
       },
       {
-        question: "料金は税込ですか？",
-        answer: "はい。表示価格はすべて税込です。",
+        question: "料金に消費税は含まれますか？",
+        answer: `含みません。${TAX_NOTE}`,
       },
       {
         question: "業務提携の対象を教えてください",

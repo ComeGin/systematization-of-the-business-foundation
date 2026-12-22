@@ -124,7 +124,7 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
     )
   }
 
-  {/* プラン（PricingCard。カードの直下に税込の注記）。章の頭に写真（BleedPhoto。4 本で左右を交互に） */}
+  {/* プラン（PricingCard。カードの直下に税別の注記）。章の頭に写真（BleedPhoto。4 本で左右を交互に） */}
   <StoryChapter {...chapter('detail-plans')} align={photoSide === 'right' ? 'left' : 'right'}>
     <BleedPhoto slot="photo" photo={hero.photo} side={photoSide} tone="morning" />
     <div class="ed-container phrase">

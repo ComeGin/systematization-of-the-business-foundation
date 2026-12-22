@@ -4,7 +4,7 @@
 // 本文は公開前に専門家の確認が要る（§4.10・10.1 の U9'）。
 
 import { SOURCE_REPO_URL } from "@/modules/site-content/nav";
-import { BILLING_START, PAYMENT_TIMING } from "@/modules/site-content/pricing";
+import { BILLING_START, PAYMENT_TIMING, TAX_NOTE } from "@/modules/site-content/pricing";
 import { link, strong } from "./rich-text";
 import type { TableLegalPage } from "./types";
 
@@ -16,7 +16,8 @@ export const tokushoho: TableLegalPage = {
     { label: "特定商取引法に基づく表記" },
   ],
   title: "特定商取引法に基づく表記",
-  dates: ["制定日 2026年10月1日", "最終改定日 2026年10月1日"],
+  // 2026-12-23 に販売価格の表記を税込から税別に改めた
+  dates: ["制定日 2026年10月1日", "最終改定日 2026年12月23日"],
 
   table: {
     columns: ["項目", "内容"],
@@ -34,7 +35,7 @@ export const tokushoho: TableLegalPage = {
         [
           link("料金ページ", "/pricing/"),
           "に記載のとおりです。",
-          strong("表示価格はすべて税込です。"),
+          strong(TAX_NOTE),
         ],
       ],
       [
@@ -112,5 +113,5 @@ export const tokushoho: TableLegalPage = {
     mobile: "table",
   },
 
-  after: [{ kind: "paragraph", content: "表示価格はすべて税込です。" }],
+  after: [{ kind: "paragraph", content: TAX_NOTE }],
 };
