@@ -624,7 +624,7 @@ html[data-stage="live"] .atelier-stage[data-stage-at="lifted"] {
   height: 40svh;
   min-height: 240px;
 }
-/* 低い帯（slim。2026-12-20 の Task 13。無料相談と記事。最初の画面に h1 と最初の入力欄・本文の最初の段落を入れる） */
+/* 低い帯（slim。2026-12-20 の Task 13。無料相談と記事。最初の画面に h1 と最初の入力欄・要点の枠〈記事。2026-12-21 に改めた〉を入れる） */
 .atelier-place--band.atelier-place--slim .atelier-place__frame {
   height: clamp(160px, 26svh, 260px);
   min-height: 0;

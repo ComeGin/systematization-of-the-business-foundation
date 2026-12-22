@@ -1,9 +1,10 @@
 // 全ルートを axe で検査する（計画書の V1・検証 2）。
 // 初回訪問の状態（Cookie バナーの表示中）のまま測る。クリック・送信はしない。
 // 結果は期待の前に .a11y/pages/ へ書き、globalTeardown（merge.ts）が summary.json にまとめる。
+import type { Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import { audit, brief, open } from "./axe";
-import { AXE_TAGS, NOT_FOUND_ROUTE, articleRoute, distRoutes, sitemapPaths } from "./routes";
+import { AXE_TAGS, NOT_FOUND_ROUTE, articleRoute, distRoutes, sitemapPaths, tallOpeningArticleRoutes } from "./routes";
 import { CASES_PAGE, COMMENT_HEADING, caseCompanyLine, caseSiteLinkName, publishedCases } from "../../src/modules/site-content/cases";
 import { ATELIER } from "../../src/modules/site-content/atelier";
 import { DEVELOPMENT_FULL_PRICE, MAINTENANCE_PRICE, PRICING, PRICING_PAGE, PRICING_ROWS } from "../../src/modules/site-content/pricing";
@@ -1539,7 +1540,7 @@ test.describe("実績（一覧・詳細）", () => {
 // レイアウト（会社概要・無料相談・ブログ）。2026-12-20 の Task 13（設計書 docs/superpowers/specs/2026-12-18-editorial-layout-design.md の 4.5〜4.8 節、
 // 文言の一覧 §5〜7 の ABT・CNT・BLG）。会社概要は冒頭の後を 5 つの章にし、無料相談・完了・ブログ一覧・記事は章に分けない。
 // トップの「レイアウト」と同じ決まり（文字の大きさ・行長・章の境目・罫線の一覧の番号）に加え、年表・資格・会社情報の表・構造化データ、
-// 低い帯の最初の画面（h1 と最初の入力欄・本文の最初の段落）、ブログ一覧の組み（大きな 1 本目と罫線の一覧）を確かめる
+// 低い帯の最初の画面（h1 と最初の入力欄・記事の要点の枠）、ブログ一覧の組み（大きな 1 本目と罫線の一覧）を確かめる
 const ABOUT_CHAPTERS = [
   { id: "about-values", tone: "morning" },
   { id: "about-career", tone: "day" },
@@ -1549,6 +1550,8 @@ const ABOUT_CHAPTERS = [
 ];
 /** 記事の 1 本（routes.ts の articleRoute。カテゴリ・ページ送りの一覧と、開発の Strapi に残った e2e- の記事は除く） */
 const ARTICLE_ROUTE = articleRoute();
+/** 冒頭が高くなりやすい記事（題名が最も長い・バッジ付きで最も長い・要点が最も長い。最大 3 本）。最初の画面の検査は最悪の場合で測る（routes.ts。2026-12-21） */
+const TALL_ARTICLE_ROUTES = tallOpeningArticleRoutes();
 const T13_ROUTES = ["/about/", "/contact/", "/contact/thanks/", "/blog/", ...(ARTICLE_ROUTE ? [ARTICLE_ROUTE] : [])];
 
 test.describe("レイアウト（会社概要・無料相談・ブログ）", () => {
@@ -1695,12 +1698,21 @@ test.describe("レイアウト（会社概要・無料相談・ブログ）", ()
       }
     });
 
-    for (const route of ["/contact/", ...(ARTICLE_ROUTE ? [ARTICLE_ROUTE] : [])]) {
-      test(`${route}: 冒頭は低い帯（band）。最初の画面に h1 と${route === "/contact/" ? "最初の入力欄" : "本文の最初の段落"}が入る（1366×768・390×844）`, async ({ page }, testInfo) => {
+    // 2026-12-21: 記事は「h1 と本文の最初の段落」から「h1 と要点の枠」に改めた。本番の 30 字を超える題名では、390×844 で段落まで入らない
+    // （6 本中 4 本。要点の枠〈12-10〉が h1 と本文の間にある）。要点が冒頭の答えを担う。記事は冒頭が高くなりやすい記事（最大 3 本）で測る（最悪の場合）
+    for (const route of ["/contact/", ...TALL_ARTICLE_ROUTES]) {
+      const isContact = route === "/contact/";
+      const label = isContact ? "最初の入力欄" : "要点の枠";
+      test(`${route}: 冒頭は低い帯（band）。最初の画面に h1 と${label}が入る（1366×768・390×844）`, async ({ page }, testInfo) => {
         if (testInfo.project.name === "desktop") await page.setViewportSize({ width: 1366, height: 768 });
         await open(page, route);
         await expect(page.locator("main [data-place]")).toHaveAttribute("data-place-size", "band");
-        const target = route === "/contact/" ? "main form :is(input, select, textarea):not([type=hidden])" : "main .typeset > p";
+        // 要点の枠が無い記事（要約が空）は、本文の最初の段落で測る
+        const target = isContact
+          ? "main form :is(input, select, textarea):not([type=hidden])"
+          : (await page.locator("main [data-article-summary]").count()) > 0
+            ? "main [data-article-summary]"
+            : "main .typeset > p";
         const box = await page.evaluate((selector) => {
           const h1 = document.querySelector("h1")!.getBoundingClientRect();
           const first = document.querySelector(selector)!.getBoundingClientRect();
@@ -1708,9 +1720,246 @@ test.describe("レイアウト（会社概要・無料相談・ブログ）", ()
         }, target);
         expect(box.h1Top).toBeGreaterThanOrEqual(0);
         expect(box.h1Bottom).toBeLessThanOrEqual(box.vh);
-        expect(box.firstBottom, `${route}: 最初の${route === "/contact/" ? "入力欄" : "段落"}の下端`).toBeLessThanOrEqual(box.vh);
+        expect(box.firstBottom, `${route}: ${label}の下端`).toBeLessThanOrEqual(box.vh);
+        if (!isContact) {
+          // 初めての訪問（新しい context は同意の Cookie を持たない）では同意バナーが出ている。h1 と要点の枠がバナーに隠れない（2026-12-22。
+          // spec: docs/superpowers/specs/2026-12-21-consent-banner-first-screen-design.md。帯を畳み、Mobile はバナーを詰め、Desktop の記事はカードを右下に）
+          await expect(page.locator("#cookie-banner")).toBeVisible();
+          const cover = await page.evaluate((selector) => {
+            const rect = (el: Element) => {
+              const r = el.getBoundingClientRect();
+              return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height };
+            };
+            return {
+              banner: rect(document.getElementById("cookie-banner")!),
+              h1: rect(document.querySelector("h1")!),
+              first: rect(document.querySelector(selector)!),
+              vw: document.documentElement.clientWidth,
+            };
+          }, target);
+          type Box = { top: number; bottom: number; left: number; right: number };
+          const apart = (a: Box, b: Box) => a.bottom <= b.top || a.top >= b.bottom || a.right <= b.left || a.left >= b.right;
+          expect(apart(cover.h1, cover.banner), `${route}: h1 がバナーに隠れない`).toBe(true);
+          expect(apart(cover.first, cover.banner), `${route}: ${label}がバナーに隠れない`).toBe(true);
+          if (testInfo.project.name === "mobile") {
+            // 文言・本文の文字の大きさと行の高さを変えずに詰めた高さ（2026-12-22 の実測 258px）。本番の最悪の記事（32 字・バッジあり）でも要点の文は最後の行まで見える
+            expect(cover.banner.height, `${route}: Mobile のバナーの高さ`).toBeLessThanOrEqual(260);
+          } else {
+            expect(Math.abs(cover.banner.right - (cover.vw - 24)), `${route}: Desktop の記事のカードは右下`).toBeLessThanOrEqual(1);
+          }
+          // パンくずの現在地は 1 行で「…」に省く（Breadcrumb の truncate）。省くのは見た目だけで、文（読み上げ）は h1 と同じ全文
+          const current = page.getByRole("navigation", { name: "パンくずリスト" }).locator('[aria-current="page"]');
+          await expect(current).toHaveText((await page.getByRole("heading", { level: 1 }).textContent())!.trim());
+          // 1 行の高さは文字の 2 倍未満（line-height が normal でも測れるよう、文字の大きさを基準にする）
+          const crumb = await current.evaluate((el) => ({ height: el.getBoundingClientRect().height, font: parseFloat(getComputedStyle(el).fontSize) }));
+          expect(crumb.height, `${route}: パンくずの現在地は 1 行`).toBeLessThan(crumb.font * 2);
+        }
       });
     }
+
+    test("/about/: Desktop の同意バナー（カード）は左下のまま（右下に置くのは記事だけ）", async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== "desktop", "カードの位置は Desktop の project で確かめる");
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await open(page, "/about/");
+      const banner = page.locator("#cookie-banner");
+      await expect(banner).toBeVisible();
+      const left = await banner.evaluate((el) => el.getBoundingClientRect().left);
+      expect(Math.abs(left - 24)).toBeLessThanOrEqual(1);
+    });
+
+    // 2026-12-22: 同意バナー（未同意のときだけ最初から出る）が記事の最初の画面を覆うので、バナーを出している間だけ記事の冒頭の帯を畳む
+    // （spec: docs/superpowers/specs/2026-12-21-consent-banner-first-screen-design.md の B）。印は <html data-consent-pending>（描画前に付ける）。
+    // 選んだ後もそのページでは畳んだまま（戻すと本文が跳ねる）。次のページからは出る。「Cookie 設定」の出し直しでは畳まない
+    const FOLD_ROUTE = TALL_ARTICLE_ROUTES[0];
+    /** リンクを押してページを移り（ClientRouter）、行き先の page-load を待つ。行き先の <html> に付いた印を、入れ替えの直後に控える */
+    const navigateByLink = async (page: Page, href: string) => {
+      await page.evaluate((to) => {
+        const w = window as unknown as { __foldAtSwap?: boolean | null; __loaded?: Promise<unknown> };
+        w.__foldAtSwap = null;
+        document.addEventListener(
+          "astro:after-swap",
+          () => (w.__foldAtSwap = document.documentElement.hasAttribute("data-consent-pending")),
+          { once: true },
+        );
+        w.__loaded = new Promise((resolve) => document.addEventListener("astro:page-load", resolve, { once: true }));
+        const a = document.createElement("a");
+        a.href = to;
+        a.textContent = "e2e の移動";
+        a.id = "e2e-nav-link";
+        document.querySelector("main")!.prepend(a);
+      }, href);
+      await page.locator("#e2e-nav-link").click();
+      await page.evaluate(() => (window as unknown as { __loaded: Promise<unknown> }).__loaded);
+      return page.evaluate(() => (window as unknown as { __foldAtSwap: boolean | null }).__foldAtSwap);
+    };
+
+    // 本番で最も冒頭が高い記事（2026-12-22 の実測。/blog/scattered-inquiries/。題名 32 字・バッジあり・要約 70 字）の文。開発の dist の記事は題名が短いので、
+    // 文を差し替えて最悪の場合を作る（weekly-a11y は本番の記事でビルドする。開発の記事だけで確かめて本番で落ちた 12-21 の繰り返しを避ける）
+    const WORST_TITLE = "問い合わせがメール・電話・Excel に散らばると、何が起きるのか";
+    const WORST_SUMMARY =
+      "問い合わせがメール・電話・Excel に散らばると、返事の漏れや属人化が起きます。その仕組みと、道具を入れる前に決めたい 3 つのことを整理します。";
+    test(`${FOLD_ROUTE ?? "（記事なし）"}: 題名・要約が最も長くバッジのある記事でも、初めての訪問の最初の画面で要点の枠がバナーに隠れない（390×844）`, async ({ page }, testInfo) => {
+      test.skip(!FOLD_ROUTE, "記事が無い");
+      test.skip(testInfo.project.name !== "mobile", "Mobile（390×844）で確かめる。Desktop は右下のカードで重ならない");
+      await open(page, FOLD_ROUTE!);
+      const cover = await page.evaluate(
+        ({ title, summary }) => {
+          document.querySelector("h1")!.textContent = title;
+          const crumb = document.querySelector('nav[aria-label="パンくずリスト"] [aria-current="page"]');
+          if (crumb) crumb.textContent = title;
+          const box = document.querySelector("main [data-article-summary]");
+          if (box) box.querySelector("p")!.textContent = summary;
+          const header = document.querySelector("article header")!;
+          if (header.firstElementChild?.tagName === "H1") {
+            const badge = document.createElement("span");
+            badge.className = "inline-flex min-h-6 py-[3px] px-2 text-xs";
+            badge.textContent = "課題を知る";
+            header.prepend(badge);
+          }
+          const rect = (el: Element) => el.getBoundingClientRect();
+          return { banner: rect(document.getElementById("cookie-banner")!).top, summary: box ? rect(box).bottom : null, h1: rect(document.querySelector("h1")!).bottom };
+        },
+        { title: WORST_TITLE, summary: WORST_SUMMARY },
+      );
+      test.skip(cover.summary === null, "要点の枠が無い記事");
+      expect(cover.h1, "h1 がバナーに隠れない").toBeLessThanOrEqual(cover.banner);
+      expect(cover.summary!, "要点の枠がバナーに隠れない").toBeLessThanOrEqual(cover.banner);
+    });
+
+    test(`${FOLD_ROUTE ?? "（記事なし）"}: Desktop の記事で右下のカードを出している間も、目次のリンクのフォーカスはカードに隠れない（2.4.11。1280×640）`, async ({ page }, testInfo) => {
+      test.skip(!FOLD_ROUTE, "記事が無い");
+      test.skip(testInfo.project.name !== "desktop", "目次の横の列は Desktop だけ");
+      await page.setViewportSize({ width: 1280, height: 640 });
+      await open(page, FOLD_ROUTE!);
+      const links = page.locator("main nav[data-toc-track].sticky a");
+      test.skip((await links.count()) === 0, "目次が無い記事");
+      // 目次の項目を、本番の長い記事と同じくらいまで増やす（開発の検証用の記事は見出しが少ない）
+      await page.evaluate(() => {
+        const list = document.querySelector("main nav[data-toc-track].sticky ol")!;
+        const first = list.querySelector("li")!;
+        while (list.children.length < 10) list.appendChild(first.cloneNode(true));
+      });
+      const count = await links.count();
+      for (let i = 0; i < count; i++) {
+        await links.nth(i).focus();
+        const hidden = await links.nth(i).evaluate((el) => {
+          const a = el.getBoundingClientRect();
+          const b = document.getElementById("cookie-banner")!.getBoundingClientRect();
+          return !(a.bottom <= b.top || a.top >= b.bottom || a.right <= b.left || a.left >= b.right);
+        });
+        expect(hidden, `目次の ${i + 1} 番目のリンク`).toBe(false);
+      }
+    });
+
+    test(`${FOLD_ROUTE ?? "（記事なし）"}: 初めての訪問ではバナーの間は記事の帯を畳み、選んだ後もそのページでは畳んだまま、次のページで出る`, async ({ page }) => {
+      test.skip(!FOLD_ROUTE, "記事が無い");
+      await open(page, FOLD_ROUTE!);
+      const band = page.locator("main [data-place]");
+      await expect(page.locator("#cookie-banner")).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute("data-consent-pending", "");
+      await expect(band).toBeHidden();
+      await page.getByRole("button", { name: "同意しない" }).click();
+      await expect(page.locator("#cookie-banner")).toBeHidden();
+      await expect(band, "選んだ後もそのページでは畳んだまま").toBeHidden();
+      await open(page, FOLD_ROUTE!);
+      await expect(page.locator("html")).not.toHaveAttribute("data-consent-pending");
+      await expect(band, "同意済みの次のページでは帯が出る").toBeVisible();
+    });
+
+    test(`${FOLD_ROUTE ?? "（記事なし）"}: 未同意のまま記事から記事へ移っても、行き先の帯は入れ替えの直後から畳まれている`, async ({ page }) => {
+      test.skip(!FOLD_ROUTE, "記事が無い");
+      await open(page, FOLD_ROUTE!);
+      const next = TALL_ARTICLE_ROUTES[1] ?? FOLD_ROUTE!;
+      const foldAtSwap = await navigateByLink(page, next);
+      expect(foldAtSwap, "入れ替えの直後の <html> に印がある（最初の描画から畳む）").toBe(true);
+      await expect(page.locator("#cookie-banner")).toBeVisible();
+      await expect(page.locator("main [data-place]")).toBeHidden();
+    });
+
+    test(`${FOLD_ROUTE ?? "（記事なし）"}: 「Cookie 設定」で出し直したときは畳まない（選ばずに記事へ移っても畳まない）`, async ({ page }) => {
+      test.skip(!FOLD_ROUTE, "記事が無い");
+      await open(page, FOLD_ROUTE!);
+      await page.getByRole("button", { name: "同意しない" }).click();
+      await open(page, FOLD_ROUTE!);
+      const band = page.locator("main [data-place]");
+      await page.getByRole("button", { name: "Cookie 設定" }).click();
+      await expect(page.locator("#cookie-banner")).toBeVisible();
+      await expect(band).toBeVisible();
+      const foldAtSwap = await navigateByLink(page, TALL_ARTICLE_ROUTES[1] ?? FOLD_ROUTE!);
+      expect(foldAtSwap).toBe(false);
+      await expect(page.locator("main [data-place]")).toBeVisible();
+    });
+
+    test(`${FOLD_ROUTE ?? "（記事なし）"}: 同じページで選んだ後に「Cookie 設定」で出し直し、選ばずに記事へ移っても、帯は畳まない`, async ({ page }) => {
+      test.skip(!FOLD_ROUTE, "記事が無い");
+      await open(page, FOLD_ROUTE!);
+      await page.getByRole("button", { name: "同意しない" }).click();
+      await page.getByRole("button", { name: "Cookie 設定" }).click();
+      await expect(page.locator("#cookie-banner")).toBeVisible();
+      const foldAtSwap = await navigateByLink(page, TALL_ARTICLE_ROUTES[1] ?? FOLD_ROUTE!);
+      expect(foldAtSwap, "同意済みなので行き先に印を持ち越さない").toBe(false);
+      await expect(page.locator("main [data-place]")).toBeVisible();
+    });
+
+    test(`${FOLD_ROUTE ?? "（記事なし）"}: 選んだ後に ClientRouter で次の記事へ移ると、帯が出る`, async ({ page }) => {
+      test.skip(!FOLD_ROUTE, "記事が無い");
+      await open(page, FOLD_ROUTE!);
+      await page.getByRole("button", { name: "同意しない" }).click();
+      const foldAtSwap = await navigateByLink(page, TALL_ARTICLE_ROUTES[1] ?? FOLD_ROUTE!);
+      expect(foldAtSwap).toBe(false);
+      await expect(page.locator("main [data-place]")).toBeVisible();
+    });
+
+    test(`${FOLD_ROUTE ?? "（記事なし）"}: Cookie を書けないブラウザでは、選んだ後も移った先の帯は入れ替えの直後から畳まれている（一瞬出ない）`, async ({ page }) => {
+      test.skip(!FOLD_ROUTE, "記事が無い");
+      // document.cookie を読み書きできないブラウザ（Cookie を拒否する設定）を作る。同意を選んでも保存されず、どのページでも未同意のまま
+      await page.addInitScript(() => {
+        Object.defineProperty(Document.prototype, "cookie", { configurable: true, get: () => "", set: () => {} });
+      });
+      await open(page, FOLD_ROUTE!);
+      await page.getByRole("button", { name: "同意しない" }).click();
+      await expect(page.locator("#cookie-banner")).toBeHidden();
+      const foldAtSwap = await navigateByLink(page, TALL_ARTICLE_ROUTES[1] ?? FOLD_ROUTE!);
+      expect(foldAtSwap, "行き先でも未同意なので、入れ替えの直後から印がある").toBe(true);
+      await expect(page.locator("main [data-place]")).toBeHidden();
+    });
+
+    test(`${FOLD_ROUTE ?? "（記事なし）"}: 3D が動いているページから未同意で記事へ移るときは歩かず（quiet）、舞台は隠れ、エラーが出ない`, async ({ page }) => {
+      test.skip(!FOLD_ROUTE, "記事が無い");
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await open(page, "/about/");
+      const live = await page
+        .waitForFunction(() => document.documentElement.dataset.stage === "live", undefined, { timeout: 20_000 })
+        .then(() => true)
+        .catch(() => false);
+      test.skip(!live, "この環境では 3D が live にならない（WebGL が無い）");
+      await page.evaluate(() => {
+        const w = window as unknown as { __navMode?: string | null };
+        w.__navMode = null;
+        document.addEventListener("astro:before-preparation", () => queueMicrotask(() => (w.__navMode = document.documentElement.getAttribute("data-nav"))), { once: true });
+      });
+      await navigateByLink(page, FOLD_ROUTE!);
+      const mode = await page.evaluate(() => (window as unknown as { __navMode: string | null }).__navMode);
+      expect(mode, "未同意で記事へは歩かない（帯が畳まれて見えない場所へ歩かせない）").toBe("quiet");
+      await expect(page.locator("main [data-place]")).toBeHidden();
+      await expect(page.locator("#atelier-stage")).toHaveAttribute("data-stage-at", "hidden");
+      expect(errors).toEqual([]);
+    });
+
+    test(`${FOLD_ROUTE ?? "（記事なし）"}: 畳んだ記事から /about/ へ移ると、3D の舞台は行き先の枠へ移り、エラーが出ない`, async ({ page }) => {
+      test.skip(!FOLD_ROUTE, "記事が無い");
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await open(page, FOLD_ROUTE!);
+      await expect(page.locator("main [data-place]")).toBeHidden();
+      // 畳んだ帯の枠に舞台を入れない（大きさ 0 の枠で描かない。規約のページと同じく、場所の無いページとして扱う）
+      expect(await page.locator("main [data-place] [data-stage-frame] > #atelier-stage").count()).toBe(0);
+      await navigateByLink(page, "/about/");
+      await expect(page.locator("main [data-place]")).toBeVisible();
+      await expect(page.locator("main [data-place] [data-stage-frame] #atelier-stage")).toHaveCount(1);
+      expect(errors).toEqual([]);
+    });
   });
 });
 

@@ -21,6 +21,9 @@ const placeOnPage = () => {
   const el = document.querySelector<HTMLElement>("main [data-place]");
   const place = el?.dataset.place as Place | undefined;
   if (!el || !place) return null;
+  // 同意バナーの間に畳んだ帯（記事。2026-12-22）は「場所が無い」として扱う（規約のページと同じく覆ったまま。大きさ 0 の枠で描かない）。
+  // 属性の照合だけで決め、layout を読まない（入れ替えの直後に読むと行き先のページ全体の layout を強いる。layout.ts の perf のコメント）
+  if (el.matches("html[data-consent-pending] [data-fold-while-consent]")) return null;
   return {
     el,
     place,

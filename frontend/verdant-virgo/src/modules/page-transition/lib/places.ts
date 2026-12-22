@@ -40,6 +40,15 @@ export function classifyPath(pathname: string): PathKind {
 }
 
 /**
+ * 同意バナーを出している間、冒頭の帯（3D の場所）を畳むページか（2026-12-22。記事 /blog/<slug>/ だけ。src/pages/blog/[slug].astro の foldWhileConsent）。
+ * 未同意のまま移るとき、Router はここへ歩かない（歩き着いた場所が畳まれて見えない。quiet で移る）。一覧（page・category）は畳まない。
+ */
+export function foldsWhileConsent(pathname: string): boolean {
+  const m = /^\/blog\/([^/]+)$/.exec(normalize(pathname));
+  return m !== null && m[1] !== "page" && m[1] !== "category";
+}
+
+/**
  * 一覧だけを入れ替える移動の組（2026-12-20 の U2）。同じ組どうしの移動は、ヒーローとタブを残して一覧だけを入れ替える（Router の部分の入れ替え。lib/partial.ts）。
  * - ブログの一覧（/blog/・/blog/page/<n>/・/blog/category/<slug>/・/blog/category/<slug>/page/<n>/）は "blog-listing"。
  * - 記事（/blog/<slug>/）・ほかのページは null（ページ全体を入れ替える）。

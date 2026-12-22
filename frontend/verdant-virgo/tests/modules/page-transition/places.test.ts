@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyPath, listingGroup } from "@/modules/page-transition/lib/places";
+import { classifyPath, foldsWhileConsent, listingGroup } from "@/modules/page-transition/lib/places";
 
 // パスを 3D の場所（Place）か「静か」に分ける。対応表は設計書 §6.2・§6.5。
 
@@ -75,5 +75,32 @@ describe("listingGroup", () => {
       ["/cases/"],
       ["/"],
     ])("入力: %s は一覧ではないので null", (path) => expect(listingGroup(path)).toBeNull());
+  });
+});
+
+// 同意バナーを出している間に冒頭の帯を畳むページ（2026-12-22）。記事（/blog/<slug>/）だけ。未同意のとき Router はここへ歩かない（帯が見えない）
+describe("foldsWhileConsent", () => {
+  describe("正常系", () => {
+    it.each([["/blog/some-article/"], ["/blog/some-article"], ["/blog/verify-double-entry/"]])("%s は記事なので true", (path) =>
+      expect(foldsWhileConsent(path)).toBe(true),
+    );
+  });
+
+  describe("異常系", () => {
+    it("空入力: 空の文字列は false", () => {
+      expect(foldsWhileConsent("")).toBe(false);
+    });
+
+    it.each([
+      ["/blog/"],
+      ["/blog/page/2/"],
+      ["/blog/page/"],
+      ["/blog/category/issues/"],
+      ["/blog/category/"],
+      ["/blog/some-article/extra/"],
+      ["/cases/keizu/"],
+      ["/about/"],
+      ["/"],
+    ])("入力: %s は記事ではないので false", (path) => expect(foldsWhileConsent(path)).toBe(false));
   });
 });
