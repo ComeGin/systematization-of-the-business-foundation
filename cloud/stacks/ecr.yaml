@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
-  ECR リポジトリ。Mautic・Chatwoot の派生イメージ用。自作のサービス（admin-auth・consent-api・faq-bot）は Lambda（ADR-26）で、sam build が zip にするためリポジトリを持たない。Strapi と n8n はオンプレで動かす（ADR-21）、Cal.com は SaaS（ADR-24）、アクセス解析は GA4（SaaS。ADR-25 で Umami を廃止）なので、リポジトリを持たない。
+  ECR リポジトリ。Mautic・Chatwoot の派生イメージ用。自作のサービス（admin-auth・consent-api・faq-bot・ses-feedback）は Lambda（ADR-26）で、sam build が zip にするためリポジトリを持たない。Strapi と n8n はオンプレで動かす（ADR-21）、Cal.com は SaaS（ADR-24）、アクセス解析は GA4（SaaS。ADR-25 で Umami を廃止）なので、リポジトリを持たない。
   TA-06 の 3.2「イメージは ECR に置く」。タグは不変にし、プッシュ時にスキャンする。
 
 Parameters:

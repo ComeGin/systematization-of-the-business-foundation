@@ -7,10 +7,12 @@ import type { CycleId, CycleItem, CycleItemState, CycleRow, CycleStage, CycleVie
 import { ControlPlaneInputError } from "../errors.js";
 import { logLine } from "../log.js";
 import { redactSummary } from "../pii.js";
+import type { KvStore } from "../store/kv.js";
 import { toIsoJst } from "../time.js";
 import { ULID_PATTERN } from "../ulid.js";
 import { CYCLE_LENGTH_DAYS, cycleOf } from "./calendar.js";
 import { type Checklists, ChecklistError, loadChecklists } from "./checklists.js";
+import { CLAIM_TTL_MS, type SendOutcome, sentRecordKey } from "./campaign-send.js";
 import { buildStepsContext, itemStrapiAdminUrl, stepsFor } from "./commands.js";
 import { buildConfirmDeps, confirmExecutedItem } from "./confirm.js";
 import { readProposals } from "./proposals.js";
@@ -26,6 +28,14 @@ const REJECT_REASON_MAX_LENGTH = 500;
 /** 「実行した」の後の確かめの打ち切り（外部の呼び出しは 1 件 15 秒で切れるが、項目によって何回か呼ぶ） */
 const CONFIRM_TIMEOUT_MS = 60_000;
 
+/** 「実行した」の経路の送信の結果を 1 行だけログに出す（提案の ID と件数だけ） */
+function logSend(outcomes: readonly SendOutcome[]): void {
+  const count = (result: SendOutcome["result"]) => outcomes.filter((outcome) => outcome.result === result).length;
+  const sent = outcomes.flatMap((outcome) => (outcome.result === "sent" && outcome.proposalId !== null ? [outcome.proposalId] : []));
+  const ids = sent.length > 0 ? `（${sent.join("・")}）` : "";
+  logLine("INFO", "cycle", `配信の確認の後の campaign-send: 送った ${count("sent")} 件${ids}・待ち ${count("waiting")} 件・失敗 ${count("failed")} 件`);
+}
+
 /** 画面の ①〜⑦（この順） */
 export const STAGES: readonly CycleStage[] = ["collect", "propose", "draft", "review", "publish", "evaluate", "deploy"];
 
@@ -36,7 +46,7 @@ const STAGE_JOB: Record<CycleStage, (jobId: string) => boolean> = {
   draft: (id) =>
     id.startsWith("weekly-content-") || ["cycle-apply-content", "cycle-campaign", "article-cover", "campaign-asset-upload"].includes(id),
   review: () => false,
-  publish: (id) => id === "cycle-collect",
+  publish: (id) => id === "cycle-collect" || id === "campaign-send",
   evaluate: (id) => ["weekly-lighthouse", "weekly-a11y", "cycle-apply-code"].includes(id),
   deploy: (id) => id === "published-article-check",
 };
@@ -123,6 +133,27 @@ function coverMissing(item: CycleItem): boolean | null {
   return typeof preview.coverPendingFileId === "number";
 }
 
+/**
+ * campaign の項目の送った記録（kv の campaign-send:sent:<itemId>。campaign-send.ts の SentRecord）を画面の形にする。
+ * 記録が無い・壊れているときは null（画面は出す）。セグメントは OK のときに画面で見た名前（preview.segmentName。無ければ記録の alias）
+ */
+function campaignSendOf(kv: Pick<KvStore, "get">, item: CycleItem): NonNullable<CycleItem["campaignSend"]> | null {
+  const raw = kv.get(sentRecordKey(item.itemId));
+  if (raw === null) return null;
+  let record: unknown;
+  try {
+    record = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (record === null || typeof record !== "object" || Array.isArray(record)) return null;
+  const { sentAt, segment, segmentCount, sentCount } = record as Record<string, unknown>;
+  if (typeof sentAt !== "string" || !sentAt || typeof segmentCount !== "number") return null;
+  if (sentCount !== null && typeof sentCount !== "number") return null;
+  const segmentName = item.preview.kind === "campaign" && item.preview.segmentName ? item.preview.segmentName : typeof segment === "string" ? segment : "";
+  return { sentAt, segmentName, segmentCount, sentCount };
+}
+
 export class CycleService {
   /** 「実行した」の後の確かめ（非同期）の打ち切り用。stop() で打ち切る */
   private readonly confirming = new Set<AbortController>();
@@ -164,9 +195,9 @@ export class CycleService {
       logLine("WARN", "cycle", warning);
     }
 
-    // 手順の「確かめ済みの配信に含まれる記事」は、周をまたいで見る（配信の項目が別の周にあっても手順を出せるように）
+    // 反映の数え方（summarize）と前の周の判定は、周をまたいで見る
     const recent = listRecentItems(cycles);
-    const stepsContext = buildStepsContext(config, recent);
+    const stepsContext = buildStepsContext(config);
     const { jobs } = await this.ctx.loadSchedules();
 
     return {
@@ -208,6 +239,7 @@ export class CycleService {
         steps: stepsFor(item, stepsContext),
         approvals: cycles.listApprovals(item.itemId),
         strapiAdminUrl: itemStrapiAdminUrl(item, stepsContext),
+        ...(item.kind === "campaign" ? { campaignSend: campaignSendOf(this.ctx.kv, item) } : {}),
       })),
       summary: this.summarize(cycle, items, recent),
       previousVerification: await this.previousVerification(cycle, recent),
@@ -273,6 +305,11 @@ export class CycleService {
     if (item.kind === "proposal") throw new ControlPlaneInputError("改修案の承認は GitHub の PR で行う");
     if (item.preview.kind === "deploy" && item.preview.blocked) {
       throw new ControlPlaneInputError(`配信できない項目は承認できない（${item.preview.blocked}）`);
+    }
+    // キャンペーンは OK のときの指紋を送信の直前に比べて送る（設計書 6.3）。指紋の無い中身（送信先が 1 つでない・
+    // A/B・翻訳のメールである〈ほかの版の中身は画面に出ない〉・配信の設定のページがある・Mautic を読めなかった・この欄を足す前に作った項目）は、送るものを OK に結べないので承認しない
+    if (item.preview.kind === "campaign" && !item.preview.fingerprint) {
+      throw new ControlPlaneInputError("OK できない: 送信先のセグメントが 1 つでない／A/B・翻訳のメールである／配信の設定のページ（preferenceCenter）が設定されている／Mautic を読めなかった のどれか");
     }
     // アイキャッチ画像が承認の後に付かないよう、表紙に結ばれるまで承認しない（I6。キャンペーンの記事も同じ）。
     // 結び待ち（coverPendingFileId）のときは、画面に「表紙に結ぶ」の手順が出ている
@@ -354,6 +391,9 @@ export class CycleService {
     const who = checkActor(actor);
     const item = this.requireItem(itemId);
     if (item.kind === "proposal") throw new ControlPlaneInputError("改修案は GitHub の PR の承認とマージで進む（実行した、は押せない）");
+    // キャンペーンは OK が送信の予約で、条件がそろったら監視アプリ（campaign-send）が Mautic で公開して executed にする（設計書 6.1）。
+    // 人が Mautic で公開して「実行した」を押す経路は残さない（OK のときの指紋と比べずに送られるため）。止めるときは差し戻す
+    if (item.kind === "campaign") throw new ControlPlaneInputError("キャンペーンは監視アプリが送る。『実行した』は使わない");
     // 作用のジョブが止まって failed_check になった項目（中身が無い）は、実行するものが無い。差し戻す
     if (item.preview.kind === "pending") throw new ControlPlaneInputError("中身がまだ無い項目は「実行した」を押せない（差し戻す）");
     const executed = this.ctx.cycles.transitionWithApproval(
@@ -372,20 +412,36 @@ export class CycleService {
 
   /** 実行した項目の確かめを、画面の応答を待たせずに始める。失敗は E-15 ではなくログに残す（項目は executed のまま、次の cycle-collect が確かめ直す） */
   private confirmInBackground(itemId: Ulid): void {
-    const controller = new AbortController();
-    this.confirming.add(controller);
-    const timer = setTimeout(() => controller.abort(), CONFIRM_TIMEOUT_MS);
-    timer.unref();
+    const confirm = this.abortAfter(CONFIRM_TIMEOUT_MS);
+    // 配信の確認の直後の送信（campaign-send）は、確かめの時間切れで公開の途中を打ち切らないように別の signal にする。
+    // 上限を CLAIM_TTL_MS より長くしない（送信中のしるしの片づけ〈settleOrphanInflight〉は、公開がその時間内に終わるとみなす）
+    const send = this.abortAfter(CLAIM_TTL_MS);
     void (async () => {
       const item = this.ctx.cycles.getItem(itemId);
       if (!item) return;
-      await confirmExecutedItem(this.ctx, item, buildConfirmDeps(this.ctx, controller.signal));
+      const result = await confirmExecutedItem(this.ctx, item, buildConfirmDeps(this.ctx, confirm.signal), send.signal);
+      if (result?.ok && result.send) logSend(result.send.outcomes);
     })()
       .catch((error: unknown) => logLine("WARN", "cycle", `実行した項目の確かめに失敗した（${error instanceof Error ? error.name : "不明"}）`))
       .finally(() => {
+        confirm.done();
+        send.done();
+      });
+  }
+
+  /** ms で中断する signal（stop() でも中断する）。使い終わったら done を呼ぶ */
+  private abortAfter(ms: number): { signal: AbortSignal; done: () => void } {
+    const controller = new AbortController();
+    this.confirming.add(controller);
+    const timer = setTimeout(() => controller.abort(), ms);
+    timer.unref();
+    return {
+      signal: controller.signal,
+      done: () => {
         clearTimeout(timer);
         this.confirming.delete(controller);
-      });
+      },
+    };
   }
 
   /**

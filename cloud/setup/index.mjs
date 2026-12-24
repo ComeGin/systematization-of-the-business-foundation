@@ -64,15 +64,17 @@ const HUMAN_SECRETS = [
   { name: "mautic/SMTP_PASSWORD", required: false, hint: "同上" },
   { name: "chatwoot/SMTP_USERNAME", required: false, hint: "Chatwoot 用の SES の SMTP 認証情報（4.9。Mautic とは別に発行）" },
   { name: "chatwoot/SMTP_PASSWORD", required: false, hint: "同上" },
+  { name: "ses-feedback/MAUTIC_CLIENT_ID", required: false, hint: "ses-feedback 用の Mautic の API 資格情報（4.9.9）" },
+  { name: "ses-feedback/MAUTIC_CLIENT_SECRET", required: false, hint: "ses-feedback 用の Mautic の API 資格情報（4.9.9）" },
 ];
 // 派生イメージ（上流のタグとダイジェストは cloud/images/<製品>/upstream.json が正本。cloud/README.md の 4.7 の表は、版を上げたらそれに合わせる）
 const IMAGES = [
   { product: "chatwoot", label: "Chatwoot", param: "ChatwootImageTag", repo: `comegin/${ENV_NAME}/chatwoot`, dir: "cloud/images/chatwoot", upstreamTag: readUpstream("chatwoot").tag, upstreamDigest: readUpstream("chatwoot").digest },
   { product: "mautic", label: "Mautic", param: "MauticImageTag", repo: `comegin/${ENV_NAME}/mautic`, dir: "cloud/images/mautic", upstreamTag: readUpstream("mautic").tag, upstreamDigest: readUpstream("mautic").digest },
 ];
-// Lambda のコード（cloud/stacks/services/*.yaml の CodeUri が指す 3 パッケージ。admin-auth-ops も backend/admin-auth）。sam build の入力だけを比べる。
+// Lambda のコード（cloud/stacks/services/*.yaml の CodeUri が指す 4 パッケージ。admin-auth-ops も backend/admin-auth）。sam build の入力だけを比べる。
 // faq-bot は Astro の faq.json を実行時に読むので faq-export は含めない。*.md・テスト類は setup/lib/drift.mjs の NON_CODE_EXCLUDES が除く
-const LAMBDA_PACKAGES = ["backend/faq-bot", "backend/consent-api", "backend/admin-auth"];
+const LAMBDA_PACKAGES = ["backend/faq-bot", "backend/consent-api", "backend/admin-auth", "backend/ses-feedback"];
 const LAMBDA_INPUTS = ["src", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "Makefile", "tsconfig.json"];
 export const LAMBDA_PATHS = LAMBDA_PACKAGES.flatMap((pkg) => LAMBDA_INPUTS.map((f) => `${pkg}/${f}`));
 const DEPLOY_COMMAND = "node cloud/deploy.mjs";
@@ -234,8 +236,8 @@ function leftoverSteps(found) {
 
 function mainSteps() {
   return [
-    `${DEPLOY_COMMAND}（リポジトリのルートから。sam build → sam deploy を順に行い、デプロイしたコミットを DeployedCommit に記録する。cloud/・Lambda の 3 パッケージに未コミットの変更があると止まる〈記録が嘘になるため〉。生の sam build・sam deploy は使わない）`,
-    "  - sam build は必須（faq-bot・consent-api・admin-auth の Lambda を pnpm と esbuild でまとめる。飛ばすと index.handler の無い zip になり、同意の受け口とログインが 502 になる）。スクリプトが実行する",
+    `${DEPLOY_COMMAND}（リポジトリのルートから。sam build → sam deploy を順に行い、デプロイしたコミットを DeployedCommit に記録する。cloud/・Lambda の 4 パッケージに未コミットの変更があると止まる〈記録が嘘になるため〉。生の sam build・sam deploy は使わない）`,
+    "  - sam build は必須（faq-bot・consent-api・admin-auth・ses-feedback の Lambda を pnpm と esbuild でまとめる。飛ばすと index.handler の無い zip になり、同意の受け口とログインが 502 になる）。スクリプトが実行する",
     "  - sam deploy の変更セットを確かめてから答える。初回は RDS・ElastiCache・ACM の検証で 30 分前後。ECR のリポジトリもここで作られる。ECS のサービスは 0 台で作られ、イメージがまだ無くても通る。cloud/README.md の 4.2",
     "同じコマンドを実行し直す",
   ];
@@ -360,7 +362,7 @@ async function deployDriftItems(ctx, global, main) {
   const specs = [
     { key: "cloud.global-commit", title: "global（us-east-1）のデプロイが origin/main に追いついている", stack: global, name: GLOBAL_STACK, region: GLOBAL_REGION, paths: ["cloud/global"], what: "global のテンプレート（cloud/global）", fix: DEPLOY_GLOBAL_COMMAND },
     { key: "cloud.stack-commit", title: "本番スタックのデプロイが origin/main に追いついている", stack: main, name: STACK, region: REGION, paths: ["cloud/template.yaml", "cloud/stacks"], what: "本番のテンプレート（cloud/template.yaml・cloud/stacks）", fix: DEPLOY_COMMAND },
-    { key: "cloud.lambda-code", title: "Lambda のコードのデプロイが origin/main に追いついている", stack: main, name: STACK, region: REGION, paths: LAMBDA_PATHS, what: "Lambda のコード（backend/faq-bot・consent-api・admin-auth）", fix: DEPLOY_COMMAND },
+    { key: "cloud.lambda-code", title: "Lambda のコードのデプロイが origin/main に追いついている", stack: main, name: STACK, region: REGION, paths: LAMBDA_PATHS, what: "Lambda のコード（backend/faq-bot・consent-api・admin-auth・ses-feedback）", fix: DEPLOY_COMMAND },
   ];
   const items = [];
   for (const { key, title, ...spec } of specs) {
@@ -564,8 +566,8 @@ function sesProductionSteps({ beforeSite }) {
       : []),
     "SES のコンソールを開く（リージョンは アジアパシフィック（東京）。ほかのリージョンの状態は関係ない）→ 左の Account dashboard",
     "「Your Amazon SES account is in the sandbox」の右の View Get set up page → Request production access",
-    "Mail type: Transactional／Website URL: https://comegin.com／Additional contacts: SES からの連絡を受ける運用のアドレス／Preferred contact language: Japanese／Acknowledgement: 同意 → Submit request",
-    `（CLI なら）aws sesv2 put-account-details --region ${REGION} --production-access-enabled --mail-type TRANSACTIONAL --website-url https://comegin.com --contact-language JA --additional-contact-email-addresses <連絡先のアドレス>`,
+    "Mail type: Marketing（2026-12-24 から。キャンペーンのメールを送るため。cloud/README.md の 4.9.2）／Website URL: https://comegin.com／Additional contacts: SES からの連絡を受ける運用のアドレス／Preferred contact language: Japanese／Acknowledgement: 同意 → Submit request",
+    `（CLI なら）aws sesv2 put-account-details --region ${REGION} --production-access-enabled --mail-type MARKETING --website-url https://comegin.com --contact-language JA --additional-contact-email-addresses <連絡先のアドレス>`,
     "審査は最初の応答まで最大 96 時間。使い方の説明を求められたら、サポートセンターのそのケースに cloud/README.md の 4.9.2 の文案で返信する",
     `状態を見る: aws sesv2 get-account --region ${REGION} --query '{Production:ProductionAccessEnabled, Review:Details.ReviewDetails.Status, Suppression:SuppressionAttributes.SuppressedReasons}'（Production が true で解除。Suppression は ["BOUNCE","COMPLAINT"]）`,
     "審査中は顧客にメールが届かない（検証済みの宛先だけ）。申請して審査を待つあいだは yes で進めてよい",

@@ -1,18 +1,24 @@
 // 開発の Strapi（127.0.0.1:1337）と Mautic（127.0.0.1:8000）を、改善ループの結合テストから操作する補助。
-// 本番では、エージェントが MCP（strapi-prod・mautic-prod）で下書きと未公開のメール・キャンペーンを作り、人（R2）が管理画面で公開する。
-// 結合テストでは、エージェント（Agent SDK はモック）の代わりにここから同じものを作り、人の代わりにここから公開する。
+// 本番では、エージェントが MCP（strapi-prod・mautic-prod）で下書きと未公開のメール・キャンペーンを作り、人（R2）が Strapi の管理画面で記事を公開する
+// （メールとキャンペーンは OK の後に監視アプリの campaign-send が公開する）。
+// 結合テストでは、エージェント（Agent SDK はモック）の代わりにここから同じものを作り、人の代わりにここから記事を公開する。
 //
 //   Strapi 管理者          STRAPI_ADMIN_EMAIL・STRAPI_ADMIN_PASSWORD（dev.conf）。下書きの作成・更新・公開・削除と、API トークンの発行と削除
 //   STRAPI_BUILD_TOKEN     Content API の読み取り専用トークン（本番の CONTROL_STRAPI_READ_TOKEN にあたる）
 //   書き込みトークン       テストの間だけ発行する Content API のトークン（Upload の upload と Article の update だけ。本番の CONTROL_STRAPI_WRITE_TOKEN と同じ権限）
 //   Mautic                 MAUTIC_CLIENT_ID・MAUTIC_CLIENT_SECRET（dev.conf。OAuth2 client_credentials）
 // 秘密値は例外の文に出さない（キーの名前と HTTP ステータスだけ）。
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { requireValue } from "../../../../integration/tests/helpers/env.ts";
 import { http, type HttpResult } from "../../../../integration/tests/helpers/http.ts";
-import { mauticApi } from "../../../../integration/tests/helpers/mautic.ts";
+import { deleteContact, mauticApi } from "../../../../integration/tests/helpers/mautic.ts";
 import { DEV } from "../../../../integration/tests/helpers/services.ts";
 
 const ARTICLE = "api::article.article";
+/** リポジトリのルート（開発の Mautic のコンソールを動かす場所を決める） */
+const REPO_ROOT_DIR = fileURLToPath(new URL("../../../../", import.meta.url));
 const bearer = (token: string): Record<string, string> => ({ authorization: `Bearer ${token}` });
 
 export const strapiReadToken = (): string => requireValue("STRAPI_BUILD_TOKEN");
@@ -133,18 +139,6 @@ function expectMautic(res: HttpResult, what: string): void {
   if (res.status !== 200 && res.status !== 201) throw new Error(`Mautic: ${what}に失敗（HTTP ${res.status}: ${res.text.slice(0, 200)}）`);
 }
 
-/** 送信先のセグメント（本番では E-13 が既存のセグメントを指す。テストでは誰も入っていない it- のセグメントを作り、公開しても誰にも送られないようにする） */
-export async function createSegment(name: string): Promise<number> {
-  const res = await mauticApi<{ list?: { id?: number } }>("/segments/new", {
-    method: "POST",
-    body: { name, alias: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), isPublished: true, filters: [] },
-  });
-  expectMautic(res, "セグメントの作成");
-  const id = res.json?.list?.id;
-  if (typeof id !== "number") throw new Error("Mautic: 作ったセグメントの id が無い");
-  return id;
-}
-
 /** campaign-planner の手順 3 のメールの入力（mautic_create_record の resources: emails。未公開・template・lists なし） */
 export const templateEmailData = (input: { name: string; subject: string; html: string }): Record<string, unknown> => ({
   name: input.name,
@@ -192,14 +186,106 @@ export async function createMauticRecord(resource: "emails" | "campaigns", data:
   return record.id;
 }
 
-/** 公開する（人が Mautic の管理画面で行う操作。キャンペーンを公開した瞬間が送信の開始） */
-export async function publishMauticRecord(resource: "emails" | "campaigns", id: number): Promise<void> {
-  const res = await mauticApi(`/${resource}/${id}/edit`, { method: "PATCH", body: { isPublished: true } });
-  expectMautic(res, `${resource} ${id} の公開`);
-}
-
 /** 消す（後片付け）。既に無ければ何もしない */
 export async function deleteMauticRecord(resource: "emails" | "campaigns" | "segments", id: number): Promise<void> {
   const res = await mauticApi(`/${resource}/${id}/delete`, { method: "DELETE" });
   if (res.status !== 200 && res.status !== 404) throw new Error(`Mautic: ${resource} ${id} を消せない（HTTP ${res.status}）`);
+}
+
+/** キャンペーンの送信先（開発の状態の email-optin のセグメント。setup が作る。改善ループのキャンペーンはここにだけ送る。設計書 7.2） */
+export function emailOptinSegmentId(): number {
+  const id = Number(requireValue("MAUTIC_SEGMENT_ID_EMAIL_OPTIN"));
+  if (!Number.isInteger(id) || id <= 0) throw new Error("状態の MAUTIC_SEGMENT_ID_EMAIL_OPTIN が正の整数でない（Mautic の setup をやり直す）");
+  return id;
+}
+
+/** メールかキャンペーンが公開済みか（監視アプリの campaign-send が公開したかを確かめる） */
+export async function mauticIsPublished(resource: "emails" | "campaigns", id: number): Promise<boolean> {
+  const key = resource === "emails" ? "email" : "campaign";
+  const res = await mauticApi<Record<string, { isPublished?: boolean | number }>>(`/${resource}/${id}`);
+  expectMautic(res, `${resource} ${id} の読み取り`);
+  const value = res.json?.[key]?.isPublished;
+  return value === true || value === 1;
+}
+
+/** メールの一部の欄を書き換える（OK の後に人が Mautic でメールを直した場合の代わり。指紋が変わる） */
+export async function patchMauticEmail(id: number, data: Record<string, unknown>): Promise<void> {
+  const res = await mauticApi(`/emails/${id}/edit`, { method: "PATCH", body: data });
+  expectMautic(res, `メール ${id} の更新`);
+}
+
+/**
+ * お知らせを希望した it- のコンタクトを作り、送信先のセグメントに手で入れる（送信先を 1 件以上にし、届いたメールを MailHog で探せるように）。
+ * email は example.com（配送されない。開発の Mautic は MailHog に送る）。コンタクトの id を返す
+ */
+export async function createOptinContact(email: string, segmentId: number): Promise<number> {
+  const res = await mauticApi<{ contact?: { id?: number } }>("/contacts/new", { method: "POST", body: { firstname: "it", email, email_optin: 1 } });
+  expectMautic(res, "コンタクトの作成");
+  const id = res.json?.contact?.id;
+  if (typeof id !== "number") throw new Error("Mautic: 作ったコンタクトの id が無い");
+  try {
+    const added = await mauticApi(`/segments/${segmentId}/contact/${id}/add`, { method: "POST", body: {} });
+    expectMautic(added, "セグメントへのコンタクトの追加");
+  } catch (error) {
+    // 呼び出し側は id を受け取れず片づけられないので、ここで消す
+    await deleteContact(id).catch(() => undefined);
+    throw error;
+  }
+  return id;
+}
+
+/** 1x1 の PNG（テストの表紙） */
+const PIXEL_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
+/**
+ * 記事の下書きに表紙を結ぶ（article-cover の代わり。OpenAI を通さずに OK できる項目を作る）。
+ * 書き込みトークン（Upload の upload と Article の update）で、article-cover と同じ API を使う。上げたファイルの id を返す（後片付け用）
+ */
+export async function attachTestCover(documentId: string, writeToken: string): Promise<number> {
+  const form = new FormData();
+  form.append("files", new Blob([new Uint8Array(PIXEL_PNG)], { type: "image/png" }), "it-cover.png");
+  const uploaded = await fetch(`${DEV.strapi}/api/upload`, { method: "POST", headers: bearer(writeToken), body: form });
+  const files = (await uploaded.json().catch(() => null)) as { id?: number }[] | null;
+  const fileId = Array.isArray(files) ? files[0]?.id : undefined;
+  if (uploaded.status !== 200 && uploaded.status !== 201) throw new Error(`Strapi: 表紙のアップロードに失敗（HTTP ${uploaded.status}）`);
+  if (typeof fileId !== "number") throw new Error("Strapi: 上げた表紙の id が無い");
+  const res = await http(`${DEV.strapi}/api/articles/${encodeURIComponent(documentId)}?status=draft`, {
+    method: "PUT",
+    headers: bearer(writeToken),
+    body: { data: { cover: fileId } },
+  });
+  expectStatus(res, [200], "表紙の設定");
+  return fileId;
+}
+
+/** セグメントの名前（画面に出す名前。項目の中身の segmentName と同じもの） */
+export async function mauticSegmentName(id: number): Promise<string> {
+  const res = await mauticApi<{ list?: { name?: string } }>(`/segments/${id}`);
+  expectMautic(res, `セグメント ${id} の読み取り`);
+  const name = res.json?.list?.name;
+  if (typeof name !== "string") throw new Error(`Mautic: セグメント ${id} の名前が無い`);
+  return name;
+}
+
+export { deleteContact };
+
+/**
+ * 開発の Mautic の cron の代わりに、公開済みのキャンペーンを 1 人のコンタクトにだけ動かす（キャンペーンへの追加 → イベントの実行）。
+ * 開発の dev/serve.sh はキャンペーンの cron を回さないので、公開しただけでは送られない。--contact-id で it- のコンタクトだけに絞り、
+ * セグメントにいるほかの開発のコンタクトには送らない（どちらにしても開発の Mautic の送信先は MailHog）
+ */
+export function runMauticCampaignFor(campaignId: number, contactId: number): void {
+  const cwd = join(REPO_ROOT_DIR, "backend/mautic-system");
+  for (const command of ["mautic:campaigns:rebuild", "mautic:campaigns:trigger"]) {
+    try {
+      execFileSync("php", ["bin/console", command, `--campaign-id=${campaignId}`, `--contact-id=${contactId}`, "--no-interaction"], {
+        cwd,
+        stdio: "pipe",
+        timeout: 120_000,
+      });
+    } catch (error) {
+      const stderr = String((error as { stderr?: Buffer | string }).stderr ?? "").trim().slice(0, 500);
+      throw new Error(`開発の Mautic の ${command} が失敗した: ${stderr || (error instanceof Error ? error.message : "不明")}`);
+    }
+  }
 }

@@ -27,22 +27,23 @@ cloud/
   stacks/
     network.yaml             VPC、2AZ の public / private、NAT 1 台、S3 ゲートウェイエンドポイント、セキュリティグループ（すべて。WireGuard の EC2 の SG を含む）
     wireguard.yaml           オンプレとの WireGuard の終端（EC2 t4g.nano 1 台、Elastic IP、private サブネットの経路、SSM のパラメータ）
-    ecr.yaml                 ECR（Mautic・Chatwoot の 2 本。自作のサービス〈admin-auth・consent-api・faq-bot〉は Lambda で ECR を使わない）
+    ecr.yaml                 ECR（Mautic・Chatwoot の 2 本。自作のサービス〈admin-auth・consent-api・faq-bot・ses-feedback〉は Lambda で ECR を使わない）
     observability.yaml       SNS（comegin-lead-alert / comegin-ops-alert）、ハートビートのアラーム 2 つ（オンプレの監視アプリ、オンプレの n8n のスケジュール実行）
     runlog-archive.yaml      E-15（実行記録）の写し・E-15 の SQLite のスナップショット・観測 E-12 の写しのバケット。追記だけ
     iam.yaml                 監視アプリ用とデプロイ用の管理ポリシー、オンプレの Strapi・n8n 用の IAM ユーザー 2 つ（アクセスキーは作らない）
-    secrets.yaml             Secrets Manager（20 個。faq-bot の 2 個を含む）
+    secrets.yaml             Secrets Manager（22 個。faq-bot の 2 個と ses-feedback の 2 個を含む）
     data.yaml                Aurora Serverless v2（MySQL 8.4 互換〈Mautic〉と PostgreSQL 16 互換〈4 アプリで共有〉）、Valkey、EFS、S3
     cluster.yaml             ECS クラスター、ロググループ（Service Connect は使わない）
     edge.yaml                ACM、ALB、リスナールール、WAF、Route 53
     cdn.yaml                 Astro の配信（CloudFront、OAC、Route 53）
-    ses.yaml                 SES のドメイン ID と DKIM
+    ses.yaml                 SES のドメイン ID と DKIM、バウンスと苦情を EventBridge に出す送り先
     ops-tasks.yaml           運用者が RunTask で起動する DB 作成のタスク
     alarms.yaml              CloudWatch アラームと RDS のイベント通知
     services/<svc>.yaml      ECS のサービス 4 本（mautic-web・mautic-cron・chatwoot-web・chatwoot-worker）
     services/faq-bot.yaml    faq-bot（Lambda。VPC の外。関数 URL。ADR-26。4.17）
     services/consent-api.yaml consent-api（Lambda。VPC の中。ALB のターゲットとターゲットグループを持つ。ADR-26。4.18）
     services/admin-auth.yaml  admin-auth（Lambda 2 つ: 本体〈ALB のターゲット〉と運用〈admin-auth-ops〉。VPC の中。ADR-26。4.19）
+    services/ses-feedback.yaml  ses-feedback（EventBridge のルール・SQS のキューと置き場・Lambda〈VPC の外〉。SES のバウンスと苦情を Mautic の配信停止に返す。ADR-30。4.9.9）
     livekit-sfu.yaml         LiveKit の SFU（EC2 1 台。Auto Scaling グループ〈0〜1 台〉・warm pool〈Stopped〉・ライフサイクルフック・Elastic IP・Route 53 の rtc.・rtc-turn.・インスタンスロール。SG は network.yaml。LivekitSfuEnabled=true のときだけ。ADR-33。4.20）
   livekit-sfu.mjs            SFU の起動・停止・状態（start|stop|status。--profile・--wait・--yes・--help。希望の台数を 0 と 1 で切り替える。人が実行する。4.20）
   images/<製品>/Dockerfile   RDS の CA を足した派生イメージ（mautic・chatwoot。4.7）。上流の版の正本は images/<製品>/upstream.json
@@ -86,7 +87,7 @@ global（us-east-1）→ 本番（親）→ global（2 回目。DistributionArn 
 - AWS CLI、SAM CLI（1.154 以上）、Docker（イメージのビルドとミラー用）。AWS の認証は環境（SSO・プロファイル）に任せ、`samconfig.toml` にキーを書かない。
 - **デプロイは運用者が実行する。** エージェントに ECS・RDS・CloudFormation の変更権限を渡さない（TA-06 の 8 節）。
 - AWS アカウントは単一（`798560359429`）。**AWS Free Tier の期間内のアカウントは、CloudFront のフラットレートプランを購読できない**（公式の制約。アカウントは 2026-09-16 作成。初回で確かめる）。
-- **Lambda の同時実行数の上限**: このアカウントの `ConcurrentExecutions` は新しいアカウントの初期値の **10** だったが、2026-10-26 に Service Quotas（「AWS Lambda → Concurrent executions」`L-B99A9384`）で 1,000 を申請し、**2026-10-27 に `aws lambda get-account-settings` で 1,000 を確認した**。Lambda は予約していない枠を常に 100 残すことを求めるので、上限が 121 未満のアカウントでは、予約同時実行数を付けた関数（consent-api 10・admin-auth 5・admin-auth-ops 1・faq-bot 5。計 21）の作成が失敗する。別のアカウントに出すときは先に確かめる。待てない場合だけ、親のパラメータ `ConsentApiReservedConcurrency`・`AdminAuthReservedConcurrency`・`AdminAuthOpsReservedConcurrency`・`FaqBotReservedConcurrency` を 0（予約を付けない）にできる（そのあいだは、関数 URL への大量の要求〈faq-bot〉がアカウント全体の枠を使い切り、同意の受け口とログインまで止まりうる。運用の Lambda を同時に 2 回呼ばない）。
+- **Lambda の同時実行数の上限**: このアカウントの `ConcurrentExecutions` は新しいアカウントの初期値の **10** だったが、2026-10-26 に Service Quotas（「AWS Lambda → Concurrent executions」`L-B99A9384`）で 1,000 を申請し、**2026-10-27 に `aws lambda get-account-settings` で 1,000 を確認した**。Lambda は予約していない枠を常に 100 残すことを求めるので、上限が 123 未満のアカウントでは、予約同時実行数を付けた関数（consent-api 10・admin-auth 5・admin-auth-ops 1・faq-bot 5・ses-feedback 2。計 23）の作成が失敗する。別のアカウントに出すときは先に確かめる。待てない場合だけ、親のパラメータ `ConsentApiReservedConcurrency`・`AdminAuthReservedConcurrency`・`AdminAuthOpsReservedConcurrency`・`FaqBotReservedConcurrency` を 0（予約を付けない）にできる（そのあいだは、関数 URL への大量の要求〈faq-bot〉がアカウント全体の枠を使い切り、同意の受け口とログインまで止まりうる。運用の Lambda を同時に 2 回呼ばない）。**ses-feedback の予約（2）は固定で、パラメータが無く外せない**（4.9.9）。上限が 102 未満のアカウント（新しいアカウントの初期値の 10 を含む）では、ほかを 0 にしても ses-feedback の作成が失敗し、親のスタックのデプロイが失敗するので、先に上限を引き上げる。
 - `RunLogAdminPrincipalArns` に、**デプロイに使う主体（IAM ユーザー `comegin-iam`、または CloudFormation のサービスロール）の ARN** を入れること。入れないと、E-15 の写しのバケットポリシーが自分自身の更新を拒否して詰む。
 - **`capabilities` は `CAPABILITY_NAMED_IAM CAPABILITY_AUTO_EXPAND`**（`samconfig.toml.example` のとおり）。IAM ロールとユーザーに固定の名前（`comegin-<env>-...`）を付けているため、`CAPABILITY_IAM` だけでは拒否される。
 - `cp samconfig.toml.example samconfig.toml` して値を入れる。`samconfig.toml` は `cloud/.gitignore` で除外している。
@@ -104,7 +105,7 @@ global（us-east-1）→ 本番（親）→ global（2 回目。DistributionArn 
 
 ### 3.1 見積もり（2026-10-26）
 
-**月 約 $358（税抜き。消費税 10% 込みで約 $394、年 約 $4,730）**（2026-10-27 に PostgreSQL も Aurora Serverless v2 にした後。MySQL の Serverless v2 と Fargate の夜間の停止は 2026-10-26。**2026-11-04 に夜間の停止の再開を 8 時から 3 時 45 分に早めて、月 $16 前後増えた。2026-11-12 に Chatwoot〈chatwoot-web・chatwoot-worker〉を夜間の停止から外して、さらに月 $16 前後増えた。2026-11-25 に mautic-web・mautic-cron・chatwoot-web・chatwoot-worker の 4 つとも 0 時〜7 時 50 分に止めて、月 $39 前後下がった**〈4.11 の「夜間の停止」〉）。単価は AWS の Pricing API の東京リージョン（`ap-northeast-1`）の値（2026-10-26 に取得）、数量はこのテンプレートの既定値、使用量は立ち上げ期の想定（下の表の「前提」）。月 730 時間で換算。
+**月 約 $359（税抜き。消費税 10% 込みで約 $395、年 約 $4,740）**（2026-10-27 に PostgreSQL も Aurora Serverless v2 にした後。MySQL の Serverless v2 と Fargate の夜間の停止は 2026-10-26。**2026-11-04 に夜間の停止の再開を 8 時から 3 時 45 分に早めて、月 $16 前後増えた。2026-11-12 に Chatwoot〈chatwoot-web・chatwoot-worker〉を夜間の停止から外して、さらに月 $16 前後増えた。2026-11-25 に mautic-web・mautic-cron・chatwoot-web・chatwoot-worker の 4 つとも 0 時〜7 時 50 分に止めて、月 $39 前後下がった**〈4.11 の「夜間の停止」〉）。単価は AWS の Pricing API の東京リージョン（`ap-northeast-1`）の値（2026-10-26 に取得）、数量はこのテンプレートの既定値、使用量は立ち上げ期の想定（下の表の「前提」）。月 730 時間で換算。
 
 | 区分 | 項目 | 月額（USD） | 前提・単価 |
 |---|---|---:|---|
@@ -112,7 +113,7 @@ global（us-east-1）→ 本番（親）→ global（2 回目。DistributionArn 
 | 計算 | ECS Fargate chatwoot-web・chatwoot-worker（計 1.5 vCPU・3 GB、x86、毎日 0 時〜7 時 50 分は 0 台。2026-11-12〜11-24 は常時） | 45.45 | 同上。1 日 16 時間 10 分（常時なら $67.47） |
 | 計算 | ECS Fargate mautic-cron（0.5 vCPU・1 GB、x86、毎日 0 時〜7 時 50 分は 0 台） | 15.15 | 同上。1 日 16 時間 10 分（常時なら $22.49。2026-11-24 までは 22 時〜翌 3 時 45 分に止めて $17.10） |
 | 計算 | EC2 t4g.nano（WireGuard）＋EBS gp3 8 GB | 4.71 | $0.0054/時・$0.096/GB 月 |
-| 計算 | Lambda（4 関数。arm64） | 0 | 常時無料枠（月 100 万リクエスト・40 万 GB 秒）に収まる想定 |
+| 計算 | Lambda（5 関数。arm64） | 0 | 常時無料枠（月 100 万リクエスト・40 万 GB 秒）に収まる想定 |
 | DB | Aurora PostgreSQL Serverless v2（Chatwoot・admin-auth・Strapi・n8n が共有。最小 0.5 ACU・最大 2 ACU） | 54.75 | $0.15/ACU 時。最小のまま動く想定（上限は 2 ACU で月 $219） |
 | DB | Aurora MySQL Serverless v2（Mautic。最小 0.5 ACU・最大 2 ACU） | 54.75 | $0.15/ACU 時。最小のまま動く想定（山で伸びると増える。上限は 2 ACU で月 $219） |
 | DB | Aurora ストレージ（各 10 GB）と I/O（計 4,000 万回/月） | 12.00 | $0.12/GB 月・$0.24/100 万回 |
@@ -124,13 +125,14 @@ global（us-east-1）→ 本番（親）→ global（2 回目。DistributionArn 
 | ネットワーク | CloudFront・インターネットへの転送 | 0 | フラットレートの Free プラン。転送は月 100 GB の無料枠内の想定（超過は $0.114/GB） |
 | ネットワーク | Route 53（ホストゾーン 1） | 0.50 | 作成済み |
 | セキュリティ | WAF（ALB 用。Web ACL 1・ルール 8・100 万リクエスト） | 13.60 | $5/ACL・$1/ルール・$0.60/100 万（CloudFront 用はプランに含まれる） |
-| セキュリティ | Secrets Manager（22 個） | 8.85 | $0.40/個（$8.80）＋API の呼び出し |
+| セキュリティ | Secrets Manager（24 個） | 9.65 | $0.40/個（$9.60）＋API の呼び出し |
 | 運用 | CloudWatch（アラーム 30〈課金はアラームの中のメトリクスの数で 37〉・Container Insights 標準 約 60 メトリクス・ログ 6 GB） | 18.66 | $0.10/アラームのメトリクス・$0.30/メトリクス・$0.76/GB（無料枠を引いた） |
 | 運用 | ECR（計 4 GB）・SES（3,000 通/月）・SNS・ACM | 0.70 | |
-| | **合計** | **358.43** | |
+| | **合計** | **359.23** | |
 
-- **固定費（時間課金）が 9 割**（2026-11-25 の夜間の停止の後。Fargate 25%・Aurora 34%・NAT と IPv4 17%・ALB 6%）。トラフィックが 10 倍になっても、合計は大きくは変わらない（ALB の LCU・WAF のリクエスト・転送が増える）。**Aurora の 2 つが平均 1 ACU で動くと月 約 $468**（それぞれ ＋$55）。
+- **固定費（時間課金）が 9 割**（2026-11-25 の夜間の停止の後。Fargate 25%・Aurora 34%・NAT と IPv4 17%・ALB 6%）。トラフィックが 10 倍になっても、合計は大きくは変わらない（ALB の LCU・WAF のリクエスト・転送が増える）。**Aurora の 2 つが平均 1 ACU で動くと月 約 $469**（それぞれ ＋$55）。
 - **立ち上げ直後（サービスの DesiredCount が 0 のあいだ）は月 約 $268**（Fargate が無い）。
+- **（2026-12-25。ADR-30）上の表に入っている ses-feedback（4.9.9）の分は Secret 2 個（月 $0.80）だけ。** アラーム 2 個（月 $0.20）は入っていない。SQS・Lambda・EventBridge はこの量なら無料枠の内の想定。
 - **（2026-11-21。ADR-33）上の表に、音声 SEO BI の SFU（4.20）は入っていない。** `LivekitSfuEnabled=true` にしたときだけ増える。止めているあいだは EBS（ルートボリューム 8 GB）と Elastic IP（パブリック IPv4。月 $3.65 前後）だけ。起動しているあいだは EC2（既定の `t4g.small`）の時間課金と、メディアのインターネットへの転送が加わる。見積もりは未実施（5 節）。AWS の外では、OpenAI の GPT-Live（セッションの時間）と Responses（ビジョン）の従量課金が増える。
 - **CloudFront のフラットレートのプランが使えない場合**（Free Tier の期間のアカウントは購読できない。4.3）、CloudFront 用の WAF の分（$5＋ルール 4＋リクエスト）で月 約 $9 増える。
 - 含めていないもの: 消費税、AWS サポートのプラン、新規アカウントの Free Tier のクレジット（あれば最初の月々から差し引かれる）、オンプレ（Strapi・n8n・監視アプリ・OpenSEO）と外部 SaaS（Anthropic・PostHog・GA4・Cal.com・DataForSEO・Google Workspace）。
@@ -138,7 +140,7 @@ global（us-east-1）→ 本番（親）→ global（2 回目。DistributionArn 
 
 固定費がかかる要素: ALB、WAF（ALB 用。フラットレートプランの対象外）、Fargate（4 サービス〈mautic-web・mautic-cron・chatwoot-web・chatwoot-worker〉。タスクは各 1。自作のサービスは Lambda〈ADR-26〉）、Aurora（MySQL・PostgreSQL とも Serverless v2 で最小 0.5 ACU〈各 月 $55 前後〉＋ストレージと I/O）、ElastiCache（1 ノード）、NAT Gateway（1 つ）、EFS、
 **EC2 t4g.nano（WireGuard。1 台）と Elastic IP（public IPv4 の課金）と EBS 8 GB（gp3）**、
-Secrets Manager（20 個 + RDS が管理するマスターの 2 個 = 22 個。1 個あたり月 $0.40 前後）、CloudWatch（アラーム 30 個〈`alarms.yaml` の 28 個と `observability.yaml` のハートビートの 2 個〉、ログ、メトリクス）。
+Secrets Manager（22 個 + RDS が管理するマスターの 2 個 = 24 個。1 個あたり月 $0.40 前後）、CloudWatch（アラーム 32 個〈`alarms.yaml` の 28 個と `observability.yaml` のハートビートの 2 個と `services/ses-feedback.yaml` の 2 個〉、ログ、メトリクス）。
 
 **ADR-21 による増減（概算。単価は見積もりで確かめる）**: Fargate のサービスが 2 つ減る（Strapi と n8n が各 1 vCPU・2 GB。東京の公表単価からの概算で、1 つあたり月 $45 前後。n8n は runners のサイドカー分も減る）。
 EC2 t4g.nano（月 $4 前後）、Elastic IP（public IPv4 は 1 つ月 $3.65）、EBS 8 GB（月 $1 未満）が増える。Secrets Manager が 9 個減る（月 $3.6 前後）。アラームは 4 つ減って 2 つ増える（さらに n8n のハートビートのアラームが 1 つ増える）。
@@ -178,11 +180,11 @@ node cloud/deploy.mjs     # リポジトリのルートから（どこからで�
 
 **デプロイは生の `sam build`・`sam deploy` ではなく、必ず `node cloud/deploy.mjs` で行う。** 中で行うこと:
 
-1. 関係するパス（`cloud/` と、Lambda の 3 パッケージ `backend/faq-bot`・`backend/consent-api`・`backend/admin-auth`）に未コミットの変更があれば止まる（HEAD のコミットの名前で記録するため。記録が実態と食い違わないようにする）。
-2. `sam build`（必須。2026-10-11 から。faq-bot・consent-api・admin-auth の Lambda を各 Makefile〈pnpm と esbuild〉でまとめる。開発機に pnpm 11 が要る）。
+1. 関係するパス（`cloud/` と、Lambda の 4 パッケージ `backend/faq-bot`・`backend/consent-api`・`backend/admin-auth`・`backend/ses-feedback`）に未コミットの変更があれば止まる（HEAD のコミットの名前で記録するため。記録が実態と食い違わないようにする）。
+2. `sam build`（必須。2026-10-11 から。faq-bot・consent-api・admin-auth・ses-feedback の Lambda を各 Makefile〈pnpm と esbuild〉でまとめる。開発機に pnpm 11 が要る）。
 3. `sam deploy`（`confirm_changeset = true` のまま。変更セットを人が確かめて答える）。`samconfig.toml` の `[default.deploy.parameters]` の `parameter_overrides` を読み、`DeployedCommit=<HEAD の 40 桁>` を足して、コマンドラインの `--parameter-overrides` で全部を渡す（コマンドラインの `parameter_overrides` が設定ファイルのものを置き換える前提。合わさる場合も同じ値を渡すだけなので結果は同じ）。**パラメータの値は画面に出さない**（個数と短い SHA だけ）。**`samconfig.toml` から読めたパラメータが 0 個なら、`sam` を呼ばずに止まる**（表 `[default.deploy.parameters]`〈global は `[global.deploy.parameters]`〉が無い・`parameter_overrides` のキーが無い・ドット区切りのキー〈`deploy.parameters.parameter_overrides = …`〉で書いてある、のどれか。このまま進むと `DeployedCommit` だけを渡し、ほかのパラメータは前の値のまま残って、`samconfig.toml` の変更が黙って反映されない）。
 
-**`sam build` を飛ばすと、faq-bot（4.17）・consent-api（4.18）・admin-auth（4.19）の `CodeUri`（TypeScript のソースと開発用の依存）がそのまま zip になり、`index.handler` が無いまま作られる。** 親のテンプレートは 3 つのスタックを無条件で作るため、使わない場合でも build は省けない（faq-bot は受信箱にボットを接続しない限り、訪問者には影響しない。consent-api と admin-auth は ALB から呼ばれるので、build を飛ばすと同意の受け口とログインが 502 になる）。スクリプトが `sam build` を必ず先に実行するので、通常は意識しなくてよい。
+**`sam build` を飛ばすと、faq-bot（4.17）・consent-api（4.18）・admin-auth（4.19）・ses-feedback（4.9.9）の `CodeUri`（TypeScript のソースと開発用の依存）がそのまま zip になり、`index.handler` が無いまま作られる。** 親のテンプレートは 4 つのスタックを無条件で作るため、使わない場合でも build は省けない（faq-bot は受信箱にボットを接続しない限り、訪問者には影響しない。consent-api と admin-auth は ALB から呼ばれるので、build を飛ばすと同意の受け口とログインが 502 になる。ses-feedback はバウンスと苦情を Mautic に返せない）。スクリプトが `sam build` を必ず先に実行するので、通常は意識しなくてよい。
 
 作られるもの: ネットワーク、**WireGuard の EC2（Elastic IP つき）と、private サブネットの経路**、ECR、SNS、データストア、Secrets、ALB と WAF、CloudFront、SES のドメイン ID、アラーム、デプロイの記録の SSM パラメータ `/comegin/<env>/deployed-commit`（4.2.0）、
 **IAM ユーザー 2 つ（オンプレの Strapi・n8n 用。アクセスキーは無い）**、ECS のサービス（**すべて DesiredCount 0**）。
@@ -199,7 +201,7 @@ WireGuard の EC2 は、デプロイの直後から起動する（オンプレ�
 |---|---|---|
 | `cloud.global-commit` | `cloud/global` | `node cloud/deploy.mjs --config-env global` |
 | `cloud.stack-commit` | `cloud/template.yaml`・`cloud/stacks` | `node cloud/deploy.mjs` |
-| `cloud.lambda-code` | `backend/faq-bot`・`backend/consent-api`・`backend/admin-auth` の `src`・`package.json`・`pnpm-lock.yaml`・`pnpm-workspace.yaml`・`Makefile`・`tsconfig.json`（`sam build` の入力。faq-bot が実行時に読む Astro の `faq.json` は含めない） | `node cloud/deploy.mjs`（`cloud.stack-commit` と同じコマンドで直る。何が古いかを分けて示す） |
+| `cloud.lambda-code` | `backend/faq-bot`・`backend/consent-api`・`backend/admin-auth`・`backend/ses-feedback` の `src`・`package.json`・`pnpm-lock.yaml`・`pnpm-workspace.yaml`・`Makefile`・`tsconfig.json`（`sam build` の入力。faq-bot が実行時に読む Astro の `faq.json` は含めない） | `node cloud/deploy.mjs`（`cloud.stack-commit` と同じコマンドで直る。何が古いかを分けて示す） |
 | `cloud.stack-params` | `samconfig.toml`（作業ツリーの追跡しないファイル）の `parameter_overrides` と、スタックの `Parameters` の値の食い違い。**名前だけ**を出し、値は出さない。NoEcho（値が `****`）と `DeployedCommit` は比べない | タグなどを書き換えたのにデプロイしていない。`node cloud/deploy.mjs`（global は `--config-env global`） |
 
 - **記録が無い**（`unrecorded`、または 40 桁の16進でない値）: 「更新が必要」。この仕組みより前のデプロイで、記録がまだ一度も入っていない。直すのは記録付きのデプロイ。確かめられない（`?`）のではなく、人の作業が残っている状態として扱う。
@@ -627,9 +629,9 @@ stat -c '%a %U' ~/.config/comegin/status-reader/aws-credentials   # 600 と自�
 - ローテーションは 4.5.2 と同じ（新しいキーをこのファイルに書く → 次の確認が通ることを確かめる → 古いキーを `update-access-key --status Inactive` → 確かめてから `delete-access-key`。キーは 1 ユーザーに 2 つまで）。有効なキーが 2 つ残っていないかは、段階 `operate` の `cloud` が警告する（`comegin-prod-status-reader` も対象。ユーザーがまだ無いときは何も出さない）。確認の主体と GitHub のトークンは、設定スクリプトの `next-js-prod` が `next-js-prod:status-principal`・`next-js-prod:status-github` で止めて確かめる（onprem/README.md の「設定の状況を有効にする」）。
 - このキーの置き場（`~/.config/comegin/status-reader/aws-credentials`）は、監視アプリが起動するエージェントの環境に渡さない（子プロセスの環境にだけ渡す。設計は `docs/superpowers/specs/2026-11-03-setup-status-design.md` の 6・6.1）。
 
-### 4.6 Secrets の値を入れる（プレースホルダ 7 個）
+### 4.6 Secrets の値を入れる（プレースホルダ 9 個）
 
-`secrets.yaml` の Secret のうち 13 個は自動生成（英数字のみ）。次の 7 個は値なしで作られるので、人間が入れる。**値を入れる前にそのサービスの DesiredCount を上げない**（ECS がタスクの起動に失敗する）。
+`secrets.yaml` の Secret のうち 13 個は自動生成（英数字のみ）。次の 9 個は値なしで作られるので、人間が入れる。**値を入れる前にそのサービスの DesiredCount を上げない**（ECS がタスクの起動に失敗する）。
 生成された値を変えない（暗号化の鍵・ソルトを変えると既存のデータを復号できなくなる）。**Secrets Manager の値を消したり作り直したりしない。**
 Strapi と n8n の鍵類（`APP_KEYS`・`ENCRYPTION_KEY`・`N8N_ENCRYPTION_KEY`・PostHog のトークンなど）は、オンプレで動かす（ADR-21）ので、Secrets Manager に置かない。オンプレの秘匿ファイルにだけ置く。
 
@@ -639,6 +641,7 @@ Strapi と n8n の鍵類（`APP_KEYS`・`ENCRYPTION_KEY`・`N8N_ENCRYPTION_KEY`�
 | `comegin/<env>/mautic/SMTP_USERNAME` `SMTP_PASSWORD` | Mautic 用の SES の SMTP 認証情報 | 4.9 |
 | `comegin/<env>/chatwoot/SMTP_USERNAME` `SMTP_PASSWORD` | Chatwoot 用の SES の SMTP 認証情報（Mautic とは別に発行） | 4.9 |
 | `comegin/<env>/faq-bot/CHATWOOT_BOT_TOKEN` `CHATWOOT_BOT_SECRET` | Chatwoot のエージェントボット「FAQ ボット」の access_token と secret | 4.17 |
+| `comegin/<env>/ses-feedback/MAUTIC_CLIENT_ID` `MAUTIC_CLIENT_SECRET` | ses-feedback 専用の Mautic の API 認証情報の Public Key と Secret Key | 4.9.9 |
 
 値は、シェルの履歴に残らない方法で入れる:
 
@@ -772,7 +775,7 @@ Mautic の PHP のエラーは CloudWatch に出ず、コンテナの中の `var
 
 #### 自作のサービス
 
-自作のサービス（admin-auth・consent-api・faq-bot）は Lambda（ADR-26）で、イメージを作らない（`sam build` が zip にする。4.17〜4.19）。
+自作のサービス（admin-auth・consent-api・faq-bot・ses-feedback）は Lambda（ADR-26）で、イメージを作らない（`sam build` が zip にする。4.9.9・4.17〜4.19）。
 
 ### 4.8 データベースとアプリ用ユーザーを作る（1 回だけ）
 
@@ -923,7 +926,7 @@ aws sesv2 get-email-identity --region ap-northeast-1 --email-identity comegin.co
 
    | 項目 | 入れる値 |
    |---|---|
-   | **Mail type** | **Transactional**（2026-10-28 のユーザーの決定。立ち上げ期は、フォームの自動返信・問い合わせの返信・担当者への通知が大半。1 対 1 で、相手の操作がきっかけ）。Mautic のキャンペーンでの一斉送信が大半になったら、SES のコンソールのアカウントの詳細で Marketing に改める |
+   | **Mail type** | **Marketing**（2026-12-24 から。ADR-36 で、改善ループのキャンペーンのメールを監視アプリが `email-optin` のセグメントに送るようになったため。下の「メールの種類を Marketing に変える」）。〔旧: **Transactional**（2026-10-28 のユーザーの決定。立ち上げ期は、フォームの自動返信・問い合わせの返信・担当者への通知が大半。1 対 1 で、相手の操作がきっかけ）。最初の申請はこの値で行い、承認された〕 |
    | **Website URL** | `https://comegin.com` |
    | **Additional contacts** | SES からの連絡を受けるアドレス（カンマ区切りで 4 つまで。運用の共有アドレスなど） |
    | **Preferred contact language** | **Japanese** |
@@ -938,18 +941,19 @@ comegin.com は当社（SaaS の販売）の Web サイトです。SES からは
 1. 問い合わせフォーム（Mautic）の送信者への自動返信（1 通／送信）
 2. Web サイトのチャット（Chatwoot）で、担当者が訪問者に返す返信と、会話の記録
 3. 問い合わせを受けた社内の担当者への通知
-4. 問い合わせ・資料請求をした見込み客への、事業に関するお知らせ（Mautic のキャンペーン。各メールに配信停止のリンクを付ける）
-宛先は、当社のフォームやチャットに自分でアドレスを入力した人と、社内の担当者だけです。名簿の購入・収集はしません。
-バウンスと苦情は、SES のアカウント単位の抑制リストで以後の送信を止め、バウンス率と苦情率は CloudWatch のアラームで監視しています（SES の審査の基準より手前で通知）。
+4. 無料相談のフォームで「ComeGin からのお知らせメールを受け取る（いつでも配信を停止できます）」に自分でチェックを入れた方への、事業に関するお知らせ（マーケティングのメール。Mautic のキャンペーン。各メールに配信停止のリンクを付ける）
+お知らせの宛先は、希望した方（Mautic のセグメント email-optin。配信停止・バウンス・苦情の方は除く）だけです。それ以外の宛先は、当社のフォームやチャットに自分でアドレスを入力した人と、社内の担当者だけです。名簿の購入・収集はしません。
+お知らせのキャンペーンは、同じ宛先に 14 日に 1 通まで、1 回に 1 件だけ送ります（担当者の承認の後に、送信の時間帯の中で送ります）。
+バウンスと苦情は、SES のアカウント単位の抑制リストで以後の送信を止め、さらに SES のイベントを Mautic の配信停止（Do Not Contact）に返して、以後のキャンペーンの宛先から外します（恒久的なバウンスと苦情。ses-feedback）。バウンス率と苦情率は CloudWatch のアラームで監視しています（SES の審査の基準より手前で通知）。
 配信停止の申し出は Mautic の配信停止のリンクで受け付け、以後のキャンペーンから外します。
-想定の送信数は、立ち上げ期で 1 日あたり数十〜数百通です。
+想定の送信数は、立ち上げ期で 1 日あたり数十〜数百通です（お知らせは 14 日に 1 回、希望した方の数だけ）。
 ```
 
 CLI で申請する場合（コンソールと同じ。`--production-access-enabled` を付けると申請になる。`--use-case-description` は廃止された引数なので付けない。上の文案はケースへの返信に使う）:
 
 ```bash
 aws sesv2 put-account-details --region ap-northeast-1 \
-  --production-access-enabled --mail-type TRANSACTIONAL \
+  --production-access-enabled --mail-type MARKETING \
   --website-url https://comegin.com --contact-language JA \
   --additional-contact-email-addresses <連絡先のアドレス>
 ```
@@ -962,11 +966,29 @@ aws sesv2 get-account --region ap-northeast-1 \
 #  → Production true になれば解除済み。Review は審査の状態。Quota（Max24HourSend・MaxSendRate）は承認のときに決まる
 ```
 
+**メールの種類を Marketing に変える**（2026-12-24 に追加。ADR-36。人が行う）:
+
+本番アクセスは Transactional で申請して承認された（2026-12-24 に AWS で確かめた: `GRANTED`、送信は有効）。**キャンペーンの自動送信は、マーケティングのメール（お知らせを希望した人への一斉送信）を送るので、申請の種類を Marketing に改めてから始める。** 申請の内容と実際の送信がずれると、審査の前提と違う使い方になるため（SES の申請は送るメールの種類を申告するもの）。
+
+1. CLI で変える（読み取り以外の操作。人が行う）。**コンソールで変える場所（Account dashboard のアカウントの詳細の編集か）は確かめていない**ので、CLI を正とする:
+
+   ```bash
+   aws sesv2 put-account-details --region ap-northeast-1 \
+     --mail-type MARKETING --website-url https://comegin.com --contact-language JA
+   # 追加の連絡先を登録しているなら --additional-contact-email-addresses <連絡先のアドレス> も付ける（渡した値で上書きされる）
+   ```
+
+   `--production-access-enabled` は付けない（本番アクセスの申請の引数。付け直すと申請の扱いになるおそれがある）。`put-account-details` は**渡した値でアカウントの詳細を上書きする**ので、Website URL と連絡の言語は今の値（上の申請と同じ）を渡す。種類を変えると**審査がやり直しになることがある**（その間の扱いは SES からの連絡に従う）
+2. 確かめる（読み取りだけ）: `aws sesv2 get-account --region ap-northeast-1 --query 'Details.MailType' --output text` が `MARKETING`
+3. 設定スクリプトの `node setup/setup.mjs --target prod --only mautic-prod` を実行し直す（`mautic-prod` の apply は、メールの種類が `MARKETING` でないと `!` で止まる〈`ses-mail-type`〉。`MARKETING` を確かめたときだけ、監視アプリの送信の前提の 1 つ〈`SES_PROD_MAIL_TYPE_MARKETING`〉を記録する）。続けて `--phase operate --only next-js-prod` で監視アプリの環境ファイルを書き直し、`sudo systemctl restart comegin-control`（`onprem/README.md` の「監視アプリの送信の資格情報」）
+
+`put-account-details` は `--mail-type` と `--website-url` が必須なので、種類だけを変えるときも、今の Website URL（と連絡の言語・追加の連絡先）を一緒に渡す（上の 1）。
+
 **バウンスと苦情の扱い**（申請の Acknowledgement の前提。今あるものと無いもの）:
 
 - **アカウント単位の抑制リスト**: 2019-11-25 より後に SES を使い始めたアカウントは、バウンスと苦情の両方で既定で有効（公式）。ハードバウンスと苦情のアドレスには、以後 SES が送らない。上の `get-account` の `Suppression` が `["BOUNCE","COMPLAINT"]` であることを確かめる。無効なら `aws sesv2 put-account-suppression-attributes --region ap-northeast-1 --suppressed-reasons BOUNCE COMPLAINT`。
 - **率の監視**: `alarms.yaml` の `ses-bounce-rate`（4%）と `ses-complaint-rate`（0.08%）が ops に通知する（SES の審査の基準 5%・0.1% より手前）。
-- **Mautic のコンタクトへの反映**（バウンス・苦情のアドレスを Mautic で「連絡しない（DNC）」にする）は **ADR-30 で決めた**（2026-10-28）: SES の設定セット → EventBridge → Lambda `ses-feedback` → Mautic の REST API。恒久的なバウンスは理由「バウンス」、苦情は理由「配信停止」。**実装は未着手**で、それまでは抑制リストが送信を止める（申請の条件は満たす）。SES のイベントを社内の通知（ops）に流さない方針は変えない（宛先のメールアドレスが載るため）。
+- **Mautic のコンタクトへの反映**（バウンス・苦情のアドレスを Mautic で「連絡しない（DNC）」にする）は **ADR-30 で決めた**（2026-10-28）: SES の設定セット → EventBridge → Lambda `ses-feedback` → Mautic の REST API。恒久的なバウンスは理由「バウンス」、苦情は理由「配信停止」。**実装した**（`backend/ses-feedback`・`services/ses-feedback.yaml`。4.9.9）。デプロイと Secret の投入が済むまでは、抑制リストが送信を止める（申請の条件は満たす）。SES のイベントを社内の通知（ops）に流さない方針は変えない（宛先のメールアドレスが載るため）。
 
 #### 4.9.3 SMTP 認証情報を発行する（Mautic 用と Chatwoot 用で別々に）
 
@@ -1050,7 +1072,78 @@ aws secretsmanager get-secret-value --region ap-northeast-1 --secret-id comegin/
 - **受信サーバーへの TLS は必須（`SesTlsPolicy=REQUIRE`）**。TLS で繋がらない受信先には送らない（問い合わせの内容や氏名を平文で流さない）。届かない宛先が業務に要ると分かったら、`R1` の判断でデプロイの設定ファイルに `SesTlsPolicy=OPTIONAL` を書いてデプロイする。
 - **送信の上限**（`SendQuota`）を超えると送信が拒否される。Mautic のキャンペーンで一斉に送るときは、上の `get-account` の上限を先に見る。上限の引き上げは SES のコンソールの **Account dashboard** から申請する。
 - **SMTP 認証情報の入れ替え**: 新しい SMTP ユーザーを作る（4.9.3）→ Secret に入れる（4.9.4）→ Chatwoot は新しいデプロイ、Mautic は画面で入れ直す → 送信を確かめる → 古い SMTP ユーザーを IAM のコンソールで消す。
-- バウンスと苦情を Mautic のコンタクトに返す経路は ADR-30（実装は未着手。4.9.2 の「バウンスと苦情の扱い」）。実装したら、Mautic で専用の API 認証情報を作り、Secret `comegin/prod/ses-feedback/MAUTIC_CLIENT_ID`・`MAUTIC_CLIENT_SECRET` に入れる手順をここに足す。
+- バウンスと苦情を Mautic のコンタクトに返す経路は 4.9.9（ADR-30）。
+
+#### 4.9.9 バウンスと苦情を Mautic の配信停止に返す（ses-feedback。ADR-30）
+
+**流れ**:
+
+```
+SES（設定セット comegin-prod の送り先。BOUNCE・COMPLAINT だけ）
+  → EventBridge（既定のバス。ルール comegin-prod-ses-feedback）
+  → SQS（comegin-prod-ses-feedback。保持 4 日）
+  → Lambda comegin-prod-ses-feedback（VPC の外）
+  → Mautic の REST API（https://<MktHost>/api/*）
+```
+
+恒久的なバウンスは DNC の理由「バウンス」、苦情は理由「配信停止」。一時的なバウンスと、苦情の取り消し（`not-spam`）は何もしない。Mautic にそのアドレスのコンタクトが無ければ何もしない。動きとログの詳細は `backend/ses-feedback/README.md`。
+
+**Chatwoot のメールも対象になる**: 設定セット `comegin-prod` はドメイン `comegin.com` の既定なので（4.9.5）、Mautic のメールだけでなく、Chatwoot の返信・会話の記録のメールへのバウンスと苦情も ses-feedback に流れる。その宛先が Mautic のコンタクトにあれば、Mautic でも配信停止（DNC）になる（キャンペーンの宛先から外れる。届かない・迷惑と言われた宛先にお知らせを送らない、保守的な扱い）。
+
+**夜間の停止とキューの再試行**: Mautic は 0 時〜7 時 50 分に止まる（4.11）。そのあいだの 503・接続の失敗は、Lambda が失敗として返し、メッセージはキューに残って **30 分ごと**に届き直す。**24 回**（約 12 時間）受け取っても処理できないものは、置き場（`comegin-prod-ses-feedback-dlq`。保持 14 日）に移る。401・403・408・429 とトークンの取得の失敗も同じ扱い（権限や Secret を直せば通る）。EventBridge がキューに送り込めなかったイベントも、同じ置き場に入る。
+
+**1. デプロイする**（人。`node cloud/deploy.mjs`。4.2）。`ses.yaml` の送り先・`services/ses-feedback.yaml`・Secret 2 個（値なし）が作られる。
+
+**2. Mautic の API 認証情報を作る**（人・画面。**管理者で**ログインする）: 右上の歯車 → **API Credentials** → **New** → Authorization Protocol `OAuth 2`・Name `ses-feedback`・Redirect URI `https://localhost`（必須の欄だが使わない）→ 保存 → 一覧の **Public Key**（クライアント ID）と **Secret Key**（シークレット）を使う。
+
+- **ses-feedback 専用にする**（ほかの認証情報と共有しない。片方を失効しても、もう片方を止めないため）。Mautic の client_credentials の権限は、作った管理者のロールになり、絞れない（`onprem/README.md` の「本番の MCP」）。
+
+**3. Secret に入れる**（人・端末。値はシェルの履歴に残さない）:
+
+```bash
+read -rs SECRET_VALUE   # Public Key を貼って Enter（画面に出ない）
+aws secretsmanager put-secret-value --region ap-northeast-1 --secret-id comegin/prod/ses-feedback/MAUTIC_CLIENT_ID --secret-string "$SECRET_VALUE"
+read -rs SECRET_VALUE   # Secret Key
+aws secretsmanager put-secret-value --region ap-northeast-1 --secret-id comegin/prod/ses-feedback/MAUTIC_CLIENT_SECRET --secret-string "$SECRET_VALUE"
+unset SECRET_VALUE
+```
+
+- 値を入れる前に届いたイベントは、関数が失敗して（`ses-feedback-errors` のアラーム）キューに残り、値を入れた後の届き直しで処理される。
+- **値を入れ替えたとき**: Lambda は起動している環境が値を持ち続ける。古い認証情報は、新しい値での動作を確かめてから消す（古い値が消されていれば、トークンが取れず失敗として返るので、イベントは失われない）。すぐに読み直させるには `node cloud/deploy.mjs` でのデプロイか、環境が入れ替わるのを待つ。
+
+**4. 動いたことを確かめる**（人。**8 時〜24 時の Mautic が動いているあいだに**）:
+
+1. 本番の Mautic で、テスト用のコンタクトを作る（メール `bounce@simulator.amazonses.com`。コンタクトが無いと何も付かない）。
+2. SES のメールボックスシミュレーターに送る（送信元は検証済みのドメインのアドレス。ドメインの既定の設定セットが効くので、指定しない。シミュレーターは、サンドボックスでも使え、バウンス率に数えない）:
+
+   ```bash
+   aws sesv2 send-email --region ap-northeast-1 \
+     --from-email-address info@comegin.com \
+     --destination 'ToAddresses=bounce@simulator.amazonses.com' \
+     --content '{"Simple":{"Subject":{"Data":"ses-feedback test"},"Body":{"Text":{"Data":"test"}}}}'
+   ```
+
+3. 数分後、コンタクトに「連絡しない」（理由はバウンス）が付き、ログに `"outcome":"dnc"` が出ることを確かめる（ログに宛先のアドレスは出ない）:
+
+   ```bash
+   aws logs tail /aws/lambda/comegin-prod-ses-feedback --region ap-northeast-1 --since 15m
+   ```
+
+4. 終わったら、テスト用のコンタクトを消す。苦情も確かめるなら、`complaint@simulator.amazonses.com` で同じことをする（理由は配信停止）。
+
+**置き場にたまったとき**（アラーム `comegin-prod-ses-feedback-dlq`）:
+
+1. 原因を直す。ログの `outcome` と `status` を見る: `unavailable` で `status` が 400・401・403 なら Secret の値か Mautic の認証情報、`status` が無い・5xx なら Mautic の停止や不調。ログに何も無ければ、EventBridge がキューに送り込めなかった分（メッセージの属性 `ERROR_CODE` を見る）。
+2. 置き場のメッセージを元のキューに戻す（Mautic が動いているあいだに）:
+
+   ```bash
+   ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+   QUEUE_ARN="arn:aws:sqs:ap-northeast-1:${ACCOUNT_ID}:comegin-prod-ses-feedback"
+   aws sqs start-message-move-task --region ap-northeast-1 --source-arn "${QUEUE_ARN}-dlq" --destination-arn "$QUEUE_ARN"
+   ```
+
+- 置き場のメッセージは、キューに入った時から 14 日で消える。消えても、SES のアカウント単位の抑制リストが以後の送信を止める（Mautic の DNC は付かないので、必要なら人が画面で付ける）。
+- **メッセージの本文には宛先のメールアドレスが載る。** 中身をチャットや Issue に貼らない。
 
 ### 4.10 マイグレーションとアプリの初期設定
 
@@ -1146,7 +1239,7 @@ n8n 自身は止まったことを知らせられないので、n8n は 5 分ご
 **夜間の停止（2026-10-26。ユーザーの決定。2026-11-25 に 4 つとも 0 時〜7 時 50 分にした）**: `mautic-web`・`mautic-cron`・`chatwoot-web`・`chatwoot-worker` を、毎日 0 時に 0 台にして 7 時 50 分に DesiredCount に戻す（日本時間。各サービスのテンプレートの `NightlyStopScalableTarget`。Application Auto Scaling のスケジュール）。
 - **4 つとも止める理由（2026-11-25。ユーザーの決定）**: 費用を下げるため（月 $39 前後下がる。3.1）。2026-11-12〜11-24 は、改善ループの定期実行が Chatwoot を読み書きするため Chatwoot と mautic-web を止めていなかった。その衝突は、Chatwoot・Mautic を使う定期実行を**手動にする**ことで避けた（`daily-observe-conversations`・`daily-miswrite-check`・`daily-observe-analytics`。8 時以降に監視アプリの「手動で起動」で動かす。実行記録・ジョブの画面の上の「毎日の運用」に並ぶ。`daily-propose` の `after` からは会話と集計を外した。`ops/README.md`）。本番の n8n の `weekly-inquiry-inventory`（月曜 7 時に Chatwoot を読む）も手動にする（`onprem/README.md`）。
 - **再開を 7 時 50 分にしている理由**: タスクの起動とヘルスチェック（数分）を終えて、8 時に受け付けを始めるため。公開サイトは 0 時〜8 時を受付時間外として扱う（`frontend/verdant-virgo/src/modules/service-hours`。時刻を変えるときは一緒に直す）。
-- **夜間の影響**: 公開サイトの無料相談のフォームは送信ボタンを押せなくして受付時間外の案内を出し、チャットはウィジェットを読み込まずに案内を出す（夜間の申し込みは取りこぼす。預かって朝に送る仕組みは作らない。設計は `docs/superpowers/specs/2026-11-25-night-stop-chatwoot-mautic-design.md`）。Mautic の API・FAQ ボットも使えない。**メールは夜間でも読める形にする**（2026-11-25。`mautic-prod:night-email`）: ①記事などへのリンクを Mautic の `/r/` で中継しない（Disable trackable urls。流入は UTM で GA4 が測り、Mautic のクリックの数はどこでも使っていない）②配信停止の文言（`{unsubscribe_text}`）に、0 時〜8 時は止まっていることと、`kamegin4@comegin.com` への返信でも受け付けることを書く（特定電子メール法の配信停止の連絡先の表示にもなる。campaign-planner のメールは本文にこのトークンを必ず入れ、control-plane のフックが検査する）。それでも、夜間に配信停止のリンク（List-Unsubscribe のワンクリックを含む）を押すと 503 になり、開封の計測の画像は数えられない。n8n（I-11）への Webhook・リードの通知（R3）・キャンペーン・セグメントの更新と、Chatwoot の Webhook（I-12）・メールは 7 時 50 分以降にまとめて処理される。ALB は正常なターゲットが無いので 503 を返す（アラームの対象から外してある）。
+- **夜間の影響**: 公開サイトの無料相談のフォームは送信ボタンを押せなくして受付時間外の案内を出し、チャットはウィジェットを読み込まずに案内を出す（夜間の申し込みは取りこぼす。預かって朝に送る仕組みは作らない。設計は `docs/superpowers/specs/2026-11-25-night-stop-chatwoot-mautic-design.md`）。Mautic の API・FAQ ボットも使えない。**メールは夜間でも読める形にする**（2026-11-25。`mautic-prod:night-email`）: ①〔2026-12-24 に改めた。ADR-36〕~~記事などへのリンクを Mautic の `/r/` で中継しない（Disable trackable urls。流入は UTM で GA4 が測り、当時は Mautic のクリック数を指標に使っていなかった）~~ → **「Disable trackable urls」を No に戻し、メールのリンクを Mautic の `/r/` で中継する**。キャンペーンの自動送信の効果を Mautic のクリックで数えるため（`EMAIL-click-rate`。改善ループの `email_campaign` の主な指標。DA-02 の 4.2）。**夜間（0:00〜7:50）に押されたリンクは 503 になり、クリックにも数えられないことを受け入れる**（ユーザーの決定。送信は 9:00〜23:00（23 時台は送らない）なので、押されるのは大半が昼。流入は UTM でも GA4 が測る）。済んだら `MAUTIC_PROD_TRACKABLE_URLS_DONE=yes`（`mautic-prod:trackable-urls`）②配信停止の文言（`{unsubscribe_text}`）に、0 時〜8 時は止まっていることと、`kamegin4@comegin.com` への返信でも受け付けることを書く（特定電子メール法の配信停止の連絡先の表示にもなる。campaign-planner のメールは本文にこのトークンを必ず入れ、control-plane のフックが検査する）。それでも、夜間に配信停止のリンク（List-Unsubscribe のワンクリックを含む）を押すと 503 になり、開封の計測の画像は数えられない。n8n（I-11）への Webhook・リードの通知（R3）・キャンペーン・セグメントの更新と、Chatwoot の Webhook（I-12）・メールは 7 時 50 分以降にまとめて処理される。ALB は正常なターゲットが無いので 503 を返す（アラームの対象から外してある）。
 - 止める・戻す時刻は親のパラメータ `NightlyStopSchedule`・`NightlyStartSchedule`（cron 式）・`NightlyStopTimezone`、止めないなら `NightlyStopEnabled=false`（4 つに同じ値を渡す）。**DesiredCount が 0 のサービスには作らない**（朝に勝手に起動しないため）。
 - **時刻は `samconfig.toml` に引用符で囲んで書く**: `"NightlyStopSchedule=\"cron(0 0 * * ? *)\"",`・`"NightlyStartSchedule=\"cron(50 7 * * ? *)\"",`（`samconfig.toml.example` のとおり）。本番のスタックは 2026-10-26 からの 22 時〜8 時の値を持っているので、書かないとテンプレートの既定値（0 時〜7 時 50 分）が届かず 22 時に止まる。囲まないとデプロイが失敗して戻される（2 節の「重要」。どちらも 2026-11-25 に起きた）。
 - 台数を変えるのは Application Auto Scaling で、CloudFormation の DesiredCount は昼の台数のまま。**デプロイは 8 時〜24 時に行う。切り替え（`NightlyStopEnabled`・DesiredCount・時刻の変更、4 つにする 2026-11-25 の変更の最初のデプロイ）は、変える前の時刻でも動いているあいだ（2026-11-25 の変更なら 8 時〜22 時）に行う**。夜間に行うと、①`NightlyStopEnabled=false` にしたり、スケジュールを消したり、DesiredCount を 0 にしたりすると、スケジュールが消えてもタスクの数は 0 のまま残り、朝になっても起動しない（CloudFormation は変わっていない DesiredCount を送り直さない見込み）②DesiredCount を変えると、最小と最大がすぐ昼の台数になり、その夜は止まらない。①になったら `aws ecs update-service --region ap-northeast-1 --cluster <ClusterName> --service comegin-prod-<svc> --desired-count 1` で CloudFormation の値に戻す（設定スクリプトの chatwoot-prod・mautic-prod もこの手順を案内する）。夜間にほかの変更だけを `sam deploy` しても、止めたタスクが起きるかは未確認（起きても次の 0 時に止まり直す）。
@@ -1684,7 +1777,7 @@ VPC の中の Lambda 2 つ。本体（`comegin-<env>-admin-auth`。ALB のター
 | 領域 | TODO | どこに書いたか |
 |---|---|---|
 | **訪問者向けパス** | TA-06 の 5.3 の想定値で入れてある。各製品のバージョンで DevTools により実測して確定する（Chatwoot は `/packs/*` 以外のアセットのパスがあるか、Mautic は `/form/generate.js` などの埋め込み用のパス）。ヘルスチェックのパスも実測 | `edge.yaml` |
-| **SES** | 本番アクセスの申請（4.9.2。Transactional・公開サイトの配信の後）、apex の DMARC（4.9.6。Google Workspace と共有）、バウンスと苦情を Mautic に返す Lambda `ses-feedback` の実装（ADR-30。設計は決定済み）。SMTP 認証情報の IAM ユーザーは CloudFormation の外（コンソールが作る。4.9.3） | 4.9、`ses.yaml` |
+| **SES** | 本番アクセスの申請（4.9.2。公開サイトの配信の後。Transactional で申請して承認済み。2026-12-24 から種類を Marketing に改める）、apex の DMARC（4.9.6。Google Workspace と共有）、`ses-feedback` のデプロイと Mautic の API 認証情報の投入（4.9.9。ADR-30。実装済み）。SMTP 認証情報の IAM ユーザーは CloudFormation の外（コンソールが作る。4.9.3） | 4.9、`ses.yaml`、`services/ses-feedback.yaml` |
 | **E-15 の写し** | 頻度と形式、`runs/` の保持期間とライフサイクル（決まるまで設定しない。`backups/`・`audits/` は 2026-11-12 に 30 日と決めて設定済み）、Object Lock（保持期間が決まってから）。`If-None-Match` を必須にするバケットポリシーの Deny は実機未検証（書き込みは単発の `PutObject` で、マルチパートを使わないこと） | `runlog-archive.yaml` |
 | **SNS の購読** | `AuthenticateOnUnsubscribe` を付けた確認（4.4）。購読状態（`Confirmed` の数）の監視は未作成（SNS 以外の手段が要る。TA-05 の項目 8） | 4.4 |
 | **外形監視** | 訪問者向けパスが認証なしで 200 を返すこと、管理画面が 302 を返すこと（200 は認証が外れた異常）、`cms.`・`n8n.`・`stats.` の名前が引けないことの定期確認は未作成（TA-05 の項目 6・7。CloudWatch Synthetics か Route 53 のヘルスチェックの案）。4.13 を手で行う | — |
@@ -1707,7 +1800,7 @@ VPC の中の Lambda 2 つ。本体（`comegin-<env>-admin-auth`。ALB のター
 
 ## 6. 設計書との差分と判断メモ
 
-- **Secret が 20 個**（`secrets.yaml`。自動生成 13・人が入れる 7。ほかに RDS が管理するマスターの 2 個）。ADR-21 で Strapi と n8n の鍵類を外した（`DB_PASSWORD` の 2 個だけ残す）。ADR-24 で Cal.com の 4 個を、ADR-25 で Umami の 2 個（と `services/umami.yaml` が作っていた `DATABASE_URL` の 1 個）を外した。
+- **Secret が 22 個**（`secrets.yaml`。自動生成 13・人が入れる 9。ほかに RDS が管理するマスターの 2 個）。ADR-21 で Strapi と n8n の鍵類を外した（`DB_PASSWORD` の 2 個だけ残す）。ADR-24 で Cal.com の 4 個を、ADR-25 で Umami の 2 個（と `services/umami.yaml` が作っていた `DATABASE_URL` の 1 個）を外した。
 - **ECR は 2 本**: Mautic と Chatwoot。**DB に接続する上流のイメージは、薄い派生イメージ**（RDS の CA を足したもの。4.7）にして置く。TA-06 の 3.2「イメージは ECR に置く」に従う。Strapi・n8n・n8n-runners は、オンプレで動かすので置かない（ADR-21）。自作のサービス（consent-api・admin-auth）は ADR-26 で Lambda になり、ECR を外した（2026-10-12）。
 - **`cdn.yaml`・`ses.yaml`・`ops-tasks.yaml`・`alarms.yaml`**: 固定シートの一覧にないが必要なので足した（OAC 専用の Astro バケットとデプロイ用 IAM の対象、SES のドメイン ID、DB 作成のタスク、アラーム）。
 - **イメージのタグは製品ごと**（2 個）: mautic-web と mautic-cron、chatwoot-web と chatwoot-worker のずれを防ぐ。タグは `<上流のタグ>-<ビルドの連番>`。
@@ -1791,7 +1884,9 @@ VPC の中の Lambda 2 つ。本体（`comegin-<env>-admin-auth`。ALB のター
 - インストール（`/installer`）、API の有効化、Webhook のキューモード（`command_process`）と私設アドレスの許可（`10.99.0.2` だけ。オンプレのアドレスを変えたら `prod.conf` の `ONPREM_WEBHOOK_HOST`）、CORS（本番の公開サイトのオリジンだけ）、メール（SES の SMTP）
 - 初期設定用の API 認証情報（管理者が作る）を `MAUTIC_SETUP_CLIENT_ID=`・`MAUTIC_SETUP_CLIENT_SECRET=` に書く（エージェント用の `MAUTIC_CLIENT_*`・analytics-reporter 用の `MAUTIC_RO_CLIENT_*` とは別の認証情報にする。どれも上流の権限は管理者〈`onprem/README.md` の「本番の MCP」〉。初期設定が終わったら `prod.conf` と画面から消す〈`setup/00-setup-overview.md` の P15〉。消した後は、フォーム consult・自動返信・社内通知・セグメント mql の ID が状態にそろっていれば、`mautic-prod` は初期設定を飛ばして cron の台数だけを確かめる。初期設定をやり直すとき〈画面でフォームを消したなど〉と、初期設定に定義を足したとき〈2026-11-09 の社内通知。`mautic-prod:setup-client` で止まる〉だけ、作り直して書く）
 - 済んだら `MAUTIC_PROD_SETTINGS_DONE=yes`（設定は EFS の中で、外から確かめられないため申告制）
-- 夜間の停止（2026-11-25）に合わせたメールの設定（配信停止の文言・Disable trackable urls。4.11 の「夜間の停止」）が済んだら `MAUTIC_PROD_NIGHT_EMAIL_DONE=yes`（`mautic-prod:night-email` で止まって案内する）
+- 夜間の停止（2026-11-25）に合わせた配信停止の文言（4.11 の「夜間の停止」）が済んだら `MAUTIC_PROD_NIGHT_EMAIL_DONE=yes`（`mautic-prod:night-email` で止まって案内する）
+- 送信の API 認証情報（2026-12-24。ADR-36）: 歯車 → API Credentials → New で、名前 `control-plane-publish`（ほかの認証情報と共有しない。監視アプリの `campaign-send` だけが使う）。上流の権限は管理者になる（Mautic のロールで絞れない）ので、control-plane の許可リストのクライアントでメールとキャンペーンの公開などに限って使う。Public Key と Secret Key を `prod.conf` の `CONTROL_MAUTIC_PUBLISH_CLIENT_ID=`・`CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET=` に書く（ほかの `*_CLIENT_ID` と同じ値なら `mautic-prod:publish-client` で止まる）。監視アプリへの写しと起動し直しは `onprem/README.md` の「監視アプリの送信の資格情報」
+- 自動配信の送信の前提（2026-12-24。この順に止まって案内する）: クリックの追跡を戻して（Disable trackable urls を No。夜間はメールのリンクが 503 になる）`MAUTIC_PROD_TRACKABLE_URLS_DONE=yes`（`mautic-prod:trackable-urls`）→ SES のメールの種類を `MARKETING` にする（`mautic-prod:ses-mail-type`。4.9.2）→ `ses-feedback` の API 認証情報と Secret（`mautic-prod:ses-feedback`。4.9.9）→ 送信の API 認証情報（`mautic-prod:publish-client`。`onprem/README.md` の「監視アプリの送信の資格情報」）
 
 画面ごとの値・インストーラーの不具合（DB のパスワード欄を空で送ると 1045）の対処・つまずいたときの表は、`setup/00-setup-overview.md` の P8 にある（2026-10-30 に本番で通した手順）。
 API 認証情報は、歯車 → API Credentials → New で Authorization Protocol `OAuth 2`・Redirect URI `https://localhost`（必須の欄だが client_credentials では使わない）。一覧の Public Key がクライアント ID、Secret Key がシークレット。`prod.conf` は `chmod 600` にする。

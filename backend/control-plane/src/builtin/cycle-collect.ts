@@ -7,6 +7,11 @@
 //   4. キーワードの経路の下書き（content-writer の通常の実行）を article の項目に（sourceRef は strapi:article:<documentId>）
 //   5. article-cover の cover-pending・campaign-asset-upload の asset の印を、項目の中身（手順の元）に入れる
 //   6. executed の項目を確かめ（confirmed／failed_check）、確かめ済みの article・code が配信に含まれたら反映を記録する
+//      （deploy を確かめた直後に campaign の送信の判定が走り、送ったら要約に出す。cycle/confirm.ts）。
+//      送った記録（kv）がある campaign の failed_check は、executed に戻して確かめ直す（campaign は「実行した」を受け付けないため。
+//      確かめるだけで、公開〈送信〉はしない）
+//   7. OK の後に Mautic の中身が変わって送らなかった campaign（failed_check。理由が FINGERPRINT_CHANGED で始まる）を、
+//      中身と指紋を作り直して承認待ちに戻す（設計書 6.2。人はもう一度 OK を押す。差し戻し〈rejected〉は取り消しのまま）
 // 最初に、期間が終わったのに閉じていない周があれば閉じる（cycle-close と共通の関数。Ruling 32）。
 // 最後に、作業場の docs/cycles/<周 ID>.md に項目と差し戻しの理由の要約を書き出す（理由は周を問わず、この周の期間に更新された項目）。
 // awaiting_review より先に進んだ項目の中身は書き換えない（承認した内容と画面の表示がずれないように。Ruling 4）。
@@ -16,6 +21,8 @@ import type { CycleItem, CycleItemKind, FailureClass, RunRecord } from "../contr
 import { cycleOf } from "../cycle/calendar.js";
 import { buildConfirmDeps, confirmExecutedItem } from "../cycle/confirm.js";
 import { withoutSystemRejections, writeCycleDoc } from "../cycle/cycle-doc.js";
+import { sentRecordKey } from "../cycle/campaign-send.js";
+import { FINGERPRINT_CHANGED } from "../cycle/fingerprint.js";
 import {
   type PreviewOutcome,
   type PreviewSources,
@@ -52,12 +59,23 @@ const AGENT_KIND: Record<string, CycleItemKind> = {
 const KEYWORD_FALLBACK_MAX = 3;
 /** 中身を書き換えてよい状態 */
 const OPEN_STATES: readonly CycleItem["state"][] = ["preparing", "awaiting_review"];
+/** 作り直して承認待ちに戻したときの理由 */
+const REBUILT_REASON = "作り直した（OK をやり直す）";
+
+/**
+ * 作り直す campaign の項目か。送信の直前に指紋が違って failed_check にした項目（理由が FINGERPRINT_CHANGED で始まる）だけ。
+ * ほかの理由の failed_check（送り先が違う・作用のジョブが止まった）と差し戻し（rejected）は作り直さない
+ */
+const isRebuildable = (item: CycleItem): boolean =>
+  item.kind === "campaign" && item.state === "failed_check" && (item.stateReason ?? "").startsWith(FINGERPRINT_CHANGED);
 
 const isFinishedOk = (run: RunRecord) => run.status === "finished" && (run.outcome === "success" || run.outcome === "partial");
 
 class Collector {
   readonly notes: string[] = [];
-  readonly counts = { proposals: 0, manual: 0, filled: 0, keyword: 0, confirmed: 0, failedCheck: 0, reflected: 0 };
+  readonly counts = { proposals: 0, manual: 0, filled: 0, keyword: 0, confirmed: 0, failedCheck: 0, reflected: 0, rechecked: 0 };
+  /** 配信の確認の直後に送ったキャンペーン（要約に出す。提案の ID だけ） */
+  readonly sentCampaigns: string[] = [];
   failureClass: FailureClass | null = null;
   failed = false;
 
@@ -80,11 +98,20 @@ class Collector {
     }
   }
 
-  /** 中身を書き換えてよい項目だけを upsert する（Ruling 4）。書いたら項目、書かなければ null */
+  /**
+   * 中身を書き換えてよい項目だけを upsert する（Ruling 4）。書いたら項目、書かなければ null。
+   * 作り直す campaign（isRebuildable）も書き、書いた版のまま承認待ちに戻す（upsertItem は failed_check を動かさない）
+   */
   upsertIfOpen(input: Omit<UpsertCycleItemInput, "cycleId">): CycleItem | null {
-    const existing = this.ctx.cycles.findItem(input.kind, input.sourceRef);
-    if (existing && !OPEN_STATES.includes(existing.state)) return null;
-    return this.ctx.cycles.upsertItem({ ...input, cycleId: this.cycleId });
+    const { cycles } = this.ctx;
+    const existing = cycles.findItem(input.kind, input.sourceRef);
+    if (existing && !OPEN_STATES.includes(existing.state) && !isRebuildable(existing)) return null;
+    const written = cycles.upsertItem({ ...input, cycleId: this.cycleId });
+    if (!existing || !isRebuildable(existing)) return written;
+    if (cycles.transitionIfUnchanged(written.itemId, ["failed_check"], "awaiting_review", REBUILT_REASON, written.updatedAt)) {
+      this.notes.push(`${input.sourceRef}: OK の後に変わったので中身を作り直した（OK をやり直す）`);
+    }
+    return cycles.getItem(written.itemId) ?? written;
   }
 }
 
@@ -279,6 +306,44 @@ async function collectActionRuns(
   }
 }
 
+/**
+ * 7. OK の後に中身が変わって送らなかった campaign を作り直す。作り直すのは中身に記録した記事・メール・キャンペーンの ID から
+ * （作用のジョブの実行が見る範囲〈RUN_LOOKBACK_DAYS〉より古くても作り直せるように、実行の記録は使わない。ID は実行の CREATED: と同じもの）。
+ * 作れなかった（Mautic を読めない・メールが無い）ときは failed_check のまま残し、次の cycle-collect でまたやり直す
+ */
+async function rebuildChangedCampaigns(c: Collector, src: PreviewSources, mainById: Map<string, Proposal>): Promise<void> {
+  for (const item of c.ctx.cycles.listItemsByKind("campaign", ["failed_check"]).filter(isRebuildable)) {
+    if (src.signal.aborted) return;
+    const preview = item.preview;
+    if (preview.kind !== "campaign") continue;
+    await c.step(item.sourceRef, async () => {
+      const created = new Map([
+        ["article", [preview.articleDocumentId]],
+        ["email", [String(preview.emailId)]],
+        ["campaign", [String(preview.campaignId)]],
+      ]);
+      const proposal = item.proposalId ? mainById.get(item.proposalId) : undefined;
+      const outcome = await campaignPreview(item.proposalId ?? item.sourceRef, created, proposal ? segmentNameOf(proposal.target.identifier) : null, src);
+      if ("note" in outcome) {
+        c.notes.push(`${item.sourceRef}: 作り直せなかった（${outcome.note}）`);
+        return;
+      }
+      const written = c.upsertIfOpen({
+        kind: "campaign",
+        stage: item.stage,
+        sourceRef: item.sourceRef,
+        proposalId: item.proposalId,
+        title: item.title,
+        summary: item.summary,
+        evidence: item.evidence,
+        preview: outcome.preview,
+        state: "awaiting_review",
+      });
+      if (written) c.counts.filled++;
+    });
+  }
+}
+
 /** 4. キーワードの経路の下書き（content-writer の通常の実行） */
 async function collectKeywordDrafts(c: Collector, runs: RunRecord[], src: PreviewSources): Promise<void> {
   if (!src.strapi) {
@@ -336,11 +401,29 @@ function markersOf(runs: RunRecord[]): { coverPending: Map<string, number>; uplo
   return { coverPending, uploadedAssets };
 }
 
+/**
+ * 送った後の確認に失敗した campaign（送った記録〈kv の sentRecordKey〉がある failed_check）を executed に戻す。
+ * 戻した項目は、続く confirmAndReflect の確認（confirmExecutedItem。Mautic と公開サイトを読むだけ）が confirmed か failed_check にする。
+ * campaign は「実行した」を受け付けない（service.ts）ので、人の操作では確かめ直せない。ここは公開（送信）をしない。
+ * 送った記録の無い failed_check（送る前の失敗。FINGERPRINT_CHANGED の作り直しの対象など）は触らない。戻した件数を返す
+ */
+function reopenSentCampaigns(c: Collector): number {
+  const { ctx } = c;
+  let reopened = 0;
+  for (const item of listRecentItems(ctx.cycles)) {
+    if (item.kind !== "campaign" || item.state !== "failed_check") continue;
+    if (ctx.kv.get(sentRecordKey(item.itemId)) === null) continue;
+    if (ctx.cycles.transition(item.itemId, ["failed_check"], "executed", null)) reopened++;
+  }
+  return reopened;
+}
+
 /** 6. executed の項目を確かめ、反映を記録する */
 async function confirmAndReflect(c: Collector, signal: AbortSignal): Promise<void> {
   const { ctx } = c;
   const deps = buildConfirmDeps(ctx, signal);
   const confirmedDeploys: string[] = [];
+  c.counts.rechecked = reopenSentCampaigns(c);
   for (const item of listRecentItems(ctx.cycles).filter((i) => i.state === "executed")) {
     if (signal.aborted) return;
     const result = await confirmExecutedItem(ctx, item, deps);
@@ -348,6 +431,10 @@ async function confirmAndReflect(c: Collector, signal: AbortSignal): Promise<voi
     if (result.ok) {
       c.counts.confirmed++;
       if (item.kind === "deploy") confirmedDeploys.push(item.itemId);
+      // deploy の確認の直後に送った campaign（confirmExecutedItem が runCampaignSend を呼んだときだけ）
+      for (const outcome of result.send?.outcomes ?? []) {
+        if (outcome.result === "sent") c.sentCampaigns.push(`キャンペーン ${outcome.proposalId ?? outcome.itemId} を送った`);
+      }
       // campaign は送信の確認の時点で反映済み（confirmExecutedItem が記録した）
       if (item.kind === "campaign") c.counts.reflected++;
     } else if (!result.pending) {
@@ -401,6 +488,7 @@ export const cycleCollect: BuiltinHandler = async ({ ctx, runId, signal }): Prom
   collectManual(c, mainProposals);
   if (!signal.aborted) await collectActionRuns(c, runs, src, mainById, listRecentItems(cycles));
   if (!signal.aborted) await collectKeywordDrafts(c, runs, src);
+  if (!signal.aborted) await rebuildChangedCampaigns(c, src, mainById);
   if (!signal.aborted) await confirmAndReflect(c, signal);
 
   const cycle = cycles.getCycle(now.cycleId);
@@ -424,8 +512,10 @@ export const cycleCollect: BuiltinHandler = async ({ ctx, runId, signal }): Prom
   const { counts } = c;
   const summary = [
     `${now.cycleId}（${now.day} 日目）: 改修案 ${counts.proposals}・手作業 ${counts.manual}・中身を埋めた ${counts.filled}・キーワード由来 ${counts.keyword}・確かめた ${counts.confirmed}・確かめられなかった ${counts.failedCheck}・反映を記録した E-13 ${counts.reflected}`,
+    counts.rechecked > 0 ? `送った後の確認をやり直した ${counts.rechecked} 件` : null,
     docWritten ? "docs/cycles を書き出した" : null,
     signal.aborted ? "停止要求かタイムアウトで途中までにした" : null,
+    ...c.sentCampaigns,
     ...c.notes.slice(0, 10),
   ]
     .filter((line) => line !== null)

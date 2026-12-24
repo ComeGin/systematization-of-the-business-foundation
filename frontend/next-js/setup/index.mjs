@@ -25,6 +25,8 @@ const OPTIONAL_KEYS = [
   "VOICE_ATTACHMENT_BUCKET", "VOICE_ATTACHMENT_PREFIX",
   "MISWRITE_CHATWOOT_BASE_URL", "MISWRITE_CHATWOOT_ACCOUNT_ID", "MISWRITE_CHATWOOT_API_TOKEN", "MISWRITE_AGENT_USER_ID",
   "GOOGLE_HOSTED_DOMAIN",
+  // 自動配信（campaign-send。2026-12-24）。dev.conf に書いたものだけ写す
+  "CONTROL_MAUTIC_PUBLISH_CLIENT_ID", "CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET", "CONTROL_CAMPAIGN_SEND_READY", "CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID",
 ];
 // 「1 つでも設定したら全部必須」のグループ（backend/control-plane の .env.example）
 export const GROUPS = {
@@ -35,6 +37,7 @@ export const GROUPS = {
   "本番の Strapi": ["CONTROL_STRAPI_URL", "CONTROL_STRAPI_READ_TOKEN"],
   "配信": ["CONTROL_DEPLOY_BUCKET", "CONTROL_DEPLOY_DISTRIBUTION_ID", "CONTROL_DEPLOY_AWS_PROFILE"],
   "Mautic の読み取り": ["CONTROL_MAUTIC_URL", "CONTROL_MAUTIC_CLIENT_ID", "CONTROL_MAUTIC_CLIENT_SECRET"],
+  "Mautic の送信": ["CONTROL_MAUTIC_PUBLISH_CLIENT_ID", "CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET"],
   // 音声 BI（/voice。2026-11-21）。SFU の URL と、トークンに署名する鍵の組。LIVEKIT_AGENT_NAME は既定（comegin-seo-bi）があるので入れない
   "音声 BI": ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"],
 };
@@ -259,15 +262,26 @@ export async function apply(ctx) {
   // ログインを許すメール。環境変数ファイルで空なら管理者のメールアドレス（設定で明示したときは下の override で書き換える）
   values.CONTROL_ADMIN_EMAILS = ctx.require("ADMIN_EMAIL", "~/.config/comegin/setup/dev.conf に ADMIN_EMAIL=<管理者のメールアドレス> を書く");
   validateGroups({ ...env, ...values });
+  // 送信の認証情報は CONTROL_MAUTIC_URL（読み取りの組と共用）が要る。無いまま書くと監視アプリが起動時に例外にするので書かない
+  const publishWithoutUrl = !env.CONTROL_MAUTIC_URL && GROUPS["Mautic の送信"].some((k) => values[k]);
+  if (publishWithoutUrl) for (const k of GROUPS["Mautic の送信"]) delete values[k];
 
   const changed = ctx.writeEnvFile(envPath, values, { template: join(dir, ".env.example") });
   // 設定で明示した値は、既にある値より優先して書き換える（ブラウザで開く URL・Google の資格情報・許可リスト）
   const override = { ...(googleFromConf(ctx) ?? {}) };
   if (ctx.conf.CONTROL_ADMIN_EMAILS) override.CONTROL_ADMIN_EMAILS = ctx.conf.CONTROL_ADMIN_EMAILS;
   if (ctx.conf.CONTROL_PUBLIC_URL) override.BETTER_AUTH_URL = ctx.conf.CONTROL_PUBLIC_URL.replace(/\/+$/, "");
+  // email-optin のセグメントの ID は、開発の Mautic を作り直すと変わるので毎回写し直す（mautic モジュールの状態。dev.conf の指定が優先）
+  const segment = ctx.conf.CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID || ctx.state.get("MAUTIC_SEGMENT_ID_EMAIL_OPTIN");
+  if (segment) override.CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID = String(segment);
   changed.push(...ctx.writeEnvFile(envPath, override, { onlyIfEmpty: false }));
   ctx.log(`${envPath} を用意した（600。今回書いたキー: ${changed.join("・") || "なし"}）`);
 
+  if (publishWithoutUrl)
+    await ctx.confirm("mautic-publish-url", "CONTROL_MAUTIC_URL が無いので、Mautic の送信の認証情報を書いていない（campaign-send は送らない）", [
+      `${envPath} に CONTROL_MAUTIC_URL・CONTROL_MAUTIC_CLIENT_ID・CONTROL_MAUTIC_CLIENT_SECRET（開発の Mautic の読み取りの組。3 つで 1 組）をエディタで書く`,
+      "同じコマンドを実行し直す（送信の認証情報が dev.conf から写る）。開発で送信を使わないと判断したときだけ、書かずに yes",
+    ]);
   const written = ctx.readEnvFile(envPath);
   const publicUrl = publicUrlOf(written);
   const domain = written.GOOGLE_HOSTED_DOMAIN || DEFAULT_HOSTED_DOMAIN;

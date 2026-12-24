@@ -88,6 +88,7 @@ export type BuiltinJob =
   | "cycle-close"
   | "article-cover"
   | "campaign-asset-upload"
+  | "campaign-send"
   | "backup";
 
 /** 改善ループの周の ID（C-<起点の日付>。例 C-2026-11-16。周は 14 日） */
@@ -367,9 +368,19 @@ export type CycleItemPreview =
       emailId: number;
       emailSubject: string;
       emailBody: string;
+      /** メールの差出人の名前とアドレス（Mautic で空なら ""。Mautic の既定の差出人になる）。この欄を足す前に作った古い項目では欠けうる。読む側は undefined を null と同じに扱う */
+      fromName: string;
+      fromAddress: string;
       campaignId: number;
+      /** 送信先のセグメントの ID（キャンペーンの lists がちょうど 1 つのときだけ。ほかは null）。この欄を足す前に作った古い項目では欠けうる。読む側は undefined を null と同じに扱う */
+      segmentId: number | null;
       segmentName: string;
       segmentCount: number;
+      /**
+       * OK のときの指紋（cycle/fingerprint.ts の campaignFingerprint。設計書 6.3）。送信の直前に作り直して比べる。
+       * lists が 1 つでない・A/B か翻訳のメールである・配信の設定のページがある・Mautic を読めない・応答の形が違うときは null で、OK できない。この欄を足す前に作った古い項目では欠けうる。読む側は undefined を null と同じに扱う
+       */
+      fingerprint: string | null;
       /** url は公開サイトでの配布ファイルの URL。記事にまだ結ばれていなければ null（手順に「記事に結ぶ」を出す） */
       assets: { name: string; url: string | null }[];
       /** キャンペーンの記事の、cover に結べていない画像のファイル ID（article と同じ） */
@@ -412,6 +423,12 @@ export interface CycleItem {
   createdAt: string;
   updatedAt: string;
   reflectedAt: string | null;
+  /**
+   * campaign の項目を監視アプリ（campaign-send）が送った記録（kv の campaign-send:sent:<itemId>）。画面（getCycle）の campaign の項目にだけ付く。
+   * まだ送っていない・記録を読めないときは null。sentAt は送った時刻、segmentName は送信先のセグメント名、segmentCount は OK のときの件数、
+   * sentCount は Mautic のメールの送信数（確認の処理が書く。まだ無ければ null）。ほかの種類の項目と、保存の行（CycleStore）では欠ける
+   */
+  campaignSend?: { sentAt: string; segmentName: string; segmentCount: number; sentCount: number | null } | null;
 }
 
 /** 項目への人の操作の記録 */

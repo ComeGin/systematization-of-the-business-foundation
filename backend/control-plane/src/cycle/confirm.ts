@@ -1,13 +1,18 @@
 // 「実行した」の後に、システムが結果を確かめる（spec 5.3 の表の右端の列）。
 //   article:  Strapi の公開版の publishedAt が、下書きを取り込んだ後の時刻で入った
 //   campaign: 記事の URL と配布ファイルの URL が公開サイトで 200、Mautic のメールとキャンペーンがどちらも isPublished
+//             （送った記録〈kv の campaign-send:sent:<itemId>〉がある項目なら、その sentCount をメールの送信数で書き直す。送った記録は、
+//             campaign-send が公開して送った項目のほか、ここで公開していないが送られたとみなした項目〈already_published と、送信中のしるしの片づけ〉
+//             にも campaign-send が書く。記録が無ければ何もしない。
+//             反映済みの判定は isPublished だけで、sentCount は待たない。設計書 6.4 の 4）
 //   code:     GitHub で PR がマージされた（開いたままなら pending として executed のまま次回に確かめ直す）
 //   deploy:   公開サイトの /_build.json の commit が項目と一致し、changes の URL が 200
 //             （確かめたら kv の deployed-sha と「確かめた配信のスナップショット」を、この項目のものにする。Ruling 31）
 //   manual:   常に ok（人の申告）
+// deploy を confirmed にしたら、続けて campaign の送信の判定（runCampaignSend）を走らせる（記事が公開サイトに出るのを待っていた項目を送る）。
 // 外部の設定が無いときは、その項目だけを確かめられない理由つきで返す（ジョブ全体は止めない）。
 import type { EngineContext } from "../context.js";
-import type { CycleItem } from "../contract.js";
+import type { CycleItem, CycleItemPreview } from "../contract.js";
 import { DEPLOYED_SHA_KEY, SNAPSHOT_KEY, itemSnapshotKey } from "../builtin/published-article-check.js";
 import { GitHubClient } from "../integrations/github.js";
 import { IntegrationError } from "../integrations/http.js";
@@ -16,10 +21,13 @@ import { StrapiClient } from "../integrations/strapi.js";
 import type { KvStore } from "../store/kv.js";
 import { toIsoJst } from "../time.js";
 import { articleBaseTime, isAtOrAfterBase, siteBase, withoutQuery } from "./urls.js";
+// campaign-send.ts とは互いに取り込む。どちらも相手の値を関数の中でだけ使う（モジュールの読み込みのときには使わない）
+import { recordSentCount, runCampaignSend } from "./campaign-send.js";
 
 const URL_CHECK_TIMEOUT_MS = 15_000;
 
-export type ConfirmResult = { ok: true } | { ok: false; reason: string; pending?: boolean };
+/** send は、deploy の確認の直後に campaign の送信の判定を走らせたときの結果（走らせなければ欠ける） */
+export type ConfirmResult = { ok: true; send?: Awaited<ReturnType<typeof runCampaignSend>> } | { ok: false; reason: string; pending?: boolean };
 
 export interface ConfirmDeps {
   siteUrl: string | null;
@@ -88,14 +96,31 @@ function fail(reason: string): ConfirmResult {
   return { ok: false, reason };
 }
 
+type HttpStatus = (url: string, signal: AbortSignal) => Promise<number | null>;
+
 /** URL のうち 200 を返さないもの */
-async function notOk(urls: string[], deps: ConfirmDeps): Promise<string[]> {
-  const status = deps.httpStatus ?? defaultHttpStatus;
+async function notOk(urls: string[], status: HttpStatus, signal: AbortSignal): Promise<string[]> {
   const bad: string[] = [];
   for (const url of urls) {
-    if ((await status(url, deps.signal)) !== 200) bad.push(url);
+    if ((await status(url, signal)) !== 200) bad.push(url);
   }
   return bad;
+}
+
+/**
+ * campaign の記事（メールのリンク先からクエリを除いた URL）と配布ファイルが公開サイトに出ているか。
+ * 出ていなければ理由、出ていれば null。確認の処理（confirmCampaign）と、送信の判定（campaign-send.ts の 6.2 の 2 番）が共用する
+ */
+export async function campaignSiteProblem(
+  preview: Extract<CycleItemPreview, { kind: "campaign" }>,
+  status: HttpStatus,
+  signal: AbortSignal,
+): Promise<string | null> {
+  const unattached = preview.assets.filter((asset) => asset.url === null);
+  if (unattached.length > 0) return `配布ファイルが記事に結ばれていない（${unattached.length} 件）`;
+  const bad = await notOk([withoutQuery(preview.linkUrl), ...preview.assets.map((asset) => asset.url!)], status, signal);
+  if (bad.length > 0) return `公開サイトで 200 を返さない URL がある（${bad.join("・")}）`;
+  return null;
 }
 
 async function confirmArticle(item: CycleItem, deps: ConfirmDeps): Promise<ConfirmResult> {
@@ -116,15 +141,14 @@ async function confirmCampaign(item: CycleItem, deps: ConfirmDeps): Promise<Conf
   if (item.preview.kind !== "campaign") return fail("項目の中身がまだ無い");
   const preview = item.preview;
   if (!deps.mautic) return fail("Mautic の読み取りの設定（CONTROL_MAUTIC_*）が無いため確かめられない");
-  const unattached = preview.assets.filter((asset) => asset.url === null);
-  if (unattached.length > 0) return fail(`配布ファイルが記事に結ばれていない（${unattached.length} 件）`);
-  const bad = await notOk([withoutQuery(preview.linkUrl), ...preview.assets.map((asset) => asset.url!)], deps);
-  if (bad.length > 0) return fail(`公開サイトで 200 を返さない URL がある（${bad.join("・")}）`);
+  const siteProblem = await campaignSiteProblem(preview, deps.httpStatus ?? defaultHttpStatus, deps.signal);
+  if (siteProblem) return fail(siteProblem);
   const [email, campaign] = [await deps.mautic.getEmail(preview.emailId), await deps.mautic.getCampaign(preview.campaignId)];
   if (!email) return fail(`Mautic にメール（id ${preview.emailId}）が無い`);
   if (!campaign) return fail(`Mautic にキャンペーン（id ${preview.campaignId}）が無い`);
   const unpublished = [email.isPublished ? null : "メール", campaign.isPublished ? null : "キャンペーン"].filter((x) => x !== null);
-  if (unpublished.length > 0) return fail(`Mautic で ${unpublished.join("と")} がまだ公開されていない（両方を公開すると送信が始まる）`);
+  if (unpublished.length > 0) return fail(`Mautic で ${unpublished.join("と")} がまだ公開されていない（送信は監視アプリの campaign-send がメール、キャンペーンの順に公開して始める。Mautic で手で公開しない）`);
+  recordSentCount(deps.kv, item.itemId, email.sentCount ?? null);
   return { ok: true };
 }
 
@@ -151,7 +175,7 @@ async function confirmDeploy(item: CycleItem, deps: ConfirmDeps): Promise<Confir
   if (commit !== preview.commitSha) {
     return fail(`公開サイトの /_build.json のコミット（${commit.slice(0, 7)}）が項目のコミット（${preview.commitSha.slice(0, 7)}）と違う`);
   }
-  const bad = await notOk(preview.changes, deps);
+  const bad = await notOk(preview.changes, deps.httpStatus ?? defaultHttpStatus, deps.signal);
   if (bad.length > 0) return fail(`公開サイトで 200 を返さない記事の URL がある（${bad.join("・")}）`);
   // 配信を確かめたコミットと記事の一覧を残す（published-article-check が次に差分を作る基準。Ruling 31）。
   // 項目のスナップショットが無い（この仕組みの前に作った項目）ときは、記事の一覧の基準は変えない
@@ -188,16 +212,42 @@ export async function confirmItem(item: CycleItem, deps: ConfirmDeps): Promise<C
 }
 
 /**
+ * 配信の確認の直後のきっかけ。前提（ready）・送信と読み取りの資格情報・セグメントの ID・SITE_URL がそろっているときだけ送信の判定を走らせる。
+ * E-15 の実行記録は作らない（呼んだ側の処理の中で起きる。送った記録は kv に残る）。失敗はログに出すだけで、配信の確認の結果は変えない
+ */
+async function sendAfterDeploy(ctx: EngineContext, signal: AbortSignal): Promise<Awaited<ReturnType<typeof runCampaignSend>> | undefined> {
+  const { campaignSend, mauticPublish, mautic, siteUrl } = ctx.config;
+  if (!campaignSend.ready || !mauticPublish || campaignSend.segmentId === null || !mautic || !siteUrl) return undefined;
+  try {
+    return await runCampaignSend(ctx, signal);
+  } catch (error) {
+    console.error(`[confirm] 配信の確認の後の campaign-send が失敗した（${error instanceof Error ? error.name : "不明"}）`);
+    return undefined;
+  }
+}
+
+/**
  * executed の項目を確かめて、状態を進める（cycle-collect と画面の「実行した」が使う）。
  *   ok → confirmed（campaign はこの時点で反映済み）／ ok: false → failed_check（pending なら executed のまま理由だけ更新）
  * executed でない項目には何もしない。結果を返す。
+ * sendSignal は deploy の確認の直後の送信を中断する signal（既定は確認と同じ deps.signal）。確認の時間切れが短い呼び出し側は、
+ * 公開の途中で打ち切らないように別に渡す（service.ts の confirmInBackground）
  */
-export async function confirmExecutedItem(ctx: EngineContext, item: CycleItem, deps: ConfirmDeps): Promise<ConfirmResult | null> {
+export async function confirmExecutedItem(
+  ctx: EngineContext,
+  item: CycleItem,
+  deps: ConfirmDeps,
+  sendSignal: AbortSignal = deps.signal,
+): Promise<ConfirmResult | null> {
   if (item.state !== "executed") return null;
   const result = await confirmItem(item, deps);
   if (result.ok) {
-    if (ctx.cycles.transition(item.itemId, ["executed"], "confirmed", "確かめた") && item.kind === "campaign") {
-      ctx.cycles.setReflected(item.itemId, toIsoJst());
+    if (ctx.cycles.transition(item.itemId, ["executed"], "confirmed", "確かめた")) {
+      if (item.kind === "campaign") ctx.cycles.setReflected(item.itemId, toIsoJst());
+      if (item.kind === "deploy") {
+        const send = await sendAfterDeploy(ctx, sendSignal);
+        if (send) return { ok: true, send };
+      }
     }
   } else if (result.pending) {
     ctx.cycles.transition(item.itemId, ["executed"], "executed", result.reason);

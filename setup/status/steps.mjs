@@ -78,6 +78,7 @@ export const KNOWN_ITEM_KEYS = [
   { key: "next-js-prod.deploy-values", steps: ["P14"] },
   { key: "next-js-prod.openai", steps: ["P14"] },
   { key: "next-js-prod.mautic-reader", steps: ["P14"] },
+  { key: "next-js-prod.mautic-publish", steps: ["P14"] },
   { key: "next-js-prod.prod-values", steps: ["P14"] },
   { key: "next-js-prod.systemd", steps: ["P14"] },
   { key: "next-js-prod.respond", steps: ["P14"] },
@@ -126,6 +127,7 @@ const ON_CONTROL_SYSTEMD = "常駐させる（監視アプリ）";
 const ON_CONTROL_BUILD = "ビルドする（監視アプリ）";
 const ON_OPEN = "開く（監視アプリ）";
 const ON_STATUS = "設定の状況を有効にする";
+const ON_PUBLISH_CLIENT = "監視アプリの送信の資格情報";
 const ON_N8N_PROD = "本番の n8n";
 const ON_MCP = "本番の MCP";
 const ON_MCP_DIST = "MCP サーバの dist";
@@ -183,8 +185,8 @@ export const STEPS = [
         overviewText: "admin-auth（本番）の OAuth クライアントを作る", probe: mod("cloud", "env"), docs: cloud("4.6"), stopId: "cloud:env" },
       { id: "P1.samconfig-values", title: "samconfig.toml に必須の値を書く", who: "人・端末", kind: "検査",
         overviewText: "`samconfig.toml` に `RunLogAdminPrincipalArns`", probe: mod("cloud", "env"), docs: cloud("2"), stopId: "cloud:env" },
-      { id: "P1.lambda-limit", title: "Lambda の同時実行数の上限が 121 以上か", who: "人・端末", kind: "未検査",
-        overviewText: "Lambda の同時実行数の上限が 121 以上か", probe: NONE, docs: cloud("2") },
+      { id: "P1.lambda-limit", title: "Lambda の同時実行数の上限が 123 以上か", who: "人・端末", kind: "未検査",
+        overviewText: "Lambda の同時実行数の上限が 123 以上か", probe: NONE, docs: cloud("2") },
     ],
   },
   {
@@ -318,8 +320,16 @@ export const STEPS = [
         overviewText: "`node setup/setup.mjs --target prod --only mautic-prod`", probe: mod("mautic-prod", "apps"), docs: [] },
       { id: "P8.cron-count", title: "MauticCronDesiredCount を 1 にして node cloud/deploy.mjs", who: "人・端末", kind: "検査",
         overviewText: "`MauticCronDesiredCount=1`", probe: mod("mautic-prod", "apps"), docs: cloud("4.11"), stopId: "mautic-prod:ecs-cron" },
-      { id: "P8.night-email", title: "メールの設定を夜間の停止に合わせ、MAUTIC_PROD_NIGHT_EMAIL_DONE=yes", who: "人・画面", kind: "申告",
-        overviewText: "メールの設定を夜間の停止に合わせる", probe: NONE, docs: cloud("4.11"), stopId: "mautic-prod:night-email" },
+      { id: "P8.night-email", title: "配信停止の文言を夜間の停止に合わせ、MAUTIC_PROD_NIGHT_EMAIL_DONE=yes", who: "人・画面", kind: "申告",
+        overviewText: "配信停止の文言を夜間の停止に合わせる", probe: NONE, docs: cloud("4.11"), stopId: "mautic-prod:night-email" },
+      { id: "P8.trackable-urls", title: "クリックの追跡を戻し（Disable trackable urls を No）、MAUTIC_PROD_TRACKABLE_URLS_DONE=yes", who: "人・画面", kind: "申告",
+        overviewText: "メールのリンクのクリックの追跡を戻す", probe: NONE, docs: cloud("4.11"), stopId: "mautic-prod:trackable-urls" },
+      { id: "P8.ses-mail-type", title: "SES のメールの種類を MARKETING にする", who: "人・画面", kind: "検査",
+        overviewText: "SES のメールの種類を `MARKETING` にする", probe: mod("mautic-prod", "apps"), docs: cloud("4.9.2"), stopId: "mautic-prod:ses-mail-type" },
+      { id: "P8.ses-feedback", title: "ses-feedback の API 認証情報を作って Secret に入れる", who: "人・端末", kind: "検査",
+        overviewText: "`ses-feedback` の API 認証情報を作り、Secret に入れる", probe: mod("mautic-prod", "apps"), docs: cloud("4.9.9"), stopId: "mautic-prod:ses-feedback" },
+      { id: "P8.publish-client", title: "送信の API 認証情報を作り、CONTROL_MAUTIC_PUBLISH_CLIENT_* に書く", who: "人・画面", kind: "申告",
+        overviewText: "送信の API 認証情報 `control-plane-publish` を作る", probe: NONE, docs: onprem(ON_PUBLISH_CLIENT), stopId: "mautic-prod:publish-client" },
     ],
   },
   {
@@ -460,6 +470,8 @@ export const STEPS = [
         overviewText: "`next-js-prod:openai` OpenAI", probe: item("next-js-prod.openai"), docs: manual("7.7"), stopId: "next-js-prod:openai" },
       { id: "P14.mautic-reader", title: "Mautic の参照専用の API 認証情報を control-plane 用に発行して書く（任意）", who: "人・端末", kind: "警告",
         overviewText: "`next-js-prod:mautic-reader` Mautic", probe: item("next-js-prod.mautic-reader"), docs: manual("7.9"), stopId: "next-js-prod:mautic-reader" },
+      { id: "P14.mautic-publish", title: "Mautic の送信の API 認証情報（campaign-send 用）を書き、送信の前提をそろえる（任意）", who: "人・端末", kind: "警告",
+        overviewText: "`next-js-prod:mautic-publish` Mautic", probe: item("next-js-prod.mautic-publish"), docs: onprem("監視アプリの送信の資格情報"), stopId: "next-js-prod:mautic-publish" },
       { id: "P14.prod-values", title: "prod.conf に ANTHROPIC_API_KEY などを書く", who: "人・端末", kind: "検査",
         overviewText: "`next-js-prod:prod-values` `prod.conf` に", probe: item("next-js-prod.prod-values"), docs: onprem(ON_OPEN), stopId: "next-js-prod:prod-values" },
       { id: "P14.systemd", title: "comegin-control.service を置いて enable --now する", who: "人・端末", kind: "検査",

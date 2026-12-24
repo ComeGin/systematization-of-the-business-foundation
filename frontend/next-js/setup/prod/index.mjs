@@ -19,7 +19,10 @@
 //       cycle（CONTROL_CYCLE_ANCHOR が無い・月曜でない）・strapi-tokens（本番の Strapi の URL と読み取りトークン。書き込みトークンは任意）・
 //       deploy-values（配信のコマンドに埋める 3 つ。バケットとディストリビューション ID は prod.conf に無ければスタックの出力から）・
 //       openai（OPENAI_API_KEY。任意の機能。無ければ警告だけ。あって形が違うときだけ止まる）・
-//       mautic-reader（Mautic の参照専用の認証情報。任意の機能。無ければ警告だけ。一部だけ・ほかと同じ値のときだけ止まる）。
+//       mautic-reader（Mautic の参照専用の認証情報。任意の機能。無ければ警告だけ。一部だけ・ほかと同じ値のときだけ止まる）・
+//       mautic-publish（campaign-send の送信の認証情報。2026-12-24。任意の機能。無ければ警告だけ。片方だけ・CONTROL_MAUTIC_URL が空・ほかと同じ ID のとき止まる）。
+//       同じ所で CONTROL_CAMPAIGN_SEND_READY を毎回作り直す: 送信の前提の 3 つ（状態の MAUTIC_PROD_SES_FEEDBACK_DONE・SES_PROD_MAIL_TYPE_MARKETING と、
+//       申告の MAUTIC_PROD_TRACKABLE_URLS_DONE）がそろうときだけ yes、ほかは空。欠けたら apply の最初にチェックアウトの .env の古い yes を空にする
 //       周を回すのに要るのは cycle・strapi-tokens の読み取り・deploy-values・agent-worktree。**その値の欠落で止まるのは、周のジョブ
 //       （CYCLE_JOB_IDS）が main のチェックアウトの ops/schedules で 1 本でも enabled: true のときだけ**（すべて無効なら警告。Ruling 29）。
 //       形の誤り・グループの片方だけ・同じ値の使い回し・作業場が main や開発のリポジトリと同じ場所、は常に止まる。OpenAI・Strapi の書き込みトークン・Mautic の参照用は、
@@ -49,6 +52,7 @@
 //         CONTROL_DEPLOY_AWS_PROFILE（必須。人の SSO のプロファイル名）・CONTROL_DEPLOY_BUCKET・CONTROL_DEPLOY_DISTRIBUTION_ID（空ならスタックの出力 AstroBucketName・DistributionId）・
 //         OPENAI_API_KEY（任意）・CONTROL_OPENAI_IMAGE_MODEL・CONTROL_OPENAI_IMAGE_SIZE・CONTROL_COVER_MAX_PER_RUN（任意）・
 //         CONTROL_MAUTIC_CLIENT_ID・CONTROL_MAUTIC_CLIENT_SECRET（任意。2 つで 1 組）・CONTROL_MAUTIC_URL（既定は MAUTIC_BASE_URL、無ければ https://mkt.comegin.com）・
+//         CONTROL_MAUTIC_PUBLISH_CLIENT_ID・CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET（任意。2 つで 1 組。campaign-send 専用）・MAUTIC_PROD_TRACKABLE_URLS_DONE（申告）・
 //         CONTROL_WORKTREE_SYNC（任意）
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -526,12 +530,36 @@ export async function prodValues(ctx, main, file) {
 }
 
 // ---------------------------------------------------------------------------
-// 改善の周（2026-11-09）の設定。止まる id: agent-worktree・cycle・strapi-tokens・deploy-values・openai・mautic-reader
+// 改善の周（2026-11-09）の設定。止まる id: agent-worktree・cycle・strapi-tokens・deploy-values・openai・mautic-reader・mautic-publish（2026-12-24）
 // ---------------------------------------------------------------------------
 
 const DEFAULT_STRAPI_URL = "http://127.0.0.1:1338";
 const DEFAULT_MAUTIC_URL = "https://mkt.comegin.com";
-const CYCLE_IDS = ["cycle", "strapi-tokens", "deploy-values", "openai", "mautic-reader"];
+const CYCLE_IDS = ["cycle", "strapi-tokens", "deploy-values", "openai", "mautic-reader", "mautic-publish"];
+/** 送信の認証情報（campaign-send 用）と同じ ID であってはいけない、ほかの用途のキー（mautic-prod の setup と同じ一覧） */
+const OTHER_MAUTIC_CLIENT_ID_KEYS = ["MAUTIC_CLIENT_ID", "MAUTIC_RO_CLIENT_ID", "MAUTIC_SETUP_CLIENT_ID", "N8N_MAUTIC_CLIENT_ID", "CONTROL_MAUTIC_CLIENT_ID"];
+const yes = (v) => /^(yes|true|1)$/i.test(String(v ?? "").trim());
+
+/** 送信の前提（設計書 2026-12-24 の 6.2 の 0 番）のうち、済んでいないものの名前。値の正本は setup の状態（クリックの追跡だけは人の申告） */
+function missingSendPrerequisites(ctx) {
+  return [
+    ["MAUTIC_PROD_SES_FEEDBACK_DONE", ctx.state.get("MAUTIC_PROD_SES_FEEDBACK_DONE") === "yes"],
+    ["SES_PROD_MAIL_TYPE_MARKETING", ctx.state.get("SES_PROD_MAIL_TYPE_MARKETING") === "yes"],
+    ["MAUTIC_PROD_TRACKABLE_URLS_DONE", yes(ctx.value("MAUTIC_PROD_TRACKABLE_URLS_DONE"))],
+  ].filter(([, done]) => !done).map(([name]) => name);
+}
+
+/**
+ * 送信の前提が欠けているのに、チェックアウトの .env に前の yes が残っていれば空にする。
+ * apply は本番の値を書く手順より前で何度も止まるので、安全側のこの書き換えだけは最初に行う
+ */
+function clearStaleSendReady(ctx, main) {
+  if (!main || !missingSendPrerequisites(ctx).length) return;
+  const envPath = join(appDirOf(main), ".env");
+  if (!existsSync(envPath) || !ctx.readEnvFile(envPath).CONTROL_CAMPAIGN_SEND_READY) return;
+  ctx.writeEnvFile(envPath, { CONTROL_CAMPAIGN_SEND_READY: "" }, { onlyIfEmpty: false });
+  ctx.log(`送信の前提が欠けたので ${envPath} の CONTROL_CAMPAIGN_SEND_READY を空にした。動いている監視アプリは起動し直すまで前の値を持つ: sudo systemctl restart ${UNIT}`);
+}
 
 /** 実在する日付で、月曜か（暦の日付なのでタイムゾーンに依らず曜日が決まる） */
 function isMondayDate(text) {
@@ -558,6 +586,7 @@ export const CYCLE_JOB_IDS = [
   "cycle-campaign",
   "article-cover",
   "campaign-asset-upload",
+  "campaign-send",
 ];
 
 /** main のチェックアウトの ops/schedules で enabled: true の周のジョブ（無ければ空） */
@@ -711,6 +740,27 @@ export function cycleSettings(ctx, stack, stackError = null, required = true) {
   values.CONTROL_MAUTIC_CLIENT_ID = mid ?? "";
   values.CONTROL_MAUTIC_CLIENT_SECRET = msecret ?? "";
 
+  // mautic-publish: campaign-send（承認した配信を公開して送り始める）の認証情報。任意の機能。参照用とは別に発行する（設計書 2026-12-24 の 7.3）
+  const pid = c.CONTROL_MAUTIC_PUBLISH_CLIENT_ID;
+  const psecret = c.CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET;
+  const publishStops = stops["mautic-publish"];
+  if (!pid && !psecret) warns["mautic-publish"].push("CONTROL_MAUTIC_PUBLISH_CLIENT_ID・CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET が無い。送信の資格情報が無いので campaign-send は送らない");
+  else {
+    if (!pid || !psecret) publishStops.push(`${pid ? "CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET" : "CONTROL_MAUTIC_PUBLISH_CLIENT_ID"} が無い（2 つで 1 組。片方だけだと監視アプリが起動時に例外にする）`);
+    // URL は参照用の組と共用。書く CONTROL_MAUTIC_URL が空のまま送信の認証情報を書くと、監視アプリが起動時に例外にする
+    if (!values.CONTROL_MAUTIC_URL) publishStops.push("送信の認証情報があるのに CONTROL_MAUTIC_URL が空になる（URL は参照専用の組と共用。CONTROL_MAUTIC_CLIENT_ID・CONTROL_MAUTIC_CLIENT_SECRET も書く）");
+    const same = pid ? OTHER_MAUTIC_CLIENT_ID_KEYS.filter((k) => ctx.value(k) === pid) : [];
+    if (same.length) publishStops.push(`CONTROL_MAUTIC_PUBLISH_CLIENT_ID が ${same.join("・")} と同じ。campaign-send 専用に別に発行する`);
+  }
+  const publishOk = Boolean(pid && psecret) && publishStops.length === 0;
+  values.CONTROL_MAUTIC_PUBLISH_CLIENT_ID = publishOk ? pid : "";
+  values.CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET = publishOk ? psecret : "";
+  // 前提が欠けたら空文字を書く（前の yes を残さない）。警告に出すのは欠けた名前だけ
+  const unmet = missingSendPrerequisites(ctx);
+  if (unmet.length) warns["mautic-publish"].push(`送信の前提が済んでいない（${unmet.join("・")}）ので CONTROL_CAMPAIGN_SEND_READY を空にする（campaign-send は送らない）`);
+  values.CONTROL_CAMPAIGN_SEND_READY = unmet.length ? "" : "yes";
+  values.CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID = String(ctx.state.get("MAUTIC_SEGMENT_ID_EMAIL_OPTIN") ?? "");
+
   return { values, stops, warns, deployUnknown };
 }
 
@@ -730,6 +780,7 @@ const CYCLE_TITLES = {
   "deploy-values": "配信のコマンドに埋める値（バケット・ディストリビューション ID・SSO のプロファイル名）を書く",
   openai: "OpenAI の API キー（アイキャッチ画像用）を直す",
   "mautic-reader": "Mautic の参照専用の API 認証情報（control-plane 用）を直す",
+  "mautic-publish": "Mautic の送信の API 認証情報（campaign-send 用）と送信の前提を直す",
 };
 const CYCLE_MANUAL = {
   cycle: "setup/manual-steps.md の 7.10",
@@ -737,6 +788,7 @@ const CYCLE_MANUAL = {
   "deploy-values": "cloud/README.md の 4.14（バケットは親スタックの出力 AstroBucketName、ディストリビューション ID は DistributionId。プロファイル名は人が SSO で使っているもの。監視アプリはコマンドに埋めるだけで配信しない）",
   openai: "setup/manual-steps.md の 7.7",
   "mautic-reader": "setup/manual-steps.md の 7.9（参照専用ロール〈mautic-prod-ro と同じ権限〉の API 認証情報を、control-plane 用に別に発行する）",
+  "mautic-publish": "onprem/README.md の「監視アプリの送信の資格情報」。送信の前提の 3 つは node setup/setup.mjs --target prod の mautic-prod が確かめて状態に置く（クリックの追跡は prod.conf の MAUTIC_PROD_TRACKABLE_URLS_DONE で申告する）",
 };
 
 function cycleSteps(id, problems) {
@@ -884,6 +936,7 @@ const ITEM_TITLES = {
   "deploy-values": "配信のコマンドに埋める値（バケット・ディストリビューション ID・SSO のプロファイル名）",
   openai: "OpenAI の API キー（任意。無いとアイキャッチ画像は作られない）",
   "mautic-reader": "Mautic の参照専用の API 認証情報（任意。無いとキャンペーンの中身と送信の確認が出ない）",
+  "mautic-publish": "Mautic の送信の API 認証情報と送信の前提（任意。そろわないと campaign-send は送らない）",
   "prod-values": "チェックアウトの環境変数ファイルが本番の値",
   "voice-attachments": "音声 BI のチャット欄の添付の置き場（スタックの出力 VoiceAttachmentBucketName が .env にある）",
   systemd: "systemd のユニット comegin-control（チェックアウトで常駐）",
@@ -1027,6 +1080,7 @@ export async function check(ctx) {
     }
     if (/127\.0\.0\.1:3100|localhost:3100/.test(env.MISWRITE_CHATWOOT_BASE_URL ?? "")) badValue("MISWRITE_CHATWOOT_BASE_URL が開発の Chatwoot のまま");
     if (env.AWS_PROFILE !== IAM_USER || !env.RUNLOG_BUCKET) badValue("チェックアウトの .env の AWS の設定（AWS_PROFILE・RUNLOG_BUCKET）が本番の値ではない");
+    if ((env.CONTROL_CAMPAIGN_SEND_READY ?? "") !== cs.values.CONTROL_CAMPAIGN_SEND_READY) badValue("チェックアウトの .env の CONTROL_CAMPAIGN_SEND_READY が、setup の状態の送信の前提と合わない。apply で書き直して restart する");
     // 開く URL。.env に書かれた値が、apply が書く値（prod.conf の CONTROL_PUBLIC_URL、無ければ 127.0.0.1:3200）と同じか
     const written = publicUrlOf(env);
     writtenUrl = written;
@@ -1098,8 +1152,10 @@ export async function check(ctx) {
 }
 
 export async function apply(ctx) {
-  // 1. チェックアウト
   const main = checkoutOf(ctx);
+  clearStaleSendReady(ctx, main);
+
+  // 1. チェックアウト
   const cp = await checkoutProblem(ctx, main);
   if (cp) {
     ctx.manual("checkout", "承認済みの main のチェックアウトを origin/main に合わせる", [

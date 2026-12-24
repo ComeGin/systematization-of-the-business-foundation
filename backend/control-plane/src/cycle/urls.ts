@@ -46,7 +46,7 @@ export function isAtOrAfterBase(at: string, base: string): boolean {
   return Number.isFinite(t) && Number.isFinite(b) && t >= b - BASE_TIME_TOLERANCE_MS;
 }
 
-/** 確かめ済み（confirmed）の deploy の項目に含まれる記事の URL すべて（campaign の手順 ③ を出す条件） */
+/** 確かめ済み（confirmed）の deploy の項目に含まれる記事の URL すべて（campaign-send の送信の条件の 2 番。設計書 6.2） */
 export function deployConfirmedUrls(items: readonly CycleItem[]): Set<string> {
   const urls = new Set<string>();
   for (const item of items) {

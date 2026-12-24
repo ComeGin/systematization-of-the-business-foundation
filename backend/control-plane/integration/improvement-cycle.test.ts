@@ -1,18 +1,21 @@
 // 結合テスト: 再帰的自己改善の 1 ループ（改善ループの 1 周。spec docs/superpowers/specs/2026-11-09-improvement-cycle-design.md）。
 //
 // 顧客のシグナル → 観測（E-12）→ 改修案（E-13）→ PR（I-13）→ R2 の承認とマージ → 作用（記事の書き直し・キャンペーン・コードの差分）
-// → アイキャッチ画像 → 周の項目（OK 待ち）→ OK（確認項目）→ 人の実行（公開・マージ・配信・送信）→ システムの確かめ → 反映 → 周の締め、
+// → アイキャッチ画像 → 周の項目（OK 待ち）→ OK（確認項目。キャンペーンは送信の予約）→ 人の実行（公開・マージ・配信）
+// → 監視アプリの送信（campaign-send）→ システムの確かめ → 反映 → 周の締め、
 // を、公開の入口（createControlPlane → runNow・getCycle・approveCycleItem・markCycleItemExecuted）だけから通す。
 //
 // 境界（ユーザーの条件。再帰的自己改善のシステムはオンプレ、成果物の正本はクラウド）:
 //   本物     control-plane（エンジン・E-15 の SQLite・builtin・cycle）、git（main のチェックアウトと作業場）、pnpm の子プロセス、
-//            開発の Strapi（1337。記事の正本）と Mautic（8000。メールとキャンペーンの正本）
+//            開発の Strapi（1337。記事の正本）と Mautic（8000。メールとキャンペーンの正本）・MailHog（8025。開発の Mautic の送信先）
 //   差し替え Agent SDK（@anthropic-ai/claude-agent-sdk。台本どおりに動き、エージェントの書き込みはテストが開発の Strapi・Mautic・作業場に行う。
 //            書き込みの前に control-plane の PreToolUse のフックを SDK と同じ形で呼ぶ）、OpenAI SDK（openai）、AWS SDK（S3・CloudWatch・SNS）、
 //            GitHub（偽の REST API）、公開サイト（S3 ＋ CloudFront の代わりの静的なサーバー）、astro build ＋ Lighthouse CI（偽の `pnpm lh`）
 //
-// 開発の Strapi・Mautic には it- の名前のデータ（記事・メディア・API トークン・セグメント・メール・キャンペーン）を作り、テストの後で消す。
-// キャンペーンの送信先は誰も入っていない it- のセグメントなので、テストでキャンペーンを公開しても誰にも送られない。
+// 開発の Strapi・Mautic には it- の名前のデータ（記事・メディア・API トークン・コンタクト・メール・キャンペーン）を作り、テストの後で消す。
+// キャンペーンの送信先は開発の email-optin のセグメント（setup が作る。本番と同じ定義）で、it- のコンタクトを 1 件だけ手で入れる。
+// 開発の Mautic はキャンペーンの cron を回さないので、公開しただけでは送られない。テストは it- のコンタクトにだけキャンペーンを動かし、
+// MailHog に届いたことを確かめる（セグメントにいるほかの開発のコンタクトには送らない）。
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HookJSONOutput, Options } from "@anthropic-ai/claude-agent-sdk";
@@ -41,18 +44,24 @@ import {
 } from "./helpers/cycle-fixture.js";
 import {
   articleCover,
+  attachTestCover,
   campaignData,
   createDraftArticle,
   createMauticRecord,
-  createSegment,
+  createOptinContact,
   createWriteToken,
   deleteApiToken,
   deleteArticle,
+  deleteContact,
   deleteMauticRecord,
   deleteUploadFile,
+  emailOptinSegmentId,
   mauticClient,
+  mauticIsPublished,
+  mauticSegmentName,
+  patchMauticEmail,
   publishArticle,
-  publishMauticRecord,
+  runMauticCampaignFor,
   strapiReadToken,
   templateEmailData,
   updateDraftArticle,
@@ -61,6 +70,8 @@ import { CLOSED_PORT_URL, Cleanup, DEV, RUN_ID, itName } from "./helpers/dev-sta
 import { FakeGitHub, GITHUB_TOKEN, githubEnv } from "./helpers/fake-github.js";
 import { DUMMY_ANTHROPIC_KEY, type Fixture, Planes, captureLogs, createFixture, e15Bytes, jstToday, waitFinished, writeAt } from "./helpers/fixtures.js";
 import { imagePrompts, openai, openaiErrors, resetOpenAi } from "./helpers/openai-mock.js";
+import { deleteMail, searchMail, subjectOf } from "../../../integration/tests/helpers/mailhog.ts";
+import { itEmail } from "../../../integration/tests/helpers/run-id.ts";
 import { PublicSite } from "./helpers/public-site.js";
 
 vi.mock("@aws-sdk/client-s3", () => import("./helpers/aws-mock.js").then((m) => m.s3Module));
@@ -130,6 +141,8 @@ function statusEnv(): Record<string, string> {
     CONTROL_STATUS_AWS_CREDENTIALS_FILE: writeAt(fx.root, "status/credentials", "[default]\naws_access_key_id = AKIAITFAKE\naws_secret_access_key = it\n"),
     CONTROL_STATUS_GITHUB_TOKEN_FILE: writeAt(fx.root, "status/github-token", "ghp_itStatusFake\n"),
     CONTROL_STATUS_ALERT_TOPIC_ARN: ALERT_TOPIC,
+    // 2026-11-12 に必須になった（設定の状況の作業ツリー）。無いと設定の状況が無効になり、反映 0 件の知らせを送らない
+    CONTROL_STATUS_WORKTREE: fx.worktree,
     CONTROL_STATUS_LINK_BASE: LINK_BASE,
   };
 }
@@ -153,6 +166,13 @@ function cycleEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
     CONTROL_MAUTIC_URL: DEV.mautic,
     CONTROL_MAUTIC_CLIENT_ID: mautic.id,
     CONTROL_MAUTIC_CLIENT_SECRET: mautic.secret,
+    // 送信（監視アプリの campaign-send）。開発では、参照用と同じ API ユーザーの資格情報を使う（本番は送信だけの API ユーザー）
+    CONTROL_MAUTIC_PUBLISH_CLIENT_ID: mautic.id,
+    CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET: mautic.secret,
+    CONTROL_CAMPAIGN_SEND_READY: "yes",
+    CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID: String(emailOptinSegmentId()),
+    // 送信の時間帯（本番は 9-23）。テストを時刻で止めないように終日にする
+    CONTROL_CAMPAIGN_SEND_HOURS: "0-24",
     ...DEPLOY_ENV,
     ...AWS_ENV,
     ...statusEnv(),
@@ -250,12 +270,31 @@ function approveInMain(options: CycleProposalOptions, prNumber: number): string 
   return commitAll(fx.main, `add: ${options.id} を承認（PR #${prNumber}）`);
 }
 
+/**
+ * メールのヘッダーの encoded-word（RFC 2047。=?UTF-8?B?…?= と =?UTF-8?Q?…?=）を戻す。日本語の件名は MailHog の API ではこの形のまま。
+ * 隣り合う encoded-word は、文字が語の境目で切れていることがあるので、バイト列をつないでから UTF-8 として読む
+ */
+function decodeMimeWords(value: string): string {
+  const word = /=\?[^?]+\?([BbQq])\?([^?]*)\?=/g;
+  return value.replace(/(?:=\?[^?]+\?[BbQq]\?[^?]*\?=\s*)+/g, (run) => {
+    const bytes: Buffer[] = [];
+    for (const [, encoding, text] of run.matchAll(word)) {
+      bytes.push(
+        encoding!.toUpperCase() === "B"
+          ? Buffer.from(text!, "base64")
+          : Buffer.from(text!.replace(/_/g, " ").replace(/=([0-9A-Fa-f]{2})/g, (_m, hex: string) => String.fromCharCode(Number.parseInt(hex, 16))), "latin1"),
+      );
+    }
+    return Buffer.concat(bytes).toString("utf8");
+  });
+}
+
 const EVIDENCE = [{ auditId: `AUD-${jstToday().auditKey}-seo-0001`, source: "seo", summary: "記事の CTR が 1.2%（同じ順位帯の中央値 2.8%）" }];
 
 describe("改善ループの 1 周（結合）", () => {
   describe("正常系", () => {
     it(
-      "シグナル → E-12 → E-13 → PR の承認 → 下書き・差分・キャンペーン → アイキャッチ → OK → 公開・マージ・配信・送信 → 反映 3 件で周を閉じる",
+      "シグナル → E-12 → E-13 → PR の承認 → 下書き・差分・キャンペーン → アイキャッチ → OK（送信の予約）→ 公開・マージ・配信 → 監視アプリの送信 → 反映 3 件で周を閉じる",
       async () => {
         const local = new Cleanup();
         try {
@@ -267,16 +306,23 @@ describe("改善ループの 1 周（結合）", () => {
           // 書き直した後の記事 A のタイトル（アイキャッチのプロンプトに入る）
           const titleA = `${RUN_ID} 介護記録の電子化で二重入力をなくす`;
 
-          // ---- 前提: 公開サイトにある記事（シグナルの対象）と、キャンペーンの送信先のセグメント（開発の Strapi・Mautic） ----
+          // ---- 前提: 公開サイトにある記事（シグナルの対象）と、キャンペーンの送信先（開発の Strapi・Mautic） ----
           const slugA = `${RUN_ID}-rewrite`;
           const slugC = `${RUN_ID}-campaign`;
           const titleC = `${RUN_ID} 運営指導に備える記録の電子化（1 次資料のまとめ）`;
           const articleA = await createDraftArticle({ title: `${RUN_ID} 介護記録の電子化`, slug: slugA, description: "介護記録の電子化の手順", body: "旧版の本文" });
           local.add(`記事 ${articleA}`, () => deleteArticle(articleA));
           await publishArticle(articleA);
-          const segmentName = itName("cycle-segment");
-          const segmentId = await createSegment(segmentName);
-          local.add(`セグメント ${segmentId}`, () => deleteMauticRecord("segments", segmentId));
+          // 送信先は開発の email-optin のセグメント（setup が作る）。お知らせを希望した it- のコンタクトを 1 件だけ手で入れる（件数を 1 以上にする）
+          const segmentId = emailOptinSegmentId();
+          const segmentName = await mauticSegmentName(segmentId);
+          const optinEmail = itEmail("cycle-optin");
+          const optinContact = await createOptinContact(optinEmail, segmentId);
+          local.add(`コンタクト ${optinContact}`, () => deleteContact(optinContact));
+          // MailHog に届いたメールは、途中で落ちても宛先から引いて消す
+          local.add("MailHog のメール", async () => {
+            for (const message of await searchMail("to", optinEmail)) await deleteMail(message.ID);
+          });
 
           openPlane();
 
@@ -344,7 +390,7 @@ describe("改善ループの 1 周（結合）", () => {
               id: ids.campaign,
               kind: "email_campaign",
               entity: "E-09",
-              identifier: `segment:${segmentName}#${slugC}`,
+              identifier: `segment:email-optin#${slugC}`,
               description: "介護事業所向けに、運営指導に備える記録の電子化の 1 次資料のまとめを記事にし、メールで案内する",
               evidence: [{ auditId: conversationAudit, source: "conversations", summary: "記録の電子化についての問い合わせが 7 件" }],
               metric: "MA-form-submissions",
@@ -370,7 +416,7 @@ describe("改善ループの 1 周（結合）", () => {
                 writeAt(fx.worktree, path, text);
               }
             }),
-            result(`SUMMARY: 起票前チェック 15 項目を通した改善提案を 3 件起票した\nTARGET_IDS: ${Object.values(ids).join(",")}`),
+            result(`SUMMARY: 起票前チェック 16 項目を通した改善提案を 3 件起票した\nTARGET_IDS: ${Object.values(ids).join(",")}`),
           ]);
           const proposeRun = await runJob("daily-propose");
           propose.assertClean();
@@ -523,9 +569,12 @@ describe("改善ループの 1 周（結合）", () => {
             emailSubject: "運営指導に備える記録の電子化",
             campaignId: created.campaign,
             segmentName,
-            segmentCount: 0,
             assets: [],
           });
+          // 送信先の件数（手で入れた it- のコンタクトを含む）と、OK のときの指紋（送る直前に比べる）
+          const campaignPreview = campaignItem.preview.kind === "campaign" ? campaignItem.preview : null;
+          expect(campaignPreview!.segmentCount).toBeGreaterThan(0);
+          expect(campaignPreview!.fingerprint).toEqual(expect.any(String));
           const codeItem = itemOf(view, "code", ids.code);
           expect(codeItem).toMatchObject({ state: "awaiting_review", stage: "evaluate" });
           expect(codeItem.preview).toMatchObject({ kind: "code", proposalId: ids.code, files: [CTA_FILE] });
@@ -543,7 +592,7 @@ describe("改善ループの 1 周（結合）", () => {
             expect(approved.approvals).toEqual([expect.objectContaining({ action: "approve", actor: ACTOR, checked: allChecks(item) })]);
           }
 
-          // ---- ⑤ 公開・送信の手順の表示と、人の実行 ----
+          // ---- ⑤ 公開の手順の表示と、人の実行（キャンペーンの送信は監視アプリ） ----
           // 記事: 画面の手順（Strapi の管理画面で公開する）のとおりに公開 →「実行した」→ システムが Strapi の公開版を確かめる
           const articleSteps = itemOf(view, "article", ids.content).steps.map((s) => s.text).join("\n");
           expect(articleSteps).toContain(`${DEV.strapi}/admin/content-manager/collection-types/api::article.article/${articleA}`);
@@ -564,10 +613,21 @@ describe("改善ループの 1 周（結合）", () => {
           await plane.markCycleItemExecuted(codeItem.itemId, ACTOR);
           await waitItemState(cycleId, codeItem.itemId, "confirmed");
 
-          // キャンペーン: 手順 ①（記事の公開）だけを先に行う。③（Mautic の公開）は、配信でリンク先が出るまで表示されない
-          const campaignStepsBefore = itemOf(view, "campaign", ids.campaign).steps.map((s) => s.text);
-          expect(campaignStepsBefore.some((text) => text.startsWith("①"))).toBe(true);
-          expect(campaignStepsBefore.some((text) => text.startsWith("③"))).toBe(false);
+          // キャンペーン: OK は送信の予約。手順は ①（記事の公開）②（配信を待つ）だけで、人は Mautic で公開しない。「実行した」も無い
+          const campaignSteps = itemOf(view, "campaign", ids.campaign).steps.map((s) => s.text);
+          expect(campaignSteps.map((text) => text.slice(0, 1))).toEqual(["①", "②"]);
+          expect(campaignSteps[1]).toContain("監視アプリ");
+          await expectInputError(plane.markCycleItemExecuted(campaignItem.itemId, ACTOR), /キャンペーンは監視アプリが送る/);
+          // 配信の前の campaign-send は、条件 2（記事を含む配信がまだ確かめられていない）で待ち、何も公開しない
+          const early = await runJob("campaign-send");
+          expect(early).toMatchObject({ outcome: "success", builtin: "campaign-send", targetIds: [] });
+          expect(early.summary).toContain("待ち 1 件: 条件 2");
+          const reserved = itemOf(await plane.getCycle(cycleId), "campaign", ids.campaign);
+          expect(reserved.state).toBe("approved");
+          expect(reserved.stateReason).toMatch(/^送信の予約中。そろっていない条件: 2 記事（/);
+          expect(reserved.campaignSend).toBeNull();
+          expect(await mauticIsPublished("emails", created.email!)).toBe(false);
+          expect(await mauticIsPublished("campaigns", created.campaign!)).toBe(false);
           await publishArticle(articleC);
 
           // ---- ⑦ ビルドと配信: 公開とマージを検知して、本番の値でビルドと計測を行い、配信の項目にする ----
@@ -597,6 +657,31 @@ describe("改善ループの 1 周（結合）", () => {
           await plane.markCycleItemExecuted(deploy.itemId, ACTOR);
           await waitItemState(cycleId, deploy.itemId, "confirmed");
 
+          // キャンペーン: 配信を確かめた直後に送信の判定が走り、条件がそろったので監視アプリが Mautic でメール、キャンペーンの順に公開する
+          // （送信の開始）→ 確かめて confirmed（反映済み）
+          const sentCampaign = await waitItemState(cycleId, campaignItem.itemId, "confirmed");
+          expect(sentCampaign.reflectedAt).not.toBeNull();
+          expect(sentCampaign.campaignSend).toMatchObject({ segmentName, sentAt: expect.any(String) });
+          expect(sentCampaign.campaignSend!.segmentCount).toBeGreaterThan(0);
+          expect(await mauticIsPublished("emails", created.email!)).toBe(true);
+          expect(await mauticIsPublished("campaigns", created.campaign!)).toBe(true);
+          expect(logs()).toContain(`配信の確認の後の campaign-send: 送った 1 件（${ids.campaign}）`);
+          // 手動の campaign-send は、送った項目を 2 度送らない
+          const again = await runJob("campaign-send");
+          expect(again).toMatchObject({ outcome: "success", targetIds: [] });
+          expect(again.summary).toBe("送れる項目は無い");
+          // 開発の Mautic の cron の代わりに it- のコンタクトにだけキャンペーンを動かすと、MailHog に届く（送信先は example.com で配送されない）
+          runMauticCampaignFor(created.campaign!, optinContact);
+          const delivered = await vi.waitFor(
+            async () => {
+              const found = (await searchMail("to", optinEmail)).filter((message) => decodeMimeWords(subjectOf(message)) === "運営指導に備える記録の電子化");
+              if (found.length === 0) throw new Error("MailHog にキャンペーンのメールがまだ届かない");
+              return found;
+            },
+            { timeout: 30_000, interval: 500 },
+          );
+          expect(delivered).toHaveLength(1);
+
           // 確かめた配信に含まれた記事とコードを、反映済みにする（コードは PR のマージのコミットが配信のコミットに含まれるか）
           expect((await runJob("cycle-collect")).outcome).toBe("success");
           view = await plane.getCycle(cycleId);
@@ -607,14 +692,8 @@ describe("改善ループの 1 周（結合）", () => {
           // 反映を確かめた項目には、E-13 の applied_at を記録する手順が出る（記録は配信した人。ADR-16）
           expect(itemOf(view, "article", ids.content).steps.some((s) => s.text.includes(`docs/proposals/${ids.content}.md の applied_at`))).toBe(true);
 
-          // キャンペーン: リンク先が公開サイトに出たので、手順 ③（Mautic で両方を公開）が出る → 公開 →「実行した」→ 送信の開始を確かめる
-          const campaignStepsAfter = itemOf(view, "campaign", ids.campaign).steps.map((s) => s.text);
-          expect(campaignStepsAfter.some((text) => text.startsWith("③") && text.includes(segmentName))).toBe(true);
-          await publishMauticRecord("emails", created.email!);
-          await publishMauticRecord("campaigns", created.campaign!);
-          await plane.markCycleItemExecuted(campaignItem.itemId, ACTOR);
-          const reflectedCampaign = await waitItemState(cycleId, campaignItem.itemId, "confirmed");
-          expect(reflectedCampaign.reflectedAt).not.toBeNull();
+          // キャンペーンの手順にも Mautic での公開（③）は出ない（送ったのは監視アプリ）
+          expect(itemOf(view, "campaign", ids.campaign).steps.some((s) => s.text.startsWith("③"))).toBe(false);
 
           // ---- 周のまとめ: シグナル由来の改修案 3 件がすべて反映された ----
           view = await plane.getCycle(cycleId);
@@ -777,7 +856,7 @@ describe("改善ループの 1 周（結合）", () => {
       }
     });
 
-    it("入力: campaign-planner がメールを公開状態で作る・セグメントを作る・記事を公開状態で作る呼び出しは、PreToolUse のフックが拒否する", async () => {
+    it("入力: campaign-planner がメールを公開状態で作る・セグメントを作る・記事を公開状態で作る・email-optin 以外に送るキャンペーンを作る呼び出しは、PreToolUse のフックが拒否する", async () => {
       const id = `PRP-${YEAR}-0104`;
       approvedProposal(id, "email_campaign", "segment:it-segment#it-slug");
       openPlane();
@@ -793,6 +872,11 @@ describe("改善ループの 1 周（結合）", () => {
           await recorder.guard(options, "mcp__mautic-prod__mautic_create_record", { resource: "emails", data: { ...templateEmailData({ name: "it", subject: "s", html: "<p>b</p>" }), emailType: "list", lists: [1] } });
           await recorder.guard(options, "mcp__strapi-prod__create_article", { data: { title: "t", publishedAt: new Date().toISOString() } });
           await recorder.guard(options, "mcp__strapi-prod__publish_article", { documentId: "abc" });
+          // 送信先が email-optin（CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID）でないキャンペーン
+          await recorder.guard(options, "mcp__mautic-prod__mautic_create_record", {
+            resource: "campaigns",
+            data: campaignData({ name: "it", segmentId: emailOptinSegmentId() + 100_000, emailId: 1 }),
+          });
         }),
         result(`SUMMARY: 守りに止められたため止めた\nTARGET_IDS: ${id}`),
       ]);
@@ -800,12 +884,13 @@ describe("改善ループの 1 周（結合）", () => {
       recorder.assertClean();
       expect(run).toMatchObject({ trigger: "proposal", agentName: "campaign-planner" });
       const decisions = recorder.guards.map(({ output }) => (output as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } }).hookSpecificOutput);
-      expect(decisions.map((d) => d?.permissionDecision)).toEqual(["deny", "deny", "deny", "deny", "deny"]);
+      expect(decisions.map((d) => d?.permissionDecision)).toEqual(["deny", "deny", "deny", "deny", "deny", "deny"]);
       expect(decisions[0]!.permissionDecisionReason).toMatch(/isPublished false/);
       expect(decisions[1]!.permissionDecisionReason).toMatch(/only emails and campaigns/);
       expect(decisions[2]!.permissionDecisionReason).toMatch(/emailType template/);
       expect(decisions[3]!.permissionDecisionReason).toMatch(/drafts/);
       expect(decisions[4]!.permissionDecisionReason).toMatch(/publishing or deleting/);
+      expect(decisions[5]!.permissionDecisionReason).toMatch(/キャンペーンの送信先は email-optin のセグメントだけ/);
     });
 
     it("入力: 承認済みで未着手の E-13 が無ければ、作用のジョブはエージェントを起動せずに見送る", async () => {
@@ -868,6 +953,62 @@ describe("改善ループの 1 周（結合）", () => {
         expect(itemOf(await plane.getCycle(collected.targetIds[0]), "campaign", id)).toMatchObject({ state: "preparing", preview: { kind: "pending" } });
       } finally {
         await deleteArticle(documentId);
+      }
+    });
+
+    it("サーバ: OK の後に Mautic でメールの件名が変わると、campaign-send は送らずに確かめられなかった（failed_check）にし、次の cycle-collect が中身を作り直して OK 待ちに戻す", async () => {
+      const id = `PRP-${YEAR}-0111`;
+      const local = new Cleanup();
+      try {
+        const slug = `${RUN_ID}-fingerprint`;
+        const documentId = await createDraftArticle({ title: `${RUN_ID} 指紋の記事`, slug, description: "指紋の記事", body: "本文" });
+        local.add(`記事 ${documentId}`, () => deleteArticle(documentId));
+        const coverId = await attachTestCover(documentId, writeToken.accessKey);
+        local.add(`メディア ${coverId}`, () => deleteUploadFile(coverId));
+        const linkUrl = `${site.url}/blog/${slug}/?utm_source=mautic&utm_medium=email&utm_campaign=${id}`;
+        const emailId = await createMauticRecord(
+          "emails",
+          templateEmailData({ name: itName("fp-email"), subject: "OK のときの件名", html: `<p><a href="${linkUrl}">記事を読む</a></p><p>{unsubscribe_text}</p>` }),
+        );
+        local.add(`メール ${emailId}`, () => deleteMauticRecord("emails", emailId));
+        const campaignId = await createMauticRecord("campaigns", campaignData({ name: itName("fp-campaign"), segmentId: emailOptinSegmentId(), emailId }));
+        local.add(`キャンペーン ${campaignId}`, () => deleteMauticRecord("campaigns", campaignId));
+
+        approvedProposal(id, "email_campaign", `segment:email-optin#${slug}`);
+        openPlane();
+        const run = await runAction(
+          "cycle-campaign",
+          `SUMMARY: 一式を作った\nCREATED: article=${documentId}\nCREATED: email=${emailId}\nCREATED: campaign=${campaignId}\nTARGET_IDS: ${id}`,
+        );
+        expect(run.outcome).toBe("success");
+        const collected = await runJob("cycle-collect");
+        const cycleId = collected.targetIds[0]!;
+        const item = itemOf(await plane.getCycle(cycleId), "campaign", id);
+        expect(item).toMatchObject({ state: "awaiting_review", preview: { kind: "campaign", emailId, campaignId, emailSubject: "OK のときの件名" } });
+        const approvedFingerprint = item.preview.kind === "campaign" ? item.preview.fingerprint : null;
+        expect(approvedFingerprint).toEqual(expect.any(String));
+        await plane.approveCycleItem(item.itemId, allChecks(item), ACTOR, item.updatedAt);
+
+        // OK の後に、人が Mautic でメールの件名を直した（OK した内容と違うものが送られうる）
+        await patchMauticEmail(emailId, { subject: "OK の後に変えた件名" });
+        const send = await runJob("campaign-send");
+        expect(send).toMatchObject({ outcome: "partial", targetIds: [] });
+        expect(send.summary).toContain("失敗 1 件");
+        const failed = itemOf(await plane.getCycle(cycleId), "campaign", id);
+        expect(failed.state).toBe("failed_check");
+        expect(failed.stateReason).toBe("OK の後にメール・キャンペーン・セグメントのどれかが変わった");
+        expect(await mauticIsPublished("emails", emailId)).toBe(false);
+        expect(await mauticIsPublished("campaigns", campaignId)).toBe(false);
+
+        // 次の cycle-collect が、今の Mautic の中身と指紋で作り直して OK 待ちに戻す（人はもう一度中身を見て OK を押す）
+        expect((await runJob("cycle-collect")).outcome).toBe("success");
+        const rebuilt = itemOf(await plane.getCycle(cycleId), "campaign", id);
+        expect(rebuilt).toMatchObject({ state: "awaiting_review", stateReason: "作り直した（OK をやり直す）", preview: { kind: "campaign", emailSubject: "OK の後に変えた件名" } });
+        const rebuiltFingerprint = rebuilt.preview.kind === "campaign" ? rebuilt.preview.fingerprint : null;
+        expect(rebuiltFingerprint).toEqual(expect.any(String));
+        expect(rebuiltFingerprint).not.toBe(approvedFingerprint);
+      } finally {
+        await local.runAll();
       }
     });
 

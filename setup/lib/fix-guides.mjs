@@ -27,7 +27,7 @@ const ECS_AFTER_DEPLOY =
   "デプロイの後、ECS のサービスが動いているかを確かめる: node setup/setup.mjs --target prod --check --only cloud,chatwoot-prod,mautic-prod（デプロイは 8 時〜24 時に行う。夜間〈0 時〜7 時 50 分は夜間の停止〉にデプロイすると Chatwoot・Mautic が 0 台のまま残ることがあり、そのときは表示される aws ecs update-service … --desired-count で CloudFormation の値に戻す。cloud/README.md の 4.11）";
 
 const DEPLOY_DEFAULT = [
-  syncWorktree("cloud/・backend/faq-bot・backend/consent-api・backend/admin-auth"),
+  syncWorktree("cloud/・backend/faq-bot・backend/consent-api・backend/admin-auth・backend/ses-feedback"),
   "AWS の資格情報（本番のアカウント）が使える端末で、node cloud/deploy.mjs を実行する（sam build → sam deploy。変更セットが表示されたら中身を見て y で答える。生の sam deploy は使わない〈記録 DeployedCommit が前のままで、✗ が出続ける〉）",
   "CloudFormation で本番スタックが UPDATE_COMPLETE になったことを確かめる（UPDATE_ROLLBACK_COMPLETE なら、イベントで失敗の理由を見て直す。cloud/README.md の 4.12）",
   ECS_AFTER_DEPLOY,

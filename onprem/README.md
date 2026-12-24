@@ -260,6 +260,7 @@ node setup/setup.mjs --target prod --phase operate           # 止まったら�
 | `next-js-prod:deploy-values` | **周のジョブが 1 本でも有効なとき**、`CONTROL_DEPLOY_AWS_PROFILE` が無い・バケット／ディストリビューション ID が `prod.conf` にもスタックの出力にも無い（すべて無効なら警告。スタックを読めないときは ? になる）。3 つで 1 組なので、1 つでも欠けるあいだは 3 つとも環境変数ファイルに書かない | `CONTROL_DEPLOY_AWS_PROFILE` に人の SSO のプロファイル名を書く（`cloud/README.md` の 4.14。バケットは出力 `AstroBucketName`、ID は `DistributionId`） |
 | `next-js-prod:openai` | **任意の機能**。`OPENAI_API_KEY` が無いだけ・`sk-` で始まらないときは止まらず警告（`article-cover` が `skipped`・認証で失敗）。`CONTROL_COVER_MAX_PER_RUN` が 1〜10 でない・`CONTROL_OPENAI_IMAGE_SIZE` の形が違うときに止まる | `setup/manual-steps.md` の 7.7（Images だけのプロジェクトキーと月の上限） |
 | `next-js-prod:mautic-reader` | **任意の機能**。認証情報が 2 つとも無いだけなら止まらず警告（`cycle-collect` が campaign の項目の中身を埋めず、送信の開始を確かめない）。片方だけ・`MAUTIC_CLIENT_ID`・`MAUTIC_RO_CLIENT_ID`・`MAUTIC_SETUP_CLIENT_ID`・`N8N_MAUTIC_CLIENT_ID` と同じ値・URL の形が違うときに止まる | `setup/manual-steps.md` の 7.9（control-plane 用に別に発行） |
+| `next-js-prod:mautic-publish` | **任意の機能**。認証情報が 2 つとも無い・送信の前提がそろわないだけなら止まらず警告（`campaign-send` は送らない）。片方だけ・参照用の組が無く `CONTROL_MAUTIC_URL` が空になる・ほかの用途と同じ ID のときに止まる | 下の「監視アプリの送信の資格情報」 |
 | `next-js-prod:prod-values` | 下の表の必須の値が `prod.conf` に無い | 表示されたキーを `prod.conf` に書く |
 | `next-js-prod:i13-github` | **任意の機能。止まらず `!` で確認を求める**。`GITHUB_TOKEN` が `.env` に無い（I-13 の起票・n8n の書き出しが `skipped`、改修案のマージを確かめられない） | 下の「I-13 の起票を有効にする（`GITHUB_TOKEN`）」。まだ使わないなら yes で進む |
 | `next-js-prod:systemd`・`systemd-dir` | ユニット `comegin-control` が無い・動いていない・チェックアウト以外で動いている | 下の「常駐させる（監視アプリ）」 |
@@ -499,6 +500,87 @@ journalctl -u comegin-control -n 50                                     # 起動
 - 漏れた疑いがあるときは、そのトークンを **Delete** し、1 から作り直す。設定の状況用のトークンは別なので、そちらは影響を受けない。
 - 起票をやめるときは、4 つの行を `prod.conf` から消して 5 を行い、`next-js-prod` の `!` に yes で進む（`daily-i13-file` は `skipped` に戻る）。
 
+### 監視アプリの送信の資格情報
+
+自動配信（`campaign-send`）が、承認済みのキャンペーンのメールとキャンペーンを公開するための Mautic の API 認証情報（設計は `docs/superpowers/specs/2026-12-24-campaign-auto-send-design.md` の 7.3）。`setup/setup.mjs --target prod` の `mautic-prod` が、無いと `mautic-prod:publish-client` で止まる。
+
+1. 本番の Mautic（`https://mkt.comegin.com`）の歯車 → API Credentials → New で、Authorization Protocol `OAuth 2`・Name `control-plane-publish`・Redirect URI `https://localhost`（client_credentials では使わない）の認証情報を作る。
+2. ほかの認証情報（エージェント・`mautic-prod-ro`・初期設定・n8n・control-plane の参照用の `CONTROL_MAUTIC_CLIENT_*`・`ses-feedback`）と**共有しない**（片方を失効しても、もう片方を止めないため）。エージェントには渡さない。
+3. Public Key と Secret Key を `~/.config/comegin/setup/prod.conf` の `CONTROL_MAUTIC_PUBLISH_CLIENT_ID`・`CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET` に書く（エディタで。`chmod 600`）。URL は `CONTROL_MAUTIC_URL` を共用する。
+4. `node setup/setup.mjs --target prod --only mautic-prod` を実行し直す（`mautic-prod:publish-client` を越える。送信の前提〈クリックの追跡・SES のメールの種類・`ses-feedback`〉も、ここまでに順に止まって案内される）。
+5. `node setup/setup.mjs --target prod --phase operate --only next-js-prod` → `sudo systemctl restart comegin-control`。`next-js-prod` がチェックアウトの `.env` に、送信の組・セグメント `email-optin` の ID（`CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID`）・送信の前提（`CONTROL_CAMPAIGN_SEND_READY`。3 つがそろったときだけ `yes`、欠ければ空）を書く。`.env` は起動したときに読まれるので、restart するまで前の値のまま動く。
+
+| 変数 | 意味 |
+|---|---|
+| `CONTROL_MAUTIC_PUBLISH_CLIENT_ID`・`CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET` | 送信の資格情報（2 つで 1 組。片方だけなら監視アプリは起動時に例外）。**上流の権限は管理者**（Mautic のロールで絞れない）なので、監視アプリの `campaign-send` だけが、許可リストの API（メール・キャンペーンの公開など）に限って使う。エージェントには渡らない |
+| `CONTROL_CAMPAIGN_SEND_READY` | `yes` のときだけ送る。`next-js-prod` が setup の状態（`MAUTIC_PROD_SES_FEEDBACK_DONE`・`SES_PROD_MAIL_TYPE_MARKETING`・申告の `MAUTIC_PROD_TRACKABLE_URLS_DONE`）から書く。人は書かない |
+| `CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID` | 送信先のセグメント `email-optin` の ID（`mautic-prod` が作って状態に置いたもの） |
+| `CONTROL_CAMPAIGN_SEND_HOURS` | 送信の時間帯（任意。既定 `9-23`。JST の時で、開始以上・終了未満）。本番では書かない |
+
+**送信の前提が崩れたとき**（SES のメールの種類を戻した・`ses-feedback` の Secret を消した・クリックの追跡を無効にした など）: `mautic-prod` の apply は始めに前提の状態を空にし、確かめられないところで止まる。**続けて `node setup/setup.mjs --target prod --phase operate --only next-js-prod` を実行し、`sudo systemctl restart comegin-control` する。** そうしないと、監視アプリの `.env` の `CONTROL_CAMPAIGN_SEND_READY=yes` が残り、送れる状態が続く（`mautic-prod` の止まりどころの案内にも同じ文がある）。
+
+### キャンペーンの自動送信の運用
+
+2026-12-24 から（ADR-36。設計は `docs/superpowers/specs/2026-12-24-campaign-auto-send-design.md`）、改善ループの画面で `campaign` の項目に OK を押すと、それが**送信の予約**になる。監視アプリの builtin `campaign-send`（`ops/schedules/campaign-send.yaml`。定期実行は無効で、日中に「毎日の運用」から手動で起動する。配信の項目が `confirmed` になった直後にも同じ判定が走る）が、条件がそろったときだけ Mautic のメールとキャンペーンを公開して送る。送るのは JST の 9:00〜23:00（23 時台は送らない）・1 回の起動で最大 1 件・同じセグメント（`email-optin`）に 14 日に 1 通まで。判定と記録は `backend/control-plane/README.md` の builtin の表。
+
+- **監視アプリを 2 つ同時に動かさない。** E-15（`<CONTROL_DATA_DIR>/e15.sqlite`）を使うのは監視アプリの 1 プロセスだけ、という前提で、送信の判定の割り込まれない区間（最後に送った時刻と送信中のしるしを読み直して、しるしを書くまで）が成り立っている。別のプロセスが同じ E-15 で送ると、2 通目を防げない。
+- **送った後の確認が失敗した `campaign` の項目**（`failed_check`）は、毎朝の `cycle-collect` が送った記録（kv の `campaign-send:sent:<項目 ID>`）を見て確かめ直す（送信はしない）。`campaign` の項目に「実行した」のボタンは無い（送るのは監視アプリなので、人が押すものが無い）。
+- **`already_published`**（公開の結果が分からないまま終わり、後で Mautic を読んで公開済みと分かったもの）は、最後に送った時刻と送った記録の時刻が「気づいた時刻」になり、実際の送信より遅いことがある（14 日の間隔と観測の期間の始まりが、その分だけ遅れる）。
+
+#### 送信中のしるし（kv の `campaign-send:inflight:email-optin`）
+
+- **何のためか**: 2 つの起動（手動の起動と、配信の確認の直後の判定など）が、別々のキャンペーンを 14 日以内に同じセグメントへ送らないため。公開の直前に書き、送った記録と最後に送った時刻を書いたら外す。
+- **残るとき**: キャンペーンの公開に失敗した・結果が分からない（応答が来ない など）とき。残っているあいだ、ほかの `email-optin` 宛てのキャンペーンは送られない（安全側。画面の項目の理由に「送信中のしるしが残っている（項目 …）」と出る）。しるしの持ち主の項目が待ち（記事が 404 など）のまま残っても、ほかは送れない（設計どおり）。
+- **自動で解けるとき**: 持ち主の項目が `approved` のままなら、次の起動でその項目を先に判定する。持ち主の項目が `approved` でなくなった（差し戻し・失敗）しるしは、書いてから 10 分（`CLAIM_TTL_MS`）を過ぎた後の起動の始めに（送信の時間帯の中だけ）Mautic を読み、キャンペーンが公開済みなら最後に送った時刻と送った記録を書いて外す。未公開なら外す。読めなければ残す。
+- **人が解く手順**（自動で解けないとき。例: Mautic が読めない・しるしの形が古い）:
+  1. しるしの中身を見る（持ち主の項目 ID・キャンペーンの ID・書いた時刻。個人情報は入っていない）。
+  2. 本番の Mautic の管理画面で、そのキャンペーンが公開済み（送られた）かを確かめる。
+  3. 監視アプリを止める（`sudo systemctl stop comegin-control`。動いたまま書き換えない）。
+  4. **公開済みなら、先に**最後に送った時刻を書いてから、しるしを消す。**未公開なら**しるしを消すだけ。
+  5. 監視アプリを起動する（`sudo systemctl start comegin-control`）。
+
+```bash
+# 監視アプリを動かしているユーザーで。sqlite3 が無ければ sudo apt install sqlite3
+# systemd の環境ファイル（チェックアウトの環境ファイル）に CONTROL_DATA_DIR があれば、その値を D にする
+D=${CONTROL_DATA_DIR:-$HOME/.local/share/comegin-control}
+sqlite3 "$D/e15.sqlite" "SELECT value, updated_at FROM kv WHERE key = 'campaign-send:inflight:email-optin';"   # 1. しるしの中身
+sqlite3 "$D/e15.sqlite" "SELECT value FROM kv WHERE key = 'campaign-send:last:email-optin';"                     # いまの最後に送った時刻
+
+# 4. 公開済みのときだけ: 公開した時刻（ISO 8601 の +09:00。Mautic の画面の公開の時刻）を書く
+sqlite3 "$D/e15.sqlite" "INSERT INTO kv (key, value, updated_at) VALUES ('campaign-send:last:email-optin', '2026-12-25T10:03:00+09:00', '2026-12-25T15:00:00+09:00') ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;"
+# 4. しるしを消す（公開済みでも未公開でも）
+sqlite3 "$D/e15.sqlite" "DELETE FROM kv WHERE key = 'campaign-send:inflight:email-optin';"
+```
+
+表は `kv(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`（`backend/control-plane/src/store/migrations.ts`・`src/store/kv.ts`）。時刻の値は例なので、実際の時刻に置き換える。公開済みのときに最後に送った時刻を書かずにしるしだけを消すと、14 日の間隔が守られず、同じセグメントに続けて送ることがある。
+
+**手で解いた後の送った記録**: しるしの持ち主の項目が `approved` のままなら、次の起動（送信の時間帯の中で、Mautic が読めるとき）でその項目を判定し、キャンペーンが公開済みなので `already_published` として送った記録（`campaign-send:sent:<項目 ID>`）を書き、`executed` にして確認へ回す（確認が通れば `confirmed` に進み、`EMAIL-*` の観測〈`SENT:` の行〉に出る）。このとき最後に送った時刻は、手で書いた値から気づいた時刻に進む（14 日の間隔がその分だけ遅れて始まる）。送った記録が書かれないのは、持ち主の項目が差し戻し（`rejected`）・失敗（`failed_check`）のときだけで、その送信は `EMAIL-*` の観測に出ない（`campaign-send.ts` が判定〈`evaluateSend`〉するのは `approved` の項目だけで、しるしが無ければ起動の始めの片づけも走らない）。ただし失敗のうち、理由が「OK の後にメール・キャンペーン・セグメントのどれかが変わった」（指紋の違い）のものは例外で、毎朝の `cycle-collect` が中身と指紋を作り直して承認待ちに戻す。人がもう一度 OK すると `approved` になり、次の起動の判定でキャンペーンが公開済み（4 番は指紋〈9 番〉より先に見る）として `already_published` になり、送った記録が書かれる。また、公開の最中に人が差し戻した項目は、送った記録は残るが `confirmed` にならないので、`SENT:` の行に出ない（観測から落ちる）。
+
+#### 開発での画面の確認（本番の最初の 1 通の前に）
+
+開発の監視アプリ（`127.0.0.1:3200`）の改善ループの画面（`/cycles`）で、`campaign` の項目を目で確かめる（2026-12-24 の実装の時点で未確認）:
+
+1. OK の前に、差出人が出る（`名前 <アドレス>`、無ければ「Mautic の既定の差出人」）。件数が読めないときは「件数は不明」。
+2. OK を押すと「キャンペーンの送信を予約する」のダイアログが開き、決まった文・セグメント名・件数が出る。キャンセルで閉じる。エラーはダイアログの中に出る。件数が 0 のときは「送信先が 0 件です…」と出る。
+3. OK の後、見出しが「OK 済み（送信の予約中）」になり、黄色の枠の「送信の予約中…」と理由が 1 回だけ出る。
+4. キャンペーンには「実行した」のボタンが無く、差し戻しは出る。
+5. 手順は ① と ② だけで、③ は出ない。
+6. 確かめ済み（`confirmed`）になった後、送った時刻・セグメント名・OK のときの件数と、送った数（`sentCount`）が出る。
+7. ヘルプの文の 1 文目と、キャンペーンに「実行した」が無いことの行。
+
+#### 本番の最初の 1 通
+
+前提: 上の「監視アプリの送信の資格情報」の 1〜5 が済み、`journalctl -u comegin-control` に起動の失敗が無く、`campaign-send` を手動で起動したときの要約が「送信の前提…が済んでいない」でないこと。最初は、送信先の件数が少ないうちに、中身を自分で確かめたキャンペーンで行う。
+
+1. 改善ループの画面で `campaign` の項目の中身（件名・本文・リンク先・セグメント名と件数）を確かめて OK を押す。記事を公開し、配信の項目を OK・配信・「実行した」まで進める（手順 ① と ②）。
+2. 配信の項目が `confirmed` になった直後の判定か、日中（9:00〜23:00。23 時台は送らない）に「毎日の運用」から `campaign-send` を手動で起動したときに送られる。待ちのときは、項目の理由にそろっていない条件が出る。
+3. 送られたら確かめる:
+   - 画面の送った数と、Mautic のメールの `sentCount` が合う（Mautic の cron が順に送るので、合うまで時間がかかることがある）。
+   - **MailHog ではなく実際の受信箱に届く**（自分のアドレスを `email-optin` に入れておく）。
+   - メールのリンクを押すと、Mautic の `/r/` を通って記事に着き、URL に `utm_campaign=<proposal_id>` が付いている。
+   - メールの配信停止のリンクを押すと、そのコンタクトが Mautic で「連絡しない」になる（確かめた後、自分のアドレスの「連絡しない」を戻すかは自分で決める）。
+4. 送った結果は、`daily-observe-analytics`（日中に手動）が `EMAIL-*` の `E-12` に書く（DA-02 の 4.2。送信から 3 日たつまでは送信数・配信停止・バウンスだけ）。
+
 ### 5. 定期実行を段階的に有効にする
 
 `ops/schedules/<id>.yaml` の `enabled: true` を PR で main にマージ → チェックアウトを `checkout --detach origin/main` で合わせる（定義は 1 時間ごとに読み直される。すぐ効かせるなら `sudo systemctl restart comegin-control`）。順の目安:
@@ -512,8 +594,8 @@ journalctl -u comegin-control -n 50                                     # 起動
    1. 費用の出ない周のジョブ: `cycle-open`（月曜 00:00）→ `cycle-collect`（毎日 07:00。**2026-11-20 に有効にした**。周を開く・期間の終わった周を閉じるのも行うので、`cycle-open`・`cycle-close` が無効でも周は回る）→ `cycle-close`（月曜 00:05）。`cycle-open`・`cycle-close` は毎週起動して処理の中で判定する（`cycle-open` は 0 日目でない週に `skipped`〈「周の <n> 日目」〉、`cycle-close` は期間が終わって閉じていない周が無い週〈周の途中・`cycle-open` が先に閉じた週〉に `skipped` で正常）。`published-article-check`（3 で有効にしたもの）も `CONTROL_CYCLE_ANCHOR` と `SITE_URL` が要る
    2. 承認済みの E-13 から作る作用のジョブ（本番の正本・作業場に書く）: `cycle-apply-content`（06:30。本番の Strapi に下書き）・`cycle-apply-code`（火〜土 05:00。作業場にコードの差分）。承認済みで未実行の E-13 が無ければ `skipped`
    3. **費用が出る**: `article-cover`（月曜以外の 03:00。OpenAI。`OPENAI_API_KEY`・Strapi の書き込みトークンが要る。無ければ費用を出す前に `skipped`）。最初は `CONTROL_COVER_MAX_PER_RUN` を既定の 3 のままにする
-   4. キャンペーン: `cycle-campaign`（周の 8 日目の火曜 04:00）と `campaign-asset-upload`（毎日 06:00。対象が無ければ何もしない。失敗した分を翌日に再試行する）を**一緒に**有効にする。前提は、送信先のセグメントが Mautic に先に作ってあること（エージェントは作れない）・`SITE_URL`・Strapi の書き込みトークン・**本番の Strapi を `application/zip` の許可で再起動済みであること**（上の「2. Strapi」）
-   - 公開・送信・配信・コミットは、どのジョブも行わない（人が画面の手順で行う）
+   4. キャンペーン: `cycle-campaign`（周の 8 日目の火曜 04:00）と `campaign-asset-upload`（毎日 06:00。対象が無ければ何もしない。失敗した分を翌日に再試行する）を**一緒に**有効にする。〔2026-12-24 の注記: この 2 本と `campaign-send` は、定期実行を無効のまま、日中に「毎日の運用」から手動で起動する形に改めた（本番の Mautic が 0:00〜7:50 に止まるため。`ops/README.md`）。`campaign-send` は上の「キャンペーンの自動送信の運用」〕前提は、送信先のセグメントが Mautic に先に作ってあること（エージェントは作れない）・`SITE_URL`・Strapi の書き込みトークン・**本番の Strapi を `application/zip` の許可で再起動済みであること**（上の「2. Strapi」）
+   - 公開・送信・配信・コミットは、どのジョブも行わない（人が画面の手順で行う）。〔2026-12-24 の注記: キャンペーンの送信だけは、人の OK の後に `campaign-send` が行う（ADR-36）〕
 
 - **チェックアウトを動かしたら、アプリのコードが変わっていなくても `backend/control-plane` → `frontend/next-js` の順にビルドし直し、`sudo systemctl restart comegin-control` する。** `next-js-prod:build` は、ビルドとチェックアウトの移動を日時で比べる。定義（yaml）だけの PR でも、ビルドし直すまで「まだ」と出る。
 - **`heartbeat.yaml` は有効にしない**（上の「常駐させる」）。一度にまとめて有効にするときも外す。

@@ -88,8 +88,8 @@ SaaS 販売事業の「事業経営基盤」を、再帰的自己改善型のシ
 | [DetailedDesign/03-operation-path-flows.md](DetailedDesign/03-operation-path-flows.md) | 運用経路（エージェント発信の 5 本。**OpenSEO の MCP を含む**） |
 | [DetailedDesign/04-server-to-server-flows.md](DetailedDesign/04-server-to-server-flows.md) | サーバ間通知の 9 本（**DataForSEO への問い合わせとサイト監査を含む**） |
 | [DetailedDesign/05-build-and-delivery-flows.md](DetailedDesign/05-build-and-delivery-flows.md) | ビルドと配信の 3 本 |
-| [DetailedDesign/06-proposal-loop-flows.md](DetailedDesign/06-proposal-loop-flows.md) | 提案と承認、**起票前チェックリスト 15 項目**（2026-10-18 に a11y の止め線を足した） |
-| [DetailedDesign/07-failure-and-degradation.md](DetailedDesign/07-failure-and-degradation.md) | 異常系、縮退運転、**暴走条件 13 件と検出手段の対応** |
+| [DetailedDesign/06-proposal-loop-flows.md](DetailedDesign/06-proposal-loop-flows.md) | 提案と承認、**起票前チェックリスト 16 項目**（2026-10-18 に a11y の止め線を、2026-12-24 にメールの送りすぎの歯止めを足した） |
+| [DetailedDesign/07-failure-and-degradation.md](DetailedDesign/07-failure-and-degradation.md) | 異常系、縮退運転、**暴走条件 14 件と検出手段の対応** |
 | [DetailedDesign/08-monetization-flows.md](DetailedDesign/08-monetization-flows.md) | **（2026-10-03 に追加）収益化の 5 本**（`I-26`〜`I-30`）、`E-19` の状態遷移、月次の締め |
 | [DetailedDesign/09-accessibility-audit-flows.md](DetailedDesign/09-accessibility-audit-flows.md) | **（2026-10-18 に追加。ADR-27）a11y の監査の流れ**（`weekly-a11y` → `weekly-observe-a11y` → `E-12` → `proposal-writer`）、`fetch.outcome` の当てはめ |
 

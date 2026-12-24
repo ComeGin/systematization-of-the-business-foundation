@@ -153,6 +153,25 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 | `REFERRER-sessions`（2026-10-06 に追加） | 参照元（source / medium）別のセッション、上位 100 件 | GA4 | OpenSEO の `get_google_analytics_traffic_acquisition`（`breakdown: source_medium`） | 週次 | 未配線 |
 | `ORGANIC-landing`（2026-10-06 に追加） | 自然検索のランディングページ別のセッション、上位 100 件 | GA4 | OpenSEO の `get_google_analytics_organic_landing_pages` | 週次 | 未配線 |
 | `CONTENT-throughput` | 期間内の `article_published` イベント数 | PostHog（**本番用のプロジェクト**。ADR-16） | `backend/strapi-system/src/index.ts` が送信するイベントの集計 | 週次 | **実装済み** |
+| `EMAIL-sent`（2026-12-24 に追加。ADR-36。以下 `EMAIL-*` は同じ） | 送ったキャンペーンのメール（`email_id`）の送信件数。期間は送信日（`sent_at` の JST の日付）から 30 日 | Mautic（**本番**） | `mautic_query_stats`（`mautic-prod-ro`） で `email_stats` の `email_id` が一致する件数（応答の `total`） | 観測ごと（`daily-observe-analytics`。監視アプリが直近 35 日に送ったキャンペーンを `SENT:` の行で渡したときだけ） | 実装済み（2026-12-24。未コミット） |
+| `EMAIL-open-rate` | 開封した件数 / `EMAIL-sent`。**参考値**（端末の自動読み込みで実際より高く出る。判断の主に使わない） | Mautic（本番） | `mautic_query_stats`（`mautic-prod-ro`） で `email_stats` の `is_read` = 1・`date_read` が期間の終わりまで | 同上 | 実装済み（2026-12-24。未コミット） |
+| `EMAIL-click-rate` | メールのリンクを押した人の数（`lead_id` の重複を除く） / `EMAIL-sent`。**`email_campaign` の `expectation.metric` の主**。夜間（0:00〜7:50）に押されたリンクは 503 になり数えられない。2026-12-24（クリックの追跡を戻した日）より前の送信は書かない | Mautic（本番。リンクの追跡〈`/r/`〉） | `mautic_query_stats`（`mautic-prod-ro`） で `page_hits` の `email_id`・`redirect_id` があり・`date_hit` が期間の終わりまで | 同上 | 実装済み（2026-12-24。未コミット） |
+| `EMAIL-unsubscribe-rate` | そのメールから配信停止した件数（DNC の理由 1。`ses-feedback` が苦情で付けたものを含む） / `EMAIL-sent`。メールの返信で受け付けて人が付けた配信停止（メールの ID が無い）と、バウンスの後に来た苦情（理由が 2 のまま。`backend/ses-feedback/README.md`）は入らない | Mautic（本番） | `mautic_query_stats`（`mautic-prod-ro`） で `lead_donotcontact` の `channel` = email・`channel_id` = `email_id`・`reason` = 1 | 同上 | 実装済み（2026-12-24。未コミット） |
+| `EMAIL-bounce-rate` | 届かなかった人の数 / `EMAIL-sent`。`email_stats` の `is_failed` = 1 と、`ses-feedback` がバウンスで付けた DNC（理由 2。`channel_id` = `email_id`）の `lead_id` を重複を除いて数える | Mautic（本番） | `mautic_query_stats`（`mautic-prod-ro`）（`email_stats` と `lead_donotcontact`） | 同上 | 実装済み（2026-12-24。未コミット） |
+| `EMAIL-sessions` | `utm_campaign` = `<proposal_id>` のセッション数（期間は送信日から 30 日。送信から 3 日たつまでは書かない） | GA4 | OpenSEO の `get_google_analytics_traffic_acquisition`（`breakdown: campaign`。取れなければ `source_medium` の `mautic / email`〈期間が重なるほかの送信が無いときだけ〉。どちらで取ったかを本文に書く） | 同上 | 実装済み（2026-12-24。未コミット） |
+| `EMAIL-cv` | 送信日から 30 日のあいだの、キャンペーンの記事（`article_path`）の CTA から来た無料相談のフォーム送信（畳み込み後）。メール経由とは限らない（検索などの訪問も含む） | Mautic（本番） | `mautic_list_form_submissions`（`MAUTIC_FORM_ID_CONSULT`）の `page_url` が記事のパス（DD-02 の 5.3） | 同上 | 実装済み（2026-12-24。未コミット） |
+
+**`EMAIL-*` の書き方**（2026-12-24 に追加。ADR-36。手順の正本は `.claude/agents/analytics-reporter.md` の 6）: `SENT:` の行 1 本（送ったキャンペーン 1 つ）につき `E-12` を 1 つ書く（`source: analytics`・`target_ref: "mautic_email:<email_id>"`。本文に `proposal_id`・セグメント名・`sent_at`・送信から N 日と、率の分子の件数）。`measured_at` は期間の終わり（データが表す時刻）。送信から 3 日たつまでは `EMAIL-sent`・`EMAIL-unsubscribe-rate`・`EMAIL-bounce-rate` だけを書く。`email_stats`・`page_hits` の行は数えるためだけに使い、メールアドレス・`lead_id` などを書かない。`EMAIL-sent`・配信停止・バウンスのどれかが取れなければ失敗の分類にして `metrics` を空にする（欠けた値で検査 16 を判断させない）。
+
+**検査 16 のしきい値と根拠**（2026-12-24 に追加。ADR-36。検査の正本は DD-06 の 1.2 と `.claude/agents/proposal-writer.md`）: 同じセグメントの直近 14 日以内の `EMAIL-*` の `E-12`（`measured_at` が最新の 1 件）で、次のどれかに当たれば、そのセグメントへの `email_campaign` を起票しない（「止める」）。送信日が 14 日以内の `EMAIL-*` の `E-12` があるときも止める（送信の側の「14 日に 1 通」と二重にする）。
+
+| 送った件数 | 止める条件 | 根拠 |
+|---|---|---|
+| `EMAIL-sent` ≥ 50 | `EMAIL-unsubscribe-rate` > 1%、または `EMAIL-bounce-rate` > 5% | バウンス率 5% は、Amazon SES がアカウントを審査の対象にする値（10% を超えると送信が止められる。AWS の文書〈SES の評価のダッシュボード〉で 2026-12-25 に確かめた）。SES のバウンス率はアカウント全体で数えるので、1 つのキャンペーンで 5% を超えたら次を送らない。配信停止率 1% は Claude の判断（2026-12-24）。苦情（SES は苦情率 0.1% 未満を求め、0.5% を超えると停止のおそれ）を含む値なので、苦情だけのしきい値より高く置き、配信停止が続くセグメントに間を空ける |
+| `EMAIL-sent` < 50 | 配信停止 2 件以上、またはバウンス 3 件以上 | 母数が小さいうちは 1 件で率が大きく動くので、率ではなく件数で見る（Claude の判断。2026-12-24） |
+
+- **解除**: 観測は送信から 30 日（`measured_at` は期間の終わり）まで続き、検査 16 は `measured_at` が 14 日以内の `E-12` だけを見るので、**送信から約 44 日（30 日の観測の終わり ＋ 14 日）で止めが解ける**。早く解く手段は作らない（配信停止が増えたセグメントには間を空けるのが安全側）。
+- しきい値は運用の後で見直す（判断者 `R2` `R3`）。
 
 ### 4.3 下位 KPI・品質指標（`R1` が管理）
 

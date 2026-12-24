@@ -16,19 +16,21 @@ prompt: |
   取得の範囲（変えない）:
   - 期間: 直近 35 日（終端は今日〈JST〉の 3 日前の終わり、始端は終端の 34 日前。両端を含む。timezone は Asia/Tokyo）。GA4・Mautic・PostHog のすべてで同じ期間を使う
   - GA4: OpenSEO のプロジェクト comegin.com。最初に get_google_analytics_measurement_health で接続を確かめる。SESSION-count・ORGANIC-share（traffic_acquisition の channel_group）と PAGEVIEW-count（page_performance の channel=all。全件が取れなければ書かない）。本文の表 REFERRER-sessions（source_medium）・PAGE-views・ORGANIC-landing は上位 100 件（limit は 100）。行の省略と null を 0 で埋めない
-  - Mautic: フォーム送信の集計だけ。畳み込みは mautic_form_id + lower(email) + 送信日（JST）。個票は読まない。CVR-total は GA4 と Mautic の両方が ok/empty_but_ok のときだけ（同意の偏りを注記する）
+  - Mautic: フォーム送信の集計と、下のメールの件数だけ。フォーム送信の畳み込みは mautic_form_id + lower(email) + 送信日（JST）。個票は読まない。CVR-total は GA4 と Mautic の両方が ok/empty_but_ok のときだけ（同意の偏りを注記する）
   - PostHog: 本番用のプロジェクトの article_published の件数（CONTENT-throughput。後で削除された記事は除く）と、$web_vitals の p75（CWV-lcp-p75・CWV-inp-p75・CWV-cls-p75。$host が comegin.com とそのサブドメインのものだけ）と、AB テストの目安の CTA-views-7d（直近 7 日〈終端の 6 日前〜終端〉の cta_viewed の件数。ADR-35）。execute-sql による集計だけ。個票は読まない。ページビュー・セッションの数字は使わない（プロジェクトは 1 つだけで、2026-12-24 より前は開発の分も入っている。SQL は Agent の定義のとおり）
-  - Mautic・PostHog の応答に truncation_message が付いたら期間を半分に狭めて 1 回だけ取り直す
+  - Mautic のメール: プロンプトの末尾の `SENT:` の行のキャンペーンだけ。期間は送信日から 30 日（上の 35 日とは別）
+  - Mautic・PostHog の応答に truncation_message が付いたら期間を半分に狭めて 1 回だけ取り直す（メールの集計は期間を狭めず、ページを分ける）
 timeout_sec: 900
 max_turns: 40
 # 監視アプリに出す説明（2026-11-06。docs/superpowers/specs/2026-11-06-job-agent-info-design.md の 4 節）
 overview: |
-  Agent analytics-reporter を起動し、直近 35 日（今日の 3 日前まで）の集計値を読んで E-12（source: analytics）に正規化する。GA4 はセッション数・自然検索の割合・ページビュー、Mautic はフォーム送信の集計、PostHog は記事の公開数と Core Web Vitals の p75。個々のコンタクト・訪問者は読まない。2026-11-25 から手動: 本番の Mautic が 0 時〜7 時 50 分に止まるため、8 時以降に「手動で起動」で動かす（実行記録・ジョブの画面の「毎日の運用」に並ぶ）。
+  Agent analytics-reporter を起動し、直近 35 日（今日の 3 日前まで）の集計値を読んで E-12（source: analytics）に正規化する。GA4 はセッション数・自然検索の割合・ページビュー、Mautic はフォーム送信の集計、PostHog は記事の公開数と Core Web Vitals の p75。直近 35 日に送ったメールのキャンペーンは、送信数・開封率・クリック率・配信停止率・バウンス率・流入・CV を 1 通ごとに書く。個々のコンタクト・訪問者は読まない。2026-11-25 から手動: 本番の Mautic が 0 時〜7 時 50 分に止まるため、8 時以降に「手動で起動」で動かす（実行記録・ジョブの画面の「毎日の運用」に並ぶ）。
 stage: observe
 io:
   reads:
     - "OpenSEO 経由の GA4（本番のプロパティ）"
     - "Mautic のフォーム送信の集計（mautic-prod-ro。参照専用）"
+    - "Mautic のメールの集計（監視アプリが渡す送ったキャンペーンだけ。件数だけを使う。mautic-prod-ro。参照専用）"
     - "PostHog の集計（posthog-prod の execute-sql。参照専用）"
   writes:
     - "E-12（docs/audits/analytics/。作業ツリー）"

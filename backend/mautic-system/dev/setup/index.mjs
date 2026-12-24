@@ -272,6 +272,26 @@ export const SEGMENT_MQL = {
   filters: [{ glue: "and", field: "points", object: "lead", type: "number", operator: "gte", properties: { filter: 50 } }],
 };
 
+// 自動配信（ナーチャリング）の送信先（docs/superpowers/specs/2026-12-24-campaign-auto-send-design.md の 7.2）。名前と alias は
+// 提案の `segment:email-optin#<テーマ>` に合わせる。配信停止の人は送信のときにも Mautic が除くが、画面に出す送信先の件数を
+// 実際に届く人数に合わせるため、フィルターでも除く（項目名は LeadBundle/Services/ContactSegmentFilterDictionary.php の dnc_*）
+// はい・いいえの値は、Mautic が保存して API で返す形（数値の 1・0。"1"・"0" を送っても数値になる。2026-12-25 に開発環境で読み戻した）
+const dncFree = (field) => ({ glue: "and", field, object: "lead", type: "boolean", operator: "=", properties: { filter: 0 } });
+export const SEGMENT_EMAIL_OPTIN = {
+  stateKey: "MAUTIC_SEGMENT_ID_EMAIL_OPTIN",
+  name: "email-optin",
+  alias: "email-optin",
+  description: "お知らせメールを希望した方（email_optin = true）。配信停止の方を除く",
+  filters: [
+    { glue: "and", field: "email_optin", object: "lead", type: "boolean", operator: "=", properties: { filter: 1 } },
+    dncFree("dnc_unsubscribed"),
+    dncFree("dnc_bounced"),
+    dncFree("dnc_manual_email"),
+  ],
+};
+
+export const SEGMENTS = [SEGMENT_MQL, SEGMENT_EMAIL_OPTIN];
+
 // 無料相談の自動返信（01-content-spec.md の 6'-1a が文面の正本。C16 は 2026-10-11 に「送る」で解決）。
 // 入力の値（氏名・会社名・相談内容）は差し込まない。宛先は検証していない入力なので、差し込むと他人のアドレスへ任意の文を送らせる踏み台になる
 export const CONSULT_AUTO_REPLY = {
@@ -405,16 +425,51 @@ export async function ensureStaffNotice(ctx, token) {
   ctx.log(current ? `フォーム consult の社内通知（${def.to}）を定義に合わせた（アクション ID ${saved.id}）` : `フォーム consult の送信を ${def.to} へ知らせるようにした（アクション ID ${saved.id}）`);
 }
 
+/**
+ * フィルターを、意味を決める項目（glue・field・object・type・operator・properties.filter）だけの文字列にする。
+ * Mautic が応答に足すキー（各フィルターの直下の filter・display など）は見ない。値は API と画面の保存で型が変わりうるので
+ * 文字列にそろえる（はい・いいえは "1"・"0"）。定義はどれも and だけでつなぐので、並び順も見ない
+ */
+const filterSignature = (filters) =>
+  (filters ?? [])
+    .map((f) => {
+      const value = f.properties?.filter;
+      return JSON.stringify([f.glue, f.field, f.object, f.type, f.operator, typeof value === "boolean" ? String(Number(value)) : String(value ?? "")]);
+    })
+    .sort()
+    .join("\n");
+
+const sameFilters = (segment, def) => filterSignature(segment.filters) === filterSignature(def.filters);
+
+/**
+ * 送信先の email-optin が定義と違えば、手順を出して yes を待つ。書き換えない（人が画面で変えた理由が分からないため）。
+ * フィルターのほかに公開と全体向けも見る（未公開だと cron がセグメントの中身を更新しない）
+ */
+async function confirmEmailOptin(ctx, segment) {
+  const def = SEGMENT_EMAIL_OPTIN;
+  const differences = [!sameFilters(segment, def) && "フィルター", !segment.isPublished && "非公開", !segment.isGlobal && "全体向けでない"].filter(Boolean);
+  if (!differences.length) return;
+  await ctx.confirm("segment-email-optin", `セグメント ${def.name} が定義と違う（${differences.join("・")}）`, [
+    `${apiBase(ctx)}/s/segments で ${def.name}（ID ${segment.id}）を開く。定義は、公開・全体向けで、フィルターは次の 4 つをすべて「かつ」でつなぐ: お知らせメールの受信の希望 = はい、配信停止（unsubscribed・bounced・手動のメール）の 3 つ = いいえ`,
+    "管理画面で直すか、セグメントを消して setup をやり直す。送信（campaign-send）は定義と違う間は止まる",
+  ]);
+}
+
 export async function ensureSegment(ctx, token) {
   const existing = list(await api(ctx, token, "Mautic セグメント一覧", "/segments?limit=1000"), "lists");
-  let segment = existing.find((s) => s.alias === SEGMENT_MQL.alias);
-  if (!segment) {
-    const { stateKey, ...json } = SEGMENT_MQL;
-    const body = await api(ctx, token, "Mautic セグメント作成（mql）", "/segments/new", { method: "POST", json: { ...json, isPublished: true, isGlobal: true } });
-    segment = body.list;
-    ctx.log(`セグメントを作った: mql（ID ${segment.id}）`);
+  for (const def of SEGMENTS) {
+    let segment = existing.find((s) => s.alias === def.alias);
+    if (!segment) {
+      const { stateKey, ...json } = def;
+      const body = await api(ctx, token, `Mautic セグメント作成（${def.name}）`, "/segments/new", { method: "POST", json: { ...json, isPublished: true, isGlobal: true } });
+      segment = body.list;
+      ctx.log(`セグメントを作った: ${def.name}（ID ${segment.id}）`);
+    }
+    ctx.state.set(def.stateKey, String(segment.id));
+    if (def === SEGMENT_EMAIL_OPTIN) await confirmEmailOptin(ctx, segment);
+    // mql のしきい値は画面で調整しうるので、知らせるだけにする
+    else if (!sameFilters(segment, def)) ctx.log(`セグメント ${def.name} のフィルターが定義と違う（しきい値を画面で調整した場合は、そのままでよい）`);
   }
-  ctx.state.set(SEGMENT_MQL.stateKey, String(segment.id));
 }
 
 // ---------------------------------------------------------------------------
@@ -448,7 +503,7 @@ export async function check(ctx) {
       if (!token) ok = false;
     }
   }
-  for (const key of ["MAUTIC_FORM_ID_CONSULT", "MAUTIC_SEGMENT_ID_MQL"]) {
+  for (const key of ["MAUTIC_FORM_ID_CONSULT", ...SEGMENTS.map((s) => s.stateKey)]) {
     if (!ctx.state.has(key)) {
       notes.push(`${key} がまだ状態に無い`);
       ok = false;

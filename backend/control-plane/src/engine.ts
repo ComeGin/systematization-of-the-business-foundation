@@ -23,6 +23,7 @@ import { redactSummary } from "./pii.js";
 import { runAgent } from "./runner/agent.js";
 import { cycleOf } from "./cycle/calendar.js";
 import { itemShapeOf, listApprovedProposals, pickNextProposal } from "./cycle/proposals.js";
+import { sentCampaignLines } from "./cycle/sent-lines.js";
 import { jstDayStart, toIsoJst } from "./time.js";
 import { ulid } from "./ulid.js";
 
@@ -216,7 +217,9 @@ export class Engine {
         const withProposal = picked ? `${prompt}\n\nPRP: ${picked.proposal_id}` : prompt;
         // 公開サイトのベース URL（メールのリンクなどに使う）。設定があるときだけ、末尾の / を除いて全エージェントに渡す
         const siteUrl = config.siteUrl?.replace(/\/+$/, "");
-        const agentPrompt = siteUrl ? `${withProposal}\n\nSITE_URL: ${siteUrl}` : withProposal;
+        // 観測には、直近に送ったキャンペーンの行を足す（次の提案が開封・クリック・配信停止の結果を使えるように。設計書 7.6）
+        const sent = job?.agent === "analytics-reporter" ? sentCampaignLines(this.ctx, new Date()) : [];
+        const agentPrompt = [withProposal, siteUrl ? `SITE_URL: ${siteUrl}` : "", sent.join("\n")].filter(Boolean).join("\n\n");
         const result = await runAgent({ ctx: this.ctx, runId, startedAt, definition, prompt: agentPrompt, timeoutSec, maxTurns, signal });
         // 起票前チェックで止めた事実を skipped として残す（DD-06 の 1.2）。
         // 判定は決定論的に行う: proposal-writer が success で終わったのに E-13 が 1 件も増えていない。

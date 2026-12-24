@@ -58,12 +58,15 @@ describe("loadControlPlaneConfig: 中核", () => {
         siteUrl: null,
         github: null,
         aws: null,
+        voiceAttachments: null,
         miswrite: null,
         n8nExport: null,
         strapi: null,
         openai: null,
         deploy: null,
         mautic: null,
+        mauticPublish: null,
+        campaignSend: { ready: false, segmentId: null, hours: { from: 9, to: 23 } },
         worktreeSync: true,
         status: null,
         statusConfigError: null,
@@ -325,6 +328,7 @@ describe("loadControlPlaneConfig: 設定の状況（CONTROL_SETUP_STATUS_ENABLED
     CONTROL_STATUS_AWS_CREDENTIALS_FILE: "/home/tester/.config/comegin/control-plane/aws-credentials",
     CONTROL_STATUS_GITHUB_TOKEN_FILE: "/home/tester/.config/comegin/control-plane/github-token",
     CONTROL_STATUS_ALERT_TOPIC_ARN: "arn:aws:sns:ap-northeast-1:123456789012:comegin-prod-alerts",
+    CONTROL_STATUS_WORKTREE: "/srv/repo",
     AWS_REGION: "ap-northeast-1",
     // AWS_REGION を設定すると、既存の AWS グループ（写しとハートビート）の規則で RUNLOG_BUCKET も必須になる
     RUNLOG_BUCKET: "comegin-prod-runlog-archive-123456789012",
@@ -348,6 +352,7 @@ describe("loadControlPlaneConfig: 設定の状況（CONTROL_SETUP_STATUS_ENABLED
         githubTokenFile: STATUS.CONTROL_STATUS_GITHUB_TOKEN_FILE,
         alertTopicArn: STATUS.CONTROL_STATUS_ALERT_TOPIC_ARN,
         linkBase: "http://127.0.0.1:3200",
+        worktree: "/srv/repo",
         region: "ap-northeast-1",
         repository: "ComeGin/systematization-of-the-business-foundation",
         siteUrl: "https://comegin.com",
@@ -485,6 +490,89 @@ describe("loadControlPlaneConfig: 設定の状況（CONTROL_SETUP_STATUS_ENABLED
       const { message } = failWith({ ...BASE, CONTROL_SETUP_STATUS_ENABLED: "true", GITHUB_TOKEN: "x" });
       expect(message).toMatch(/GITHUB_REPOSITORY: /);
       expect(message).not.toMatch(/CONTROL_STATUS_/);
+    });
+  });
+});
+
+describe("loadControlPlaneConfig: メールの送信（campaign-send）", () => {
+  const READ = {
+    CONTROL_MAUTIC_URL: "https://mkt.example.test/",
+    CONTROL_MAUTIC_CLIENT_ID: "read-id",
+    CONTROL_MAUTIC_CLIENT_SECRET: "read-secret",
+  };
+  const PUBLISH = {
+    CONTROL_MAUTIC_PUBLISH_CLIENT_ID: "publish-id-SECRET",
+    CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET: "publish-secret-SECRET",
+  };
+
+  describe("正常系", () => {
+    it("入力: 送信の 2 つと URL があれば mauticPublish になる（URL は読み取りと共用し、末尾の / を落とす）", () => {
+      expect(loadControlPlaneConfig({ ...BASE, ...READ, ...PUBLISH }).mauticPublish).toEqual({
+        baseUrl: "https://mkt.example.test",
+        clientId: "publish-id-SECRET",
+        clientSecret: "publish-secret-SECRET",
+      });
+    });
+
+    it("空入力: 何も設定しなければ送らない設定（hours は 9-23）で、空文字も未設定と同じ", () => {
+      const expected = { ready: false, segmentId: null, hours: { from: 9, to: 23 } };
+      expect(loadControlPlaneConfig(BASE).campaignSend).toEqual(expected);
+      const blank = loadControlPlaneConfig({
+        ...BASE,
+        CONTROL_MAUTIC_PUBLISH_CLIENT_ID: "",
+        CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET: " ",
+        CONTROL_CAMPAIGN_SEND_READY: "",
+        CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID: "",
+        CONTROL_CAMPAIGN_SEND_HOURS: "",
+      });
+      expect(blank.mauticPublish).toBeNull();
+      expect(blank.campaignSend).toEqual(expected);
+    });
+
+    it("入力: ready は yes のときだけ true", () => {
+      const ready = (value: string) => loadControlPlaneConfig({ ...BASE, CONTROL_CAMPAIGN_SEND_READY: value }).campaignSend.ready;
+      expect(ready("yes")).toBe(true);
+      for (const value of ["true", "YES", "no", "1"]) expect(ready(value)).toBe(false);
+    });
+
+    it("入力: セグメントの ID と時間帯を読む", () => {
+      const config = loadControlPlaneConfig({
+        ...BASE,
+        CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID: "7",
+        CONTROL_CAMPAIGN_SEND_HOURS: "0-24",
+      });
+      expect(config.campaignSend).toEqual({ ready: false, segmentId: 7, hours: { from: 0, to: 24 } });
+    });
+  });
+
+  describe("異常系", () => {
+    it.each([
+      ["CONTROL_MAUTIC_PUBLISH_CLIENT_ID", "CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET"],
+      ["CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET", "CONTROL_MAUTIC_PUBLISH_CLIENT_ID"],
+    ] as const)("入力: %s だけなら ConfigError（値は出さない）", (given, missing) => {
+      const { message, logged } = failWith({ ...BASE, ...READ, [given]: PUBLISH[given] });
+      expect(message).toContain(`${missing}: `);
+      expect(message).not.toContain(PUBLISH[given]);
+      expect(logged).not.toContain(PUBLISH[given]);
+    });
+
+    it("入力: CONTROL_MAUTIC_URL が無いのに送信の 2 つがあれば ConfigError", () => {
+      const { message, logged } = failWith({ ...BASE, ...PUBLISH });
+      expect(message).toMatch(/CONTROL_MAUTIC_URL: /);
+      for (const value of Object.values(PUBLISH)) {
+        expect(message).not.toContain(value);
+        expect(logged).not.toContain(value);
+      }
+    });
+
+    it.each(["24-9", "9-9", "0-25", "9", "9-", "a-b", "9 - 23", "-1-5"])("入力: CONTROL_CAMPAIGN_SEND_HOURS=%s なら ConfigError", (hours) => {
+      expect(failWith({ ...BASE, CONTROL_CAMPAIGN_SEND_HOURS: hours }).message).toMatch(/CONTROL_CAMPAIGN_SEND_HOURS: /);
+    });
+
+    it.each(["0", "-1", "1.5", "abc"])("入力: CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID=%s なら ConfigError", (id) => {
+      expect(failWith({ ...BASE, CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID: id }).message).toMatch(
+        /CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID: /,
+      );
     });
   });
 });
