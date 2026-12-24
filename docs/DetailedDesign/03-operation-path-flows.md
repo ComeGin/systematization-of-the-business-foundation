@@ -288,15 +288,16 @@ fetch:
 
 ### 5.1.1 `E-12` の分け方と `fetch.outcome`（2026-10-06。ADR-25。`agent/analytics-reporter` の実装）
 
-**1 回の日次バッチで、GA4 から 2 件、PostHog の CWV から 1 件の `E-12` を書く**（`.claude/agents/analytics-reporter.md`。Mautic の `CV-count` は 3.3 のとおり別に書く）。
+**1 回の日次バッチで、GA4 から 2 件、PostHog の CWV から 1 件、AB テストの目安から 1 件（2026-12-24 から。ADR-35）の `E-12` を書く**（`.claude/agents/analytics-reporter.md`。Mautic の `CV-count` は 3.3 のとおり別に書く）。
 
 | `E-12` | 指標・表 | 分ける理由 |
 |---|---|---|
 | (a) 流入 | `SESSION-count`・`ORGANIC-share`・表 `REFERRER-sessions`・`ORGANIC-landing` | **`CVR-total` の分母（`SESSION-count`）を守る。** (b) が `truncated` になっても (a) は `ok` のまま使える |
 | (b) ページ | `PAGEVIEW-count`・表 `PAGE-views` | `PAGEVIEW-count` は全件が取れなければ書かない（5.1）。ページの全件は `limit: 1000` で最大 5 回（5,000 行）まで `nextOffset` で取り、取り切れなければ (b) だけを `truncated` にする |
 | (c) CWV（PostHog） | `CWV-lcp-p75`・`CWV-inp-p75`・`CWV-cls-p75`（`target_ref: "E-07 site=comegin.com"`） | PostHog が落ちても (a)(b) に影響させない |
+| (d) AB テストの目安（PostHog。2026-12-24 に追加。ADR-35） | `CTA-views-7d`（`target_ref: "E-06 cta=all"`） | **期間が違う**（直近 7 日。終端は (a)〜(c) と同じ）。目安に届いたかだけを書き、AB テストは始めない |
 
-- **期間は 3 件とも、Mautic とも同じ**（直近 35 日、終端は 3 日前の終わり〈JST〉）。PostHog の HogQL は `toDate(toTimeZone(timestamp, 'Asia/Tokyo'))` で JST の日付にそろえる。**`CVR-total` は GA4 と Mautic の `fetch.range` が同じときだけ計算する**（3.3）。
+- **期間は (a)〜(c) の 3 件とも、Mautic とも同じ**（(d) だけは直近 7 日）（直近 35 日、終端は 3 日前の終わり〈JST〉）。PostHog の HogQL は `toDate(toTimeZone(timestamp, 'Asia/Tokyo'))` で JST の日付にそろえる。**`CVR-total` は GA4 と Mautic の `fetch.range` が同じときだけ計算する**（3.3）。
 - **GA4 が OpenSEO に接続されていない（`ga4_not_connected`）・接続が失効したときは `auth_failed`**（再試行しない。人間が OpenSEO の画面で接続し直す）。`empty_but_ok` にしない（`agent/seo-auditor` の GSC の未接続を `auth_failed` にしているのと同じ。6 節）。`ok`/`empty_but_ok` 以外なので、提案の根拠にも `CVR-total` の分母にも使われない。
 - **`comegin.com` のプロジェクトを特定できない（0 件・2 件以上）、または接続先のプロパティに `comegin.com` の Web ストリームが無いときは `permission_denied`**（対象を特定できない。`seo-auditor` のプロジェクトの扱いと同じ）。
 - **`ORGANIC-share` は `Organic Search` の行が無いときは書かない**（0 にしない。5.1 の「省かれた行は不明」）。

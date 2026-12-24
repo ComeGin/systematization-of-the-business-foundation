@@ -251,7 +251,7 @@ node setup/frontend.mjs --target prod --phase operate  # google の後: 監視�
 | `PUBLIC_CHATWOOT_WEBSITE_TOKEN` | 状態の `CHATWOOT_WEBSITE_TOKEN`（chatwoot） |
 | `MAUTIC_FORM_ID_CONSULT` | 状態の `MAUTIC_FORM_ID_CONSULT`（mautic） |
 | `CONSENT_POLICY_VERSION`・`PUBLIC_CONSENT_COOKIE_DOMAIN` | `backend/consent-api` の環境変数ファイルの `CONSENT_POLICY_VERSION`・`COOKIE_DOMAIN`（同じ値にそろえる決まり） |
-| `PUBLIC_POSTHOG_PROJECT_TOKEN`・`PUBLIC_POSTHOG_HOST` | 設定の `SITE_POSTHOG_PROJECT_TOKEN`・`SITE_POSTHOG_HOST`。空なら `backend/strapi-system` の環境変数ファイルの値（Strapi と同じプロジェクトに送る） |
+| `PUBLIC_POSTHOG_PROJECT_TOKEN`・`PUBLIC_POSTHOG_HOST` | **dev ではトークンを空にする**（2026-12-24。PostHog は無料プランでプロジェクトが本番用の 1 つだけ。`dev.conf` の `SITE_POSTHOG_PROJECT_TOKEN` は使わない。ほかの開発の環境変数ファイルにあれば `--check` が ✗、apply は止まる）。ホストは既定の `https://us.i.posthog.com`。prod は `prod.conf` の `SITE_POSTHOG_PROJECT_TOKEN`。詳しくは [`manual-steps.md`](manual-steps.md) の 7.11 |
 | `PUBLIC_CALCOM_LINK` | 設定の `CALCOM_LINK`（任意。**prod では必須**で、空なら `verdant-virgo:prod-values` で止まる） |
 | `PUBLIC_GA4_MEASUREMENT_ID` | **書かない**（開発ではタグを出さない。ADR-25。あれば失敗） |
 

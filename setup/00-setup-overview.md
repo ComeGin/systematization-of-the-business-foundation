@@ -256,6 +256,7 @@ php -r 'include "config/local.php"; echo ($parameters["db_password"] !== "" && $
 - [ ] **人・画面** Cal.com（SaaS。ADR-24）に完了画面で予約させるイベント「オンライン面談」を作り、`<ユーザー名>/<イベントの slug>` を控える（所要時間は画面の「30分から1時間」と合わせる。2026-11-20 に 60 分へ直した。01-content-spec の C14。説明文は 03-handoff の Cal.com の行）。2026-11-02 に、`CALCOM_LINK` が空のまま配信され、完了画面の予約枠が毎回「予約枠を表示できませんでした」になった。そのため **`--target prod` では `CALCOM_LINK` を必須にした**（空なら `prod-values` で止まる。開発では任意のまま）
 - [ ] **人・端末** `prod.conf` に `CALCOM_LINK`（上で控えた `<ユーザー名>/<slug>`。URL ではなくオリジンの後ろだけ）・`SITE_BUILD_CHECKOUT`（承認済みの main のチェックアウト。作業ツリーは不可）・`PUBLIC_SITE_URL`・`SITE_STRAPI_API_TOKEN`（P6）・`UPLOAD_S3_BUCKET`（**Strapi のメディアのバケット `comegin-prod-strapi-media-<アカウント ID>`。4.14 の同期先の `comegin-prod-astro-…` ではない**。取り違えると記事の画像が署名付き URL のまま出て、ビルドが「dist/ に Strapi・S3 の URL が残っています」で止まる。形が違えば設定スクリプトが止める）・`SITE_POSTHOG_PROJECT_TOKEN` を書く — setup「フロントエンド全体」
 - 再実行で **自動**（`.env.production` を書く。測定 ID は空＝タグを出さない）
+- [ ] **人・画面**（任意・推奨）PostHog の本番のプロジェクト（`610214`。無料プランで 1 つだけ）に「Drop events」の変換を作り、`$host` があって `comegin.com` とそのサブドメインのどれでもないブラウザのイベントを取り込みの時点で捨てる（開発の設定が誤っていても本番の数字に混ざらないようにする。開発からは送らない決まりの 2 段目。2026-12-24）— setup の manual-steps.md の 7.11
 
 ### P12. ビルドと配信〔未検査〕
 

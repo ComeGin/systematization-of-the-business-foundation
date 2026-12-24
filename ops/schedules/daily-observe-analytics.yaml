@@ -17,7 +17,7 @@ prompt: |
   - 期間: 直近 35 日（終端は今日〈JST〉の 3 日前の終わり、始端は終端の 34 日前。両端を含む。timezone は Asia/Tokyo）。GA4・Mautic・PostHog のすべてで同じ期間を使う
   - GA4: OpenSEO のプロジェクト comegin.com。最初に get_google_analytics_measurement_health で接続を確かめる。SESSION-count・ORGANIC-share（traffic_acquisition の channel_group）と PAGEVIEW-count（page_performance の channel=all。全件が取れなければ書かない）。本文の表 REFERRER-sessions（source_medium）・PAGE-views・ORGANIC-landing は上位 100 件（limit は 100）。行の省略と null を 0 で埋めない
   - Mautic: フォーム送信の集計だけ。畳み込みは mautic_form_id + lower(email) + 送信日（JST）。個票は読まない。CVR-total は GA4 と Mautic の両方が ok/empty_but_ok のときだけ（同意の偏りを注記する）
-  - PostHog: 本番用のプロジェクトの article_published の件数（CONTENT-throughput）と、$web_vitals の p75（CWV-lcp-p75・CWV-inp-p75・CWV-cls-p75）。execute-sql による集計だけ。個票は読まない。ページビュー・セッションの数字は使わない
+  - PostHog: 本番用のプロジェクトの article_published の件数（CONTENT-throughput。後で削除された記事は除く）と、$web_vitals の p75（CWV-lcp-p75・CWV-inp-p75・CWV-cls-p75。$host が comegin.com とそのサブドメインのものだけ）と、AB テストの目安の CTA-views-7d（直近 7 日〈終端の 6 日前〜終端〉の cta_viewed の件数。ADR-35）。execute-sql による集計だけ。個票は読まない。ページビュー・セッションの数字は使わない（プロジェクトは 1 つだけで、2026-12-24 より前は開発の分も入っている。SQL は Agent の定義のとおり）
   - Mautic・PostHog の応答に truncation_message が付いたら期間を半分に狭めて 1 回だけ取り直す
 timeout_sec: 900
 max_turns: 40
