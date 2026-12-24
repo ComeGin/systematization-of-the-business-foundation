@@ -3,11 +3,16 @@ import { PostHog } from 'posthog-node';
 // 前後の空白を外し、空白だけ（引用符つきの '   ' など）の値は未設定として扱う
 const readEnv = (name: string) => process.env[name]?.trim() || undefined;
 
-const projectToken = readEnv('POSTHOG_PROJECT_TOKEN');
-const host = readEnv('POSTHOG_HOST');
+// POSTHOG_ENABLED=false は「この環境からは送らない」の明示（2026-12-24）。PostHog は無料プランでプロジェクトが 1 つだけで、
+// それが本番用のため、開発の Strapi は送らない（送ると試験の記事のイベントが本番の CONTENT-throughput に混ざる。DA-02 の 4.3）。
+// 黙って失うのを防ぐ例外（下の requireInDevelopment）は、この明示があるときだけ外す。
+const disabled = readEnv('POSTHOG_ENABLED')?.toLowerCase() === 'false';
+
+const projectToken = disabled ? undefined : readEnv('POSTHOG_PROJECT_TOKEN');
+const host = disabled ? undefined : readEnv('POSTHOG_HOST');
 
 const requireInDevelopment = (value: string | undefined, variableName: string) => {
-  if (!value && process.env.NODE_ENV !== 'production') {
+  if (!value && !disabled && process.env.NODE_ENV !== 'production') {
     throw new Error(
       `${variableName} variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once ${variableName} is configured`
     );

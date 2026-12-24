@@ -207,19 +207,6 @@ function consentValues(ctx) {
   };
 }
 
-/** 開発の Strapi の環境変数ファイルの PostHog のトークンとホスト（.env.example の初期値 phc_tobemodified は無いものとみなす） */
-function posthogFromStrapi(ctx) {
-  const env = ctx.readEnvFile(join(ctx.W, "backend/strapi-system/.env"));
-  const token = env.POSTHOG_PROJECT_TOKEN;
-  return {
-    token:
-      token?.startsWith("phc_") && token !== "phc_tobemodified"
-        ? token
-        : undefined,
-    host: env.POSTHOG_HOST,
-  };
-}
-
 /**
  * 開発の値。fill は空のキーだけに書く既定値、force は状態・設定を正本として今の値より優先して書く値。
  * 状態に無い値（バックエンドの setup がまだ）は書かずに warnings に入れる
@@ -272,18 +259,10 @@ function devValues(ctx, current) {
   if (consent.policy) force.CONSENT_POLICY_VERSION = consent.policy;
   force.PUBLIC_CONSENT_COOKIE_DOMAIN = consent.cookieDomain;
 
-  // 任意の外部サービス（どちらも公開ページに埋め込む前提の値で、秘密値ではない）。
-  // PostHog は環境ごとに 1 プロジェクトで、Strapi のサーバー側のイベントと同じプロジェクトに送る（ops/mcp-registry.yaml の posthog-prod は
-  // 本番のプロジェクト 1 つに固定）。設定に無ければ、開発の Strapi の環境変数ファイルのトークンを既定にする（空のキーだけ）
-  const strapiPosthog = posthogFromStrapi(ctx);
-  if (ctx.conf.SITE_POSTHOG_PROJECT_TOKEN)
-    force.PUBLIC_POSTHOG_PROJECT_TOKEN = ctx.conf.SITE_POSTHOG_PROJECT_TOKEN;
-  else if (strapiPosthog.token)
-    fill.PUBLIC_POSTHOG_PROJECT_TOKEN = strapiPosthog.token;
-  if (ctx.conf.SITE_POSTHOG_HOST)
-    force.PUBLIC_POSTHOG_HOST = trimUrl(ctx.conf.SITE_POSTHOG_HOST);
-  else if (strapiPosthog.host)
-    fill.PUBLIC_POSTHOG_HOST = trimUrl(strapiPosthog.host);
+  // PostHog は開発では読み込まない（2026-12-24）。無料プランでプロジェクトが 1 つだけで、それが本番用（ops/mcp-registry.yaml の
+  // posthog-prod）のため、開発の dev サーバー・ngrok・preview から送ると本番の $web_vitals・例外に混ざる（12-14 の週は本番 27 件に対し
+  // 開発 386 件のページビュー）。今の値より優先して空にする。E2E は playwright.e2e.config.ts が偽のトークンを渡し、送信は偽物が受ける
+  force.PUBLIC_POSTHOG_PROJECT_TOKEN = "";
   if (ctx.conf.CALCOM_LINK) force.PUBLIC_CALCOM_LINK = ctx.conf.CALCOM_LINK;
   return { fill, force, warnings };
 }
@@ -453,6 +432,15 @@ function problemsOf(ctx, env) {
 function devTagFiles(ctx) {
   return DEV_ENV_FILES.filter((f) =>
     Boolean(ctx.readEnvFile(join(dirOf(ctx), f)).PUBLIC_GA4_MEASUREMENT_ID),
+  );
+}
+
+/** 開発の環境変数ファイルのうち、PostHog のトークンを書いてあるもの（開発では読み込まない。2026-12-24） */
+function devPosthogFiles(ctx) {
+  return DEV_ENV_FILES.filter((f) =>
+    Boolean(
+      ctx.readEnvFile(join(dirOf(ctx), f)).PUBLIC_POSTHOG_PROJECT_TOKEN?.trim(),
+    ),
   );
 }
 
@@ -798,11 +786,16 @@ export async function check(ctx) {
     notes.push(
       "! 作業ツリーに .env.production がある。この作業ツリーの pnpm build・pnpm lh・pnpm a11y:ci は本番の値でビルドされる（astro build は production モード）。本番の値は承認済みの main のチェックアウトにだけ置く",
     );
-  for (const k of ["PUBLIC_POSTHOG_PROJECT_TOKEN", "PUBLIC_CALCOM_LINK"])
-    if (!env[k])
-      notes.push(
-        `${k} が空（任意。${k.includes("POSTHOG") ? "PostHog を読み込まない" : "予約枠の代わりにメールの案内を出す"}）`,
-      );
+  const posthogFiles = devPosthogFiles(ctx);
+  mark(
+    posthogFiles.length === 0,
+    "開発の環境変数に PostHog のトークンは無い（開発では読み込まない）",
+    `開発の環境変数に PUBLIC_POSTHOG_PROJECT_TOKEN がある（${posthogFiles.join("、")}。PostHog のプロジェクトは本番用の 1 つだけなので、開発から送ると本番に混ざる。apply で .env は空にする。ほかのファイルは人が消す）`,
+  );
+  if (!env.PUBLIC_CALCOM_LINK)
+    notes.push(
+      "PUBLIC_CALCOM_LINK が空（任意。予約枠の代わりにメールの案内を出す）",
+    );
   mark(
     Boolean(await chromeFor(ctx)),
     "Lighthouse CI の Chrome がある",
@@ -862,10 +855,20 @@ export async function apply(ctx) {
         `開発の環境変数ファイル（${tagFiles.map((f) => join(DIR, f)).join("、")}）に PUBLIC_GA4_MEASUREMENT_ID がある。開発ではタグを出さないので、その行を消してから --from verdant-virgo で実行し直す`,
       );
     }
+    const posthogFiles = devPosthogFiles(ctx).filter((f) => f !== ".env");
+    if (posthogFiles.length) {
+      throw new Error(
+        `開発の環境変数ファイル（${posthogFiles.map((f) => join(DIR, f)).join("、")}）に PUBLIC_POSTHOG_PROJECT_TOKEN がある。開発では PostHog を読み込まない（プロジェクトは本番用の 1 つだけ）ので、その行を消してから --from verdant-virgo で実行し直す`,
+      );
+    }
     const current = ctx.readEnvFile(envPath);
     const { fill, force, warnings } = devValues(ctx, current);
     changed = ctx.writeEnvFile(envPath, fill, { template });
     changed.push(...ctx.writeEnvFile(envPath, force, { onlyIfEmpty: false }));
+    if (ctx.conf.SITE_POSTHOG_PROJECT_TOKEN)
+      ctx.warn(
+        "dev.conf に SITE_POSTHOG_PROJECT_TOKEN があるが開発では使わない（PostHog のプロジェクトは本番用の 1 つだけ）。その行は消してよい",
+      );
     for (const w of warnings)
       await ctx.confirm("state-value", w.text, stateValueSteps(w.stateKey));
     const problems = problemsOf(ctx, ctx.readEnvFile(envPath));
@@ -995,18 +998,6 @@ export async function apply(ctx) {
     if (n.startsWith("✓")) ctx.log(text);
     else await ctx.confirm("endpoint", text, endpointSteps(text));
   }
-  if (!env.PUBLIC_POSTHOG_PROJECT_TOKEN)
-    await ctx.confirm(
-      "posthog-dev",
-      "PostHog の開発のプロジェクトのトークンが無い（PostHog を読み込まない）。使うなら dev.conf に SITE_POSTHOG_PROJECT_TOKEN=phc_… を書いて再実行する",
-      [
-        "PostHog（https://us.posthog.com か eu）にログイン → 左上のプロジェクトの切り替えで開発のプロジェクトを選ぶ（本番のプロジェクトのトークンを開発に使わない）",
-        "Settings → Project → General の Project token（phc_ で始まる）をコピーする",
-        "~/.config/comegin/setup/dev.conf にエディタで SITE_POSTHOG_PROJECT_TOKEN=<トークン> を書く（ホストが既定と違えば SITE_POSTHOG_HOST も）",
-        "同じコマンドを実行し直す（環境変数を書き換えたら dev サーバーは自動で起動し直す）。開発で PostHog を使わないと判断したときだけ yes",
-      ],
-    );
-
   // 5. dev サーバー。環境変数を書き換えたら起動し直す（Vite は起動時にしか .env を読まない）
   const dev = await devServerStatus(ctx);
   if (dev.running && changed.length > 0) {

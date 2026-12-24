@@ -369,6 +369,9 @@ export const STEPS = [
         overviewText: "`prod.conf` に `CALCOM_LINK`（上で控えた", probe: mod("verdant-virgo", "apps"), docs: [doc(SETUP, "フロントエンド全体")], stopId: "verdant-virgo:prod-values" },
       { id: "P11.apply", title: "再実行する（.env.production を書く）", who: "自動", kind: "検査",
         overviewText: "再実行で **自動**（`.env.production` を書く", probe: mod("verdant-virgo", "apps"), docs: [] },
+      // 2026-12-24: PostHog の Drop events の変換（任意）。PostHog の画面の設定で、設定スクリプトは確かめない
+      { id: "P11.posthog-drop", title: "PostHog の本番のプロジェクトに、comegin.com とそのサブドメイン以外のホストのブラウザのイベントを捨てる変換を作る（任意）", who: "人・画面", kind: "未検査",
+        overviewText: "（任意・推奨）PostHog の本番のプロジェクト", probe: NONE, docs: manual("7.11") },
     ],
   },
   {
@@ -417,6 +420,9 @@ export const STEPS = [
         overviewText: "`openseo:project` `http://localhost:3001` のプロジェクトの Domain", probe: mod("openseo", "google"), docs: manual("7.4", "7.6"), stopId: "openseo:project" },
       { id: "P13.openseo-connect", title: "そのプロジェクトで Search Console と GA4（本番のプロパティ）に接続する", who: "人・画面", kind: "検査",
         overviewText: "そのプロジェクトの Project settings → Integrations で Search Console", probe: mod("openseo", "google"), docs: manual("7.4", "7.5"), stopId: "openseo:gsc-connect" },
+      // 2026-12-23 の手順（2026-12-24 にカタログへ追加）。openseo の段階 google が get_project_context で正本と比べ、違えば書く
+      { id: "P13.openseo-context", title: "OpenSEO の Project settings → Context を正本（onprem/openseo/project-context.json）で書く", who: "自動", kind: "検査",
+        overviewText: "OpenSEO の本番のプロジェクトの Project settings → Context", probe: mod("openseo", "google"), docs: onprem("OpenSEO の Context（正本）") },
       { id: "P13.google-phase", title: "frontend.mjs --phase google を実行して .env.production に測定 ID を書き直す", who: "人・端末", kind: "検査",
         overviewText: "を（`--check` ではなく）実行して", probe: mod("verdant-virgo", "google"), docs: [] },
       { id: "P13.rebuild-deploy", title: "測定 ID 入りでビルドし直して配信する", who: "人・端末", kind: "未検査",

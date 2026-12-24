@@ -467,6 +467,38 @@ docker inspect -f '{{.State.Status}} {{.HostConfig.RestartPolicy.Name}}' open-se
 - 後から変えない（変えると周の ID と日が変わり、E-15 の周と項目がずれる）。やり直すなら、周が閉じた後の月曜に決め直す
 - 無いと、`cycle-open`・`cycle-collect`・`cycle-close`・`published-article-check` は `skipped`（理由に変数名だけが出る）
 
+### 7.11 PostHog（本番のプロジェクトだけ。2026-12-24）
+
+PostHog の用途は 4 つ（AB テスト・例外の監視・記事のイベント・実測の Core Web Vitals。ADR-25）。**無料プランはプロジェクトが 1 つまで**で、その 1 つ（`Default project`、ID `610214`）を本番用にした。**開発からは送らない**（AA-05 の ADR-16 の表の 5 を 2026-12-24 に置き換え）。
+
+| 送り元 | トークンの置き場 | 送るか |
+|---|---|---|
+| 本番の公開サイト（Astro） | `prod.conf` の `SITE_POSTHOG_PROJECT_TOKEN` → `frontend.mjs --target prod` が `.env.production` の `PUBLIC_POSTHOG_PROJECT_TOKEN` に書く | 送る（同意した訪問者だけ） |
+| 本番の Strapi（オンプレ） | `onprem/strapi` の環境変数ファイルの `POSTHOG_PROJECT_TOKEN`（人が入れる。`NODE_ENV=production`） | 送る（`article_*` と例外） |
+| 本番の MCP（エージェントが読む） | `prod.conf` の `POSTHOG_PROD_API_KEY`（`phx_`）・`POSTHOG_PROD_PROJECT_ID`（`610214`）→ `mcp-prod` が `posthog-prod.env` に書く | 読むだけ |
+| 開発の Astro | `frontend.mjs --target dev` が `PUBLIC_POSTHOG_PROJECT_TOKEN` を**空にする**（`dev.conf` の `SITE_POSTHOG_PROJECT_TOKEN` は使わない。`.env.local` などにあれば `--check` が ✗） | 送らない |
+| 開発の Strapi | `setup.mjs --target dev --only strapi` が `POSTHOG_ENABLED=false` を書き、トークンを空にする | 送らない |
+| E2E（`pnpm e2e`） | `playwright.e2e.config.ts` が偽のトークンを渡し、送信は偽物の PostHog が受ける | 外へ出ない |
+
+**2 段目の守り（任意・推奨）: 本番以外のホストのブラウザのイベントを、PostHog の取り込みの時点で捨てる。** 開発の設定が誤っていても本番の数字に混ざらないようにする（2026-12-14 の週は、本番 27 件に対し開発 386 件のページビューが入っていた）。PostHog の「Drop events」の変換（transformation）で作る（出典: https://posthog.com/docs/data-pipelines/transformations/drop-events 、2026-12-24 に確認）。
+
+1. https://us.posthog.com にログインし、左上のプロジェクトが `Default project`（`610214`）であることを確かめる
+2. 作成画面を直接開く: https://us.posthog.com/project/610214/functions/new/template-drop-events （雛形 `template-drop-events`）。**2026-12-24 の画面では、左のサイドバーに「Data pipeline」が無い**（公式ドキュメントの手順は古い）。画面から辿るなら、Transformations の一覧 https://us.posthog.com/project/610214/data-management/transformations （**Data management** の下。サイドバーの **More** か、Ctrl+K で「Transformations」と検索）→ **Drop Events** の **+ Create**
+3. **Match events** は **All events**（すべてのイベント）にする
+4. **Property filters** に 2 つ足す（AND で効く。両方を満たすイベントだけ捨てる）
+   - `$host`（Host）が **is set**: Strapi のサーバー側のイベント（`article_*`）には `$host` が無いので、これで残る
+   - `$host`（Host）が **does not match regex** `^([a-z0-9-]+\.)*comegin\.com$`: `comegin.com` と、そのサブドメイン（`www.comegin.com` など）のイベントは残る。**`does not end with` `comegin.com` にはしない**（`xxcomegin.com` のような別のドメインを残してしまう）。この正規表現で、本番の `comegin.com` は残り、開発のホスト（`comegin-astro-dev.ngrok.app`・`localhost:4321`・`127.0.0.1:4324` など）はすべて外れることを、過去 90 日のデータで確かめた（2026-12-24）
+5. **Testing** で、次の 3 つを確かめる（**最初に入っている例のイベントには `$host` が無く、そのまま試しても確認にならない**。例の JSON の `properties` に `"$host": "comegin.com"` などを書き足して試す。捨てられるときは結果が `null` になる。2026-12-24 に設定したものは、`comegin.com`・`www.comegin.com`・`article_published`〈`$host` なし〉は残り、`comegin-astro-dev.ngrok.app` は捨てられることを確かめた）: `comegin.com` と `www.comegin.com` の `$pageview` は捨てない・`comegin-astro-dev.ngrok.app` や `localhost:4321` の `$pageview` は捨てる・`article_published`（`$host` なし）は捨てない
+6. **Create & Enable** を押す。数日後に **Metrics** のタブで捨てた数を見る。本番のホストを確かめる SQL（監視アプリや PostHog の SQL エディタで）: `SELECT properties.$host AS host, count() AS n FROM events WHERE timestamp >= now() - INTERVAL 7 DAY GROUP BY host`（`comegin.com`・そのサブドメイン・空〈Strapi〉だけになっていればよい）
+
+注意:
+
+- **捨てたイベントは戻らない。** `comegin.com` のサブドメインは条件を直さなくても残る。それ以外のドメイン（別のドメインでの配信など）で計測するようになったら、先にこの条件を直す
+- **Error Tracking の例外（`$exception`）には変換が効かない**（PostHog の仕様）。開発の例外は 1 段目（開発から送らない）だけで防ぐ
+- **Data management → Event filtering**（取り込みのフィルタ）は、イベント名と `distinct_id` でしか絞れないので、ホストには使えない
+- 捨てたイベントは使用量・課金に数えない（同じ出典）
+- `analytics-reporter` の集計は、この設定が無くても `$host` が `comegin.com` とそのサブドメインのものだけを数える（同じ正規表現）（`.claude/agents/analytics-reporter.md`）。それより前に入った開発の分は、集計の側で除く
+
 ## 8. 本番（`--target prod`）
 
 設定は `~/.config/comegin/setup/prod.conf`（雛形は同じ `setup/setup.conf.example`）。**本番で止まったときの操作は、2026-11-02 にクラウドとオンプレの手順書へ移した**（置き場所の決まり: 全体の設定スクリプトと開発環境は `setup/`、クラウドは `cloud/`、オンプレは `onprem/`。`setup/00-setup-overview.md` の冒頭）。GA4・OpenSEO（段階 `google`）は、開発と共通の 7.4・7.5 のまま。

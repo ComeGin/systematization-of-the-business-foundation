@@ -85,7 +85,7 @@ CVR-assist     = 期間内の Chatwoot の新規会話数 / 期間内の GA4 セ
 | 計測の健全性 | **GA4** | OpenSEO の `get_google_analytics_measurement_health` | 指標にはしない。欠測の確認に使う | 未配線 |
 | コンバージョン計測 | **Mautic**（フォーム送信。変わらない） | `mautic_list_form_submissions` | **GA4 のキーイベント（`key_events`）は CV に使わない**（リード数と一致させるため。エージェントにもツールを持たせない） | 未配線 |
 | ファネル・経路分析 | PostHog | — | AB テストと同じ場所で見るため（変わらない） | 未着手 |
-| AB テスト | PostHog（feature flag / experiment） | — | `E-11 Experiment` の正本（変わらない） | 未着手 |
+| AB テスト | PostHog（feature flag / experiment） | — | `E-11 Experiment` の正本（変わらない） | 保留（ADR-35。本番の `cta_viewed` が直近 7 日で 1,000 回に届くまで作らない。2026-12-24） |
 | エラー・例外の追跡 | PostHog（Error Tracking） | — | 変わらない | 一部実装済み |
 | **Core Web Vitals（実測）** | **PostHog**（posthog-js の web vitals の自動取得。イベント `$web_vitals`） | `execute-sql` で p75 に集計 | **ユーザーの決定**（2026-10-06）。旧版は Umami の `get_performance`。**同意した訪問者だけの標本**である | 未着手 |
 | 検索クエリ・検索順位 | Google Search Console（OpenSEO 経由。AA-05 の ADR-06） | `get_search_console_performance` | 変わらない | 未着手 |
@@ -108,7 +108,7 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 | ランディングページ別の流入 | Umami（`get_website_metrics` の `path`） | | 未配線 |
 | コンバージョン計測 | Mautic（フォーム送信） | GA4 のイベント型 CV ではなく MA 側の実データを CV とする（リード数と一致させるため） | 未配線 |
 | ファネル・経路分析 | PostHog（`run_funnel` 相当 / insight） | Umami にもファネル機能はあるが、AB テストと同じ場所で見るため PostHog に寄せる | 未着手 |
-| AB テスト（GA4 単体では不可） | PostHog（feature flag / experiment） | `E-11 Experiment` の正本 | 未着手 |
+| AB テスト（GA4 単体では不可） | PostHog（feature flag / experiment） | `E-11 Experiment` の正本 | 保留（ADR-35。本番の `cta_viewed` が直近 7 日で 1,000 回に届くまで作らない。2026-12-24） |
 | エラー・例外の追跡 | PostHog（Error Tracking） | Strapi 側のみ配線済み | 一部実装済み |
 | 検索クエリ・検索順位 | Google Search Console（**OpenSEO 経由**。AA-05 の ADR-06） | GA4 の役割ではないが README が同じ行に挙げているため併記する | 未着手 |
 
@@ -147,6 +147,7 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 | `CVR-consult` / `CVR-source-dl` | `CVR-consult` は無料相談のフォーム送信数、`CVR-source-dl` は無料 DL の CTA の押下数（2026-10-20 から。1.4）/ GA4 セッション数（**2026-10-01 に `CVR-wp` / `CVR-demo` から改名し、`CVR-trial` を廃止**。1.3） | Mautic + PostHog + GA4 | `mautic_list_form_submissions`（`MAUTIC_FORM_ID_CONSULT`）+ PostHog の `execute-sql`（`cta_clicked`）+ OpenSEO の `get_google_analytics_traffic_acquisition` | 週次 | 未配線 |
 | `CVR-assist` | Chatwoot の新規会話数 / GA4 セッション数 | Chatwoot + GA4 | `chatwoot_get_report_summary` + OpenSEO の `get_google_analytics_traffic_acquisition` | 週次 | 未配線 |
 | `CTR-cta` | CTA クリック数 / CTA 表示回数 | PostHog | カスタムイベント（`cta_viewed` / `cta_clicked`。4.4） | 週次 | 未着手 |
+| `CTA-views-7d`（2026-12-24 に追加。ADR-35） | 直近 7 日（`endDate` の 6 日前〜`endDate`）の `cta_viewed` の件数（`$host` が `comegin.com` とそのサブドメイン。同意した訪問者だけ）。**AB テストを始めるかを決め直す目安**で、1,000 以上で届いたとする | PostHog（**本番用のプロジェクト**） | `execute-sql` の `count()`（`.claude/agents/analytics-reporter.md` の 5） | 観測ごと（`daily-observe-analytics`） | 実装済み（2026-12-24。未コミット） |
 | `FORM-abandon` | 1 − （フォーム送信の成功数 / フォームの入力開始数） | PostHog | カスタムイベント（`form_submitted` / `form_started`。4.4） | 週次 | 未着手 |
 | `PAGE-views`（2026-10-06 に `PAGE-sessions` を置き換え。ADR-25） | ページ別の views、上位 100 件 | GA4 | OpenSEO の `get_google_analytics_page_performance`（`channel: all`） | 週次 | 未配線 |
 | `REFERRER-sessions`（2026-10-06 に追加） | 参照元（source / medium）別のセッション、上位 100 件 | GA4 | OpenSEO の `get_google_analytics_traffic_acquisition`（`breakdown: source_medium`） | 週次 | 未配線 |
@@ -193,6 +194,7 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 - `LH-seo` のしきい値は 1.0（SEO 対策がこの計測の目的のため死守ライン）。他 3 カテゴリは 0.9。しきい値は `frontend/verdant-virgo/lighthouserc.cjs` に定義されている。
 - `ERR-rate` が「Strapi のサーバ側のみ」なのは、ブラウザ側に PostHog のスクリプトが無く、フロントエンドの例外が 1 件も届いていないため。
 - `CONTENT-throughput` は現状で唯一実際にデータが流れている指標（`article_created` / `article_published` / `article_updated` / `article_deleted` の 4 イベント）。ただし `distinct_id` は固定値 `strapi_cms` で、`$process_person_profile: false` により person を作らないため、**執筆者別の内訳は取れない**。
+- **（2026-12-24 の注記）下の「開発と本番で分けた」は実行されていなかった**（無料プランはプロジェクトが 1 つまで）。開発からは送らないことにし、混ざった過去の分は集計で除く（6 節の未決定事項の決定、AA-05 の ADR-16 の表の 5）。
 - **`CONTENT-throughput` と `ERR-rate` は本番用の PostHog のプロジェクトから数える**（ADR-16）。PostHog のプロジェクトを開発と本番で分けたため、開発環境の Strapi（試験用）の記事イベントと例外は開発用のプロジェクトに入り、KPI に混ざらない。**今流れているデータは開発環境の Strapi のもの**であり、本番の Strapi（`E-04` の正本。ADR-16）を立てるまでは本番の `CONTENT-throughput` の実測値は無い（状態の `実装済み` は「計測の仕組み」の状態である）。
 - **`CONTENT-throughput` と `公開記事数` は、Strapi での公開の時点で数える。訪問者に届く配信の時点ではない。** ADR-17 で、本番の記事は `R2` が管理画面で公開し、その後に監視アプリの定期実行がビルドと計測を起こし、人間が配信する 2 段階になった。`article_published` は公開の操作で出るため、公開したが配信していない記事も数える。`E-13` の `applied_at` は配信の完了で記録する（DA-01 の 6.2）ため、効果の検証の起点とはずれる（6 節）。
 
@@ -322,6 +324,7 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 - `CVR-assist`（Chatwoot 経由）を上位 KPI に昇格させるかどうか。Web 接客（`CAP-12`）の貢献をリード数に含めるかは事業側の判断であり、DA では決められない。現状は補助指標に留める。
 - **（2026-09-18 に解決）Google Search Console の指標（`GSC-*`）の取得手段。** OpenSEO の OAuth 連携で取り、OpenSEO の MCP で読むと決めた（AA-05 の ADR-06・ADR-09）。残るのは人間の作業（ドメインプロパティの登録、OAuth クライアントの発行、接続）だけである。
 - `SERP-position` と `GSC-position` のどちらを `E-13` の `expectation.metric` に使うか。4.3 で KPI の正本は `GSC-position` としたが、表示回数が少ないうちは GSC の平均掲載順位が大きく揺れる。**表示回数の下限（たとえば 50 以上）を判定の条件に含めるか**を、実データが溜まってから決める。判断者 `R3`。**（2026-12-10 に一部を解決）** CTR を上げる提案の根拠は `GSC-nonbrand-top10-impressions` が 35 日で 50 以上のページに限ると決めた（4.3 の注記）。順位を上げる提案の `expectation.metric` は `GSC-nonbrand-position` を使う。`SERP-position` の扱いは未決のまま。
+- **（2026-12-24 に決定。ユーザーの決定）既存のプロジェクト〈`610214`〉を本番用にし、開発からは送らない。** PostHog の無料プランはプロジェクトが 1 つまでで、開発用は作られていなかった。試験の記事イベントは本番の履歴に残ったので、`CONTENT-throughput` は削除された記事を除いて数え、`$web_vitals` は `$host` が `comegin.com` とそのサブドメインのものだけを数える（`.claude/agents/analytics-reporter.md`）。以下は決定前の記述。
 - **既存の PostHog のプロジェクトを開発用と本番用のどちらにするか**（ADR-16）。今の Strapi（開発環境）のイベントが入っているプロジェクトを開発用として残し、本番用を新しく作るのか、その逆にするのかを決めていない。今のプロジェクトを本番用にすると、試験用の記事イベントが本番の `CONTENT-throughput` の履歴に残る。PostHog 側の Self-driving（AA-03 の 7.2）がどちらのプロジェクトで動くかも同時に決まる。判断者 `R1` `R3`。
 - **`CONTENT-throughput` を公開の時点で数えるか、配信の時点で数えるか**（ADR-17。4.3 の注記）。公開と配信が別の人間の操作に分かれたため、公開したが配信していない記事が `公開記事数` に入る。配信の時点で数えるなら、配信の記録（監視アプリの「承認して配信」の記録か、`E-13` の `applied_at`）を別に数える必要がある。公開の確認の頻度（DA-04 の 5 節）が高ければ差は小さい。判断者 `R2` `R3`。
 - **誤った書き込みの突き合わせの取得範囲**（ADR-17。5.1）。エージェント専用ユーザーの送信を横断して引く手段が `chatwoot-mcp` に無いため、会話を順に読む。直近の期間と最大ページ数を定期実行の定義に固定する必要があるが、値が決まっていない。範囲の外に落ちた送信は突き合わせから漏れる。`chatwoot_list_reporting_events` で送信者別に取れるかも確かめていない。判断者 `R1`。
@@ -332,5 +335,5 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 - **（2026-10-06 に追加。ADR-25）GA4 の BigQuery エクスポートを使うか。** 使えばしきい値・行の省略を避けられ、カスタムイベントも読める。費用（Google Cloud）と、OpenSEO の外の読み取りの経路が増えることと引き換えになる。判断者 `R1`。
 - **（2026-10-06 に追加。ADR-25）GA4 のデータ保持（14 か月）が、OpenSEO のツールが読むレポートに効くか。** 前年同月比（DA-05 の 2 節）が取れるかに効く。確かめていない。判断者 `R3`。
 - **同意率を測る手段**（2026-10-01 の決定で生じた。DD-02 の 4.4・7 節）。**（2026-10-06 の注記）ADR-25 で GA4 も同意の対象に入り、`CVR-assist` だけでなく `CVR-total` `CVR-consult` `CVR-source-dl` の分母も同意率に左右されるようになった**（上の項）。Chatwoot が同意の対象に入ったため、`CVR-assist` の分子が同意した訪問者の会話だけになり、**同意率が下がると `CVR-assist` も下がる**。同意率そのものを持たないと切り分けられないが、同意バナーの操作は計測しないと決めている（同意の前は PostHog が動かない）。同意の記録（サーバ側。DD-02 の 3.3）の件数で代えられるかを決める必要がある。判断者 `R3`。
-- 実験（`E-11`）の有意差判定の基準（有意水準・最小サンプルサイズ）。PostHog の実験機能に任せるか、`R3` が独自に判定するかが未確定。ブラウザ側トラッカーが無く実データで検証できないため、配線後に決める。
+- 実験（`E-11`）の有意差判定の基準（有意水準・最小サンプルサイズ）。**（2026-12-24 の注記: AB テストは `CTA-views-7d` が 1,000 に届くまで保留にした〈ADR-35〉。この基準は、始めると決めたときに決める）**PostHog の実験機能に任せるか、`R3` が独自に判定するかが未確定。ブラウザ側トラッカーが無く実データで検証できないため、配線後に決める。
 - **（2026-10-03 に追加）`REV-mining-jpy` の円換算の基準。** 受け取った時点の価格か、換金した時点の約定か（税理士の確認〈承認ゲート G-2〉に従う）。

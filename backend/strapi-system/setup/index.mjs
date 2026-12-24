@@ -64,15 +64,20 @@ async function responding(ctx) {
 
 const authHeader = (token) => ({ Authorization: `Bearer ${token}` });
 
-/** 環境変数ファイルに入れる秘密値。空・雛形の値（tobemodified）のキーだけ。既存の本物の値は変えない */
+/**
+ * 環境変数ファイルに入れる値。秘密値は空・雛形の値（tobemodified）のキーだけ（既存の本物の値は変えない）。
+ * PostHog だけは今の値より優先して「送らない」にそろえる（2026-12-24）。PostHog は無料プランでプロジェクトが 1 つだけで、
+ * それが本番用のため、開発の Strapi が送ると試験の記事のイベントが本番の CONTENT-throughput に混ざる（12-17〜21 に 639 件）。
+ * トークンを空にし、POSTHOG_ENABLED=false で例外も止める（src/posthog.ts）
+ */
 function envUpdates(ctx, envPath) {
   const cur = ctx.readEnvFile(envPath);
   const empty = (k) => !cur[k] || PLACEHOLDER.test(cur[k]);
   const want = {};
   if (empty("APP_KEYS")) want.APP_KEYS = [1, 2, 3, 4].map(() => ctx.randomSecret(16)).join(",");
   for (const k of ["API_TOKEN_SALT", "ADMIN_JWT_SECRET", "TRANSFER_TOKEN_SALT", "JWT_SECRET", "ENCRYPTION_KEY"]) if (empty(k)) want[k] = ctx.randomSecret(24);
-  const posthog = ctx.value("POSTHOG_PROJECT_TOKEN");
-  if (posthog && empty("POSTHOG_PROJECT_TOKEN")) want.POSTHOG_PROJECT_TOKEN = posthog;
+  if (cur.POSTHOG_ENABLED?.trim().toLowerCase() !== "false") want.POSTHOG_ENABLED = "false";
+  if (cur.POSTHOG_PROJECT_TOKEN?.trim()) want.POSTHOG_PROJECT_TOKEN = "";
   return want;
 }
 
@@ -80,8 +85,9 @@ export async function check(ctx) {
   const dir = join(ctx.W, DIR);
   const envPath = join(dir, ".env");
   const notes = [];
-  const envOk = existsSync(envPath) && Object.keys(envUpdates(ctx, envPath)).filter((k) => k !== "POSTHOG_PROJECT_TOKEN").length === 0;
-  notes.push(`.env: ${envOk ? "秘密値が入っている" : "秘密値が足りない（apply で入れる）"}`);
+  const pending = existsSync(envPath) ? Object.keys(envUpdates(ctx, envPath)) : [];
+  const envOk = existsSync(envPath) && pending.length === 0;
+  notes.push(`.env: ${envOk ? "秘密値が入っていて、PostHog には送らない設定" : `直す値がある（${existsSync(envPath) ? pending.join(", ") : "ファイルが無い"}。apply で入れる）`}`);
   notes.push(`node_modules: ${existsSync(join(dir, "node_modules")) ? "ある" : "無い（apply で pnpm install）"}`);
   const up = await responding(ctx);
   notes.push(`開発サーバー（${BASE}）: ${up ? "応答あり" : "応答なし（別の端末で pnpm dev）"}`);
@@ -108,13 +114,8 @@ export async function apply(ctx) {
   const envPath = join(dir, ".env");
   const changed = ctx.writeEnvFile(envPath, envUpdates(ctx, envPath), { template: join(dir, ".env.example"), onlyIfEmpty: false });
   ctx.log(changed.length ? `.env に書いた: ${changed.join(", ")}` : ".env は用意できている");
-  if (PLACEHOLDER.test(ctx.readEnvFile(envPath).POSTHOG_PROJECT_TOKEN ?? ""))
-    await ctx.confirm("posthog", "POSTHOG_PROJECT_TOKEN が雛形の値のまま（イベントは PostHog に届かない。必要なら設定に POSTHOG_PROJECT_TOKEN を書いて再実行）", [
-      "PostHog にログイン → 開発のプロジェクトを選ぶ（本番のプロジェクトのトークンを使わない）→ Settings → Project → General の Project token（phc_ で始まる）をコピーする",
-      "~/.config/comegin/setup/dev.conf にエディタで POSTHOG_PROJECT_TOKEN=<トークン> を書く（echo で書かない）",
-      "同じコマンドを実行し直す（環境変数ファイルに写る）。その後、Strapi の開発サーバーを起動し直す",
-      "開発で記事のイベント（article_created など）を PostHog に送らないと判断したときだけ yes",
-    ]);
+  if (ctx.conf.POSTHOG_PROJECT_TOKEN)
+    ctx.warn("dev.conf に POSTHOG_PROJECT_TOKEN があるが使わない（開発の Strapi は PostHog に送らない。PostHog のプロジェクトは本番用の 1 つだけ）。その行は消してよい");
 
   // 2. 依存パッケージ（lockfile のとおりに入れる。lockfile は変えない）
   await ctx.run("pnpm", ["install", "--frozen-lockfile"], { cwd: dir });
@@ -125,7 +126,7 @@ export async function apply(ctx) {
   if (!up) {
     ctx.manual("start-dev", "Strapi の開発サーバーを起動する", [`別の端末で: cd ${dir} && pnpm dev`, `${BASE}/_health が 204 を返したら（数十秒かかる）、同じコマンドを実行し直す`]);
   }
-  if (changed.some((k) => k !== "POSTHOG_PROJECT_TOKEN")) ctx.log("起動中のサーバーは書き換え前の値で動いている。次に pnpm dev を起動し直したとき、新しい値になる");
+  if (changed.length) ctx.log("起動中のサーバーは書き換え前の値で動いている。次に pnpm dev を起動し直したとき、新しい値になる");
 
   // 4. 管理者
   const email = ctx.value("STRAPI_ADMIN_EMAIL") || ctx.require("ADMIN_EMAIL");

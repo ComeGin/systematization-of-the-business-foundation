@@ -93,7 +93,23 @@ GA4 の観測は **2 件の `E-12`** に分けて書く。(a) 流入（`SESSION-
 ### 3. PostHog の記事のイベント（`source: analytics`、`target_ref: "E-04 content=all"`）
 
 - `mcp__posthog-prod__execute-sql` で、本番用のプロジェクトの `article_published` イベントの件数（1 の期間）を読み、`CONTENT-throughput` として書く。`posthog-prod` の登録は読み取り専用（`readonly=true`）で、書き込みのツールは登録されない。許可リストにも `execute-sql` 以外の PostHog のツールは無い
-- 使う SQL（HogQL）は**イベントの件数の集計だけ**。例: `SELECT count() FROM events WHERE event = 'article_published' AND toDate(toTimeZone(timestamp, 'Asia/Tokyo')) BETWEEN toDate('<startDate>') AND toDate('<endDate>')`
+- 使う SQL（HogQL）は**イベントの件数の集計だけ**。**後で削除された記事（`article_deleted` がある `document_id`）の公開は数えない**（下の SQL のまま使う）。PostHog のプロジェクトは本番用の 1 つだけで（無料プラン）、2026-12-24 より前は開発の Strapi の試験の記事（作ってすぐ消す）も同じプロジェクトに入っていた。例: 2026-11-18〜12-21 は全件 437 に対し、削除されていない記事は 8。サーバー側のイベントには `$host` が無いので、ホストでは分けられない
+
+```sql
+SELECT
+  count() AS published,
+  countIf(properties.document_id NOT IN (
+    SELECT properties.document_id
+    FROM events
+    WHERE event = 'article_deleted'
+      AND timestamp >= toDateTime('2026-10-01 00:00:00')
+  )) AS published_not_deleted
+FROM events
+WHERE event = 'article_published'
+  AND toDate(toTimeZone(timestamp, 'Asia/Tokyo')) BETWEEN toDate('<startDate>') AND toDate('<endDate>')
+```
+
+- `CONTENT-throughput` には `published_not_deleted` を書く。本文に `published`（全件）も 1 行書き、差は「削除された記事（試験の記事を含む）の公開」と書く
 
 ### 4. PostHog の実測の Core Web Vitals（`source: analytics`、`target_ref: "E-07 site=comegin.com"`）
 
@@ -110,18 +126,41 @@ SELECT
   countIf(isNotNull(properties.$web_vitals_CLS_value)) AS cls_n
 FROM events
 WHERE event = '$web_vitals'
+  AND match(properties.$host, '^([a-z0-9-]+\\.)*comegin\\.com$')
   AND toDate(toTimeZone(timestamp, 'Asia/Tokyo')) BETWEEN toDate('<startDate>') AND toDate('<endDate>')
 ```
+
+- **`match(properties.$host, …)` の条件を外さない。** 数えるのは `comegin.com` とそのサブドメイン（`www.comegin.com` など）だけ（2026-12-24 のユーザーの決定）。`endsWith(…, 'comegin.com')` にしない（`xxcomegin.com` のような別のドメインまで入る）。開発のホスト（`comegin-astro-dev.ngrok.app`・`localhost:4321` など）はこの条件で外れることを 2026-12-24 に確かめた。 PostHog のプロジェクトは本番用の 1 つだけで（無料プラン）、2026-12-24 より前は開発の dev サーバー・ngrok（`comegin-astro-dev.ngrok.app`）・`localhost` の `$web_vitals` も入っていた。例: 2026-11-18〜12-21 の LCP の p75 は本番 720ms に対し開発 3,474ms
 
 - `metrics`: `CWV-lcp-p75`・`CWV-inp-p75`・`CWV-cls-p75`。標本数（`*_n`）が 0 の指標は書かない（0 で埋めない）。3 つとも 0 なら `empty_but_ok` とし、`metrics` は空でよい（本文に「`$web_vitals` の標本が無い」と書く）
 - 本文に標本数を書き、「**Cookie に同意した訪問者だけの標本**。PostHog の Web 分析の画面（セッションの最初のページビューだけの p75）とは標本の取り方が違う」と 1 行書く
 - **欠測の徴候**: GA4 の (a) が `ok`/`empty_but_ok` で `SESSION-count` が 0 なのに `$web_vitals` の標本が 1 以上ある、またはその逆（`SESSION-count` が 1 以上で標本が 0）なら、両方の `E-12` の本文に「片方だけ 0。どちらかの計測が欠けている徴候（AA-04 の暴走条件 #10）」と書く。どちらも同意した訪問者だけを数えるので、片方だけ 0 は欠測を疑う根拠になる
 
-### PostHog の共通の規則（3 と 4）
+### 5. AB テストの目安（ADR-35。`source: analytics`、`target_ref: "E-06 cta=all"`）
+
+- 本番の `cta_viewed` の件数を、**直近 7 日（`endDate` の 6 日前〜`endDate`。両端を含む）**で数え、`CTA-views-7d` として書く。`fetch.range` は `from` が `endDate` の 6 日前、`to` が `endDate`（1 の 35 日とは違う。この E-12 だけ）
+- 同じ 7 日の `cta_clicked` も数えて本文に書く（指標にはしない。`CTR-cta` は未着手のまま）
+
+```sql
+SELECT
+  countIf(event = 'cta_viewed') AS cta_viewed,
+  countIf(event = 'cta_clicked') AS cta_clicked
+FROM events
+WHERE event IN ('cta_viewed', 'cta_clicked')
+  AND match(properties.$host, '^([a-z0-9-]+\\.)*comegin\\.com$')
+  AND toDate(toTimeZone(timestamp, 'Asia/Tokyo')) BETWEEN toDate('<endDate>') - 6 AND toDate('<endDate>')
+```
+
+- `metrics`: `CTA-views-7d`。0 件なら 0 を入れて `empty_but_ok`
+- **1,000 以上なら、本文の最初の行に「AB テストの目安（ADR-35。直近 7 日の `cta_viewed` が 1,000 回）に届いた。始めるかは `R3` がユーザーと決める」と書く。** 届いていなければ「目安まで残り n 回」と 1 行書く。AB テストを始める・提案するのはこのエージェントの役目ではない（判断や提案はしない）
+- 本文に「**同意した訪問者だけの件数**。ページの表示 1 回につき、1 つの CTA で 1 回」と 1 行書く
+
+### PostHog の共通の規則（3〜5）
 
 - **個票を読まない。** `persons` テーブル・`person.properties`・`distinct_id`・`$session_id` を SELECT しない（訪問者単位の集計や一覧にしない）。`GROUP BY` で個人や訪問者に分けない。集計値（件数・割合・分位点）だけを取る
 - イベントのプロパティの内訳が要るときも、`cta_type` や `locale` のようなサイト側の分類だけで分ける
-- `posthog-prod` に接続できないときは、`fetch.outcome` に失敗の分類を書いた `E-12` を 3 と 4 のそれぞれ 1 件ずつ書き、GA4 と Mautic の観測は続ける
+- **ブラウザのイベントは `$host` が `comegin.com` とそのサブドメインのものだけを数え、記事のイベントは削除された `document_id` を除く**（3〜5 の SQL。開発の分が同じプロジェクトにある。2026-12-24）
+- `posthog-prod` に接続できないときは、`fetch.outcome` に失敗の分類を書いた `E-12` を 3〜5 のそれぞれ 1 件ずつ書き、GA4 と Mautic の観測は続ける
 
 ## 出力の置き場
 

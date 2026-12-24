@@ -42,6 +42,9 @@ export default defineConfig({
       PUBLIC_CONSENT_COOKIE_DOMAIN: "",
       // 開発ではタグを出さない（ADR-25）。.env に入っていても空で上書きする
       PUBLIC_GA4_MEASUREMENT_ID: "",
+      // 開発の .env には PostHog のトークンを置かない（2026-12-24。プロジェクトは本番用の 1 つだけ）。E2E だけ偽のトークンで
+      // posthog-js を動かし、送信は support/fixtures.ts の偽物が受ける（posthog.com への要求はすべて差し替え、外へ出さない）
+      PUBLIC_POSTHOG_PROJECT_TOKEN: "phc_e2e_stub_not_a_real_project",
     },
     reuseExistingServer: false,
     timeout: 180_000,
