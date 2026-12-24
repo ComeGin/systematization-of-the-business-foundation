@@ -199,6 +199,9 @@ describe("runAgent が SDK に渡す安全設定", () => {
     it("env は PATH・HOME・ANTHROPIC_API_KEY だけで、他の秘密値を渡さない", async () => {
       vi.stubEnv("GITHUB_TOKEN", "ghp_secret");
       vi.stubEnv("AWS_SECRET_ACCESS_KEY", "aws_secret");
+      // メールを送れる資格情報（管理者の権限）はエージェントに渡さない
+      vi.stubEnv("CONTROL_MAUTIC_PUBLISH_CLIENT_ID", "publish_id_secret");
+      vi.stubEnv("CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET", "publish_secret");
       await runAgent(input());
       expect(lastOptions().env).toEqual({ PATH: process.env.PATH, HOME: homedir(), ANTHROPIC_API_KEY: "sk-ant-test" });
     });

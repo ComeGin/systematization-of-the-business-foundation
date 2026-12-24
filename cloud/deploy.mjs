@@ -7,7 +7,7 @@
 //   node cloud/deploy.mjs --config-env global    us-east-1（CloudFront 用の ACM と WAF）: sam deploy だけ（README の 4.1）
 //
 // 手順（この順）:
-//   1. 関係するパスに未コミットの変更があれば止める（cloud/。default のときは Lambda の 3 パッケージ backend/faq-bot・consent-api・admin-auth も）。
+//   1. 関係するパスに未コミットの変更があれば止める（cloud/。default のときは Lambda の 4 パッケージ backend/faq-bot・consent-api・admin-auth・ses-feedback も）。
 //      未コミットの変更を含んだものを、HEAD のコミットの名前で記録してしまうと、記録が嘘になるため
 //   2. デプロイ設定ファイルの parameter_overrides を読む。DeployedCommit のほかに 1 つも読めなければ止める（下の「扱い」。
 //      DeployedCommit だけを渡すと、ほかのパラメータは前の値のまま残り、設定ファイルの変更が黙って反映されない）
@@ -34,7 +34,7 @@ import { isDirectRun, realRun } from "./lib/exec.mjs";
 import { parameterOverrides, unquotedSpaceNames, withDeployedCommit } from "./lib/samconfig.mjs";
 
 /** sam build が必要な Lambda のコード（cloud/stacks/services/*.yaml の CodeUri）。デプロイ（default）に含まれるので未コミットを確かめる */
-const LAMBDA_PACKAGES = ["backend/faq-bot", "backend/consent-api", "backend/admin-auth"];
+const LAMBDA_PACKAGES = ["backend/faq-bot", "backend/consent-api", "backend/admin-auth", "backend/ses-feedback"];
 
 /**
  * 包みの中心。env: "default"（本番）か "global"。repoDir: リポジトリのルート。

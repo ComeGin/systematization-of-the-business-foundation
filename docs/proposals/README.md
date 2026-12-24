@@ -72,7 +72,7 @@ rollback:
 | `internal_link` | 内部リンク | エージェントが差分を作り、配信は人 | する |
 | `technical_seo` | 構造化データ・メタ情報などの技術 SEO | エージェントが差分を作り、配信は人 | する |
 | `accessibility` | a11y の違反を直すコード | エージェントが差分を作り、公開の前に人がスクリーンリーダーで確かめる | する |
-| `email_campaign` | Mautic のメールとキャンペーン（`target.entity` は `mautic_segment`、`target.identifier` は `segment:<既存のセグメントの名前>#<テーマの slug>`。slug は英小文字・数字・ハイフン。同じセグメントへの同じテーマだけが重複になる） | **エージェントが未公開で作り、公開（送信）は人** | する（読み手が介護・障がい福祉の法人・事業所の課題で、根拠の `E-12` があるとき） |
+| `email_campaign` | Mautic のメールとキャンペーン（`target.entity` は `mautic_segment`、`target.identifier` は `segment:email-optin#<テーマの slug>`。送り先は `email-optin` だけ。slug は英小文字・数字・ハイフン。同じセグメントへの同じテーマだけが重複になる） | **エージェントが未公開で作る。改善ループの画面で OK した後、記事の公開と配信が済むと監視アプリが送る**（2026-12-24。送信は取り消せない） | する（読み手が介護・障がい福祉の法人・事業所の課題で、根拠の `E-12` があるとき） |
 | `config_change` | 安全装置・設定の変更 | 人が手で行う（作用のジョブを作らない。画面では「人が手で行う」項目） | する（安全装置が実際に妨げになった事例があるとき） |
 | `experiment_start` | AB テストの開始 | — | **しない**（AB テストは扱わない。2026-11-09。過去の `E-13` を読めるよう値としてだけ残る） |
 
@@ -83,7 +83,7 @@ rollback:
 | （無）→ `draft` | `agent/proposal-writer` | 可 |
 | `draft` → `review` | `I-13`（監視アプリが PR を作る。1 周目は人間） | 不可 |
 | `review` → `approved` / `rejected` | `R2`（PR のレビュー） | **不可** |
-| `approved` → `applied` | 本番に作用させた主体（MCP の書き込みは Claude Code、配信と n8n の有効化は人間） | 一部のみ |
+| `approved` → `applied` | 本番に作用させた主体（MCP の書き込みは Claude Code、配信と n8n の有効化は人間、`email_campaign` の送信は監視アプリ） | 一部のみ |
 | `applied` → `verification` の判定 | 再計測はエージェント、判定は `R3` | 再計測のみ |
 | `applied` → `rolled_back` | `R1` / `R2` | 不可 |
 
@@ -91,7 +91,7 @@ rollback:
 
 ## 起票前チェック
 
-`agent/proposal-writer` は起票の前に DD-06 の 1.2 の 15 項目をすべて検査する。1 つでも通らなければ起票せず、最終出力の `SUMMARY:` 行に理由を書く（監視アプリが `E-15` に `skipped` として残す）。
+`agent/proposal-writer` は起票の前に 16 項目をすべて検査する（1〜15 は DD-06 の 1.2。16 は `email_campaign` の歯止めで、2026-12-24 に `.claude/agents/proposal-writer.md` に足した）。1 つでも通らなければ起票せず、最終出力の `SUMMARY:` 行に理由を書く（監視アプリが `E-15` に `skipped` として残す）。
 
 ## 本文
 

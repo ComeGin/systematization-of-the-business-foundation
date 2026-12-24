@@ -167,8 +167,10 @@ MAUTIC_SETUP_CLIENT_ID=
 MAUTIC_SETUP_CLIENT_SECRET=
 # インストールと画面の設定（API・Webhook のキューモードと私設アドレス・CORS・メール）が済んだら yes
 MAUTIC_PROD_SETTINGS_DONE=
-# メールの設定を夜間の停止（0 時〜7 時 50 分）に合わせた（配信停止の文言・Disable trackable urls）ら yes（2026-11-25。cloud/README.md の 4.11）
+# 配信停止の文言（{unsubscribe_text}）を夜間の停止（0 時〜7 時 50 分）に合わせたら yes（2026-11-25。cloud/README.md の 4.11）
 MAUTIC_PROD_NIGHT_EMAIL_DONE=
+# クリックの追跡を戻した（Configuration → Email Settings の「Disable trackable urls」を No）ら yes（2026-12-24。夜間はメールのリンクが 503 になる）
+MAUTIC_PROD_TRACKABLE_URLS_DONE=
 # オンプレの n8n の Webhook の受け口のアドレス（任意。既定 10.99.0.2。cloud/template.yaml の OnpremPeerAddress と同じ）
 ONPREM_WEBHOOK_HOST=
 
@@ -217,6 +219,10 @@ CONTROL_COVER_MAX_PER_RUN=
 CONTROL_MAUTIC_URL=
 CONTROL_MAUTIC_CLIENT_ID=
 CONTROL_MAUTIC_CLIENT_SECRET=
+# 送信の資格情報。campaign-send だけが使う。エージェントには渡さない。設計書 7.3（docs/superpowers/specs/2026-12-24-campaign-auto-send-design.md）。
+# 本番の Mautic で control-plane-publish の名前で専用に作り、ほかの API 認証情報と同じ値にしない（mautic-prod が確かめる。URL は CONTROL_MAUTIC_URL を共用）
+CONTROL_MAUTIC_PUBLISH_CLIENT_ID=
+CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET=
 # 周の始まりに作業場を origin/main に合わせるか（任意。true / false。空なら true）
 CONTROL_WORKTREE_SYNC=
 

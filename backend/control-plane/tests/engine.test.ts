@@ -35,6 +35,7 @@ const BUILTINS: BuiltinJob[] = [
   "a11y",
   "article-cover",
   "campaign-asset-upload",
+  "campaign-send",
   "cycle-open",
   "cycle-collect",
   "cycle-close",
@@ -470,6 +471,87 @@ describe("Engine.start のエージェントの起動", () => {
       const { runId } = await engine.start({ trigger: "manual", adHoc: { agent: "seo-auditor", prompt: "p" } });
       expect(await finished(runId)).toMatchObject({ outcome: "failure", summary: "実行中に内部エラーが発生した" });
       expect(ctx.leases.acquire("agent:seo-auditor", "other", 1_000)).toBe(true);
+    });
+  });
+});
+
+describe("Engine の観測への SENT: の行（設計書 7.6）", () => {
+  const line = (proposalId: string, sentAt: string) =>
+    `SENT: proposal_id=${proposalId} email_id=12 campaign_id=5 segment=email-optin sent_at=${sentAt} article_path=/blog/kiroku/`;
+
+  function seedSent(target: ReturnType<typeof makeCtx>, proposalId: string): string {
+    const sentAt = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const item = target.cycles.upsertItem({
+      cycleId: "C-2026-12-14",
+      kind: "campaign",
+      stage: "publish",
+      sourceRef: proposalId,
+      proposalId,
+      title: "お知らせ",
+      summary: "お知らせ",
+      evidence: [],
+      preview: {
+        kind: "campaign",
+        articleDocumentId: "doc-1",
+        linkUrl: "https://comegin.example/blog/kiroku/?utm_source=mautic",
+        emailId: 12,
+        emailSubject: "件名",
+        emailBody: "本文",
+        fromName: "ComeGin",
+        fromAddress: "info@example.com",
+        campaignId: 5,
+        segmentId: 3,
+        segmentName: "email-optin",
+        segmentCount: 40,
+        fingerprint: null,
+        assets: [],
+      },
+      state: "confirmed",
+    });
+    target.kv.set(
+      `campaign-send:sent:${item.itemId}`,
+      JSON.stringify({ sentAt, emailId: 12, campaignId: 5, segment: "email-optin", segmentCount: 40, sentCount: 40 }),
+    );
+    return sentAt;
+  }
+
+  async function promptOf(agentName: string, siteUrl: string | undefined) {
+    ctx = makeCtx(
+      makeConfig({ mainCheckout: join(root, "main"), worktree: join(root, "wt"), anthropic: { apiKey: "sk-ant-test" }, siteUrl }),
+    );
+    engine = new Engine(ctx);
+    writeAgent(agentName);
+    const sentAt = seedSent(ctx, "PRP-2026-0007");
+    const job = makeJob({ kind: "agent", agent: agentName, builtin: null, prompt: "観測して" });
+    const { runId } = await engine.start({ trigger: "schedule", job });
+    await finished(runId);
+    return { prompt: (mocks.runAgent.mock.calls[0]![0] as AgentRunInput).prompt, sentAt };
+  }
+
+  describe("正常系", () => {
+    it("analytics-reporter のプロンプトは SITE_URL の行の後に空行をはさんで SENT: の行が続く", async () => {
+      const { prompt, sentAt } = await promptOf("analytics-reporter", "https://comegin.example/");
+      expect(prompt).toBe(`観測して\n\nSITE_URL: https://comegin.example\n\n${line("PRP-2026-0007", sentAt)}`);
+    });
+
+    it("空入力: SITE_URL の設定が無くても、空行をはさんで SENT: の行を足す", async () => {
+      const { prompt, sentAt } = await promptOf("analytics-reporter", undefined);
+      expect(prompt).toBe(`観測して\n\n${line("PRP-2026-0007", sentAt)}`);
+    });
+
+    it("空入力: 送ったキャンペーンが無ければ何も足さない", async () => {
+      writeAgent("analytics-reporter");
+      const job = makeJob({ kind: "agent", agent: "analytics-reporter", builtin: null, prompt: "観測して" });
+      const { runId } = await engine.start({ trigger: "schedule", job });
+      await finished(runId);
+      expect((mocks.runAgent.mock.calls[0]![0] as AgentRunInput).prompt).toBe("観測して");
+    });
+  });
+
+  describe("異常系", () => {
+    it("入力: analytics-reporter 以外のジョブのプロンプトには出さない", async () => {
+      const { prompt } = await promptOf("seo-auditor", "https://comegin.example");
+      expect(prompt).toBe("観測して\n\nSITE_URL: https://comegin.example");
     });
   });
 });

@@ -10,6 +10,7 @@ import { n8nExport } from "./n8n-export.js";
 import { articleCover } from "./article-cover.js";
 import { backup } from "./backup.js";
 import { campaignAssetUpload } from "./campaign-asset-upload.js";
+import { campaignSend } from "./campaign-send.js";
 import { cycleClose, cycleOpen } from "./cycle.js";
 import { cycleCollect } from "./cycle-collect.js";
 import { publishedArticleCheck } from "./published-article-check.js";
@@ -27,6 +28,7 @@ export const BUILTIN_HANDLERS: Readonly<Record<BuiltinJob, BuiltinHandler>> = {
   "n8n-export": n8nExport,
   "article-cover": articleCover,
   "campaign-asset-upload": campaignAssetUpload,
+  "campaign-send": campaignSend,
   "cycle-open": cycleOpen,
   "cycle-collect": cycleCollect,
   "cycle-close": cycleClose,
@@ -35,7 +37,7 @@ export const BUILTIN_HANDLERS: Readonly<Record<BuiltinJob, BuiltinHandler>> = {
 
 const AWS_VARS = ["AWS_REGION", "RUNLOG_BUCKET"];
 
-/** その builtin に必要で、設定されていない環境変数名（無ければ空）。 */
+/** その builtin に必要で、設定されていない環境変数名（campaign-send は「何の設定か（変数名）」。無ければ空）。 */
 export function missingConfigFor(builtin: BuiltinJob, config: ControlPlaneConfig): string[] {
   switch (builtin) {
     case "i13-file":
@@ -75,6 +77,15 @@ export function missingConfigFor(builtin: BuiltinJob, config: ControlPlaneConfig
       const missing: string[] = [];
       if (!config.strapi) missing.push("CONTROL_STRAPI_URL", "CONTROL_STRAPI_READ_TOKEN");
       if (!config.strapi?.writeToken) missing.push("CONTROL_STRAPI_WRITE_TOKEN");
+      return missing;
+    }
+    case "campaign-send": {
+      // 公開に送信の資格情報、公開した直後の確認に読み取りの資格情報が要る。前提（ready）はハンドラが見る
+      const missing: string[] = [];
+      if (!config.mauticPublish) missing.push("送信の資格情報（CONTROL_MAUTIC_PUBLISH_CLIENT_*）");
+      if (!config.mautic) missing.push("読み取りの資格情報（CONTROL_MAUTIC_CLIENT_*）");
+      if (config.campaignSend.segmentId === null) missing.push("送信先のセグメントの ID（CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID）");
+      if (!config.siteUrl) missing.push("SITE_URL");
       return missing;
     }
     case "cycle-open":

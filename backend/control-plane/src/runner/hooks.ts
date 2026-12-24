@@ -31,6 +31,11 @@ export interface GuardPaths {
   agentHome: string | null;
   /** 実行中のエージェント定義の name。エージェント固有の守り（inspectAgentSpecific）に使う。エージェント以外の呼び出しは null */
   agentName: string | null;
+  /**
+   * キャンペーンの送信先に許す、お知らせ希望のセグメント（email-optin）の ID（config.campaignSend.segmentId。設計書 6.2 の 6 番）。
+   * campaign-planner がキャンペーンを作るとき、lists がこの 1 つだけかを見る。設定に無ければ null で、キャンペーンを作らせない
+   */
+  campaignSegmentId: number | null;
 }
 
 const ENV_FILE = /^\.env(\..+)?$/;
@@ -212,6 +217,25 @@ function checkCampaignEvents(events: unknown): string | null {
   return null;
 }
 
+/** lists の要素の id が、送信先のセグメントの ID と同じ数か（文字列の数も許す。Mautic の API はどちらも受け取る） */
+function isSegmentRef(entry: unknown, segmentId: number): boolean {
+  if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return false;
+  const id = (entry as Record<string, unknown>).id;
+  if (typeof id === "number") return id === segmentId;
+  return typeof id === "string" && /^\d+$/.test(id) && Number(id) === segmentId;
+}
+
+/**
+ * キャンペーンの送信先（lists）は、お知らせ希望のセグメント（email-optin）の 1 つだけ（設計書 6.2 の 6 番。作成の段階でも、ほかのセグメントを指すものを通さない）。
+ * 監視アプリは OK の後にキャンペーンを公開して送るので、ここで送信先を絞る。セグメントの ID が設定に無ければ、キャンペーンを作らせない。
+ * 理由はほかの拒否（英語の短文）と違い日本語の短文（tests/runner/hooks.test.ts がこの文で比べる）
+ */
+function checkCampaignLists(lists: unknown, segmentId: number | null): string | null {
+  if (segmentId === null) return "送信先のセグメントの ID が設定に無い";
+  if (!Array.isArray(lists) || lists.length !== 1 || !isSegmentRef(lists[0], segmentId)) return "キャンペーンの送信先は email-optin のセグメントだけ";
+  return null;
+}
+
 /**
  * メールはキャンペーンから送るテンプレートのメール（emailType が template）で、送信先のセグメント（lists）を持たないものだけ（I5）。
  * emailType が list のメールは、公開するとセグメントへ一斉に送れる（キャンペーンの承認を経ない送信の経路になる）。
@@ -255,16 +279,17 @@ function inspectCampaignPlanner(toolName: string, toolInput: unknown, paths: Gua
     const data = parseCreateData(input.data);
     if (!data) return "data must be a JSON object";
     if (!isExplicitlyUnpublished(data.isPublished)) return "Mautic records must be created with isPublished false";
-    if (resource === "campaigns") return checkCampaignEvents(data.events);
+    if (resource === "campaigns") return checkCampaignLists(data.lists, paths.campaignSegmentId) ?? checkCampaignEvents(data.events);
     return checkTemplateEmail(data);
   }
   return checkWriteRoot(toolName, toolInput, CAMPAIGN_PLANNER_WRITE_ROOT, paths);
 }
 
 /**
- * エージェント固有の追加の拒否。理由（モデルに返す英語の短文）か null。inspectToolCall が通ったあとに呼ぶ。
+ * エージェント固有の追加の拒否。理由（モデルに返す短文。ほとんどは英語で、キャンペーンの送信先〈checkCampaignLists〉の理由だけは日本語）か null。
+ * inspectToolCall が通ったあとに呼ぶ。
  * - campaign-planner: Mautic は emails・campaigns の未公開の作成だけ（emails は emailType が template で lists が無く、本文に {unsubscribe_text} があるもの、
- *   campaigns のイベントは CAMPAIGN_EVENT_TYPES_ALLOWED だけ）、
+ *   campaigns は lists が email-optin のセグメント〈paths.campaignSegmentId〉の 1 つだけで、イベントは CAMPAIGN_EVENT_TYPES_ALLOWED だけ）、
  *   更新・削除は不可。ファイルの書き込みは campaign-assets/ の下だけ。Strapi の公開・削除系は不可。
  * - design-implementer: ファイルの書き込みは frontend/verdant-virgo/src/ の下だけ。
  * - それ以外のエージェントは従来どおり（null）。

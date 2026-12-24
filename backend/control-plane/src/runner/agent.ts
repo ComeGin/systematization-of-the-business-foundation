@@ -173,6 +173,7 @@ export async function runAgent(input: AgentRunInput): Promise<RunResult> {
                 realHome,
                 agentHome,
                 agentName: definition.name,
+                campaignSegmentId: config.campaignSend.segmentId,
               },
               (tool, reason) => logLine("WARN", "agent", `ツール呼び出しを拒否した: ${tool}: ${reason}`, runId),
             ),

@@ -28,6 +28,7 @@ const ALL_BUILTINS: BuiltinJob[] = [
   "cycle-close",
   "article-cover",
   "campaign-asset-upload",
+  "campaign-send",
   "backup",
 ];
 
@@ -85,9 +86,21 @@ describe("missingConfigFor", () => {
     });
 
     it("入力: 値（トークン・API キーなど）は返さず、変数名だけを返す", () => {
-      const all = ALL_BUILTINS.flatMap((builtin) => missingConfigFor(builtin, makeConfig({ n8nExport: null })));
+      // campaign-send だけは「何の設定か（変数名）」の形なので、次のテストで完全一致で見る
+      const all = ALL_BUILTINS.filter((builtin) => builtin !== "campaign-send").flatMap((builtin) =>
+        missingConfigFor(builtin, makeConfig({ n8nExport: null })),
+      );
       expect(all.length).toBeGreaterThan(0);
       for (const name of all) expect(name).toMatch(/^[A-Z0-9_]+$/);
+    });
+
+    it("入力: campaign-send も値は返さず、決まった名前だけを返す", () => {
+      expect(missingConfigFor("campaign-send", makeConfig())).toEqual([
+        "送信の資格情報（CONTROL_MAUTIC_PUBLISH_CLIENT_*）",
+        "読み取りの資格情報（CONTROL_MAUTIC_CLIENT_*）",
+        "送信先のセグメントの ID（CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID）",
+        "SITE_URL",
+      ]);
     });
   });
 });

@@ -2,7 +2,7 @@
 // 出すだけで、control-plane は実行しない（aws sso login はブラウザでの人の操作が要り、配信は人が行う。spec 5.6）。
 // 値は設定（CONTROL_DEPLOY_*）と dist のパスで、シェルに渡る文字列なので、安全な文字だけを許す。
 import type { CycleItem } from "../contract.js";
-import { articlePublicUrl, deployConfirmedUrls, withoutQuery } from "./urls.js";
+import { articlePublicUrl, withoutQuery } from "./urls.js";
 
 export interface DeployCommandsInput {
   /** ビルドした dist/ の絶対パス（末尾の / は付けても付けなくてもよい） */
@@ -49,35 +49,29 @@ export interface StepsContext {
   siteUrl: string | null;
   /** 本番の Strapi の管理画面（`${strapi.baseUrl}/admin`。Ruling 2） */
   strapiAdminUrl: string | null;
-  /** 本番の Mautic の管理画面（`${mautic.baseUrl}/s`。Ruling 2） */
-  mauticAdminUrl: string | null;
   deploy: { bucket: string; distributionId: string; awsProfile: string } | null;
   worktree: string;
   issueNumber: number | null;
-  /** 確かめ済みの deploy に含まれる記事の URL（campaign の ③ を出す条件） */
-  deployConfirmedUrls: Set<string>;
 }
 
-/** 設定と項目から StepsContext を組み立てる（画面と cycle-collect が同じものを使う） */
-export function buildStepsContext(
-  config: {
-    siteUrl: string | null;
-    strapi: { baseUrl: string } | null;
-    mautic: { baseUrl: string } | null;
-    deploy: StepsContext["deploy"];
-    worktree: string;
-    github: { issueNumber: number } | null;
-  },
-  items: readonly CycleItem[],
-): StepsContext {
+/**
+ * 設定から StepsContext を組み立てる（画面が使う）。
+ * campaign の手順に Mautic の公開（③）が無くなったため（キャンペーンは監視アプリが送る。設計書 7.5）、Mautic の管理画面の URL と
+ * 確かめ済みの配信に含まれる記事の URL は持たない
+ */
+export function buildStepsContext(config: {
+  siteUrl: string | null;
+  strapi: { baseUrl: string } | null;
+  deploy: StepsContext["deploy"];
+  worktree: string;
+  github: { issueNumber: number } | null;
+}): StepsContext {
   return {
     siteUrl: config.siteUrl,
     strapiAdminUrl: config.strapi ? `${config.strapi.baseUrl}/admin` : null,
-    mauticAdminUrl: config.mautic ? `${config.mautic.baseUrl}/s` : null,
     deploy: config.deploy,
     worktree: config.worktree,
     issueNumber: config.github?.issueNumber ?? null,
-    deployConfirmedUrls: deployConfirmedUrls(items),
   };
 }
 
@@ -155,14 +149,16 @@ function campaignSteps(item: CycleItem, ctx: StepsContext): CycleStep[] {
   const admin = strapiArticleAdmin(ctx, preview.articleDocumentId);
   const articleUrl = withoutQuery(preview.linkUrl);
   const steps: CycleStep[] = [...coverStep(ctx, preview.articleDocumentId, preview.coverPendingFileId)];
-  // segmentCount が負のときは件数を読めなかった（Mautic の統計を読めない）
-  const count = preview.segmentCount < 0 ? "件数不明" : `${preview.segmentCount} 件`;
+  // segmentCount が負のときは件数を読めなかった（Mautic の統計を読めない）。送る直前に campaign-send が件数を読み直す（設計書 6.2 の 7 番）
   if (preview.segmentCount < 0) {
-    steps.push({ text: `送信先のセグメント「${preview.segmentName}」の件数を読めなかった。Mautic で件数を確かめてから公開する`, command: null });
+    steps.push({
+      text: `送信先のセグメント「${preview.segmentName}」の件数を読めなかった。送る直前に監視アプリが件数を読み直し、1 件以上のときだけ送る`,
+      command: null,
+    });
   }
   if (preview.segmentCount === 0) {
     steps.push({
-      text: `送信先のセグメント「${preview.segmentName}」が 0 件。Mautic でセグメントを作る・条件を直す（エージェントはセグメントを作らない。spec 5.11 の 3）`,
+      text: `送信先のセグメント「${preview.segmentName}」が 0 件。1 件以上になるまで監視アプリは送らない（エージェントはセグメントを作らない。spec 5.11 の 3）`,
       command: null,
     });
   }
@@ -178,18 +174,10 @@ function campaignSteps(item: CycleItem, ctx: StepsContext): CycleStep[] {
       command: null,
     },
     {
-      text: `② 配信（deploy の項目）を待つ。配信を確かめて、公開サイトで ${articleUrl} が出るまで ③ は表示しない`,
+      text: `② 配信（deploy の項目）を待つ。配信を確かめて公開サイトで ${articleUrl} が出た後、送信の時間帯（毎日 9:00〜23:00）に監視アプリが Mautic でメールとキャンペーンを公開して送る（Mautic では操作しない）`,
       command: null,
     },
   );
-  if (ctx.deployConfirmedUrls.has(articleUrl)) {
-    const email = ctx.mauticAdminUrl ? `${ctx.mauticAdminUrl}/emails/view/${preview.emailId}` : `メール id ${preview.emailId}`;
-    const campaign = ctx.mauticAdminUrl ? `${ctx.mauticAdminUrl}/campaigns/view/${preview.campaignId}` : `キャンペーン id ${preview.campaignId}`;
-    steps.push({
-      text: `③ Mautic でメールとキャンペーンを両方公開する（メール: ${email}／キャンペーン: ${campaign}）。メールだけを公開しても送られない。キャンペーンを公開した時点で、セグメント「${preview.segmentName}」（${count}）への送信が始まる`,
-      command: null,
-    });
-  }
   steps.push(...appliedAtSteps(item));
   return steps;
 }

@@ -2,17 +2,20 @@
 // - 記事は本番の Strapi の下書き、メールとキャンペーンは本番の Mautic（参照専用）から読む。
 // - 画面に出す文字は PII の形（メールアドレス・電話番号）を伏せ字にする。長い本文は切る。
 // - 組み立てられないとき（設定が無い・成果物が無い・見つからない）は理由の文を返す（項目は準備中のまま）。
+// - campaign は中身と一緒に指紋（fingerprint.ts。設計書 6.3）を作る。画面に出すメールの欄と指紋は同じ 1 回の読み取りから作る。
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { assetFileName, FILE_KEY_PREFIX, readManifest } from "../builtin/campaign-asset-upload.js";
 import { CAMPAIGN_ASSETS_DIR } from "../constants/paths.js";
 import type { CycleItemPreview, RunRecord } from "../contract.js";
-import type { MauticReader } from "../integrations/mautic.js";
+import { IntegrationError } from "../integrations/http.js";
+import { type MauticReader, campaignStateOf, emailStateOf } from "../integrations/mautic.js";
 import type { StrapiArticle, StrapiClient } from "../integrations/strapi.js";
 import { redactPii } from "../pii.js";
 import { CREATED_PREFIX } from "../runner/output.js";
 import type { KvStore } from "../store/kv.js";
 import { isSafeCodeFile } from "./commands.js";
+import { campaignFingerprint, snapshotFrom } from "./fingerprint.js";
 import { runGit } from "./git.js";
 import { articlePublicUrl, siteBase } from "./urls.js";
 
@@ -164,6 +167,25 @@ async function campaignAssets(proposalId: string, article: StrapiArticle, src: P
   return assets;
 }
 
+/**
+ * 指紋（キャンペーンの lists がちょうど 1 つのときだけ）。lists が 1 つでない・セグメントを読めない・応答の形が違う・A/B か翻訳のメールである・配信の設定のページがあるときは null
+ * （中身は出すが、OK できない。approveCycleItem）
+ */
+async function fingerprintOf(rawEmail: Record<string, unknown>, rawCampaign: Record<string, unknown>, segmentIds: number[], mautic: MauticReader): Promise<string | null> {
+  if (segmentIds.length !== 1) return null;
+  let rawSegment: Record<string, unknown> | null;
+  try {
+    rawSegment = await mautic.getRaw("segments", segmentIds[0]!);
+  } catch (error) {
+    if (error instanceof IntegrationError) return null;
+    throw error;
+  }
+  const snapshot = rawSegment ? snapshotFrom(rawEmail, rawCampaign, rawSegment) : null;
+  return snapshot ? campaignFingerprint(snapshot) : null;
+}
+
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+
 /** campaign-planner の成果物（記事・メール・キャンペーン）から campaign の中身を作る */
 export async function campaignPreview(
   proposalId: string,
@@ -182,9 +204,11 @@ export async function campaignPreview(
   const article = await articlePreview(documentId, src);
   if ("note" in article) return article;
   if (!article.preview.slug) return { note: "キャンペーンの記事に slug が無い" };
-  const [email, campaign] = [await src.mautic.getEmail(emailId), await src.mautic.getCampaign(campaignId)];
-  if (!email) return { note: `Mautic にメール（id ${emailId}）が無い` };
-  if (!campaign) return { note: `Mautic にキャンペーン（id ${campaignId}）が無い` };
+  // 画面に出す欄と指紋を同じ読み取りから作る（別々に読むと、その間の変更で画面と指紋がずれる）
+  const [rawEmail, rawCampaign] = [await src.mautic.getRaw("emails", emailId), await src.mautic.getRaw("campaigns", campaignId)];
+  if (!rawEmail) return { note: `Mautic にメール（id ${emailId}）が無い` };
+  if (!rawCampaign) return { note: `Mautic にキャンペーン（id ${campaignId}）が無い` };
+  const [email, campaign] = [emailStateOf(rawEmail), campaignStateOf(rawCampaign)];
   // 承認するのは、キャンペーンが送るメール（email.send のイベントの properties.email）が作ったメールと同じときだけ（I4）。
   // イベントが無い・別のメールを送るイベントがあるときは、画面で確かめたメールと送られるメールがずれるので中身を作らない
   const sends = campaign.emailSendIds ?? [];
@@ -194,8 +218,9 @@ export async function campaignPreview(
     const ids = others.map((id) => (id < 0 ? "不明" : String(id))).join("・");
     return { note: `キャンペーン（id ${campaignId}）が、作ったメール（id ${emailId}）以外のメール（id ${ids}）を送る` };
   }
+  const segmentIds = campaign.segmentIds ?? [];
   const segments = [];
-  for (const id of campaign.segmentIds ?? []) {
+  for (const id of segmentIds) {
     const segment = await src.mautic.getSegment(id);
     if (segment) segments.push(segment);
   }
@@ -209,10 +234,15 @@ export async function campaignPreview(
       emailId,
       emailSubject: redactPii(email.subject ?? "").text,
       emailBody: email.bodyText ?? "",
+      // 差出人の名前は伏せ字を通す。アドレスは送信元（自社の SES の ID）なので、確かめられるようそのまま出す
+      fromName: redactPii(text(rawEmail.fromName)).text,
+      fromAddress: text(rawEmail.fromAddress),
       campaignId,
+      segmentId: segmentIds.length === 1 ? segmentIds[0]! : null,
       segmentName: segments.map((segment) => segment.name).filter((name) => !!name).join("・") || segmentHint || "（不明）",
       // 件数を読めないときは -1（画面で「不明」と出す。0 件と取り違えない）
       segmentCount: counted.length > 0 ? counted.reduce((sum, segment) => sum + segment.count!, 0) : -1,
+      fingerprint: await fingerprintOf(rawEmail, rawCampaign, segmentIds, src.mautic),
       assets: await campaignAssets(proposalId, article.article!, src),
       coverPendingFileId: article.preview.coverPendingFileId ?? null,
       coverUrl: article.preview.coverUrl,

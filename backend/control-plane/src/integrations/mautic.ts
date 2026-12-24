@@ -33,6 +33,9 @@ export interface MauticRecordState {
   emailSendIds?: number[];
 }
 
+/** 1 件の読み取りの応答で、中身が入っているキー（mautic-publish.ts の ENTITY_KEYS と同じ） */
+const ENTITY_KEYS = { emails: "email", campaigns: "campaign", segments: "list" } as const;
+
 // 同じ認証情報なら実行をまたいでトークンを使い回す（取り直しは期限の前か 401 のとき）
 const tokenCache = new Map<string, { value: string; expiresAt: number }>();
 
@@ -88,6 +91,48 @@ function emailSendIdsOf(events: unknown): number[] {
     ids.push(id ?? -1);
   }
   return ids;
+}
+
+/**
+ * セグメントの件数（手で外したコンタクトを除く）を読む、統計の表 lead_lists_leads のパス（/api より後）。
+ * 件数は応答の total。送信のクライアント（mautic-publish.ts）もこの形だけを許す
+ */
+export function segmentCountPath(id: number): string {
+  const query = [
+    "where[0][col]=leadlist_id",
+    "where[0][expr]=eq",
+    `where[0][val]=${id}`,
+    "where[1][col]=manually_removed",
+    "where[1][expr]=eq",
+    "where[1][val]=0",
+    "start=0",
+    "limit=1",
+  ].join("&");
+  return `/stats/lead_lists_leads?${query}`;
+}
+
+/** メールの応答の中身（GET /api/emails/:id の email）から、公開か・送信数・件名・本文のテキスト */
+export function emailStateOf(email: Record<string, unknown>): MauticRecordState {
+  const plain = typeof email.plainText === "string" ? email.plainText.trim() : "";
+  const html = typeof email.customHtml === "string" ? email.customHtml : "";
+  const text = plain || htmlToText(html);
+  return {
+    isPublished: email.isPublished === true,
+    sentCount: num(email.sentCount),
+    name: typeof email.name === "string" ? email.name : undefined,
+    subject: typeof email.subject === "string" ? email.subject : undefined,
+    bodyText: redactPii(text.length > BODY_TEXT_MAX ? `${text.slice(0, BODY_TEXT_MAX - 1)}…` : text).text,
+  };
+}
+
+/** キャンペーンの応答の中身（GET /api/campaigns/:id の campaign）から、公開か・名前・送信元のセグメント・メールを送るイベントのメール */
+export function campaignStateOf(campaign: Record<string, unknown>): MauticRecordState {
+  return {
+    isPublished: campaign.isPublished === true,
+    name: typeof campaign.name === "string" ? campaign.name : undefined,
+    segmentIds: idsOf(campaign.lists),
+    emailSendIds: emailSendIdsOf(campaign.events),
+  };
 }
 
 export class MauticReader {
@@ -155,32 +200,25 @@ export class MauticReader {
     return entity;
   }
 
+  /**
+   * メール・キャンペーン・セグメントの 1 件を、応答の中身（email・campaign・list の下）のまま返す。無ければ null。
+   * 送信のクライアント（MauticPublisher.getRaw）と同じ形で、指紋（cycle/fingerprint.ts の snapshotFrom）はどちらの値からも作れる。
+   * 中身は本文や差出人をそのまま含むので、画面やログに出すときは呼ぶ側で必要な欄だけを取り出す
+   */
+  async getRaw(resource: "emails" | "campaigns" | "segments", id: number): Promise<Record<string, unknown> | null> {
+    return this.entity(`/${resource}/${id}`, ENTITY_KEYS[resource]);
+  }
+
   /** メール 1 通（公開か・送信数・件名・本文のテキスト）。無ければ null */
   async getEmail(id: number): Promise<MauticRecordState | null> {
-    const email = await this.entity(`/emails/${id}`, "email");
-    if (!email) return null;
-    const plain = typeof email.plainText === "string" ? email.plainText.trim() : "";
-    const html = typeof email.customHtml === "string" ? email.customHtml : "";
-    const text = plain || htmlToText(html);
-    return {
-      isPublished: email.isPublished === true,
-      sentCount: num(email.sentCount),
-      name: typeof email.name === "string" ? email.name : undefined,
-      subject: typeof email.subject === "string" ? email.subject : undefined,
-      bodyText: redactPii(text.length > BODY_TEXT_MAX ? `${text.slice(0, BODY_TEXT_MAX - 1)}…` : text).text,
-    };
+    const email = await this.getRaw("emails", id);
+    return email ? emailStateOf(email) : null;
   }
 
   /** キャンペーン 1 つ（公開か・名前・送信元のセグメント・メールを送るイベントのメール）。無ければ null */
   async getCampaign(id: number): Promise<MauticRecordState | null> {
-    const campaign = await this.entity(`/campaigns/${id}`, "campaign");
-    if (!campaign) return null;
-    return {
-      isPublished: campaign.isPublished === true,
-      name: typeof campaign.name === "string" ? campaign.name : undefined,
-      segmentIds: idsOf(campaign.lists),
-      emailSendIds: emailSendIdsOf(campaign.events),
-    };
+    const campaign = await this.getRaw("campaigns", id);
+    return campaign ? campaignStateOf(campaign) : null;
   }
 
   /**
@@ -188,21 +226,11 @@ export class MauticReader {
    * 件数は統計の表 lead_lists_leads の total（手で外したものを除く）。表を読めない（権限など）ときは count を省く。
    */
   async getSegment(id: number): Promise<MauticRecordState | null> {
-    const segment = await this.entity(`/segments/${id}`, "list");
+    const segment = await this.getRaw("segments", id);
     if (!segment) return null;
     let count: number | undefined;
     try {
-      const query = [
-        "where[0][col]=leadlist_id",
-        "where[0][expr]=eq",
-        `where[0][val]=${id}`,
-        "where[1][col]=manually_removed",
-        "where[1][expr]=eq",
-        "where[1][val]=0",
-        "start=0",
-        "limit=1",
-      ].join("&");
-      const stats = await this.get(`/stats/lead_lists_leads?${query}`);
+      const stats = await this.get(segmentCountPath(id));
       // 存在しない表を指定すると、Mautic はエラーにせず表の一覧を返す（stats が無い）
       if (stats && "stats" in stats) count = num(stats.total);
     } catch (error) {

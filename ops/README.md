@@ -45,7 +45,7 @@ ops/
 | `daily-observe-analytics` | agent | **2026-11-25 から手動**（8 時以降に「手動で起動」。画面の「毎日の運用」）（定義の cron は 04:00） | `analytics-reporter`。GA4（OpenSEO 経由）・Mautic（参照専用）・PostHog の集計 |
 | `daily-observe-conversations` | agent | **2026-11-25 から手動**（8 時以降に「手動で起動」。画面の「毎日の運用」）（定義の cron は 04:00） | `conversation-triage`。未解決の会話の一次切り分け（社内メモのみ） |
 | `daily-observe-ops` | agent | 毎日 04:00 | `ops-watcher`。直近 24 時間の例外 |
-| `daily-propose` | agent | 毎日 04:30 | `proposal-writer`。**観測 2 本（seo・ops）を `after` で待つ**（2026-11-25 から。会話と集計は手動なので外した）。起票前チェック 15 項目を通したものだけ起票 |
+| `daily-propose` | agent | 毎日 04:30 | `proposal-writer`。**観測 2 本（seo・ops）を `after` で待つ**（2026-11-25 から。会話と集計は手動なので外した）。起票前チェック 16 項目を通したものだけ起票 |
 | `monthly-analysis` | agent | 毎月 1 日 05:00 | `proposal-writer`。順位・流入・CVR の月次の判断（`after` は `daily-observe-seo` だけ。2026-11-25 から集計は手動なので外した） |
 | `weekly-lighthouse` | builtin | 毎週月曜 00:30 | `pnpm lh`（`lighthouse`） |
 | `weekly-observe-lighthouse` | agent | 毎週月曜 01:45 | `seo-auditor`。計測の完了を `after` で待ち、`source: lighthouse` に正規化 |
@@ -68,8 +68,9 @@ ops/
 | `cycle-close` | builtin | 毎週月曜 00:05 | 周の終わり。**期間が終わった（周の 13 日目の日曜が過ぎた）のに閉じていない周だけ**を、反映の件数と止まっている場所を数えて閉じる。閉じる周が無ければ（`cycle-open` が先に閉じた・周の途中の週）見送る。閉じる前に今日の周を開く（冪等） |
 | `cycle-apply-content` | agent | 毎日 06:30 | `content-writer`。承認済みの `content_rewrite` の E-13 から記事の下書きを 1 本（`proposal_kinds` で絞る。公開は `R2`） |
 | `cycle-apply-code` | agent | 火〜土 05:00 | `design-implementer`。承認済みの `technical_seo`・`accessibility`・`cta_swap`・`internal_link` の E-13 から、`frontend/verdant-virgo/src/` の差分を作業場に作る（コミットと PR は人）。**作業場の `frontend/verdant-virgo/src` に未コミットの差分があれば見送る**（人がコミットするか、code の項目を差し戻して作業場の差分を捨ててから〈`git -C <作業場> restore --source=HEAD --staged --worktree -- frontend/verdant-virgo/src` と未追跡のファイルの削除。実行は人で、差し戻した code の項目の画面に手順が出る〉、次の E-13 に進む） |
-| `cycle-campaign` | agent | 毎週火曜 04:00（周の 8 日目だけ） | `campaign-planner`。承認済みの `email_campaign` の E-13 から、Mautic のメール（テンプレートのメール。送信先のセグメントを付けない）とキャンペーンを**未公開で**、記事を下書きで作る。公開・送信・セグメントの作成はしない。`SITE_URL` が要る |
-| `campaign-asset-upload` | builtin | 毎日 06:00 | 配布ファイルの原稿から zip と PDF を作って Strapi にアップロードし、記事の下書きに結ぶ。対象（まだ結び終えていない原稿）が無ければ何もしない。失敗した分は翌日に再試行される。`CONTROL_STRAPI_WRITE_TOKEN` が要る |
+| `cycle-campaign` | agent | **日中に手動**（毎日の運用。Mautic の 7:50〜24:00。定義の cron は毎週火曜 04:00〈周の 8 日目〉で、無効のまま） | `campaign-planner`。承認済みの `email_campaign` の E-13 から、Mautic のメール（テンプレートのメール。送信先のセグメントを付けない）とキャンペーンを**未公開で**、記事を下書きで作る。公開・送信・セグメントの作成はしない。`SITE_URL` が要る。手動の起動は周の 8 日目でなくても動き、`cycle_days` を見ない |
+| `campaign-asset-upload` | builtin | **日中に手動**（毎日の運用。Mautic の 7:50〜24:00。定義の cron は毎日 06:00 で、無効のまま） | 配布ファイルの原稿から zip と PDF を作って Strapi にアップロードし、記事の下書きに結ぶ。対象（まだ結び終えていない原稿）が無ければ何もしない。失敗した分は次に手動で起動したとき再試行される。`CONTROL_STRAPI_WRITE_TOKEN` が要る |
+| `campaign-send` | builtin | **日中に手動**（毎日の運用。Mautic の 7:50〜24:00。定義の cron は形のためだけに置き、使わない。無効のまま） | 承認（OK）済みのキャンペーンを、Mautic のメールとキャンペーンを公開して送る（送信の開始）。送信の時間帯は毎日 9:00〜23:00（JST）。1 回の判定で 1 件まで。同じコンタクトには 14 日に 1 通まで。配信の確認が済んで `confirmed` になった直後にも同じ判定を走らせる。設定が揃っていなければ見送る |
 | `article-cover` | builtin | 月曜以外の 03:00 | アイキャッチの無い記事の下書きに、OpenAI の Images API で画像を作って Strapi にアップロードし、`cover` に設定する（公開版に `cover` があり下書きの `cover` だけが空の記事は、画像を作らず公開版の `cover` を結ぶだけで、費用も枚数にも数えない）。**費用が発生する**（1 回の実行で `CONTROL_COVER_MAX_PER_RUN` 枚まで。既定 3）。`OPENAI_API_KEY` と Strapi の書き込みトークンが要る |
 
 - **`weekly-a11y` を有効にする前に、人が `CONTROL_MAIN_CHECKOUT` の `frontend/verdant-virgo` で `pnpm install` と `pnpm exec playwright install chromium` を済ませておく**（Chromium は実ホームの `~/.cache/ms-playwright` に入り、builtin が `PLAYWRIGHT_BROWSERS_PATH` で渡す。無ければ `skipped`）。**a11y の 2 本（`weekly-a11y`・`weekly-observe-a11y`）を有効にすることが、UI を変える提案（`technical_seo`・`cta_swap`・`experiment_start`）を自動で起票する前提である。** 起票前チェック 15 は、最新の `QC-a11y-serious` が確認できない（`E-12` が無い・`ok` でない・14 日を超えた）ときも 0 ではない扱いにする（検査 8 の `LH-seo` と同じ安全側。AA-04 の 3.8）。有効にした後も、`QC-a11y-serious` が 0 でない間は UI を変える提案が `accessibility` だけになる。有効にする時期は DD-09 の 7 節
@@ -102,19 +103,21 @@ ops/
 | 月・火・水・金 02:30 | `weekly-keyword-research`（月）・`weekly-content-draft`（火・金）・`weekly-content-plan`（水） | 02:50 |
 | 日・火〜土 03:00 | `article-cover`（**月曜は 03:00〜03:30 の保守の窓を避けて動かさない**。`timeout_sec` 1200） | 03:20 |
 | 毎日 04:00 | 観測 2 本（`daily-observe-seo`・`daily-observe-ops`。並列。会話と集計は 2026-11-25 から手動） | 04:20 |
-| 毎週火曜 04:00 | `cycle-campaign`（**無効**。有効にするときは本番の Mautic が止まる 0 時〜7 時 50 分を避ける。周の 8 日目だけ。観測と同時刻で、別のエージェント。書き先も別） | 04:30 |
+| 毎週火曜 04:00（**無効**。下の「日中に手動」。定期実行は使わない。有効に戻すなら 7:50 以降にずらす） | `cycle-campaign`（周の 8 日目。定期実行は使わず、日中に毎日の運用から手動で起動する。観測と同時刻で、別のエージェント。書き先も別） | 04:30（有効にしたときだけ） |
 | 毎日 04:30 | `daily-propose`（観測 2 本を `after` で待つ） | 04:45 |
 | 火〜土 05:00 | `cycle-apply-code`（`design-implementer`。`daily-i13-file` の前に終わる。毎月 1 日の `monthly-analysis` と時刻が重なる日があるが、書き先が別） | 05:25 |
 | 毎月 1 日 05:00 | `monthly-analysis`（`daily-propose` と同じ `proposal-writer` なので重ねない。採番の衝突を避ける） | 05:15 |
 | 毎日 05:30〜06:15 | `daily-i13-file` → `daily-silence-check` → `daily-n8n-export`（`daily-miswrite-check` は 2026-11-25 から手動） | 06:25 |
-| 毎日 06:00 | `campaign-asset-upload`（対象が無ければ何もしない。失敗した分を翌日に再試行する） | 06:10 |
+| 毎日 06:00（**無効**。下の「日中に手動」。定期実行は使わない。有効に戻すなら 7:50 以降にずらす） | `campaign-asset-upload`（日中に毎日の運用から手動で起動する。対象が無ければ何もしない。失敗した分は次の手動の起動で再試行する） | 06:10（有効にしたときだけ） |
 | 毎日 06:30 | `cycle-apply-content`（`content-writer`。E-13 の経路） | 06:50 |
 | 毎日 07:00 | `cycle-collect`（作用のジョブが終わった後に項目を集める） | 07:10 |
 | 毎日 07:20 | `nightly-backup`（`cycle-collect` が周の状態を更新した後に、E-15 の SQLite と観測を S3 に置く） | 07:25 |
 | 0〜8 時の 15 分ごと | `runlog-flush`（E-15 の写しの送り直し。最後は 07:45） | 07:50 |
+| 日中（毎日の運用から手動。Mautic が動く 7:50 以降） | `cycle-campaign`・`campaign-asset-upload`・`campaign-send`（**定期実行は無効**。0 時〜7 時 50 分に起動しないことは人の決まり。コードは止めない） | 手動の実行の上限（`timeout_sec`） |
 
 - **改善ループの本体はすべて 07:10 までに終わる**（最長の上限。周のジョブの `cycle-collect`）。8 時までの残りは、機械の遅れや手動の再実行のための余白。`runlog-flush` も 07:50 までに終わる
-- **本番の Chatwoot（chatwoot-web・chatwoot-worker）と Mautic（mautic-web・mautic-cron）は毎日 0 時〜7 時 50 分に止まる**（2026-11-25。ユーザーの決定。費用を下げるため。`cloud/README.md` の 4.11 の「夜間の停止」）。そのあいだの要求は ALB の 503（control-plane の分類では `invalid_response`）で失敗する。そのため、Chatwoot・Mautic を読み書きする定期実行は**手動**にした（`enabled: false`。スケジューラに登録されず、監視アプリのジョブの「手動で起動」は使える。8 時以降に動かす。`daily_manual: true` を付け、監視アプリの実行記録・ジョブの画面の上の「毎日の運用」に並べる）: `daily-observe-conversations`（Chatwoot）・`daily-miswrite-check`（Chatwoot）・`daily-observe-analytics`（Mautic）。`daily-propose` の `after` からは会話と集計を外した（残すと当日の success が無く毎日見送られる。手動で実行した会話・集計の E-12 は 14 日以内なら根拠に使われる）。`cycle-collect`（07:00）は自動のままで、Mautic を読むキャンペーンの項目だけ失敗して飛ばされる（実行は failed）ので、キャンペーンの項目がある日は 8 時以降に今すぐ実行し直す。無効の `cycle-campaign` を有効にするときは、0 時〜7 時 50 分を避ける。本番の n8n の `weekly-inquiry-inventory`（月曜 07:00）も手動にする（`onprem/README.md`）。2026-11-12〜11-24 は Chatwoot と mautic-web を止めていなかった（mautic-cron だけ 22 時〜翌 3 時 45 分）
+- **本番の Chatwoot（chatwoot-web・chatwoot-worker）と Mautic（mautic-web・mautic-cron）は毎日 0 時〜7 時 50 分に止まる**（2026-11-25。ユーザーの決定。費用を下げるため。`cloud/README.md` の 4.11 の「夜間の停止」）。そのあいだの要求は ALB の 503（control-plane の分類では `invalid_response`）で失敗する。そのため、Chatwoot・Mautic を読み書きする定期実行は**手動**にした（`enabled: false`。スケジューラに登録されず、監視アプリのジョブの「手動で起動」は使える。8 時以降に動かす。`daily_manual: true` を付け、監視アプリの実行記録・ジョブの画面の上の「毎日の運用」に並べる）: `daily-observe-conversations`（Chatwoot）・`daily-miswrite-check`（Chatwoot）・`daily-observe-analytics`（Mautic）。`daily-propose` の `after` からは会話と集計を外した（残すと当日の success が無く毎日見送られる。手動で実行した会話・集計の E-12 は 14 日以内なら根拠に使われる）。`cycle-collect`（07:00）は自動のままで、Mautic を読むキャンペーンの項目だけ失敗して飛ばされる（実行は failed）ので、キャンペーンの項目がある日は 8 時以降に今すぐ実行し直す。`cycle-campaign` と `campaign-asset-upload` も同じく手動にした（`daily_manual: true`。日中に毎日の運用から起動し、定期実行は使わない。定期実行に戻すなら、0 時〜7 時 50 分を避ける時刻にする）。本番の n8n の `weekly-inquiry-inventory`（月曜 07:00）も手動にする（`onprem/README.md`）。2026-11-12〜11-24 は Chatwoot と mautic-web を止めていなかった（mautic-cron だけ 22 時〜翌 3 時 45 分）
+- **キャンペーンの公開から実際に届くまで（2026-12-24）**: `campaign-send` が Mautic のメールとキャンペーンを公開した後、メールを送るのは `mautic-cron` の定期処理（公式イメージの `/templates/mautic_cron`）が動いたときである。間隔は次のとおり: `mautic:segments:update` は毎時 0・15・30・45 分、`mautic:campaigns:update` は 5・20・35・50 分、`mautic:campaigns:trigger` は 10・25・40・55 分。公開したキャンペーンは、`campaigns:update` がセグメントのコンタクトを取り込んでから、`trigger` が送る。そのため、公開から送信までは、おおむね 20 分以内。直前にセグメントに入った人は、`segments:update` を待つ分だけさらに遅れる。送信の時間帯は 9:00〜23:00 なので、夜間の停止（mautic-cron が 0 時〜7 時 50 分に 0 台）は通常は遅れに入らない。出典は、本番の派生イメージ（`comegin/prod/mautic` の 7.2.0-3・7.2.0-4。どちらも同じ）の `/templates/mautic_cron`。2026-12-25 に確かめた（派生イメージ `cloud/images/mautic/Dockerfile` の 4 が書き換えるのは `mautic:webhooks:process` の毎分の行だけ）。確かめ方: `docker run --rm --pull=never --network none --entrypoint cat <イメージ> /templates/mautic_cron`。イメージを更新したら確かめ直す。
 - **03:00〜03:30 を空けてある。** RDS の保守の窓（`cloud/stacks/data.yaml` の `DbMaintenanceWindow`。日曜 18:00 UTC＝**月曜 03:00 JST**）と重ねない。日次バックアップ（02:00〜02:30 JST）は書き込みを止めないので重なってもよいが、週次の書き込み（02:30〜）はその後に置いた
 - 順序は以前と同じ（月曜の計測 → 週次の観測 → 日次の観測 → 提案 → 起票・突き合わせ）。`after` は「当日（JST の 0 時から）`success`」なので、0 時より後に並べれば崩れない。`monthly-analysis` は以前は `daily-i13-file` と同時刻（08:00）で起票が翌日に回っていたが、i13 の前に置いたので当日に PR になる
 - 観測の取得範囲は「3 日前まで」「直近 24 時間」の相対指定なので、起動を早めても範囲は変わらない

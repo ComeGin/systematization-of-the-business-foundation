@@ -75,11 +75,11 @@ describe("runDeploy: 正常系", () => {
     expect(cmds[0].args.slice(3)).toEqual(["--parameter-overrides", "EnvName=prod", `DeployedCommit=${SHA}`]);
   });
 
-  it("入力: 未コミットの確認は default で cloud と Lambda の 3 パッケージ、global で cloud だけ", async () => {
+  it("入力: 未コミットの確認は default で cloud と Lambda の 4 パッケージ、global で cloud だけ", async () => {
     const a = fakeRun();
     await runDeploy({ env: "default", repoDir: "/repo", run: a.run, readSamconfig: () => SAM_TOML, log: () => {} });
     const statusDefault = a.calls.find((c) => c.args.includes("status")).args;
-    expect(statusDefault.slice(statusDefault.indexOf("--") + 1)).toEqual(["cloud", "backend/faq-bot", "backend/consent-api", "backend/admin-auth"]);
+    expect(statusDefault.slice(statusDefault.indexOf("--") + 1)).toEqual(["cloud", "backend/faq-bot", "backend/consent-api", "backend/admin-auth", "backend/ses-feedback"]);
     const b = fakeRun();
     await runDeploy({ env: "global", repoDir: "/repo", run: b.run, readSamconfig: () => SAM_TOML, log: () => {} });
     const statusGlobal = b.calls.find((c) => c.args.includes("status")).args;

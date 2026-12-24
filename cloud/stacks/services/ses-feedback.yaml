@@ -1,0 +1,214 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  ses-feedback: SES の恒久的なバウンスと苦情を Mautic の「連絡しない（DNC）」に返す（ADR-30）。
+  EventBridge → SQS → Lambda（VPC の外。ADR-26）→ Mautic の REST API。
+# テンプレートの Description は 1024 バイトまで。詳しい説明は以下のコメント。
+#
+# 仕様は docs/superpowers/specs/2026-12-24-campaign-auto-send-design.md の 7.9。環境変数名は backend/ses-feedback/.env.example が正本。
+# 届く先は Mautic の公開の API（https://<MktHost>/api/* と /oauth/v2/token。ALB の機械向けのルール）だけで、VPC・NAT を使わない。
+# SES のイベントを出すのは stacks/ses.yaml の設定セット（EventBridge の送り先。BOUNCE・COMPLAINT だけ）。
+#
+# EventBridge と Lambda のあいだに SQS のキューを置くのは、本番の Mautic が夜間（0:00〜7:50）に止まるため。
+# EventBridge から Lambda を直接呼ぶと非同期の呼び出しになり、関数のエラーの再試行は 2 回まで・イベントの保持は 6 時間までで、
+# 夜間のイベントを取りこぼす。キューなら、失敗として返したメッセージが残り、後で届き直す。
+# Mautic の 503・接続の失敗・401・403・408・429・トークンの取得の失敗は失敗として返す（直せば通る）。
+# 24 回受け取っても処理できないものは置き場（DLQ）に移り、アラームが鳴る。
+# 宛先のメールアドレスは、キュー（保持 4 日）と置き場（保持 14 日）に残る。ログとアラームの文には出さない。
+
+Parameters:
+  EnvName:
+    Type: String
+    Default: prod
+  SecretNamePrefix:
+    Type: String
+    Description: secrets.yaml の SecretNamePrefix（comegin/<EnvName>）
+  MauticBaseUrl:
+    Type: String
+    AllowedPattern: '^https://[^/]+$'
+    Description: Mautic の公開の URL（末尾の / なし。例 https://mkt.comegin.com）
+  OpsAlertTopicArn:
+    Type: String
+    Description: ops トピックの ARN（observability.yaml）
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    Description: ロググループの保持日数（cluster.yaml と同じ暫定値）
+
+Resources:
+  # ---------------------------------------------------------------- キューと置き場
+  # 置き場には 2 つの経路で入る: Lambda が 24 回処理できなかったメッセージと、EventBridge がキューに送り込めなかったイベント
+  DeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub 'comegin-${EnvName}-ses-feedback-dlq'
+      SqsManagedSseEnabled: true
+      # 14 日（上限）
+      MessageRetentionPeriod: 1209600
+
+  Queue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub 'comegin-${EnvName}-ses-feedback'
+      SqsManagedSseEnabled: true
+      # 4 日
+      MessageRetentionPeriod: 345600
+      # 失敗したメッセージが届き直すまでの間隔（30 分）。× maxReceiveCount の 24 回で約 12 時間になり、夜間の停止をまたぐ
+      VisibilityTimeout: 1800
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DeadLetterQueue.Arn
+        maxReceiveCount: 24
+
+  QueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref Queue]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowEventBridgeRule
+            Effect: Allow
+            Principal: { Service: events.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !GetAtt Queue.Arn
+            Condition:
+              ArnEquals: { 'aws:SourceArn': !GetAtt EventRule.Arn }
+
+  DeadLetterQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref DeadLetterQueue]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowEventBridgeRule
+            Effect: Allow
+            Principal: { Service: events.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !GetAtt DeadLetterQueue.Arn
+            Condition:
+              ArnEquals: { 'aws:SourceArn': !GetAtt EventRule.Arn }
+
+  # ---------------------------------------------------------------- EventBridge（既定のバス。SES のイベントは既定のバスにしか出せない）
+  EventRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub 'comegin-${EnvName}-ses-feedback'
+      Description: SES bounce and complaint events to the ses-feedback queue (ADR-30)
+      State: ENABLED
+      EventPattern:
+        source: [aws.ses]
+        detail-type: [Email Bounced, Email Complaint Received]
+      Targets:
+        - Id: ses-feedback-queue
+          Arn: !GetAtt Queue.Arn
+          DeadLetterConfig:
+            Arn: !GetAtt DeadLetterQueue.Arn
+          RetryPolicy:
+            MaximumEventAgeInSeconds: 86400
+            MaximumRetryAttempts: 185
+
+  # ---------------------------------------------------------------- Lambda
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/comegin-${EnvName}-ses-feedback'
+      RetentionInDays: !Ref LogRetentionDays
+
+  SesFeedbackFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      # backend/ses-feedback/Makefile の build-SesFeedbackFunction（pnpm と esbuild。npm を使わない）
+      BuildMethod: makefile
+    Properties:
+      FunctionName: !Sub 'comegin-${EnvName}-ses-feedback'
+      Description: Turns SES bounce and complaint events into Mautic Do-Not-Contact entries (ADR-30)
+      CodeUri: ../../../backend/ses-feedback
+      Handler: index.handler
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      MemorySize: 256
+      # Mautic への 1 回の通信は 10 秒で打ち切る。バッチの 10 件 × 2 宛先 × 10 秒 = 200 秒より長くする。
+      # キューの可視性タイムアウト（1,800 秒）は、この値の 6 倍（AWS の推奨は関数のタイムアウトの 6 倍以上）
+      Timeout: 300
+      # 同時に 2 つまで（機械向けの API のレート制限〈WAF の rate-limit-api〉を食いつぶさない）
+      ReservedConcurrentExecutions: 2
+      LoggingConfig:
+        LogGroup: !Ref LogGroup
+      Environment:
+        Variables:
+          NODE_ENV: production
+          MAUTIC_BASE_URL: !Ref MauticBaseUrl
+          # 資格情報は環境変数に置かず、コールドスタートで Secrets Manager から読む（src/lambda.ts）
+          SECRETS_PREFIX: !Sub '${SecretNamePrefix}/ses-feedback'
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: ReadOwnSecrets
+              Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${SecretNamePrefix}/ses-feedback/*'
+        - SQSPollerPolicy:
+            QueueName: !GetAtt Queue.QueueName
+      Events:
+        Feedback:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt Queue.Arn
+            BatchSize: 10
+            # 失敗したメッセージだけをキューに残す
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            # 予約同時実行数と同じにする。無いと、取り出しが予約を超えて呼び出しが拒否され、
+            # 処理していないメッセージの受け取りの回数が増えて置き場に早く移る
+            ScalingConfig:
+              MaximumConcurrency: 2
+
+  # ---------------------------------------------------------------- アラーム（ops トピックへ直接発行する）
+  # 宛先のアドレスは通知に載せない（件数のしきい値だけを見る）
+  DeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'comegin-${EnvName}-ses-feedback-dlq'
+      AlarmDescription: ses-feedback の置き場にメッセージがある。バウンス・苦情を Mautic の配信停止に返せていない（cloud/README.md の 4.9.9）。
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - { Name: QueueName, Value: !GetAtt DeadLetterQueue.QueueName }
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      ActionsEnabled: true
+      AlarmActions: [!Ref OpsAlertTopicArn]
+      OKActions: [!Ref OpsAlertTopicArn]
+
+  # Mautic が止まっている夜間（503）は、メッセージを失敗として返すだけで、関数のエラーにはならない。
+  # 鳴るのは、Secret が読めない・値が無い・打ち切りなど、関数そのものが失敗したとき
+  ErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'comegin-${EnvName}-ses-feedback-errors'
+      AlarmDescription: ses-feedback（Lambda）が失敗した。メッセージはキューに残る。Mautic の夜間の停止は関数のエラーにならない（失敗を返すだけ）。
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - { Name: FunctionName, Value: !Ref SesFeedbackFunction }
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      ActionsEnabled: true
+      AlarmActions: [!Ref OpsAlertTopicArn]
+      OKActions: [!Ref OpsAlertTopicArn]
+
+Outputs:
+  FunctionName:
+    Value: !Ref SesFeedbackFunction
+  QueueUrl:
+    Value: !Ref Queue
+  DeadLetterQueueName:
+    Value: !GetAtt DeadLetterQueue.QueueName

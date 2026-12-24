@@ -7,8 +7,9 @@ import KeyValuePairs from "@cloudscape-design/components/key-value-pairs";
 import Link from "@cloudscape-design/components/link";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
-import type { CycleItemPreview } from "control-plane";
+import type { CycleItem, CycleItemPreview } from "control-plane";
 import { Markdown } from "@/components/common/Markdown";
+import { formatTime } from "@/components/common/navigation";
 
 const PR_STATE_LABEL = { open: "開いている（承認待ち）", approved: "承認済み", merged: "マージ済み", closed: "閉じられた" } as const;
 
@@ -52,13 +53,51 @@ function TextBox({ children }: { children: string }) {
   );
 }
 
-/** セグメントの件数。-1 は「件数を読めなかった」（送り先の個人情報は、件数とセグメント名のほかは出さない） */
-function segmentCountText(count: number): string {
-  return count < 0 ? "件数を読めなかった" : `${count} 件`;
+/** セグメントの件数。-1 は件数を読めなかった（不明）。送り先の個人情報は、件数とセグメント名のほかは出さない */
+export function segmentCountText(count: number): string {
+  return count < 0 ? "件数は不明" : `${count} 件`;
 }
 
-/** 項目の中身の確認用の表示。種類ごとに違う。 */
-export function ItemPreview({ preview }: { preview: CycleItemPreview }) {
+/**
+ * メールの差出人。fromName・fromAddress はこの欄を足す前の項目では欠ける（undefined は null と同じに扱う）。
+ * Mautic で空（""）なら Mautic の既定の差出人になる
+ */
+function senderText(name: string | null | undefined, address: string | null | undefined): string {
+  if (name && address) return `${name} <${address}>`;
+  if (address) return address;
+  if (name) return `${name}（アドレスは Mautic の既定）`;
+  return "Mautic の既定の差出人";
+}
+
+type ItemState = Pick<CycleItem, "state" | "stateReason" | "campaignSend">;
+
+/** OK 済みのキャンペーンの「送信の予約中」。理由（campaign-send が書く、そろっていない条件など）があれば出す */
+function Reservation({ stateReason }: { stateReason: string | null }) {
+  return (
+    <Alert type="warning" header="送信の予約中（記事の公開と配信の後に、監視アプリが送る）">
+      <span style={{ whiteSpace: "pre-wrap" }}>
+        {stateReason ?? "まだ送信の条件を確かめていない。配信を確かめた直後と、campaign-send の実行のとき（毎日 9:00〜23:00）に確かめる。"}
+      </span>
+    </Alert>
+  );
+}
+
+/** 監視アプリが送った記録（送った時刻・送信先・件数・送信数） */
+function SentRecord({ sent }: { sent: NonNullable<CycleItem["campaignSend"]> }) {
+  return (
+    <KeyValuePairs
+      columns={3}
+      items={[
+        { label: "送った時刻", value: formatTime(sent.sentAt) },
+        { label: "送信先", value: `${sent.segmentName || "-"}（OK のとき ${segmentCountText(sent.segmentCount)}）` },
+        { label: "送信数（Mautic）", value: sent.sentCount === null ? "まだ確かめていない" : `${sent.sentCount} 件` },
+      ]}
+    />
+  );
+}
+
+/** 項目の中身の確認用の表示。種類ごとに違う。item（状態・理由・送った記録）は campaign の予約中・送った後の表示に使う */
+export function ItemPreview({ preview, item }: { preview: CycleItemPreview; item?: ItemState }) {
   switch (preview.kind) {
     case "pending":
       return <StatusIndicator type="loading">作成中（中身はまだ無い）</StatusIndicator>;
@@ -84,11 +123,14 @@ export function ItemPreview({ preview }: { preview: CycleItemPreview }) {
     case "campaign":
       return (
         <SpaceBetween size="m">
+          {item?.state === "approved" ? <Reservation stateReason={item.stateReason} /> : null}
+          {item?.campaignSend ? <SentRecord sent={item.campaignSend} /> : null}
           <KeyValuePairs
             columns={2}
             items={[
               { label: "メールのリンク先", value: <span style={{ overflowWrap: "anywhere" }}>{preview.linkUrl}</span> },
               { label: "送信先のセグメント", value: `${preview.segmentName}（${segmentCountText(preview.segmentCount)}）` },
+              { label: "差出人", value: senderText(preview.fromName, preview.fromAddress) },
               { label: "件名", value: preview.emailSubject },
               {
                 label: "配布ファイル",

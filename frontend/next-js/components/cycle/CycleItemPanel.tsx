@@ -20,7 +20,7 @@ import { formatTime } from "@/components/common/navigation";
 import { CYCLE_ITEM_KIND_LABEL, CYCLE_ITEM_STATE_LABEL, CYCLE_ITEM_STATE_TYPE } from "@/components/layout/labels";
 import { CommandList } from "./CommandList";
 import { executeItem, rejectItem, approveItem } from "./cycle-api";
-import { ItemPreview } from "./ItemPreview";
+import { ItemPreview, segmentCountText } from "./ItemPreview";
 
 type Item = CycleView["items"][number];
 
@@ -68,6 +68,9 @@ function preparingNote(item: Item, collectBlocked: boolean): string {
     : `${flow}cycle-collect は毎日の定期実行で動く（急ぐなら ⑤ 公開・送信の「今すぐ実行」）。`;
 }
 
+/** campaign の OK の確認の文（設計書 7.5。文言は固定） */
+const CAMPAIGN_APPROVE_NOTICE = "OK を押すと、記事の公開と配信の後に、監視アプリがこの内容を送ります（毎日 9:00〜23:00）。送信は取り消せません";
+
 /** 手順を出す状態（OK の後）。それ以前は、OK の前に行う手順（アイキャッチを表紙に結ぶ）があるときだけ出す */
 const STEP_STATES: ReadonlySet<Item["state"]> = new Set(["approved", "executed", "failed_check", "confirmed"]);
 const PRE_APPROVAL_STATES: ReadonlySet<Item["state"]> = new Set(["preparing", "awaiting_review"]);
@@ -84,6 +87,7 @@ export function CycleItemPanel({ item, collectBlocked = false }: { item: Item; c
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
+  const [approveConfirmOpen, setApproveConfirmOpen] = useState(false);
   const [reason, setReason] = useState("");
 
   const approvable = canApprove(item);
@@ -92,7 +96,15 @@ export function CycleItemPanel({ item, collectBlocked = false }: { item: Item; c
   const rejectable =
     item.kind !== "proposal" &&
     (item.state === "preparing" || item.state === "awaiting_review" || item.state === "approved" || item.state === "failed_check");
-  const executable = item.kind !== "proposal" && item.preview.kind !== "pending" && (item.state === "approved" || item.state === "failed_check");
+  // キャンペーンは OK が送信の予約で、監視アプリ（campaign-send）が送る。「実行した」は出さない（control-plane も拒む）
+  const executable =
+    item.kind !== "proposal" &&
+    item.kind !== "campaign" &&
+    item.preview.kind !== "pending" &&
+    (item.state === "approved" || item.state === "failed_check");
+  // OK 済みのキャンペーンの予約中の表示は ItemPreview が出す（理由の欄を 2 回出さない）
+  const reservation = item.kind === "campaign" && item.state === "approved";
+  const stateLabel = reservation ? "OK 済み（送信の予約中）" : CYCLE_ITEM_STATE_LABEL[item.state];
   const preApprovalSteps = item.kind !== "proposal" && PRE_APPROVAL_STATES.has(item.state) && item.steps.length > 0;
   // 長さは UTF-16 の .length で数える（API の zod・control-plane の service.ts と同じ）
   const trimmedReason = reason.trim();
@@ -119,9 +131,16 @@ export function CycleItemPanel({ item, collectBlocked = false }: { item: Item; c
 
   async function approve() {
     // 確認項目の id は定義の順に送る（control-plane が過不足なく一致するかを検査する）。updatedAt は受け取ったまま送る
-    await run("approve", () =>
+    const body = await run("approve", () =>
       approveItem(item.itemId, item.checklist.filter((entry) => checked.has(entry.id)).map((entry) => entry.id), item.updatedAt),
     );
+    if (body !== null) setApproveConfirmOpen(false);
+  }
+
+  /** キャンペーンの OK は、送ることの確認を出してから送る（OK は送信の予約で、取り消せない送信につながる） */
+  function onApprove() {
+    if (item.kind === "campaign") setApproveConfirmOpen(true);
+    else void approve();
   }
 
   async function reject() {
@@ -143,14 +162,15 @@ export function CycleItemPanel({ item, collectBlocked = false }: { item: Item; c
         <Header
           variant="h2"
           description={`${CYCLE_ITEM_KIND_LABEL[item.kind]} ・ ${item.sourceRef}`}
-          actions={<StatusIndicator type={CYCLE_ITEM_STATE_TYPE[item.state]}>{CYCLE_ITEM_STATE_LABEL[item.state]}</StatusIndicator>}
+          actions={<StatusIndicator type={CYCLE_ITEM_STATE_TYPE[item.state]}>{stateLabel}</StatusIndicator>}
         >
           {item.title}
         </Header>
       }
     >
       <SpaceBetween size="l">
-        {error ? (
+        {/* モーダルを開いている間のエラーは、モーダルの中だけに出す（2 回出さない） */}
+        {error && !approveConfirmOpen && !rejectOpen ? (
           <Alert type="error" dismissible onDismiss={() => setError(null)}>
             {error}
           </Alert>
@@ -160,7 +180,7 @@ export function CycleItemPanel({ item, collectBlocked = false }: { item: Item; c
             {notice}
           </Alert>
         ) : null}
-        {item.stateReason ? (
+        {item.stateReason && !reservation ? (
           <Alert type={item.state === "failed_check" ? "error" : "info"} header={CYCLE_ITEM_STATE_LABEL[item.state]}>
             {item.stateReason}
           </Alert>
@@ -204,7 +224,7 @@ export function CycleItemPanel({ item, collectBlocked = false }: { item: Item; c
 
         <div>
           <Box variant="awsui-key-label">中身</Box>
-          <ItemPreview preview={item.preview} />
+          <ItemPreview preview={item.preview} item={item} />
         </div>
 
         {item.state === "awaiting_review" && item.kind !== "proposal" ? (
@@ -264,7 +284,7 @@ export function CycleItemPanel({ item, collectBlocked = false }: { item: Item; c
         {approvable || rejectable || executable ? (
           <SpaceBetween size="xs" direction="horizontal">
             {approvable ? (
-              <Button variant="primary" disabled={!allChecked || busy !== null} loading={busy === "approve"} onClick={() => void approve()}>
+              <Button variant="primary" disabled={!allChecked || busy !== null} loading={busy === "approve" && !approveConfirmOpen} onClick={onApprove}>
                 OK
               </Button>
             ) : null}
@@ -302,6 +322,38 @@ export function CycleItemPanel({ item, collectBlocked = false }: { item: Item; c
           />
         ) : null}
       </SpaceBetween>
+
+      <Modal
+        visible={approveConfirmOpen}
+        onDismiss={() => (busy === null ? setApproveConfirmOpen(false) : undefined)}
+        header="キャンペーンの送信を予約する"
+        footer={
+          <Box float="right">
+            <SpaceBetween size="xs" direction="horizontal">
+              <Button variant="link" disabled={busy !== null} onClick={() => setApproveConfirmOpen(false)}>
+                キャンセル
+              </Button>
+              <Button variant="primary" disabled={!allChecked} loading={busy === "approve"} onClick={() => void approve()}>
+                OK
+              </Button>
+            </SpaceBetween>
+          </Box>
+        }
+      >
+        <SpaceBetween size="s">
+          {error && approveConfirmOpen ? <Alert type="error">{error}</Alert> : null}
+          <Box variant="p">{CAMPAIGN_APPROVE_NOTICE}</Box>
+          {item.preview.kind === "campaign" ? (
+            <KeyValuePairs
+              columns={1}
+              items={[{ label: "送信先のセグメント", value: `${item.preview.segmentName}（${segmentCountText(item.preview.segmentCount)}）` }]}
+            />
+          ) : null}
+          {item.preview.kind === "campaign" && item.preview.segmentCount === 0 ? (
+            <Box variant="p">送信先が 0 件です。1 件以上になるまで送りません。</Box>
+          ) : null}
+        </SpaceBetween>
+      </Modal>
 
       <Modal
         visible={rejectOpen}

@@ -94,7 +94,7 @@ P12 ビルドと配信〔未検査〕 ─ P13 google ─ P14 operate: 改善ル�
 - [ ] **人・端末** `cp cloud/samconfig.toml.example cloud/samconfig.toml`（600）— cloud 2
 - [ ] **人・画面** Google Cloud で admin-auth（本番）の OAuth クライアントを作る。リダイレクト URI は `https://auth.comegin.com/api/auth/callback/google`。ID を `GoogleClientId` に書く（シークレットは P2 で Secret に入れる）— cloud 4.6
 - [ ] **人・端末** `samconfig.toml` に `RunLogAdminPrincipalArns`（デプロイに使う主体の ARN。忘れると E-15 のバケットが自分の更新を拒否して詰む）・`GoogleClientId`・`AdminBootstrapEmails` を書く — cloud 2
-- 〔未検査〕Lambda の同時実行数の上限が 121 以上か（このアカウントは 2026-10-27 に 1,000 を確認済み。別のアカウントに出すときだけ）— cloud 2
+- 〔未検査〕Lambda の同時実行数の上限が 123 以上か（このアカウントは 2026-10-27 に 1,000 を確認済み。別のアカウントに出すときだけ）— cloud 2
 
 **守ること**: 既定値と違うパラメータは**すべて `samconfig.toml` に書き、それを正本にする**（既存のスタックでは、`samconfig.toml` に書かなかったパラメータは前の値のまま残る〈SAM CLI が `UsePreviousValue` を渡す。cloud 4.2.0 の出典〉。手で変えた値が `samconfig.toml` に無いと、どの値で動いているかが分からなくなる。既定値に戻すには、既定値を `samconfig.toml` に明示して書く）— cloud 2「重要」
 
@@ -106,13 +106,13 @@ P12 ビルドと配信〔未検査〕 ─ P13 google ─ P14 operate: 改善ル�
 
 - [ ] **人・端末** `node cloud/deploy.mjs --config-env global`（us-east-1。ACM と CloudFront 用 WAF）— cloud 4.1
 - [ ] **人・端末** 出力の `CertificateArn`・`WebAclArn` を `CloudFrontCertificateArn`・`CloudFrontWebAclArn` に書く — cloud 4.1
-- [ ] **人・端末** `node cloud/deploy.mjs`（`sam build` → `sam deploy` を順に行う。`sam build` は省けない。Lambda 3 つが空の zip になる）。ECS のサービスは**全部 0 台**で作られる — cloud 4.2
+- [ ] **人・端末** `node cloud/deploy.mjs`（`sam build` → `sam deploy` を順に行う。`sam build` は省けない。Lambda 4 つが空の zip になる）。ECS のサービスは**全部 0 台**で作られる — cloud 4.2
 - [ ] **人・端末** Secret `comegin/prod/admin-auth/GOOGLE_CLIENT_SECRET` に値を入れる（`read -rs` で履歴に残さない）— cloud 4.6
 - [ ] 〔警告〕**人・端末** global の 2 回目: 出力の `DistributionArn` を global の設定に足して、global をもう 1 回デプロイする（フラットレートプランの購読。Free Tier の期間のアカウントは購読できない）— cloud 4.3
 - [ ] 〔警告〕**人・端末** SNS の 2 トピック（`comegin-ops-alert`・`comegin-lead-alert`）をメールで購読し、`--authenticate-on-unsubscribe true` を付けて確認する（メールのリンクは踏まない。付けずに確認した購読も警告に出る）— cloud 4.4
 - [ ] **人・端末** global スタックのデプロイが `origin/main` に追いついている（`DeployedCommit` のコミットの後に `cloud/global` を変えたコミットがあれば `node cloud/deploy.mjs --config-env global` でデプロイし直す）— cloud 4.1
 - [ ] **人・端末** 本番スタックのデプロイが `origin/main` に追いついている（`DeployedCommit` の後に `cloud/template.yaml`・`cloud/stacks` を変えたコミットがあれば `node cloud/deploy.mjs`）— cloud 4.2
-- [ ] **人・端末** Lambda のコードのデプロイが `origin/main` に追いついている（同じ `DeployedCommit` の後に `backend/faq-bot`・`consent-api`・`admin-auth` の `src`・`package.json`・ロックファイル・`Makefile`・`tsconfig.json` を変えたコミットがあれば `node cloud/deploy.mjs`。`*.md`・テストだけの変更は数えない）— cloud 4.2
+- [ ] **人・端末** Lambda のコードのデプロイが `origin/main` に追いついている（同じ `DeployedCommit` の後に `backend/faq-bot`・`consent-api`・`admin-auth`・`ses-feedback` の `src`・`package.json`・ロックファイル・`Makefile`・`tsconfig.json` を変えたコミットがあれば `node cloud/deploy.mjs`。`*.md`・テストだけの変更は数えない）— cloud 4.2
 - [ ] **人・端末** `samconfig.toml` とデプロイ済みスタックのパラメータが同じ（書き換えたのにデプロイしていないパラメータは名前だけが出る。NoEcho の値と `DeployedCommit` は比べない）— cloud 4.2
 
 〔警告〕の 2 つは、段階 `apps` の最初（`cloud`）が読み取りで確かめる。SES の本番アクセスの申請は、公開サイトを配信した後に行う（P12）。
@@ -180,7 +180,7 @@ P12 ビルドと配信〔未検査〕 ─ P13 google ─ P14 operate: 改善ル�
 
 ### P8. Mautic（`mautic-prod`）
 
-止まる id は `mautic-prod:ecs-web`・`mautic-prod:settings`・`mautic-prod:ecs-cron`。
+止まる id は `mautic-prod:ecs-web`・`mautic-prod:settings`・`mautic-prod:ecs-cron`・`mautic-prod:night-email`・`mautic-prod:trackable-urls`・`mautic-prod:ses-mail-type`・`mautic-prod:ses-feedback`・`mautic-prod:publish-client`。
 
 2026-10-30 に本番で、cron の起動の直前まで通した手順。つまずいたときは、この節の最後の表を先に見る。
 
@@ -198,9 +198,14 @@ P12 ビルドと配信〔未検査〕 ─ P13 google ─ P14 operate: 改善ル�
   - **SES が本番アクセスの前（サンドボックス）のあいだは、宛先も検証済みの ID だけ**。ドメイン `comegin.com` を検証済みなので `@comegin.com` 宛てなら届き、外部の宛先は SES が拒否する（上限は 24 時間で 200 通・毎秒 1 通）。本番アクセスの申請は P12
 - [ ] **人・画面** 初期設定用の API 認証情報を作る: 歯車 → API Credentials → New（Authorization Protocol `OAuth 2`・Name 例 `comegin-setup-prod`・Redirect URI `https://localhost`〈必須の欄だが使わない〉。**管理者で作る**）→ 一覧の Public Key と Secret Key を `prod.conf` の `MAUTIC_SETUP_CLIENT_ID`・`MAUTIC_SETUP_CLIENT_SECRET` に → **〔申告〕** `MAUTIC_PROD_SETTINGS_DONE=yes` — cloud 7.4
   - `prod.conf` は `chmod 600`（ほかのユーザーが読めると、スクリプトが手順を出して `yes` を待つ）
-- [ ] **人・端末** `node setup/setup.mjs --target prod --only mautic-prod`（途中で止まったら、直してから `--from mautic-prod`）→ **自動**（カスタム項目 3 つ・フォーム consult・自動返信のメール・社内通知〈`kamegin4@comegin.com` へ。個人情報を載せない。2026-11-09〉・セグメント mql。作り済みのものは名前で見つけて飛ばす）
+- [ ] **人・端末** `node setup/setup.mjs --target prod --only mautic-prod`（途中で止まったら、直してから `--from mautic-prod`）→ **自動**（カスタム項目 3 つ・フォーム consult・自動返信のメール・社内通知〈`kamegin4@comegin.com` へ。個人情報を載せない。2026-11-09〉・セグメント mql と `email-optin`〈2026-12-24。キャンペーンの自動送信の送信先。お知らせを希望した人で、配信停止・バウンス・手動の「連絡しない」を除く〉。作り済みのものは名前で見つけて飛ばす）
 - [ ] **人・端末** 初期設定の後に `MauticCronDesiredCount=1` を書いて `node cloud/deploy.mjs`（**1 に固定**。2 つ動くとメールが二重になる。1 でなければ `ecs-cron` で止まる）— cloud 4.11
-- [ ] **人・画面** メールの設定を夜間の停止に合わせる（2026-11-25。mautic-web は 0 時〜7 時 50 分に止まる）: 歯車 → Configuration → Email Settings の Unsubscribe Settings で「Text for the {unsubscribe_text} token」を配信停止のリンクと夜間の案内の文（`mautic-prod:night-email` で止まったときに出る文。`backend/mautic-system/dev/setup/prod/index.mjs` の `NIGHT_UNSUBSCRIBE_TEXT`）に置き換え、Message Settings の「Disable trackable urls」を Yes → Save → **〔申告〕** `MAUTIC_PROD_NIGHT_EMAIL_DONE=yes` — cloud 4.11
+- [ ] **人・画面** 配信停止の文言を夜間の停止に合わせる（2026-11-25。mautic-web は 0 時〜7 時 50 分に止まる）: 歯車 → Configuration → Email Settings の Unsubscribe Settings で「Text for the {unsubscribe_text} token」を配信停止のリンクと夜間の案内の文（`mautic-prod:night-email` で止まったときに出る文。`backend/mautic-system/dev/setup/prod/index.mjs` の `NIGHT_UNSUBSCRIBE_TEXT`）に置き換え → Save → **〔申告〕** `MAUTIC_PROD_NIGHT_EMAIL_DONE=yes` — cloud 4.11
+- [ ] **人・画面** メールのリンクのクリックの追跡を戻す（2026-12-24。自動配信の効果を Mautic のクリックで数える。0 時〜7 時 50 分はメールのリンクが 503 になる）: 歯車 → Configuration → Email Settings の Message Settings で「Disable trackable urls」を No → Save → **〔申告〕** `MAUTIC_PROD_TRACKABLE_URLS_DONE=yes` — cloud 4.11
+- [ ] **人・端末** SES のメールの種類を `MARKETING` にする（CLI の `aws sesv2 put-account-details --mail-type MARKETING …`。`--production-access-enabled` は付けない。渡した値で上書きされる。審査がやり直しになることがある。`mautic-prod` が `sesv2 get-account` で確かめる）— cloud 4.9.2
+- [ ] **人・端末** `ses-feedback` の API 認証情報を作り、Secret に入れる（バウンスと苦情を Mautic の配信停止に返す。作るのは画面で、Mautic の管理画面の歯車 → API Credentials で専用に作る〈**管理者で作る**。cloud 4.9.9 の 2〉。作った値は端末で `aws secretsmanager put-secret-value` を使い `comegin/prod/ses-feedback/MAUTIC_CLIENT_ID`・`MAUTIC_CLIENT_SECRET` へ入れる〈cloud 4.9.9 の 3〉。`mautic-prod` がスタックの出力と Secret に値があることを確かめる）— cloud 4.9.9
+  - 〔2026-12-24 から〕ここまでの止まりどころ 4 つ（`night-email` → `trackable-urls` → `ses-mail-type` → `ses-feedback`）と下の `publish-client` は、この順に止まる。このうち `trackable-urls`・`ses-mail-type`・`ses-feedback` は**キャンペーンの自動送信（ADR-36）の前提**で、`mautic-prod` の apply は始めに送信の前提の状態（`MAUTIC_PROD_SES_FEEDBACK_DONE`・`SES_PROD_MAIL_TYPE_MARKETING`）を空にし、確かめられたものだけ記録し直す。3 つ（この 2 つと申告の `MAUTIC_PROD_TRACKABLE_URLS_DONE`）がそろったときだけ、P14 の `next-js-prod` が監視アプリに `CONTROL_CAMPAIGN_SEND_READY=yes` を書く。どれかを直したら P14 を実行し直して `sudo systemctl restart comegin-control`（前は送れた状態でも、直すまで送らない）
+- [ ] **人・画面** 送信の API 認証情報 `control-plane-publish` を作る（ほかの認証情報と共有しない。監視アプリの `campaign-send` だけが使う）→ **〔申告〕** `prod.conf` の `CONTROL_MAUTIC_PUBLISH_CLIENT_ID`・`CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET` — onprem「監視アプリの送信の資格情報」
 
 インストーラーで 1045 になったときのコマンド（秘密値は画面にもシェルの履歴にも出ない。コンテナの中の環境変数で書き直す）:
 
@@ -271,7 +276,7 @@ php -r 'include "config/local.php"; echo ($parameters["db_password"] !== "" && $
 - [ ] **人・端末** （スクリプトを使わないとき）スタックをデプロイした主体（`comegin-prod-admin`）でバケット名とディストリビューション ID を取り、`DeployPolicyArn` を付けた主体（`comegin-prod-deploy`）に切り替えて、**`dist` の絶対パス（`SITE_DIST`）から** S3 へ同期 → CloudFront を無効化（**この順を入れ替えない**。配信用の主体は `DescribeStacks` を持たないので、名前の取得には使えない。相対パスの `frontend/verdant-virgo/dist/` を作業ツリーのルートで使うと、開発用の `dist` が上がる）— cloud 4.14
 - [ ] **人・端末** デプロイ後の確認（訪問者向けは 200、管理画面は 302 で `auth.`、許可リストの外は 404、`cms.`・`n8n.`・`stats.` は引けない）— cloud 4.13
 - [ ] **人・画面** FAQ ボットの確認（`/faq.json` が返る・「料金は税込ですか？」で回答・担当者への引き継ぎのメール）— cloud 4.17 の 6。引き継ぎは、FAQ に無い質問を送って `faq-unmatched` が付くことで見る。P9 の Webhook の試し送信（Chatwoot）と一緒にできる（onprem「本番の Webhook の試し送信」の 2）
-- [ ] 〔警告〕**人・画面** 配信したらすぐ、SES の**本番アクセスを申請する**（メールの種類は **Transactional**、言語は日本語。2026-10-28 のユーザーの決定。最初の応答まで最大 96 時間で、承認までは検証済みの宛先にしか送れない）— cloud 4.9.2
+- [ ] 〔警告〕**人・画面** 配信したらすぐ、SES の**本番アクセスを申請する**（メールの種類は **Marketing**〈2026-12-24 から。ADR-36 でキャンペーンの自動送信を始めるため〉、言語は日本語。最初の申請は Transactional〈2026-10-28 のユーザーの決定〉で行って承認済みで、Marketing への変更は cloud 4.9.2 の「メールの種類を Marketing に変える」。最初の応答まで最大 96 時間で、承認までは検証済みの宛先にしか送れない）— cloud 4.9.2
 
 ### P13. 段階 `google`（公開サイトが Route 53 から配信された後）
 
@@ -311,6 +316,7 @@ node setup/setup.mjs --target prod --phase operate     # frontend.mjs の --phas
 - [ ] **人・端末** `next-js-prod:deploy-values` 配信のコマンドに埋める値を決める。`CONTROL_DEPLOY_AWS_PROFILE`（人の SSO のプロファイル名。周のジョブを有効にするなら必須）を `prod.conf` に書く。バケット名とディストリビューション ID は、書かなければ親スタックの出力 `AstroBucketName`・`DistributionId` から取る（監視アプリはコマンドに埋めるだけで配信しない）— cloud 4.14
 - [ ] 〔警告〕**人・端末** `next-js-prod:openai` OpenAI の API キー `OPENAI_API_KEY` を `prod.conf` に書く（任意。無いとアイキャッチ画像が作られない〈`article-cover` が skipped〉。書くなら Strapi の書き込みトークンも要る。キーの形〈`sk-`〉が違うのは警告。`CONTROL_COVER_MAX_PER_RUN`〈1〜10〉・`CONTROL_OPENAI_IMAGE_SIZE` の形が違うときだけ止まる）— manual 7.7
 - [ ] 〔警告〕**人・端末** `next-js-prod:mautic-reader` Mautic の参照専用の API 認証情報を control-plane 用に別に発行し、`CONTROL_MAUTIC_CLIENT_ID`・`CONTROL_MAUTIC_CLIENT_SECRET` を `prod.conf` に書く（任意。無いとキャンペーンの項目の中身と送信の開始の確認が出ない。片方だけ・ほかの用途と同じ値のときだけ止まる）— manual 7.9
+- [ ] 〔警告〕**人・端末** `next-js-prod:mautic-publish` Mautic の送信の API 認証情報（`campaign-send` 用）を別に発行し、`CONTROL_MAUTIC_PUBLISH_CLIENT_ID`・`CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET` を `prod.conf` に書く（任意。無いか、送信の前提〈バウンスと苦情の処理・SES のメールの種類・クリックの追跡〉がそろわないと `campaign-send` は送らない。片方だけ・参照用の組が無い・ほかの用途と同じ ID のときは止まる）— onprem「監視アプリの送信の資格情報」
 - [ ] **人・端末** `next-js-prod:prod-values` `prod.conf` に `ANTHROPIC_API_KEY`・`CHATWOOT_ACCOUNT_ID`・`CHATWOOT_AGENT_TOKEN`（P7）・`PUBLIC_SITE_URL` と、任意で `GITHUB_TOKEN`・`GITHUB_REPOSITORY`・`I13_ISSUE_NUMBER`・`I13_REVIEWER`（I-13 の起票。無いと `next-js-prod:i13-github` の `!` が出る。トークンの作り方〈Resource owner は `ComeGin`・Organization の承認・Contents と Pull requests の Read and write〉・Issue とレビュアーの決め方・画面に出さない確かめ方は onprem「I-13 の起票を有効にする（`GITHUB_TOKEN`）」）を書く。Google のクライアント・許可リストは、`CONTROL_GOOGLE_*`・`CONTROL_ADMIN_EMAILS` が無ければ今の監視アプリ（作業ツリーの `.env`）から引き継ぐ。**開く URL は `CONTROL_PUBLIC_URL`、無ければ `http://127.0.0.1:3200`**（作業ツリーからは引き継がない。以前は引き継いで開発の ngrok の URL が入り、`127.0.0.1:3200` で開くと `Invalid origin` だった。2026-11-03。手元以外の URL は警告。onprem「開く（監視アプリ）」） → **自動**（チェックアウトの `.env` を書く。`CONTROL_SCHEDULER_ENABLED=true`・本番の Chatwoot の突き合わせ・E-15 のバケット・設定の状況の `CONTROL_SETUP_STATUS_ENABLED=true` と `CONTROL_STATUS_*`〈主体のキーとトークンのファイルの場所・知らせのトピック `OpsAlertTopicArn`・リンクの根は `BETTER_AUTH_URL` と同じ〉）
 - [ ] **人・端末** `next-js-prod:systemd`・`systemd-dir`・`restart` `onprem/systemd/comegin-control.service` を書き換えて `/etc/systemd/system/` に置き、`enable --now`（`.env` を書き換えた後は `restart`）— onprem「常駐させる」
 - [ ] **人・ブラウザ** `http://127.0.0.1:3200` を開き、Google でログインできる（別の端末からは `ssh -L 3200:127.0.0.1:3200`。本番は ngrok で外に出さない）。`next-js-prod` だけを実行し直すときは `node setup/setup.mjs --target prod --phase operate --only next-js-prod`（`--phase operate` が要る）— onprem「開く（監視アプリ）」
@@ -436,7 +442,7 @@ node setup/setup.mjs --target prod --phase operate --only livekit-agent         
 | global の 2 回目（フラットレートプラン） | 警告（`cloud`） | 何も起きない（CloudFront が従量課金のまま。月 約 $9 増える） | cloud 4.3 |
 | SNS の購読（`--authenticate-on-unsubscribe` 付きか） | 警告（`cloud`） | アラームが誰にも届かない／誰でも購読を解除できる | cloud 4.4 |
 | SES の本番アクセス・DKIM・MAIL FROM・DMARC | 警告（`cloud`） | 顧客にメールが届かない | cloud 4.9 |
-| バウンス・苦情の Mautic への反映（ADR-30） | 未実装（実装まで SES の抑制リストが送信を止める） | Mautic のコンタクトの状態が実際と食い違う | cloud 4.9.2 |
+| バウンス・苦情の Mautic への反映（ADR-30） | **止める**（`mautic-prod:ses-feedback`。2026-12-24 に実装・未デプロイ。スタックの出力と、Secret に値が入っているか〈版があるかだけを見る。値は読まない〉を確かめる） | Mautic のコンタクトの状態が実際と食い違う（キャンペーンの自動送信は送らない） | cloud 4.9.9 |
 | SMTP の Secret | 警告（`cloud`） | Chatwoot・Mautic のタスクが起動しない | cloud 4.6 |
 | WireGuard の AMI の固定 | 警告（`cloud`） | 後のデプロイで EC2 が置き換わり、鍵が変わってトンネルが切れる | cloud 4.2.1 |
 | 本番スタック・global・Lambda のコードの古さ（`DeployedCommit` の後に関係するパスが `origin/main` で変わった・記録が無い）と、`samconfig.toml` とスタックのパラメータの食い違い | 設定の状況の項目だけ（`cloud.global-commit`・`cloud.stack-commit`・`cloud.lambda-code`・`cloud.stack-params`。止める判定には混ぜない。git に届かないときは「確かめられない」） | マージした変更（テンプレート・Lambda）やタグの書き換えが本番に反映されないまま、古いものが動き続ける | cloud 4.2 |
@@ -484,7 +490,8 @@ node setup/setup.mjs --target prod --phase operate --only livekit-agent         
 | `ADMIN_AUTH_PROD_READY=yes` | migrate と register-alb-client が `{"ok":true}` で、Google でログインして戻れた | cloud 7.2 |
 | `FAQ_BOT_SECRETS_STORED=<指紋>` | FAQ ボットの 2 つの値を Secrets Manager に入れた（ボットを作り直したら入れ直す） | cloud 7.3 |
 | `MAUTIC_PROD_SETTINGS_DONE=yes` | インストールと画面の設定（API・Webhook・CORS・メール）が済んだ | cloud 7.4 |
-| `MAUTIC_PROD_NIGHT_EMAIL_DONE=yes` | メールの設定を夜間の停止に合わせた（配信停止の文言・Disable trackable urls。2026-11-25） | cloud 4.11 |
+| `MAUTIC_PROD_NIGHT_EMAIL_DONE=yes` | 配信停止の文言を夜間の停止に合わせた（2026-11-25） | cloud 4.11 |
+| `MAUTIC_PROD_TRACKABLE_URLS_DONE=yes` | クリックの追跡を戻した（Disable trackable urls を No。2026-12-24） | cloud 4.11 |
 
 `OPENSEO_GSC_CONNECTED`・`OPENSEO_GA4_CONNECTED` は 2026-11-04 に申告制をやめた（OpenSEO の MCP の無料のツールで接続を確かめる。manual 7.6）。書いてあっても使わない。
 
@@ -499,8 +506,8 @@ node setup/setup.mjs --target prod --phase operate --only livekit-agent         
 | n8n の親（I-11・I-12）の公開 | **公開**（2026-11-03 に決定。同じ日に試し送信で `200` を確認） | 受け口の疎通と署名の検証を確かめたか（確かめ方は onprem「本番の Webhook の試し送信」） | provision README |
 | `daily-n8n-export`（本番の n8n のワークフローの書き出し）の API キー | **有効**（2026-11-02 に PR #56 でほかの定期実行とまとめて有効にした。判断の記録は無い）。コミュニティ版の n8n はキーにスコープを付けられないので、監視アプリの env に全権限のキーがある | 全権限のキーを監視アプリの env に置き続けてよいか（エージェントの env には渡らない）。受け入れないなら `enabled: false` に戻す PR を出す | `backend/control-plane/README.md` の n8n-export・`ops/README.md` |
 | SES の TLS を必須のままにするか | `REQUIRE` | TLS で受けられない宛先が業務に要るか | cloud 4.9 |
-| バウンス・苦情を Mautic に返す Lambda（ADR-30）をいつ作るか | 設計だけ決定済み・未実装 | 顧客へのキャンペーンの送信を始める時期（その前が望ましい） | AA-05 の ADR-30 |
-| SES の Mail type を Marketing に改めるか | Transactional（2026-10-28 のユーザーの決定） | Mautic のキャンペーンの一斉送信が大半になったか | cloud 4.9.2 |
+| バウンス・苦情を Mautic に返す Lambda（ADR-30）をいつ作るか | **決定・実装済み**（2026-12-24 に `backend/ses-feedback` として実装。**未デプロイ**。キャンペーンの自動送信〈ADR-36〉の前提で、`mautic-prod:ses-feedback` が確かめる） | — （デプロイと Secret の値の投入が残り。cloud 4.9.9） | AA-05 の ADR-30・cloud 4.9.9 |
+| SES の Mail type を Marketing に改めるか | **MARKETING に決定**（2026-12-24。ADR-36 でキャンペーンの自動送信を始めるため。旧: Transactional〈2026-10-28 のユーザーの決定〉） | — （変更は人が CLI で行う。`mautic-prod:ses-mail-type` が確かめる） | cloud 4.9.2 |
 | 費用を下げる手段（Savings Plans・Fargate の ARM・mautic-cron の縮小・夜間の停止の時刻） | 夜間の停止は有効（2026-11-25 から mautic-web・mautic-cron・chatwoot-web・chatwoot-worker の 4 つを 0 時〜7 時 50 分。Chatwoot・Mautic を使う定期実行は手動）。ほかは未適用 | 1〜2 か月の実績 | cloud 3.1 |
 | 公開サイトの CSP をどこで付けるか | 付けていない | CloudFront の応答ヘッダーか Astro か | cloud 5 |
 
@@ -525,6 +532,6 @@ node setup/setup.mjs --target prod --phase operate --only livekit-agent         
 | 置き場所 | もの | 理由 |
 |---|---|---|
 | **オンプレ** | 再帰的自己改善の仕組み: Strapi・n8n（本番）、監視アプリ（next-js ＋ control-plane）、MCP サーバ、OpenSEO、公開サイトのビルド | ADR-21 |
-| **クラウド（計算）** | 成果物（正本を持つシステム）: Mautic・Chatwoot は ECS on Fargate、自作の consent-api・admin-auth・faq-bot は Lambda、Astro は S3 ＋ CloudFront | ADR-21・ADR-26 |
+| **クラウド（計算）** | 成果物（正本を持つシステム）: Mautic・Chatwoot は ECS on Fargate、自作の consent-api・admin-auth・faq-bot・ses-feedback は Lambda、Astro は S3 ＋ CloudFront | ADR-21・ADR-26 |
 | **クラウド（データの置き場）** | Aurora（MySQL・PostgreSQL）・ElastiCache（Valkey）・S3・EFS。オンプレの Strapi・n8n も RDS と S3 を使う | ADR-21 |
 | 例外 | WireGuard の終端だけ EC2（t4g.nano）。Fargate はカーネルのモジュールと `NET_ADMIN` を持てず、Lambda は常駐できないため | cloud 6 |

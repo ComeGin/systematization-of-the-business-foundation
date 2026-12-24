@@ -482,8 +482,9 @@ Parameters:
     Default: '2026-10-01'
     Description: 現行のプライバシーポリシー・Cookie 文面の版（consent-api が記録と Cookie に入れる）。
   # 予約同時実行数は、0 なら付けない（Lambda に 0 を渡すと全部止まるので、子が条件で外す）。
-  # アカウントの同時実行数の上限が 121 未満だと、予約を 1 つでも付けた関数の作成が失敗する。このアカウントは 10 から 1,000 に
+  # アカウントの同時実行数の上限が 123 未満だと、予約を付けた関数の作成が失敗する。このアカウントは 10 から 1,000 に
   # 引き上げ済み（2026-10-27 に GetAccountSettings で確認。cloud/README.md の 2 節）。0 は、上限が足りない別のアカウントに出すときの逃げ道。
+  # ただし ses-feedback の予約（2）は固定でパラメータが無く外せないので、上限が 102 未満のアカウントは 0 にしても作成に失敗する。
   ConsentApiReservedConcurrency:
     Type: Number
     Default: 10
@@ -1338,6 +1339,17 @@ Resources:
         FaqMatchMargin: !Ref FaqMatchMargin
         ReservedConcurrency: !Ref FaqBotReservedConcurrency
 
+  # ---- ses-feedback（ADR-30。SES のバウンスと苦情を Mautic の配信停止に返す。Lambda。VPC の外）
+  SesFeedbackService:
+    Type: AWS::Serverless::Application
+    Properties:
+      Location: stacks/services/ses-feedback.yaml
+      Parameters:
+        EnvName: !Ref EnvName
+        SecretNamePrefix: !GetAtt SecretsStack.Outputs.SecretNamePrefix
+        MauticBaseUrl: !Sub https://${MktHost}
+        OpsAlertTopicArn: !GetAtt ObservabilityStack.Outputs.OpsAlertTopicArn
+
   # ---- アラーム（T1-4）。すべて ops トピックへ直接発行する。
   AlarmsStack:
     Type: AWS::Serverless::Application
@@ -1367,6 +1379,14 @@ Outputs:
     Description: Chatwoot のエージェントボット「FAQ ボット」の outgoing_url（この値の末尾に webhook
       を付ける。cloud/README.md）
     Value: !GetAtt FaqBotService.Outputs.FunctionUrl
+
+  # ses-feedback（ADR-30）。設定の確認は親のスタックの出力だけを読む（入れ子のスタックは読めない。iam.yaml の StatusReaderPolicy）
+  SesFeedbackFunctionName:
+    Value: !GetAtt SesFeedbackService.Outputs.FunctionName
+  SesFeedbackQueueUrl:
+    Value: !GetAtt SesFeedbackService.Outputs.QueueUrl
+  SesFeedbackDeadLetterQueueName:
+    Value: !GetAtt SesFeedbackService.Outputs.DeadLetterQueueName
 
   # 監視アプリの設定（frontend/next-js の .env）に人が写す値。
   VoiceAttachmentBucketName:

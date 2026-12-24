@@ -34,6 +34,7 @@ beforeEach(() => {
     realHome: join(root, "home"),
     agentHome: join(root, "agenthome"),
     agentName: null,
+    campaignSegmentId: 3,
   };
 });
 
@@ -326,6 +327,58 @@ describe("inspectAgentSpecific（campaign-planner のメールの作成）", () 
     it("入力: emailType が template でないときは、トークンより先にその理由で拒否する", () => {
       expect(inspectAgentSpecific("campaign-planner", TOOL, email({ emailType: "list", customHtml: "<p>本文</p>" }), paths)).toBe(
         "Mautic emails must be created with emailType template",
+      );
+    });
+  });
+});
+
+describe("inspectAgentSpecific（campaign-planner のキャンペーンの送信先）", () => {
+  const TOOL = "mcp__mautic-prod__mautic_create_record";
+  const campaign = (lists: unknown) => ({
+    resource: "campaigns",
+    data: { name: "n", isPublished: false, lists, events: [{ id: "new_1", type: "email.send", properties: { email: 12 } }] },
+  });
+  const ONLY_OPTIN = "キャンペーンの送信先は email-optin のセグメントだけ";
+
+  describe("正常系", () => {
+    it("入力: lists が email-optin のセグメント（設定の ID）1 つだけなら許す", () => {
+      expect(inspectAgentSpecific("campaign-planner", TOOL, campaign([{ id: 3 }]), paths)).toBeNull();
+    });
+
+    it("入力: ID が文字列の数でも、同じ数なら許す（data が JSON の文字列でも）", () => {
+      expect(inspectAgentSpecific("campaign-planner", TOOL, campaign([{ id: "3" }]), paths)).toBeNull();
+      expect(inspectAgentSpecific("campaign-planner", TOOL, { resource: "campaigns", data: JSON.stringify(campaign([{ id: 3 }]).data) }, paths)).toBeNull();
+    });
+
+    it("入力: メールの作成には送信先の検査をしない（メールは lists を持たない）", () => {
+      const email = {
+        resource: "emails",
+        data: { name: "n", subject: "s", customHtml: "<p>{unsubscribe_text}</p>", emailType: "template", isPublished: false },
+      };
+      expect(inspectAgentSpecific("campaign-planner", TOOL, email, { ...paths, campaignSegmentId: null })).toBeNull();
+    });
+  });
+
+  describe("異常系", () => {
+    it("入力: 別のセグメントの ID は拒否する", () => {
+      expect(inspectAgentSpecific("campaign-planner", TOOL, campaign([{ id: 4 }]), paths)).toBe(ONLY_OPTIN);
+      expect(inspectAgentSpecific("campaign-planner", TOOL, campaign([{ id: "03x" }]), paths)).toBe(ONLY_OPTIN);
+    });
+
+    it("入力: セグメントが 2 つなら、email-optin を含んでいても拒否する", () => {
+      expect(inspectAgentSpecific("campaign-planner", TOOL, campaign([{ id: 3 }, { id: 4 }]), paths)).toBe(ONLY_OPTIN);
+      expect(inspectAgentSpecific("campaign-planner", TOOL, campaign([{ id: 3 }, { id: 3 }]), paths)).toBe(ONLY_OPTIN);
+    });
+
+    it("空入力: lists が無い・空の配列・配列でない・要素がオブジェクトでないときは拒否する", () => {
+      for (const lists of [undefined, [], { id: 3 }, [3], [null], [{}]]) {
+        expect(inspectAgentSpecific("campaign-planner", TOOL, campaign(lists), paths)).toBe(ONLY_OPTIN);
+      }
+    });
+
+    it("空入力: 送信先のセグメントの ID が設定に無い（null）ときは、どの lists でも拒否する", () => {
+      expect(inspectAgentSpecific("campaign-planner", TOOL, campaign([{ id: 3 }]), { ...paths, campaignSegmentId: null })).toBe(
+        "送信先のセグメントの ID が設定に無い",
       );
     });
   });

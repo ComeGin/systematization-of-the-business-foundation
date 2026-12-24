@@ -27,11 +27,14 @@ const ITEM_SOURCE: Record<CycleStage, string> = {
     "daily-propose が改修案（E-13）を作業場に起票し、daily-i13-file が PR にする。改修案を項目（PR の状態を見せる）にするのは cycle-collect。daily-propose は項目を作らない。",
   draft:
     "作用のジョブ（cycle-apply-content・cycle-campaign）は、起動したときに「作成中」の項目を作る。中身を入れて「承認待ち」にする（成果物が無ければ「確認できなかった」にする）のは cycle-collect。" +
-    "キーワードの経路の下書き（weekly-content-draft）を記事の項目にするのも cycle-collect。企画（weekly-content-plan）・アイキャッチ（article-cover）は項目を作らない。",
+    "キーワードの経路の下書き（weekly-content-draft）を記事の項目にするのも cycle-collect。企画（weekly-content-plan）・アイキャッチ（article-cover）は項目を作らない。" +
+    "キャンペーンの項目は、OK で送信を予約し、記事の公開と配信の後に監視アプリが送る（人は Mautic で公開しない）。",
   review: "この段階に項目は無い。承認（OK・差し戻し）は、各段階の「承認待ち」の項目を開いて行う。",
   publish:
     "cycle-collect が、承認済みで未適用の設定変更（config_change）を「人の作業」の項目にし、ほかの段階の項目も進める（「作成中」→「承認待ち」、「実行済み」→「確認済み」）。" +
-    "記事の公開そのものは Strapi の管理画面で行う。",
+    "記事の公開そのものは Strapi の管理画面で行う。" +
+    "キャンペーンは OK で送信を予約し、記事の公開と配信の後に監視アプリが送る（campaign-send。毎日 9:00〜23:00。配信を確かめた直後にも判定する）。" +
+    "この段階を今すぐ実行すると、予約済み（OK 済み）のキャンペーンの送信の判定も走り、条件がそろえばメールが送られる。",
   evaluate:
     "cycle-apply-code は、起動したときに「作成中」の項目を作る（改修案の種類が technical_seo・accessibility・cta_swap・internal_link のとき）。" +
     "中身を入れて「承認待ち」にする（差分が無ければ「確認できなかった」にする）のは cycle-collect。計測（weekly-lighthouse・weekly-a11y）は項目を作らない。",

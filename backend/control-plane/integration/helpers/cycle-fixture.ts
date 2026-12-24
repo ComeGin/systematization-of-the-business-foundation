@@ -112,6 +112,7 @@ const SCHEDULES: Record<string, string> = {
     'enabled: false\ncron: "0 5 * * 2-6"\nkind: agent\nagent: design-implementer\nprompt: "承認済みの E-13 から公開サイトの差分を作る"\ntimeout_sec: 120\nmax_turns: 10\nproposal_kinds:\n  - technical_seo\n  - accessibility\n  - cta_swap\n  - internal_link\n',
   "article-cover": 'enabled: false\ncron: "0 3 * * 0,2-6"\nkind: builtin\nbuiltin: article-cover\ntimeout_sec: 300\n',
   "published-article-check": 'enabled: false\ncron: "0 0 * * *"\nkind: builtin\nbuiltin: published-article-check\ntimeout_sec: 300\n',
+  "campaign-send": 'enabled: false\ncron: "0 10 * * *"\nkind: builtin\nbuiltin: campaign-send\ntimeout_sec: 600\n',
 };
 
 const AGENTS = ["seo-auditor", "conversation-triage", "proposal-writer", "content-writer", "campaign-planner", "design-implementer"];

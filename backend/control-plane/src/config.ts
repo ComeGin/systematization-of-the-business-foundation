@@ -88,6 +88,19 @@ const RawSchema = z.object({
   CONTROL_MAUTIC_URL: z.preprocess(emptyToUndefined, z.url().optional()),
   CONTROL_MAUTIC_CLIENT_ID: optionalString,
   CONTROL_MAUTIC_CLIENT_SECRET: optionalString,
+  // 本番の Mautic の送信（campaign-send がメール・キャンペーンを公開する。URL は CONTROL_MAUTIC_URL を共用。2 つで 1 組）。
+  // 管理者の権限になる資格情報で、参照用とは分ける（設計書 7.3）
+  CONTROL_MAUTIC_PUBLISH_CLIENT_ID: optionalString,
+  CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET: optionalString,
+  // 送信の前提（バウンスと苦情の処理・メールの種類・クリックの追跡）が済んでいるか。yes のときだけ送る
+  CONTROL_CAMPAIGN_SEND_READY: optionalString,
+  // 送信先のセグメント email-optin の ID
+  CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().optional()),
+  // 送信の時間帯（JST の時。<from>-<to>。既定 9-23）。結合テストが 0-24 にするためだけに置く
+  CONTROL_CAMPAIGN_SEND_HOURS: z.preprocess(
+    emptyToUndefined,
+    z.string().regex(/^\d{1,2}-\d{1,2}$/, "開始-終了（例 9-23）の形にしてください").optional(),
+  ),
   // cycle-open が周の始まりに作業場（CONTROL_WORKTREE）を origin/main に合わせるか。既定 true（未コミットの変更があれば合わせない）
   CONTROL_WORKTREE_SYNC: z.preprocess(emptyToUndefined, z.enum(["true", "false"]).default("true")),
   // 設定の状況（設定の状況の画面）。CONTROL_SETUP_STATUS_ENABLED=true のときだけ、残りと AWS_REGION・SITE_URL が必須。
@@ -135,6 +148,10 @@ export interface ControlPlaneConfig {
   deploy: { bucket: string; distributionId: string; awsProfile: string } | null;
   /** 本番の Mautic の読み取り（参照専用ロールの OAuth2 client_credentials）。3 つ揃ったときだけ非 null。エージェントには渡さない */
   mautic: { baseUrl: string; clientId: string; clientSecret: string } | null;
+  /** 本番の Mautic の送信（メール・キャンペーンの公開だけに使う）。URL と 2 つの値が揃ったときだけ非 null。エージェントには渡さない */
+  mauticPublish: { baseUrl: string; clientId: string; clientSecret: string } | null;
+  /** campaign-send の設定。ready は CONTROL_CAMPAIGN_SEND_READY=yes のときだけ true。hours は JST の時（from 以上 to 未満） */
+  campaignSend: { ready: boolean; segmentId: number | null; hours: { from: number; to: number } };
   /** cycle-open が周の始まりに作業場を origin/main に合わせるか（CONTROL_WORKTREE_SYNC。既定 true） */
   worktreeSync: boolean;
   /**
@@ -169,6 +186,9 @@ export interface ControlPlaneConfig {
 // サイズ: `1536x1024`（GPT Image の全モデルが対応する標準の横長 3:2。記事の OGP の 1200x630 へ切り出しやすい）。応答は常に base64（b64_json）。
 const DEFAULT_OPENAI_IMAGE_MODEL = "gpt-image-2.5-sunburst";
 const DEFAULT_OPENAI_IMAGE_SIZE = "1536x1024";
+
+// 送信の時間帯の既定（毎日 9:00〜23:00 JST。設計書 6.2 の 1 番）
+const DEFAULT_CAMPAIGN_SEND_HOURS = { from: 9, to: 23 };
 
 /** 同じグループの変数は、全部未設定（そのグループは無効）か、全部設定のどちらか。全部設定なら true。 */
 function groupIssues(
@@ -294,6 +314,24 @@ const Schema = RawSchema.transform((env, ctx): ControlPlaneConfig => {
     addIssue,
   );
 
+  const publishOk = groupIssues(
+    "Mautic の送信",
+    env,
+    ["CONTROL_MAUTIC_PUBLISH_CLIENT_ID", "CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET"],
+    addIssue,
+  );
+  // 読み取りと同じ ID かは、ここでは止めない（開発の結合テストは同じ資格情報を使う。本番は setup が止める）
+  if (publishOk && env.CONTROL_MAUTIC_URL === undefined) {
+    addIssue("CONTROL_MAUTIC_URL", "CONTROL_MAUTIC_PUBLISH_CLIENT_ID・CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET が設定されているため必須です");
+  }
+
+  let sendHours = DEFAULT_CAMPAIGN_SEND_HOURS;
+  if (env.CONTROL_CAMPAIGN_SEND_HOURS !== undefined) {
+    const [from, to] = env.CONTROL_CAMPAIGN_SEND_HOURS.split("-").map(Number) as [number, number];
+    if (from < to && to <= 24) sendHours = { from, to };
+    else addIssue("CONTROL_CAMPAIGN_SEND_HOURS", "0 ≤ 開始 < 終了 ≤ 24 にしてください");
+  }
+
   const cycleAnchor = env.CONTROL_CYCLE_ANCHOR?.trim() || undefined;
   if (cycleAnchor !== undefined) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(cycleAnchor)) addIssue("CONTROL_CYCLE_ANCHOR", "YYYY-MM-DD の形にしてください");
@@ -374,6 +412,19 @@ const Schema = RawSchema.transform((env, ctx): ControlPlaneConfig => {
           clientSecret: env.CONTROL_MAUTIC_CLIENT_SECRET!,
         }
       : null,
+    mauticPublish:
+      publishOk && env.CONTROL_MAUTIC_URL !== undefined
+        ? {
+            baseUrl: env.CONTROL_MAUTIC_URL.replace(/\/+$/, ""),
+            clientId: env.CONTROL_MAUTIC_PUBLISH_CLIENT_ID!,
+            clientSecret: env.CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET!,
+          }
+        : null,
+    campaignSend: {
+      ready: env.CONTROL_CAMPAIGN_SEND_READY === "yes",
+      segmentId: env.CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID ?? null,
+      hours: sendHours,
+    },
     worktreeSync: env.CONTROL_WORKTREE_SYNC === "true",
     status,
     statusConfigError,
