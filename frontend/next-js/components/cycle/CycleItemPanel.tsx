@@ -69,7 +69,7 @@ function preparingNote(item: Item, collectBlocked: boolean): string {
 }
 
 /** campaign の OK の確認の文（設計書 7.5。文言は固定） */
-const CAMPAIGN_APPROVE_NOTICE = "OK を押すと、記事の公開と配信の後に、監視アプリがこの内容を送ります（毎日 9:00〜23:00）。送信は取り消せません";
+const CAMPAIGN_APPROVE_NOTICE = "OK を押すと、記事の公開と配信の後に、監視アプリがこの内容を送ります（毎日 8:00〜23:00）。送信は取り消せません";
 
 /** 手順を出す状態（OK の後）。それ以前は、OK の前に行う手順（アイキャッチを表紙に結ぶ）があるときだけ出す */
 const STEP_STATES: ReadonlySet<Item["state"]> = new Set(["approved", "executed", "failed_check", "confirmed"]);

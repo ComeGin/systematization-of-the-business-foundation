@@ -225,7 +225,7 @@ describe("cycle-collect の要約と配信の確認の後の campaign-send", () 
     const { ctx, cycleId } = setup({ withRun: false });
     Object.assign(ctx.config, {
       mauticPublish: { baseUrl: "https://mautic.example.com", clientId: "publish-id", clientSecret: "publish-secret" },
-      campaignSend: { ready: true, segmentId: 3, hours: { from: 9, to: 23 } },
+      campaignSend: { ready: true, segmentId: 3, hours: { from: 8, to: 23 } },
     });
     const item = ctx.cycles.upsertItem({
       cycleId,

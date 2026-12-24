@@ -49,7 +49,7 @@ const FULL: Partial<ControlPlaneConfig> = {
   siteUrl: SITE,
   mautic: { baseUrl: "https://mautic.example.com", clientId: "read-id", clientSecret: "read-secret" },
   mauticPublish: { baseUrl: "https://mautic.example.com", clientId: "publish-id", clientSecret: "publish-secret" },
-  campaignSend: { ready: true, segmentId: 3, hours: { from: 9, to: 23 } },
+  campaignSend: { ready: true, segmentId: 3, hours: { from: 8, to: 23 } },
 };
 
 function setup(overrides: Partial<ControlPlaneConfig> = {}, kind: CycleItemKind = "deploy", preview: CycleItemPreview = deployPreview) {
@@ -142,8 +142,8 @@ describe("配信の確認の後の campaign-send（呼ばない・失敗）", ()
   });
 
   it.each([
-    ["ready が false", { campaignSend: { ready: false, segmentId: 3, hours: { from: 9, to: 23 } } }],
-    ["セグメントの ID が無い", { campaignSend: { ready: true, segmentId: null, hours: { from: 9, to: 23 } } }],
+    ["ready が false", { campaignSend: { ready: false, segmentId: 3, hours: { from: 8, to: 23 } } }],
+    ["セグメントの ID が無い", { campaignSend: { ready: true, segmentId: null, hours: { from: 8, to: 23 } } }],
     ["送信の資格情報が無い", { mauticPublish: null }],
     ["読み取りの資格情報が無い", { mautic: null }],
   ] satisfies [string, Partial<ControlPlaneConfig>][])("入力: %s なら呼ばず、配信は confirmed", async (_label, overrides) => {

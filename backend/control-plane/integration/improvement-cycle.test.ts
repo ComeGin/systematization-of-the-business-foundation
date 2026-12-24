@@ -171,7 +171,7 @@ function cycleEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
     CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET: mautic.secret,
     CONTROL_CAMPAIGN_SEND_READY: "yes",
     CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID: String(emailOptinSegmentId()),
-    // 送信の時間帯（本番は 9-23）。テストを時刻で止めないように終日にする
+    // 送信の時間帯（本番は 8-23）。テストを時刻で止めないように終日にする
     CONTROL_CAMPAIGN_SEND_HOURS: "0-24",
     ...DEPLOY_ENV,
     ...AWS_ENV,

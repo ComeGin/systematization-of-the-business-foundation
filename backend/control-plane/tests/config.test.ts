@@ -66,7 +66,7 @@ describe("loadControlPlaneConfig: 中核", () => {
         deploy: null,
         mautic: null,
         mauticPublish: null,
-        campaignSend: { ready: false, segmentId: null, hours: { from: 9, to: 23 } },
+        campaignSend: { ready: false, segmentId: null, hours: { from: 8, to: 23 } },
         worktreeSync: true,
         status: null,
         statusConfigError: null,
@@ -514,8 +514,8 @@ describe("loadControlPlaneConfig: メールの送信（campaign-send）", () => 
       });
     });
 
-    it("空入力: 何も設定しなければ送らない設定（hours は 9-23）で、空文字も未設定と同じ", () => {
-      const expected = { ready: false, segmentId: null, hours: { from: 9, to: 23 } };
+    it("空入力: 何も設定しなければ送らない設定（hours は 8-23）で、空文字も未設定と同じ", () => {
+      const expected = { ready: false, segmentId: null, hours: { from: 8, to: 23 } };
       expect(loadControlPlaneConfig(BASE).campaignSend).toEqual(expected);
       const blank = loadControlPlaneConfig({
         ...BASE,

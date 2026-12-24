@@ -248,7 +248,7 @@ function config() {
     siteUrl: SITE,
     mautic: { baseUrl: "https://mkt.example", clientId: "ro", clientSecret: "ro-secret" },
     mauticPublish: { baseUrl: "https://mkt.example", clientId: "pub", clientSecret: "pub-secret" },
-    campaignSend: { ready: true, segmentId: SEGMENT_ID, hours: { from: 9, to: 23 } },
+    campaignSend: { ready: true, segmentId: SEGMENT_ID, hours: { from: 8, to: 23 } },
   });
 }
 
@@ -316,7 +316,7 @@ afterEach(() => {
 function deps(overrides: Partial<SendDeps> = {}): SendDeps {
   return {
     now: IN_HOURS,
-    hours: { from: 9, to: 23 },
+    hours: { from: 8, to: 23 },
     segmentId: SEGMENT_ID,
     publisher: mocks.mautic.publisher,
     httpStatus: async (url: string) => siteStatus(url),
@@ -342,7 +342,7 @@ describe("evaluateSend（正常系）", () => {
   });
 
   it.each([
-    ["09:00 JST（時間帯の始まり）", "2026-12-25T09:00:00+09:00"],
+    ["08:00 JST（時間帯の始まり）", "2026-12-25T08:00:00+09:00"],
     ["22:59 JST（時間帯の終わりの直前）", "2026-12-25T22:59:00+09:00"],
   ])("入力: %s は時間帯の中", async (_label, at) => {
     expect((await evaluateSend(itemOf(), deps({ now: new Date(at) }))).kind).toBe("send");
@@ -528,7 +528,7 @@ describe("runCampaignSend（異常系）", () => {
 
   it.each<[string, { now?: string; arrange?: (ctx: ReturnType<typeof setup>["ctx"]) => void; deployed?: boolean }, number]>([
     ["時刻が 23:00 JST", { now: "2026-12-25T23:00:00+09:00" }, 1],
-    ["時刻が 08:59 JST", { now: "2026-12-25T08:59:00+09:00" }, 1],
+    ["時刻が 07:59 JST", { now: "2026-12-25T07:59:00+09:00" }, 1],
     ["記事の URL が 404", { arrange: () => (siteStatus = (url) => (url === ARTICLE ? 404 : 200)) }, 2],
     ["配布ファイルの URL が 404", { arrange: () => (siteStatus = (url) => (url === ASSET ? 404 : 200)) }, 2],
     ["記事を含む配信がまだ確かめられていない", { deployed: false }, 2],
@@ -1219,7 +1219,7 @@ describe("runCampaignSend（公開の途中のしるしを片づけない。修�
     expect(waiting.blockers[0]!.inflightOwner).toBeUndefined();
   });
 
-  it("入力: 時間帯（9〜23 時）の外では、片づけのために Mautic を読まない", async () => {
+  it("入力: 時間帯（8〜23 時）の外では、片づけのために Mautic を読まない", async () => {
     const { ctx, items } = two();
     const [a] = items as [CycleItem, CycleItem];
     const night = new Date("2026-12-25T23:30:00+09:00");

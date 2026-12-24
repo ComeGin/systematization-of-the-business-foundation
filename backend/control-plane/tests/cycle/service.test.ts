@@ -182,7 +182,7 @@ describe("「実行した」の後の配信の確認と campaign-send", () => {
         siteUrl: "https://comegin.example",
         mautic: { baseUrl: "https://mautic.example.com", clientId: "read-id", clientSecret: "read-secret" },
         mauticPublish: { baseUrl: "https://mautic.example.com", clientId: "publish-id", clientSecret: "publish-secret" },
-        campaignSend: { ready: true, segmentId: 3, hours: { from: 9, to: 23 } },
+        campaignSend: { ready: true, segmentId: 3, hours: { from: 8, to: 23 } },
       }),
     );
     ctx.cycles.openCycle("C-2026-12-21", "2026-12-21T00:00:00+09:00", "2027-01-04T00:00:00+09:00", false);

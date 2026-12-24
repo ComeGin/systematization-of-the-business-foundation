@@ -76,7 +76,7 @@ function Reservation({ stateReason }: { stateReason: string | null }) {
   return (
     <Alert type="warning" header="送信の予約中（記事の公開と配信の後に、監視アプリが送る）">
       <span style={{ whiteSpace: "pre-wrap" }}>
-        {stateReason ?? "まだ送信の条件を確かめていない。配信を確かめた直後と、campaign-send の実行のとき（毎日 9:00〜23:00）に確かめる。"}
+        {stateReason ?? "まだ送信の条件を確かめていない。配信を確かめた直後と、campaign-send の実行のとき（毎日 8:00〜23:00）に確かめる。"}
       </span>
     </Alert>
   );

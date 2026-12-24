@@ -174,7 +174,7 @@ function campaignSteps(item: CycleItem, ctx: StepsContext): CycleStep[] {
       command: null,
     },
     {
-      text: `② 配信（deploy の項目）を待つ。配信を確かめて公開サイトで ${articleUrl} が出た後、送信の時間帯（毎日 9:00〜23:00）に監視アプリが Mautic でメールとキャンペーンを公開して送る（Mautic では操作しない）`,
+      text: `② 配信（deploy の項目）を待つ。配信を確かめて公開サイトで ${articleUrl} が出た後、送信の時間帯（毎日 8:00〜23:00）に監視アプリが Mautic でメールとキャンペーンを公開して送る（Mautic では操作しない）`,
       command: null,
     },
   );

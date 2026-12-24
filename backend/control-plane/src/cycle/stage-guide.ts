@@ -33,7 +33,7 @@ const ITEM_SOURCE: Record<CycleStage, string> = {
   publish:
     "cycle-collect が、承認済みで未適用の設定変更（config_change）を「人の作業」の項目にし、ほかの段階の項目も進める（「作成中」→「承認待ち」、「実行済み」→「確認済み」）。" +
     "記事の公開そのものは Strapi の管理画面で行う。" +
-    "キャンペーンは OK で送信を予約し、記事の公開と配信の後に監視アプリが送る（campaign-send。毎日 9:00〜23:00。配信を確かめた直後にも判定する）。" +
+    "キャンペーンは OK で送信を予約し、記事の公開と配信の後に監視アプリが送る（campaign-send。毎日 8:00〜23:00。配信を確かめた直後にも判定する）。" +
     "この段階を今すぐ実行すると、予約済み（OK 済み）のキャンペーンの送信の判定も走り、条件がそろえばメールが送られる。",
   evaluate:
     "cycle-apply-code は、起動したときに「作成中」の項目を作る（改修案の種類が technical_seo・accessibility・cta_swap・internal_link のとき）。" +
