@@ -166,6 +166,15 @@ node setup/setup.mjs --target prod --phase operate --only openseo
 - **トンネルを張らない**（`local_noauth` で認証が無い。費用の出るツールも同じ `/mcp` にある）。別の端末から画面を開くときは `ssh -L 3001:127.0.0.1:3001` を使い、ブラウザでは `http://localhost:3001` を開く（Google の OAuth のリダイレクト URI に合わせる）。
 - 夜（JST 0〜8 時）もマシンが動いていること（監視アプリと同じ。「監視アプリ（改善ループ）を本番で動かす」の 5）。
 
+### OpenSEO の Context（正本）
+
+OpenSEO の本番のプロジェクト（Domain が `comegin.com`）の Project settings → Context（事業の概要・いまの目標・立ち位置・書き方・自由欄・競合・主要ページ）の正本は `onprem/openseo/project-context.json`（2026-12-23 に追加）。SAM と改善ループのエージェント（`keyword-researcher`・`knowledge-scout`・`seo-auditor` ほか）が、SEO の作業の前に `get_project_context` で読む。
+
+- 書くのは設定スクリプト: `node setup/setup.mjs --target prod --phase google --only openseo` が、正本と違えば MCP の `update_project_context`（費用は出ない）で書く。`--check` と段階 operate は比べるだけ（違えば ✗）。
+- **画面や SAM で文を直したら、正本にも写す。** 写さないと、次の apply で正本の文に戻る。正本に無い競合・主要ページ・自由欄（SAM やエージェントが足したもの）は消さない。
+- 調査記録（research log）は記録なので正本に置かない（エージェントと SAM が `appendResearchLog` で足す）。
+- 料金は税別で書く（創業計画書の料金表が正）。
+
 ### 常駐させる（音声 SEO BI エージェント）
 
 音声で話せる SEO の BI の担当（`backend/livekit-agent`。LiveKit Agents の Python）も、オンプレで常駐させる（2026-11-21 に、この節を追加。ADR-33。設計は `docs/RequirementDefinition/TA/07-onprem-control-plane.md` の 3.8）。運用者が監視アプリの `/voice` で接続すると、AWS の SFU から dispatch（`agent_name="comegin-seo-bi"`）を受けてルームに入り、OpenSEO の MCP（`127.0.0.1:3001/mcp`。無料の参照系だけ）を読んで話す。

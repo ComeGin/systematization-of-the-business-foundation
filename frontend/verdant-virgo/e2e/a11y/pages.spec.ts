@@ -402,7 +402,7 @@ test.describe("レイアウト（トップ）", () => {
       // 印は本当の注記（14px 以上 16px 未満の小さな文字）にだけ付ける。16px 以上の文に付いた印・印の数の増えすぎ・注記の文の割合の増えすぎは落とす
       const notes = await noteMarks(page);
       expect(notes.tooLarge, "16px 以上の文に注記の印が付いている（印は小さな注記だけに付ける）").toEqual([]);
-      // 2026-12-19 の数は 15（章の数の行 8・税込 2・出典・約束の見出し・回収計画・無料 DL の注記・相談の注記）。章を足すときはここも見直す
+      // 2026-12-19 の数は 15（章の数の行 8・税別 2・出典・約束の見出し・回収計画・無料 DL の注記・相談の注記）。章を足すときはここも見直す
       expect(notes.count, "注記の印が多すぎる").toBeLessThanOrEqual(18);
       expect(notes.ratio, "注記の文が本文に比べて多すぎる").toBeLessThan(0.15);
       expect(await smallText(page)).toEqual([]);
@@ -448,7 +448,7 @@ test.describe("レイアウト（トップ）", () => {
       const promises = page.locator("#promises");
       await expect(promises.locator("[data-key-figure]")).toHaveCount(2);
       await expect(promises.locator("[data-key-figure]").nth(0)).toContainText("IT 人材 1人の年収（平均）");
-      await expect(promises.locator("[data-key-figure]").nth(1)).toContainText("ComeGin に 1年任せた場合の試算（税込）");
+      await expect(promises.locator("[data-key-figure]").nth(1)).toContainText("ComeGin に 1年任せた場合の試算（税別）");
       const yen = (price: string) => Number(price.replace(/円.*$/u, "").replace(/,/g, ""));
       const year = (yen(DEVELOPMENT_FULL_PRICE) * 3 + yen(MAINTENANCE_PRICE) * 9) / 10_000;
       // 数字は React Bits の Counter（2026-12-18 の Step 4b）。読み上げは最終の値を 1 回（回る数字は aria-hidden）なので、読み上げの木で確かめる

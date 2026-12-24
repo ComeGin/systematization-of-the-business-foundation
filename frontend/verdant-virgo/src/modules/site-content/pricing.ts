@@ -18,7 +18,7 @@ export interface PricingRow {
   readonly key: PricingKey;
   /** プロダクト名（「本プロジェクトの環境構築」は原文のまま。言い換えない） */
   readonly product: string;
-  /** 金額（税込） */
+  /** 金額（税別。2026-12-23 に税込から改めた） */
   readonly price: string;
   readonly period: string;
   /** 備考。無い行は null（表では空欄） */
@@ -98,7 +98,8 @@ export const PAYMENT_TIMING =
 export const BILLING_START = '契約締結日または発注日の、いずれか遅い日';
 
 /** 料金を出すすべての箇所（料金カード群・比較表・サービスカード群の直下など）に置く注記 */
-export const TAX_NOTE = '表示価格はすべて税込です。';
+// 2026-12-23 にユーザーの指示で税込から税別に改めた（創業計画書の料金表が正。サイトの「税込」が誤りだった）
+export const TAX_NOTE = '表示価格はすべて税別です。別途、消費税（10%）がかかります。';
 
 /**
  * プロダクトごとの 1 行説明（§4.4 の 4-4 の表）。
@@ -196,7 +197,7 @@ export const PRICING_PAGE: PricingPageCopy = {
   // 4-2 パンくず
   breadcrumb: [{ label: 'ホーム', href: '/' }, { label: '料金' }],
   // 4-3
-  intro: ['すべてのサービスの金額と期間です。表示価格はすべて税込です。'],
+  intro: [`すべてのサービスの金額と期間です。${TAX_NOTE}`],
   chapters: {
     cards: { label: '料金', heading: 'サービスごとの料金と期間' },
     estimate: { label: '見積もり' },
@@ -242,7 +243,7 @@ export const PRICING_PAGE: PricingPageCopy = {
   // 4-5
   table: {
     heading: '料金一覧',
-    columns: ['プロダクト', '金額（税込）', '期間', '備考'],
+    columns: ['プロダクト', '金額（税別）', '期間', '備考'],
   },
   // 4-5a（2026-10-13。創業計画書 別紙1 第8章「料金表と見積の計算式を Web で公開し、業務棚卸しの当日に概算を示す」）
   // 2026-11-20 にユーザーの指示でリードの 2 文目を改訂（当日に概算を示すのをやめ、後日ご提案資料とともに説明する。現場訪問は交通費だけ）。
@@ -320,7 +321,7 @@ export const PRICING_PAGE: PricingPageCopy = {
   faq: {
     heading: 'よくある質問',
     items: [
-      { question: '表示価格は税込ですか？', answer: 'はい。表示価格はすべて税込です。' },
+      { question: '表示価格に消費税は含まれますか？', answer: `含みません。${TAX_NOTE}` },
       {
         question: 'お支払いの方法と時期を教えてください',
         answer: `クレジットカードまたは銀行振込でお願いしています。${PAYMENT_TIMING}`,
