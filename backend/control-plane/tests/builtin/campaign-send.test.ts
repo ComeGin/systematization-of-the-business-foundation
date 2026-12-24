@@ -21,7 +21,7 @@ function fullConfig(overrides: Partial<ControlPlaneConfig> = {}): ControlPlaneCo
     siteUrl: "https://comegin.example",
     mautic: { baseUrl: "https://mautic.example.com", clientId: "read-id", clientSecret: "read-secret" },
     mauticPublish: { baseUrl: "https://mautic.example.com", clientId: "publish-id", clientSecret: "publish-secret" },
-    campaignSend: { ready: true, segmentId: 3, hours: { from: 9, to: 23 } },
+    campaignSend: { ready: true, segmentId: 3, hours: { from: 8, to: 23 } },
     ...overrides,
   });
 }
@@ -73,7 +73,7 @@ describe("builtin campaign-send（正常系）", () => {
 
 describe("builtin campaign-send（異常系）", () => {
   it("入力: 前提（ready）が済んでいなければ skipped で、判定も送信もしない", async () => {
-    const config = fullConfig({ campaignSend: { ready: false, segmentId: 3, hours: { from: 9, to: 23 } } });
+    const config = fullConfig({ campaignSend: { ready: false, segmentId: 3, hours: { from: 8, to: 23 } } });
     await expect(run(config)).resolves.toEqual({ outcome: "skipped", summary: NOT_READY, targetIds: [], skipReason: NOT_READY });
     expect(mocks.runCampaignSend).not.toHaveBeenCalled();
   });
@@ -88,11 +88,11 @@ describe("campaign-send の設定の不足（missingConfigFor）", () => {
   const PUBLISH = "送信の資格情報（CONTROL_MAUTIC_PUBLISH_CLIENT_*）";
   const READ = "読み取りの資格情報（CONTROL_MAUTIC_CLIENT_*）";
   const SEGMENT = "送信先のセグメントの ID（CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID）";
-  const noSegment = { ready: true, segmentId: null, hours: { from: 9, to: 23 } };
+  const noSegment = { ready: true, segmentId: null, hours: { from: 8, to: 23 } };
 
   it("そろっていれば何も挙げない（ready は見ない）", () => {
     expect(missingConfigFor("campaign-send", fullConfig())).toEqual([]);
-    expect(missingConfigFor("campaign-send", fullConfig({ campaignSend: { ready: false, segmentId: 3, hours: { from: 9, to: 23 } } }))).toEqual([]);
+    expect(missingConfigFor("campaign-send", fullConfig({ campaignSend: { ready: false, segmentId: 3, hours: { from: 8, to: 23 } } }))).toEqual([]);
   });
 
   it.each([

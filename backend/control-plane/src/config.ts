@@ -96,10 +96,10 @@ const RawSchema = z.object({
   CONTROL_CAMPAIGN_SEND_READY: optionalString,
   // 送信先のセグメント email-optin の ID
   CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().optional()),
-  // 送信の時間帯（JST の時。<from>-<to>。既定 9-23）。結合テストが 0-24 にするためだけに置く
+  // 送信の時間帯（JST の時。<from>-<to>。既定 8-23）。結合テストが 0-24 にするためだけに置く
   CONTROL_CAMPAIGN_SEND_HOURS: z.preprocess(
     emptyToUndefined,
-    z.string().regex(/^\d{1,2}-\d{1,2}$/, "開始-終了（例 9-23）の形にしてください").optional(),
+    z.string().regex(/^\d{1,2}-\d{1,2}$/, "開始-終了（例 8-23）の形にしてください").optional(),
   ),
   // cycle-open が周の始まりに作業場（CONTROL_WORKTREE）を origin/main に合わせるか。既定 true（未コミットの変更があれば合わせない）
   CONTROL_WORKTREE_SYNC: z.preprocess(emptyToUndefined, z.enum(["true", "false"]).default("true")),
@@ -187,8 +187,8 @@ export interface ControlPlaneConfig {
 const DEFAULT_OPENAI_IMAGE_MODEL = "gpt-image-2.5-sunburst";
 const DEFAULT_OPENAI_IMAGE_SIZE = "1536x1024";
 
-// 送信の時間帯の既定（毎日 9:00〜23:00 JST。設計書 6.2 の 1 番）
-const DEFAULT_CAMPAIGN_SEND_HOURS = { from: 9, to: 23 };
+// 送信の時間帯の既定（毎日 8:00〜23:00 JST。設計書 6.2 の 1 番。2026-12-25 に 9 時から 8 時に改めた〈毎日の運用の 8 時に合わせる〉）
+const DEFAULT_CAMPAIGN_SEND_HOURS = { from: 8, to: 23 };
 
 /** 同じグループの変数は、全部未設定（そのグループは無効）か、全部設定のどちらか。全部設定なら true。 */
 function groupIssues(

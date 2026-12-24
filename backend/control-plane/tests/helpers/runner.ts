@@ -67,7 +67,7 @@ export function makeConfig(overrides: Partial<ControlPlaneConfig> = {}): Control
     deploy: null,
     mautic: null,
     mauticPublish: null,
-    campaignSend: { ready: false, segmentId: null, hours: { from: 9, to: 23 } },
+    campaignSend: { ready: false, segmentId: null, hours: { from: 8, to: 23 } },
     worktreeSync: true,
     status: null,
     statusConfigError: null,

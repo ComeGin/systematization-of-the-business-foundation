@@ -515,13 +515,13 @@ journalctl -u comegin-control -n 50                                     # 起動
 | `CONTROL_MAUTIC_PUBLISH_CLIENT_ID`・`CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET` | 送信の資格情報（2 つで 1 組。片方だけなら監視アプリは起動時に例外）。**上流の権限は管理者**（Mautic のロールで絞れない）なので、監視アプリの `campaign-send` だけが、許可リストの API（メール・キャンペーンの公開など）に限って使う。エージェントには渡らない |
 | `CONTROL_CAMPAIGN_SEND_READY` | `yes` のときだけ送る。`next-js-prod` が setup の状態（`MAUTIC_PROD_SES_FEEDBACK_DONE`・`SES_PROD_MAIL_TYPE_MARKETING`・申告の `MAUTIC_PROD_TRACKABLE_URLS_DONE`）から書く。人は書かない |
 | `CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID` | 送信先のセグメント `email-optin` の ID（`mautic-prod` が作って状態に置いたもの） |
-| `CONTROL_CAMPAIGN_SEND_HOURS` | 送信の時間帯（任意。既定 `9-23`。JST の時で、開始以上・終了未満）。本番では書かない |
+| `CONTROL_CAMPAIGN_SEND_HOURS` | 送信の時間帯（任意。既定 `8-23`。JST の時で、開始以上・終了未満）。本番では書かない |
 
 **送信の前提が崩れたとき**（SES のメールの種類を戻した・`ses-feedback` の Secret を消した・クリックの追跡を無効にした など）: `mautic-prod` の apply は始めに前提の状態を空にし、確かめられないところで止まる。**続けて `node setup/setup.mjs --target prod --phase operate --only next-js-prod` を実行し、`sudo systemctl restart comegin-control` する。** そうしないと、監視アプリの `.env` の `CONTROL_CAMPAIGN_SEND_READY=yes` が残り、送れる状態が続く（`mautic-prod` の止まりどころの案内にも同じ文がある）。
 
 ### キャンペーンの自動送信の運用
 
-2026-12-24 から（ADR-36。設計は `docs/superpowers/specs/2026-12-24-campaign-auto-send-design.md`）、改善ループの画面で `campaign` の項目に OK を押すと、それが**送信の予約**になる。監視アプリの builtin `campaign-send`（`ops/schedules/campaign-send.yaml`。定期実行は無効で、日中に「毎日の運用」から手動で起動する。配信の項目が `confirmed` になった直後にも同じ判定が走る）が、条件がそろったときだけ Mautic のメールとキャンペーンを公開して送る。送るのは JST の 9:00〜23:00（23 時台は送らない）・1 回の起動で最大 1 件・同じセグメント（`email-optin`）に 14 日に 1 通まで。判定と記録は `backend/control-plane/README.md` の builtin の表。
+2026-12-24 から（ADR-36。設計は `docs/superpowers/specs/2026-12-24-campaign-auto-send-design.md`）、改善ループの画面で `campaign` の項目に OK を押すと、それが**送信の予約**になる。監視アプリの builtin `campaign-send`（`ops/schedules/campaign-send.yaml`。定期実行は無効で、日中に「毎日の運用」から手動で起動する。配信の項目が `confirmed` になった直後にも同じ判定が走る）が、条件がそろったときだけ Mautic のメールとキャンペーンを公開して送る。送るのは JST の 8:00〜23:00（23 時台は送らない）・1 回の起動で最大 1 件・同じセグメント（`email-optin`）に 14 日に 1 通まで。判定と記録は `backend/control-plane/README.md` の builtin の表。
 
 - **監視アプリを 2 つ同時に動かさない。** E-15（`<CONTROL_DATA_DIR>/e15.sqlite`）を使うのは監視アプリの 1 プロセスだけ、という前提で、送信の判定の割り込まれない区間（最後に送った時刻と送信中のしるしを読み直して、しるしを書くまで）が成り立っている。別のプロセスが同じ E-15 で送ると、2 通目を防げない。
 - **送った後の確認が失敗した `campaign` の項目**（`failed_check`）は、毎朝の `cycle-collect` が送った記録（kv の `campaign-send:sent:<項目 ID>`）を見て確かめ直す（送信はしない）。`campaign` の項目に「実行した」のボタンは無い（送るのは監視アプリなので、人が押すものが無い）。
@@ -573,7 +573,7 @@ sqlite3 "$D/e15.sqlite" "DELETE FROM kv WHERE key = 'campaign-send:inflight:emai
 前提: 上の「監視アプリの送信の資格情報」の 1〜5 が済み、`journalctl -u comegin-control` に起動の失敗が無く、`campaign-send` を手動で起動したときの要約が「送信の前提…が済んでいない」でないこと。最初は、送信先の件数が少ないうちに、中身を自分で確かめたキャンペーンで行う。
 
 1. 改善ループの画面で `campaign` の項目の中身（件名・本文・リンク先・セグメント名と件数）を確かめて OK を押す。記事を公開し、配信の項目を OK・配信・「実行した」まで進める（手順 ① と ②）。
-2. 配信の項目が `confirmed` になった直後の判定か、日中（9:00〜23:00。23 時台は送らない）に「毎日の運用」から `campaign-send` を手動で起動したときに送られる。待ちのときは、項目の理由にそろっていない条件が出る。
+2. 配信の項目が `confirmed` になった直後の判定か、日中（8:00〜23:00。23 時台は送らない）に「毎日の運用」から `campaign-send` を手動で起動したときに送られる。待ちのときは、項目の理由にそろっていない条件が出る。
 3. 送られたら確かめる:
    - 画面の送った数と、Mautic のメールの `sentCount` が合う（Mautic の cron が順に送るので、合うまで時間がかかることがある）。
    - **MailHog ではなく実際の受信箱に届く**（自分のアドレスを `email-optin` に入れておく）。
