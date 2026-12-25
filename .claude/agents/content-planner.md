@@ -27,6 +27,12 @@ model: sonnet
    - `latent`: 課題の整理と選択肢の紹介を中心に
    - `semi_explicit`: 比較の観点と判断基準を中心に
    - `explicit`: 導入の流れ・費用・よくある質問を中心に
+   - **読者（`audience`）でも切り口を決める（2026-12-25 に追加）。** 読者の定義の正本は OpenSEO の Context の `business_overview` の「読者」（`onprem/openseo/project-context.json`）
+     - `midsize_owner`（A 中規模企業の経営者）: 費用の幅・効果の測り方・失敗の例と避け方・外注先の選び方（信用の判断材料）を中心に
+     - `small_owner`（B 小規模事業者の経営者・店主）: 小さく始める手順・無料や低額で試せる範囲・いくらかかるかを中心に
+     - `field_staff`（C 現場の責任者・担当者）: 困りごとの手順と、自社の運用記録の節（下の「自社の運用記録で書ける節」）を中心に
+     - `welfare_partner`（D 福祉・介護・教育事業者の理事長・管理者）: その業界の現場の業務に絞ってよい（Context の書き方の決まりで許されている）。**統計の出典は、月次の市場調査の `E-12` から取る。** `docs/audits/market/AUD-<西暦>-<月>*-market-*.md`（今月と先月の分だけ。1 月の先月は前の年の 12 月。ディレクトリ全体を Glob しない）のうち `target_ref` が `market serp=` の、本文の「(c) 提携先の業界の課題と出典」を読み、使う出典の URL・発行元・年度と `audit_id` を、該当する見出しの下に書く。使える出典が無い見出しは「R4 の素材が必要」と書き、`assignee_role` を `R4` にする（あなたは Web を引けない。出典を作らない）
+     - `audience` が空の語は、`intent_code` だけで決める（従来どおり）
 3. `create_content-plan` で書く。書くのは次の項目だけ
 
    | 項目 | 値 |
@@ -50,6 +56,7 @@ model: sonnet
 - **自社の運用記録で書ける節を 1 つ以上置く（2026-12-10 に追加）。** 記事の主題が、ComeGin が自社で動かしている仕組み（Mautic・Chatwoot・Strapi・n8n・OpenSEO・GA4・AWS など）に関わるときは、「ComeGin が自社で運用して分かったこと」の h2 を置き、その見出しの下に**材料にするリポジトリの文書のパス**（例 `backend/chatwoot-mcp/README.md` の上流 API の落とし穴）を書く。`content-writer` はその記録の範囲だけを書く（`.claude/agents/content-writer.md` の「自社の運用記録から書ける一次情報」）。これは R4 の素材ではないので、`assignee_role` を `R4` にする理由にはならない
 - **タイトルの約束を構成で守る（2026-12-10 に追加）。** `title_draft` に入れた要素（「費用相場」「比較」「手順」など）ごとに、それに答える h2 を構成案に置く。出典を示せる見込みが無い要素は `title_draft` に入れない
 - `title_draft` に検索語句を入れるのは 1 回だけ。不自然な繰り返しをしない
+- **`title_draft` と構成案に「大阪」「大阪府」を入れない（2026-12-25）。** 記事は全国向けで、地域は営業で絞る（Context の書き方の決まり）
 
 ## 書いてはいけないもの
 

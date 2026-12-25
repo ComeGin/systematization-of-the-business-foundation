@@ -69,6 +69,15 @@ raw_ref: ".lighthouse/lhr-1759525200000.json"  # 元データへの参照（任�
 | `fetch.correlation_id` | 対話（セッション）の ULID |
 | 本文 | 問いの要約・使ったツール・結果 ID だけ。**発話の全文と個人情報は書かない** |
 
+### `market` の書き方（2026-12-25 に追加）
+
+| 項目 | 値 |
+|---|---|
+| `source` / `created_by` | `market` / `agent/knowledge-scout` |
+| `target_ref` | 競合ドメインごと `"market domain=<ドメイン>"`、SERP ごと `"market serp=<語句>"`（どちらも E-ID を持たない対象のため） |
+| `metrics` | ドメインごと `MARKET-organic-traffic`・`MARKET-organic-keywords`・`MARKET-backlinks`・`MARKET-referring-domains`／SERP ごと `MARKET-serp-top-domains`（上位 10 件のドメインの数）・`MARKET-serp-candidates`（除外の後の数）。相手が返って除外で 0 件なら `outcome` は `ok`、1 件も返らなければ `empty_but_ok` |
+| 本文 | SERP ごとは見出し `(a) 上位の顔ぶれ`・`(b) 競合の一覧に足す・外す候補`・`(c) 提携先の業界の課題と出典`（`welfare_partner` の語だけ）・`(d) 次の週の語の候補` を固定する（`keyword-researcher` と `content-planner` が読む。`.claude/agents/knowledge-scout.md` の「定期実行のとき」） |
+
 ## 本文
 
 人間が読む補足だけを書く。**個人情報（氏名・メールアドレス・電話番号）と、会話やフォームの本文を書かない。** 人は ID で指す。

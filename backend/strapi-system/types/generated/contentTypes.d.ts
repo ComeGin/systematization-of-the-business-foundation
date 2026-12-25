@@ -664,6 +664,9 @@ export interface ApiKeywordKeyword extends Struct.CollectionTypeSchema {
       Schema.Attribute.Required &
       Schema.Attribute.DefaultTo<'candidate'>;
     articles: Schema.Attribute.Relation<'manyToMany', 'api::article.article'>;
+    audience: Schema.Attribute.Enumeration<
+      ['midsize_owner', 'small_owner', 'field_staff', 'welfare_partner']
+    >;
     content_plans: Schema.Attribute.Relation<
       'oneToMany',
       'api::content-plan.content-plan'

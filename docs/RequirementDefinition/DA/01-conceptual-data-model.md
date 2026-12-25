@@ -161,7 +161,7 @@ erDiagram
 
 | ID | エンティティ | 主要属性 | 正本（System of Record） | 格納形式 | 状態 |
 |---|---|---|---|---|---|
-| `E-01` | `Keyword` | `phrase` / `monthly_volume` / `adoption_status` / `intent_code` | Strapi（`api::keyword.keyword`） | コンテンツタイプ | 未着手 |
+| `E-01` | `Keyword` | `phrase` / `monthly_volume` / `adoption_status` / `intent_code` / `audience`（読者。`midsize_owner`・`small_owner`・`field_staff`・`welfare_partner`。2026-12-25 に追加。読者の定義の正本は OpenSEO の Context の `business_overview`〈`onprem/openseo/project-context.json`〉） | Strapi（`api::keyword.keyword`） | コンテンツタイプ | 未着手 |
 | `E-02` | `SearchIntent` | `intent_code` / `label` / `default_cta` | `E-01` の属性（enum） | 列挙値 | 未着手 |
 | `E-03` | `ContentPlan` | `title_draft` / `outline` / `plan_state` / `assignee_role` | Strapi（`api::content-plan.content-plan`） | コンテンツタイプ | 未着手 |
 | `E-04` | `Content` | `documentId` / `title` / `locale` / `publishedAt` | Strapi（`api::article.article`） | コンテンツタイプ | 実装済み |

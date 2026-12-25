@@ -1,5 +1,5 @@
 id: weekly-keyword-research
-description: "OpenSEO でキーワード候補と検索ボリュームを調べ、E-01 の候補（adoption_status: candidate）を作る。費用が発生する（1 回 2,000 クレジットまで）"
+description: "OpenSEO でキーワード候補と検索ボリュームを調べ、読者（A〜D）を付けて E-01 の候補（adoption_status: candidate）を作る。費用が発生する（1 回 1,200 クレジットまで）"
 enabled: true
 cron: "30 2 * * 1"
 kind: agent
@@ -7,29 +7,33 @@ agent: keyword-researcher
 builtin: null
 after: []
 prompt: |
-  キーワード候補を調べ、E-01 の候補（adoption_status は candidate）として本番の Strapi に書く。
+  キーワード候補を調べ、読者（audience）を付けて E-01 の候補（adoption_status は candidate）として本番の Strapi に書く。
 
   取得の範囲と費用の上限（変えない）:
-  - シード: 10 個まで（research_keywords は 1 回 5 個まで）
+  - シード: 10 個まで（research_keywords は 1 回 5 個まで）。読者の枠は midsize_owner 4・small_owner 2・field_staff 2・welfare_partner 2（2026-12-25）
+  - KD: field_staff は 30 以下を先に。midsize_owner・small_owner・welfare_partner は 45 まで。45 以下が無い A・B・D の枠は空けたままにし、field_staff の語で埋めない。空いた枠は SUMMARY に書く
+  - 語に「大阪」「大阪府」を入れない。welfare_partner は事業者の経営・管理側の語だけ（利用者・家族向けの語は選ばない）
+  - 新しい E-01 には audience を必ず書く。audience が空の既存の E-01 は 20 件まで埋めてよい
   - SERP: 20 キーワードまで（get_serp_results は 1 回 10 個まで。depth は既定のまま）
   - 市場: 日本・日本語（locationCode と languageCode は渡さず、プロジェクトの既定に任せる）
-  - 費用: 1 回の実行の見積もりが 2,000 クレジットを超える調査は行わない。超えるなら止まって、R2 の承認が要ることを SUMMARY に書く
+  - 費用: 1 回の実行の見積もりが 1,200 クレジットを超える調査は行わない（10 シード 1,000・SERP 20 語 100・get_keyword_metrics 1 回 100）。超えるなら止まって、R2 の承認が要ることを SUMMARY に書く
   - includeClickstreamData は使わない。調査系の呼び出しは再試行しない
   - 既存の phrase は作り直さない。adoption_status に adopted と skipped を書かない
 timeout_sec: 1200
 max_turns: 60
 # 監視アプリに出す説明（2026-11-06。docs/superpowers/specs/2026-11-06-job-agent-info-design.md の 4 節）
 overview: |
-  Agent keyword-researcher を起動し、OpenSEO でキーワード候補と検索ボリューム・SERP を調べ、検索意図を 3 つに分けて、本番の Strapi に E-01（keyword。adoption_status: candidate）を作る。費用が発生するので、1 回の見積もりが 2,000 クレジットを超える調査はしない。採否は R2 が決める。
+  Agent keyword-researcher を起動し、OpenSEO でキーワード候補と検索ボリューム・SERP を調べ、検索意図を 3 つに分けて、読者（A 中規模企業の経営者 4・B 小規模事業者 2・C 現場・技術 2・D 提携先 2 の枠）を付けて、本番の Strapi に E-01（keyword。adoption_status: candidate）を作る。費用が発生するので、1 回の見積もりが 1,200 クレジットを超える調査はしない。採否は R2 が決める。
 stage: create
 io:
   reads:
     - "OpenSEO のキーワード候補・検索ボリューム・SERP（費用が出る）"
     - "OpenSEO のプロジェクトの説明と保存済みのキーワード（get_project_context・list_saved_keywords）"
     - "本番の Strapi の既存の E-01"
+    - "月次の市場調査の E-12（docs/audits/market/。今月と先月の分の、次の週の語の候補）"
   writes:
-    - "本番の Strapi の E-01（adoption_status: candidate）"
-    - "既存の E-01 の monthly_volume・intent_code が空なら埋める（update_keyword）"
+    - "本番の Strapi の E-01（adoption_status: candidate。audience を付ける）"
+    - "既存の E-01 の monthly_volume・intent_code・audience が空なら埋める（update_keyword。audience は 20 件まで）"
     - "OpenSEO の保存済みのキーワード（save_keywords）"
   does_not_write:
     - "E-01 の採否（adopted・skipped。R2 が決める）"
