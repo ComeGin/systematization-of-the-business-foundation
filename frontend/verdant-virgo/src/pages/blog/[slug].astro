@@ -4,6 +4,9 @@
 // 主 CTA は記事の検索意図（カテゴリ）で切り替える（§4.8 の表）:
 //   潜在・準顕在 … 8-6 記事中 CTA ＝ 無料 DL（dl_article_inline → #source-dl）、8-8 ＝ 無料 DL ブロック（dl_article_end・primary）
 //   顕在・指名   … 8-6 ＝ 無料相談（consult_article_inline）、8-8 ＝ CTA バナー（consult_article_end）＋ 無料 DL ブロック（dl_article_end・secondary）
+//   配布ファイルのある記事（本文に shared.media の zip・PDF がある。検索意図によらない。2026-12-25 のユーザーの決定）… 8-6 ＝ 配布ファイルへの案内
+//     （dl_article_file_inline・primary → 本文の最初の配布ファイルの段落 #article-file。ダウンロードは本文のリンク dl_article_file が担う）。
+//     8-8 は顕在なら上と同じ、潜在・準顕在なら無料 DL ブロックを secondary にする（顕在の記事の DL ブロックと同じ形。公開リポジトリの zip は記事末に副で残す）
 //   無料 DL ブロックは 2026-10-20 からトップの 1-9 と同じ CTA（source-dl の SourceDlBlock。zip のダウンロード ＋ 無料相談への遷移）。
 // 並び: 記事ヘッダー → 記事の要点（8-3b。2026-12-10）→ 目次（Mobile は本文の前）→ 本文（8-6 は最初の h2 の直前）→ 著者 → 8-8 → 関連記事。
 // 動き: 画面の上端の読了バー（ReadingProgress。記事の範囲を読み進めた分だけ伸びる）、目次の「いまここ」（TocTracker ＋ LegalToc の trackCurrent。
@@ -11,12 +14,17 @@
 // 本文・見出し・アイキャッチには動きを付けない（読むものを動かさない）。
 import type { GetStaticPaths } from 'astro';
 import {
+  ARTICLE_FILE_ANCHOR_ID,
   ArticleBlocks,
   ArticleSummary,
+  collectDownloads,
+  collectVideos,
+  fileDetail,
   formatJstDate,
   getAllArticles,
   getArticleIntent,
   getRelatedArticles,
+  isoDuration,
   prepareArticleBody,
   StrapiImage,
   type Article,
@@ -50,6 +58,14 @@ const from = Astro.url.pathname;
 const explicit = getArticleIntent(article) === 'explicit';
 const body = await prepareArticleBody(article);
 const related = await getRelatedArticles(article, 3);
+// 本文の配布ファイル（zip・PDF）。1 つ以上あれば 8-6 をその案内にし、8-8 の無料 DL ブロックを副にする
+const downloads = collectDownloads(body);
+const articleFileCta =
+  downloads.length > 0
+    ? blogArticle.inlineCta.articleFile.button(
+        downloads.length === 1 ? fileDetail(downloads[0]) : blogArticle.inlineCta.articleFile.count(downloads.length),
+      )
+    : null;
 const tocItems = body.toc.map((item) => ({ id: item.id, label: item.text }));
 const { meta, inlineCta, endCta } = blogArticle;
 // パンくず「ホーム / ブログ / 記事タイトル」（ホームは部品が先頭に足す。Mobile は 1 行で省略）
@@ -68,6 +84,16 @@ const jsonLd = blogPostingJsonLd(site, {
   dateModified: article.updatedAt,
   image: ogImage && new URL(ogImage, site).href,
   section: article.category?.name,
+  // 本文の動画（shared.video）。題名・説明・長さは画面の figcaption と同じ値、URL は dist/ に取り込んだもの。公開日は記事の公開日（2026-12-25。ADR-37）
+  // ポスターの無い動画は VideoObject を出さない（thumbnailUrl は Google の必須項目。動画そのものは本文に出す。2026-12-25 のレビューの 6）
+  videos: collectVideos(body).flatMap((video) => (video.poster ? [{ video, poster: video.poster }] : [])).map(({ video, poster }) => ({
+    name: video.title,
+    description: video.description,
+    thumbnailUrl: new URL(poster.src, site).href,
+    uploadDate: article.publishedAt,
+    duration: isoDuration(video.durationSeconds),
+    contentUrl: new URL(video.file.href, site).href,
+  })),
 });
 ---
 
@@ -126,7 +152,14 @@ const jsonLd = blogPostingJsonLd(site, {
         </Fragment>
         <Fragment slot="inline-cta">
           {
-            explicit ? (
+            articleFileCta ? (
+              /* 配布ファイルのある記事。ページの中の # へ移るだけ（file_dl なので source-dl の遷移は付かない。data-astro-reload でブラウザーの # の移動に任せ、飛び先の段落にフォーカスが移る） */
+              <CTABanner type="inline" level="p" title={inlineCta.articleFile.heading} body={inlineCta.articleFile.body}>
+                <CTAButton slot="cta" ctaId="dl_article_file_inline" href={`#${ARTICLE_FILE_ANCHOR_ID}`} fullWidth="mobile">
+                  {articleFileCta}
+                </CTAButton>
+              </CTABanner>
+            ) : explicit ? (
               <CTABanner type="inline" level="p" title={inlineCta.consult.heading}>
                 <CTAButton
                   slot="cta"
@@ -196,7 +229,7 @@ const jsonLd = blogPostingJsonLd(site, {
       ) : (
         <SourceDlBlock
           ctaId="dl_article_end"
-          ctaRole="primary"
+          ctaRole={articleFileCta ? 'secondary' : 'primary'}
           title={endCta.sourceDownload.copy.title}
           body={endCta.sourceDownload.copy.body}
           buttonLabel={endCta.sourceDownload.buttonLabel}

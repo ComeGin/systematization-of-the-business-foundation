@@ -1,14 +1,33 @@
 // フォームの計測イベント（01-content-spec.md §6.2）。PostHog に送る（同意が無ければ analytics 側で捨てる）。
 // プロパティにメールアドレス・氏名・会社名・相談内容・任意 2 項目の値を入れない。
+// 相談の種類（service。?service= の 6 種のどれか）はサイト側の分類なので入れる（2026-12-25。業務提携の相談を PostHog で数えるため。
+// cta_clicked の service と同じ名前・同じ値。無ければ入れない）。
 import { track } from '@/modules/analytics/client';
-import type { CtaId } from '@/modules/site-content/cta';
+import type { CtaId, ServiceInterest } from '@/modules/site-content/cta';
 import type { SubmitErrorKind } from './mautic';
 
 // 無料 DL のフォーム（source_dl）は 2026-10-20 に公開サイトから消した。フォームは無料相談だけ
 export type FormKey = 'consult';
 
-export function createFormEvents(formKey: FormKey, formId: number | null, ctaId: CtaId) {
-  const base = () => ({ form_key: formKey, mautic_form_id: formId, cta_id: ctaId, page_path: location.pathname });
+/**
+ * serviceOf: 送るときに相談の種類を返す（ブラウザの中で呼ぶ。サーバーの描画では呼ばない）。無い・null なら service を入れない
+ */
+export function createFormEvents(
+  formKey: FormKey,
+  formId: number | null,
+  ctaId: CtaId,
+  serviceOf?: () => ServiceInterest | null,
+) {
+  const base = () => {
+    const service = serviceOf?.() ?? null;
+    return {
+      form_key: formKey,
+      mautic_form_id: formId,
+      cta_id: ctaId,
+      page_path: location.pathname,
+      ...(service ? { service } : {}),
+    };
+  };
   let started = false;
   return {
     /** いずれかの入力欄に初めてフォーカスしたとき（1 回だけ） */

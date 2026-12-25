@@ -44,7 +44,7 @@ const STAGE_JOB: Record<CycleStage, (jobId: string) => boolean> = {
   collect: (id) => id.startsWith("daily-observe-"),
   propose: (id) => id === "daily-propose",
   draft: (id) =>
-    id.startsWith("weekly-content-") || ["cycle-apply-content", "cycle-campaign", "article-cover", "campaign-asset-upload"].includes(id),
+    id.startsWith("weekly-content-") || ["cycle-apply-content", "cycle-campaign", "article-cover", "campaign-video-render", "campaign-asset-upload"].includes(id),
   review: () => false,
   publish: (id) => id === "cycle-collect" || id === "campaign-send",
   evaluate: (id) => ["weekly-lighthouse", "weekly-a11y", "cycle-apply-code"].includes(id),
@@ -53,10 +53,10 @@ const STAGE_JOB: Record<CycleStage, (jobId: string) => boolean> = {
 
 /**
  * 「今すぐ実行」で 1 回で通すときの順（定期実行の時刻の順と違う段階だけ。2026-11-12）。
- * ③: 企画 → 初稿 → 改修案の反映（記事の下書き）→ キャンペーン（記事とメール）→ アイキャッチ（できた下書きに付ける）→ 配布ファイル（キャンペーンの記事に結ぶ）
+ * ③: 企画 → 初稿 → 改修案の反映（記事の下書き）→ キャンペーン（記事とメール）→ アイキャッチ（できた下書きに付ける）→ 動画の書き出し（2026-12-25）→ 配布ファイル・アイキャッチ・動画（キャンペーンの記事に結ぶ）
  */
 const STAGE_ORDER: Partial<Record<CycleStage, readonly string[]>> = {
-  draft: ["weekly-content-plan", "weekly-content-draft", "cycle-apply-content", "cycle-campaign", "article-cover", "campaign-asset-upload"],
+  draft: ["weekly-content-plan", "weekly-content-draft", "cycle-apply-content", "cycle-campaign", "article-cover", "campaign-video-render", "campaign-asset-upload"],
 };
 
 /** 段階のジョブ（定義にあるものだけ）を、「今すぐ実行」で起動する順に並べる */

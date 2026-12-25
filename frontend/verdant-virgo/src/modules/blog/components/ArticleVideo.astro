@@ -1,0 +1,110 @@
+---
+// 記事の動画（shared.video。2026-12-25。DD-05 の 1.5.3・ADR-37）。ArticleBlocks が本文の中に置く。
+// - 再生元はビルドで dist/files/ に取り込んだ mp4（公開ページから Strapi・S3 へのリクエストを出さない。1.5.4）。
+// - 自動再生しない・先読みしない（preload="none"。LCP と通信量。JIS X 8341-3 の 1.4.2・2.2.2 は利用者が再生を始めるので満たす）。
+//   操作はブラウザの標準のコントロール（キーボードで再生・停止・音量・全画面を操作できる。2.1.1）。
+// - 題名と長さは <figcaption>、動画の内容の文字は直後の <details>（「動画の内容（文字）」）。無音声の動画は書き起こし＝画面の文字の全文で、
+//   1.2.1（収録済みの映像だけのコンテンツの代替）にあたる。figcaption は figure の最初か最後の子に限られるため、details は figure の外の直後に置く。
+// - 動画は本文の内容を映像にしたもの（ナレーションなし・BGM だけ）なので、figcaption に「本文と同じ内容」の一文を出し、
+//   1.2.5 の「テキストのメディアによる代替」と明示する（2026-12-25 のレビューの 7。文言は site-content の blogArticle.video）。
+// - <video> の名前は題名（aria-labelledby）。代替の一文と説明を aria-describedby で結ぶ。
+// - 寸法はポスターの寸法（無ければ 16:9）を width・height に入れ、読み込みで画面がずれないようにする（CLS）。
+// - 計測: 最初に再生したときだけ PostHog に video_played を 1 回送る（記事の slug・動画の題名・長さ。同意が無ければ送らない〈analytics の track〉。
+//   同意の前の再生を溜めて後から送らない）。下の <script> は文書ごとに 1 回だけ動き、document の捕捉の段階で play を拾う
+//   （play は泡立たない。ページ移動で <video> は入れ替わるので、1 回目かどうかの記録〈WeakSet〉は要素ごとに自然に新しくなる）。
+import { ChevronDown } from 'lucide-react';
+import { blogArticle } from '@/modules/site-content/blog';
+import { formatDuration, formatFileSize } from '../lib/files';
+import type { PreparedVideo } from '../lib/body';
+
+interface Props {
+  video: PreparedVideo;
+  /** 記事の slug（計測の video_played に入れる） */
+  slug: string;
+}
+
+const { video, slug } = Astro.props;
+const titleId = `${video.key}-title`;
+const descriptionId = `${video.key}-description`;
+const alternativeId = `${video.key}-alternative`;
+const duration = formatDuration(video.durationSeconds);
+const size = formatFileSize(video.file.sizeKb);
+const labels = blogArticle.video;
+const alternativeText = video.transcriptHtml ? labels.mediaAlternative : labels.mediaAlternativeWithoutTranscript;
+const describedBy = [alternativeId, video.description ? descriptionId : null].filter(Boolean).join(' ');
+const width = video.poster?.width ?? 1920;
+const height = video.poster?.height ?? 1080;
+---
+
+<div class="mt-6 flex flex-col gap-3" data-article-video>
+  <figure>
+    <video
+      controls
+      preload="none"
+      playsinline
+      poster={video.poster?.src}
+      width={width}
+      height={height}
+      aria-labelledby={titleId}
+      aria-describedby={describedBy}
+      class="aspect-video h-auto w-full rounded-md bg-surface-subtle"
+      data-video-track
+      data-article-slug={slug}
+      data-video-title={video.title}
+      data-video-duration={video.durationSeconds ?? undefined}
+    >
+      <source src={video.file.href} type={video.file.mime} />
+      {/* 動画を再生できないブラウザーでだけ出る。ファイルは Router に扱わせない（data-astro-reload。ArticleBlocks の配布ファイルと同じ） */}
+      <p>
+        {labels.unsupported}
+        <a href={video.file.href} download={video.file.name} data-astro-reload>
+          {`${labels.download}（MP4${size ? `・${size}` : ''}）`}
+        </a>
+      </p>
+    </video>
+    <figcaption class="type-small flex flex-col gap-1 text-text-muted">
+      <span>
+        <span id={titleId} class="font-medium text-text-heading">{video.title}</span>
+        {duration && <span>{`（${duration}）`}</span>}
+      </span>
+      <span id={alternativeId}>{alternativeText}</span>
+      {video.description && <span id={descriptionId}>{video.description}</span>}
+    </figcaption>
+  </figure>
+  {
+    video.transcriptHtml && (
+      <details class="group border-b border-border">
+        <summary class="flex cursor-pointer list-none items-center gap-3 rounded-lg py-3 text-left hover:underline [&::-webkit-details-marker]:hidden">
+          <span class="flex-1 text-base leading-normal font-medium text-text-heading">{labels.transcriptSummary}</span>
+          <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        <div class="pb-4 text-text-body [&>:first-child]:mt-0">
+          <Fragment set:html={video.transcriptHtml} />
+        </div>
+      </details>
+    )
+  }
+</div>
+
+<script>
+  import { track } from '@/modules/analytics/client';
+
+  const played = new WeakSet<HTMLVideoElement>();
+  document.addEventListener(
+    'play',
+    (event) => {
+      const video = event.target;
+      if (!(video instanceof HTMLVideoElement) || !video.hasAttribute('data-video-track') || played.has(video)) return;
+      played.add(video);
+      const { articleSlug = '', videoTitle = '', videoDuration } = video.dataset;
+      const duration = Number(videoDuration);
+      track('video_played', {
+        article_slug: articleSlug,
+        video_title: videoTitle,
+        ...(Number.isFinite(duration) && duration > 0 ? { duration_seconds: duration } : {}),
+        page_path: location.pathname,
+      });
+    },
+    { capture: true },
+  );
+</script>

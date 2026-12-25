@@ -6,7 +6,9 @@
 //   記事の author がすべて同じ人を指すようにする（別々の Person を作らない）
 // - 画面に無いことは書かない（構造化データだけに書いた内容は、Google のガイドラインの「ページに表示されていない内容」になる）
 //
+// - 記事に動画（shared.video）があれば、BlogPosting の video に VideoObject を置く（2026-12-25。ADR-37）。値は画面の figcaption と同じ
 // 出典: https://developers.google.com/search/docs/appearance/structured-data/article
+//      https://developers.google.com/search/docs/appearance/structured-data/video
 //      https://developers.google.com/search/docs/appearance/structured-data/organization
 //      https://developers.google.com/search/docs/appearance/structured-data/sd-policies
 
@@ -89,6 +91,38 @@ export function homeJsonLd(site: URL | string) {
   };
 }
 
+/** 記事の動画（VideoObject）。値は画面に出している題名・説明・長さと、dist/ に取り込んだファイルの絶対 URL */
+export interface VideoObjectInput {
+  name: string;
+  /** 画面の figcaption の説明。無ければ省く */
+  description?: string | null;
+  /**
+   * ポスターの絶対 URL（dist/_astro/）。Google の必須項目なので必須にする。ポスターの無い動画は VideoObject を出さない
+   * （呼ぶ側で除く。動画そのものは画面に出す。2026-12-25 のレビューの 6）
+   */
+  thumbnailUrl: string;
+  /** 公開日（記事の publishedAt。ISO 8601・タイムゾーン付き） */
+  uploadDate: string;
+  /** ISO 8601 の長さ（例: PT1M15S）。無ければ省く */
+  duration?: string | null;
+  /** mp4 の絶対 URL（dist/files/） */
+  contentUrl: string;
+}
+
+/** VideoObject のノード。値の無い項目は書かない（画面に無いことは書かない） */
+export function videoObject(input: VideoObjectInput) {
+  return {
+    "@type": "VideoObject",
+    name: input.name,
+    ...(input.description ? { description: input.description } : {}),
+    thumbnailUrl: [input.thumbnailUrl],
+    uploadDate: input.uploadDate,
+    ...(input.duration ? { duration: input.duration } : {}),
+    contentUrl: input.contentUrl,
+    inLanguage: "ja",
+  };
+}
+
 export interface BlogPostingInput {
   /** 記事の canonical（末尾スラッシュ付きの絶対 URL） */
   url: string;
@@ -101,6 +135,8 @@ export interface BlogPostingInput {
   image?: string;
   /** カテゴリ名（画面のバッジと同じ） */
   section?: string;
+  /** 本文の動画（出てくる順）。1 本なら video は 1 つのノード、複数なら配列にする */
+  videos?: VideoObjectInput[];
 }
 
 /** 記事のページに置く JSON-LD（@graph に BlogPosting と、その著者の Person） */
@@ -120,6 +156,9 @@ export function blogPostingJsonLd(site: URL | string, input: BlogPostingInput) {
         inLanguage: "ja",
         ...(input.image ? { image: [input.image] } : {}),
         ...(input.section ? { articleSection: input.section } : {}),
+        ...(input.videos?.length
+          ? { video: input.videos.length === 1 ? videoObject(input.videos[0]) : input.videos.map(videoObject) }
+          : {}),
         // Google の Article の推奨: author は Person と name・url。url は本人の紹介ページ（会社概要）
         author: {
           "@id": ids.representative,

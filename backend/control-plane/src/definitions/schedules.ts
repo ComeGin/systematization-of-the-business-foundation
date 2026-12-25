@@ -26,6 +26,7 @@ const BUILTIN_JOBS = [
   "cycle-close",
   "article-cover",
   "campaign-asset-upload",
+  "campaign-video-render",
   "campaign-send",
   "backup",
 ] as const satisfies readonly BuiltinJob[];

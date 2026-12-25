@@ -20,6 +20,7 @@ prompt: |
   - 送信先のセグメントは作らない。E-13 の target.identifier が指す既存のセグメントを使う（無ければ止まる）
   - 配布ファイルの原稿は作業場の campaign-assets/<proposal_id>/ にだけ書く。ライセンスの既定は MIT
   - PRP: の行・SITE_URL: の行が無いときは、何も作らずに止まる
+  - 作業場に campaign-assets/<proposal_id>/manifest.yaml があるときは「続きから」（記事の下書きと原稿は作り済み）。記事を作らず、campaign-assets/ に書かず、Mautic の未公開のメールとキャンペーンだけを作る（定義の「続きから」）
 timeout_sec: 1800
 max_turns: 80
 cycle_days:
@@ -27,7 +28,7 @@ cycle_days:
 proposal_kinds:
   - email_campaign
 overview: |
-  日中（Mautic の 7:50〜24:00）に毎日の運用から手動で起動する。定期実行（周の 8 日目の 04:00）は無効のまま。手動の起動は周の 8 日目でなくても動き、cycle_days は見ない。Agent campaign-planner を起動し、承認済みの email_campaign の E-13（1 回の実行で 1 件。監視アプリが PRP: の行で渡す）から、記事の下書き 1 本・Mautic の未公開のメール 1 通とキャンペーン 1 つ・必要なら配布ファイルの原稿（Agent Plugins）を作る。公開・送信・セグメントの作成はしない（できない）。SITE_URL が無いときは何も作らずに止まる。承認済みの E-13 が無い・CONTROL_CYCLE_ANCHOR が無いときは見送る。本番の Mautic は 0 時〜7 時 50 分に止まるので、その時間には起動しない。
+  日中（Mautic の 7:50〜24:00）に毎日の運用から手動で起動する。定期実行（周の 8 日目の 04:00）は無効のまま。手動の起動は周の 8 日目でなくても動き、cycle_days は見ない。Agent campaign-planner を起動し、承認済みの email_campaign の E-13（1 回の実行で 1 件。監視アプリが PRP: の行で渡す）から、記事の下書き 1 本・Mautic の未公開のメール 1 通とキャンペーン 1 つ・必要なら配布ファイルの原稿（Agent Plugins）を作る。公開・送信・セグメントの作成はしない（できない）。SITE_URL が無いときは何も作らずに止まる。作業場に campaign-assets/<proposal_id>/manifest.yaml があれば「続きから」で、記事と原稿を作らずにメールとキャンペーンだけを作る（監視アプリのフックが記事の作成とファイルの書き込みを拒む。ADR-37 の決定 9）。承認済みの E-13 が無い・CONTROL_CYCLE_ANCHOR が無いときは見送る。本番の Mautic は 0 時〜7 時 50 分に止まるので、その時間には起動しない。
 stage: create
 io:
   reads:

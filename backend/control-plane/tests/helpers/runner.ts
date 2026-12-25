@@ -64,6 +64,8 @@ export function makeConfig(overrides: Partial<ControlPlaneConfig> = {}): Control
     n8nExport: null,
     strapi: null,
     openai: null,
+    gemini: null,
+    videoRender: { docker: false, image: "comegin-video-render:0.10.59", maxBitrate: "4M" },
     deploy: null,
     mautic: null,
     mauticPublish: null,

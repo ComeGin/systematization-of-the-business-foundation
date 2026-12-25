@@ -148,6 +148,9 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 | `CVR-assist` | Chatwoot の新規会話数 / GA4 セッション数 | Chatwoot + GA4 | `chatwoot_get_report_summary` + OpenSEO の `get_google_analytics_traffic_acquisition` | 週次 | 未配線 |
 | `CTR-cta` | CTA クリック数 / CTA 表示回数 | PostHog | カスタムイベント（`cta_viewed` / `cta_clicked`。4.4） | 週次 | 未着手 |
 | `CTA-views-7d`（2026-12-24 に追加。ADR-35） | 直近 7 日（`endDate` の 6 日前〜`endDate`）の `cta_viewed` の件数（`$host` が `comegin.com` とそのサブドメイン。同意した訪問者だけ）。**AB テストを始めるかを決め直す目安**で、1,000 以上で届いたとする | PostHog（**本番用のプロジェクト**） | `execute-sql` の `count()`（`.claude/agents/analytics-reporter.md` の 5） | 観測ごと（`daily-observe-analytics`） | 実装済み（2026-12-24。未コミット） |
+| `CTA-file-dl-7d`（2026-12-25 に追加。ADR-37） | 直近 7 日の、記事の配布ファイル（Plugin の zip・PDF）のダウンロードの件数。`cta_clicked` かつ `cta_id` = `dl_article_file`（`cta_type` は `file_dl`。`cta_viewed` は送らない）。同じ `file_dl` の `dl_article_file_inline`（配布ファイルのある記事の 8-6。2026-12-25）は**数えない**（ページの中の配布ファイルのリンクへ移るだけで、ダウンロードは起きない。`cta_viewed` は送るので `CTR-cta` と `CTA-views-7d` には入る。`01-content-spec.md` の 6.1 の注・6.3 の 27b）。`$host` と同意の条件は `CTA-views-7d` と同じ | PostHog（**本番用のプロジェクト**） | `execute-sql` の `countIf`（`.claude/agents/analytics-reporter.md` の 5） | 観測ごと（`daily-observe-analytics`） | 実装済み（2026-12-25。未コミット） |
+| `VIDEO-played-7d`（2026-12-25 に追加。ADR-37） | 直近 7 日の、記事の動画の再生の件数（`video_played`。1 つの動画の表示につき最初の再生で 1 回。4.4）。条件は同上 | PostHog（**本番用のプロジェクト**） | 同上 | 同上 | 実装済み（2026-12-25。未コミット） |
+| `FORM-partnership-7d`（2026-12-25 に追加。ADR-37） | 直近 7 日の、業務提携の相談の送信の件数（`form_submitted` かつ `service` = `partnership`。`/contact/?service=partnership` から来たときだけ `service` が入る）。条件は同上。**CV ではない**（同意した訪問者の分だけ。CV の正本は Mautic のフォーム送信。1.2） | PostHog（**本番用のプロジェクト**） | 同上 | 同上 | 実装済み（2026-12-25。未コミット） |
 | `FORM-abandon` | 1 − （フォーム送信の成功数 / フォームの入力開始数） | PostHog | カスタムイベント（`form_submitted` / `form_started`。4.4） | 週次 | 未着手 |
 | `PAGE-views`（2026-10-06 に `PAGE-sessions` を置き換え。ADR-25） | ページ別の views、上位 100 件 | GA4 | OpenSEO の `get_google_analytics_page_performance`（`channel: all`） | 週次 | 未配線 |
 | `REFERRER-sessions`（2026-10-06 に追加） | 参照元（source / medium）別のセッション、上位 100 件 | GA4 | OpenSEO の `get_google_analytics_traffic_acquisition`（`breakdown: source_medium`） | 週次 | 未配線 |
@@ -226,13 +229,14 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 | イベント | 発火条件 | プロパティ | 使う指標 |
 |---|---|---|---|
 | `cta_viewed` | CTA の要素が画面内に 50% 以上入ったとき（1 ページの表示につき、1 つの CTA で 1 回） | `cta_id` `cta_type` `cta_role`（`primary` / `secondary` / `assist`） `page_path` | `CTR-cta` の分母 |
-| `cta_clicked` | CTA のボタン・リンクを押したとき | 上と同じ ＋ `destination` | `CTR-cta` の分子 |
-| `form_started` | フォームのいずれかの入力欄に初めてフォーカスしたとき | `form_key`（`consult`。`source_dl` は 2026-10-20 にフォームを消した） `mautic_form_id` `cta_id` `page_path` | `FORM-abandon` `FORM-invalid` の分母 |
+| `cta_clicked` | CTA のボタン・リンクを押したとき | 上と同じ ＋ `destination` | `CTR-cta` の分子、`CTA-file-dl-7d`（`cta_id` = `dl_article_file`。2026-12-25。この CTA は `cta_viewed` を送らないので `CTR-cta` の母数に入らない） |
+| `form_started` | フォームのいずれかの入力欄に初めてフォーカスしたとき | `form_key`（`consult`。`source_dl` は 2026-10-20 にフォームを消した） `mautic_form_id` `cta_id` `page_path` ＋ `service`（2026-12-25。`?service=` の値が 6 種のどれかのときだけ。`form_*` の 4 つに同じく入る） | `FORM-abandon` `FORM-invalid` の分母 |
 | `form_validation_failed` | 送信ボタンを押して入力エラーが出たとき | 上と同じ ＋ `fields`（エラーのあった項目名の配列。**入力された値は送らない**） | `FORM-invalid` の分子 |
-| `form_submitted` | Mautic から成功の応答が返ったとき（`I-08`） | `form_key` `mautic_form_id` `cta_id` `page_path` | `FORM-abandon` の分子、`FORM-failure` の分母の一部 |
+| `form_submitted` | Mautic から成功の応答が返ったとき（`I-08`） | `form_key` `mautic_form_id` `cta_id` `page_path` ＋ `service`（あるときだけ） | `FORM-abandon` の分子、`FORM-failure` の分母の一部、`FORM-partnership-7d`（`service` = `partnership`） |
 | `form_submit_failed` | エラー応答・通信断・10 秒の無応答のとき（`I-08` のタイムアウトは DD-01 の 7.2） | 上と同じ ＋ `error_kind`（`timeout` / `network` / `http_4xx` / `http_5xx` / `duplicate`） | `FORM-failure` の分子 |
 | `booking_viewed` | 無料相談の完了画面の予約枠が画面内に 50% 以上入ったとき（1 ページの表示につき 1 回） | `cta_id`（`booking_thanks_embed`） `cta_type`（`booking`） `cta_role`（`primary`） `page_path` | 商談プロセスの段 2 の歩留まり（下記） |
 | `booking_scheduled` | Cal.com の埋め込みから「予約が完了した」通知を受けたとき（`I-25`） | 上と同じ | 同上 |
+| `video_played` | 記事の動画（`shared.video`。ADR-37）が最初に再生されたとき（1 つの動画の表示につき 1 回。2026-12-25 に新設） | `article_slug` `video_title` `duration_seconds`（あるときだけ） `page_path` | `VIDEO-played-7d` |
 | `story_chapter_view` | 物語の章の上端が画面の真ん中より上に来たとき（1 ページの表示につき 1 つの章で 1 回。2026-12-18 に新設。GTM-10） | `page` `chapter_id` | 接点 → 相談の間で、どの章で読むのをやめたか（集計値として analytics-reporter が読む） |
 
 - **`cta_viewed` / `cta_clicked` の 2 つは 4.2 の `CTR-cta` の行で既に名前が決まっていたもの**で、ここで足したのはプロパティである。**フォームの 4 つは新規**であり、どちらも 2026-09-20 の G2 で承認された（`docs/BasicDesign/DesignSpec/website/01-content-spec.md` の 6.2。同 10.3 の F8' がこの表への取り込みを残していた。**2026-10-01 に反映**）。
@@ -240,7 +244,7 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 - **`booking_clicked` は作らない。** 埋め込みの中のクリックはこちらから観測できないため、`cta_clicked` を無理に出すと「押していないのに出る」「押しても出ない」の両方が起きる。観測できるのは「枠が見えた」と「予約が完了した」の 2 点だけである。
 - **`form_submitted` と `booking_scheduled` の比が、商談プロセスの段 2 の歩留まり**（相談を申し込んだが面談の予約まで進まなかった割合）になる。**指標 ID を与えるかは未決**（6 節。予約の件数を Cal.com 側から取る手段も決まっていない）。
 - **`booking_scheduled` を CV に数えない。** 予約は CV の後に起きる段であり、数えると 1 人を 2 回数える（BA-04 の商談プロセスの「予約を CV の条件にしない」と同じ理由）。`booking_*` のプロパティに**氏名・メールアドレス・予約した日時を入れない**（Cal.com の埋め込みが通知する値のうち、個人に関わるものは受け取っても送らない）。
-- **`cta_type` の値は 2026-10-01 に実態に合わせて改められた**（`consult` / `source_dl` / `chat` / `booking`。`trial` は「使わない」として値を残す）。**正本の DA-01 にも同日に反映済み**（DA-01 の 4 節の注記）。この表のプロパティ名（`cta_type`）は変わらない。**指標 ID も同日に合わせた**（1.3）。
+- **`cta_type` の値は 2026-10-01 に実態に合わせて改められた**（`consult` / `source_dl` / `chat` / `booking`。2026-12-25 に `file_dl`〈記事の配布ファイル〉を足した。`trial` は「使わない」として値を残す）。**正本の DA-01 にも同日に反映済み**（DA-01 の 4 節の注記）。この表のプロパティ名（`cta_type`）は変わらない。**指標 ID も同日に合わせた**（1.3）。
 - **`CV 数` と `CVR` を `form_submitted` で数えない。** CV の正本は Mautic のフォーム送信（1.2）であり、PostHog のイベントは `CTR-cta` とフォームの離脱・失敗の計測に使う。**両者は必ずずれる**（PostHog は同意した訪問者の分しか無く、Mautic は同意と無関係に全件を受ける）。`form_submitted` の件数を CV として報告しない。
 - **ずれの向きは一方向である。** 同意した訪問者は Mautic にも PostHog にも載り、同意していない訪問者は Mautic にだけ載る。したがって `form_submitted` ≦ Mautic のフォーム送信数が常に成り立つ。**逆転したら計測の異常**（二重送信か、イベントの重複発火）として扱う。
 - **どのイベントも Cookie の同意の後にだけ送る**（DD-02 の 3 節。PostHog は同意まで初期化しない）。**同意の前の操作を溜めて後から送らない**（DA-03 の 2.1 が実質的に破れる）。

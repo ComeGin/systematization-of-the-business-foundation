@@ -1,5 +1,7 @@
 // 監視アプリ（next-js + control-plane）の設定。環境変数ファイル → pnpm install → Google ログインの設定の確認。
 // 音声 BI（/voice）の LIVEKIT_* は、開発の SFU（backend/livekit-system）の値を空の項目だけに書く（2026-11-21）。
+// キャンペーンの動画（campaign-video-render。2026-12-25）の GEMINI_API_KEY・CONTROL_MUSIC_MODEL・CONTROL_VIDEO_* は dev.conf にあれば写す（空でよい。警告だけ）。
+// 書き出しの道具（hyperframes・Chrome・ffmpeg・docker とイメージ）は ./video-tools.mjs で確かめ、警告だけにする（本番の next-js-prod と同じ）。
 // 出典: frontend/next-js/README.md（起動・環境変数）、dev/init-env.sh（BETTER_AUTH_SECRET の生成。冪等）、
 //       frontend/next-js/lib/auth.ts（Google だけ。hd・email_verified・許可リスト CONTROL_ADMIN_EMAILS の 3 段。ADR-23）、
 //       node_modules/better-auth の dist/api/routes/sign-in.mjs（POST /api/auth/sign-in/social が Google の認可 URL を返す）・
@@ -8,6 +10,7 @@
 // 要求は常に手元（127.0.0.1:3200）へ送り、Origin だけを BETTER_AUTH_URL（開発では ngrok の URL のこともある）のオリジンにする。
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { videoRenderSteps, videoToolFindings } from "./video-tools.mjs";
 
 export const meta = { id: "next-js", title: "監視アプリ（環境変数・導入・Google ログイン）", targets: ["dev"], after: ["control-plane", "chatwoot-mcp", "mautic-mcp"] };
 
@@ -27,6 +30,8 @@ const OPTIONAL_KEYS = [
   "GOOGLE_HOSTED_DOMAIN",
   // 自動配信（campaign-send。2026-12-24）。dev.conf に書いたものだけ写す
   "CONTROL_MAUTIC_PUBLISH_CLIENT_ID", "CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET", "CONTROL_CAMPAIGN_SEND_READY", "CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID",
+  // キャンペーンの動画（campaign-video-render。2026-12-25）。BGM の Gemini（Lyria）と書き出しの方式。開発ではキーが空でよい（BGM が作られず skipped）
+  "GEMINI_API_KEY", "CONTROL_MUSIC_MODEL", "CONTROL_VIDEO_RENDER_DOCKER", "CONTROL_VIDEO_RENDER_IMAGE", "CONTROL_VIDEO_MAX_BITRATE",
 ];
 // 「1 つでも設定したら全部必須」のグループ（backend/control-plane の .env.example）
 export const GROUPS = {
@@ -51,6 +56,10 @@ export const DEV_LIVEKIT = {
   LIVEKIT_API_SECRET: "secret",
   LIVEKIT_AGENT_NAME: "comegin-seo-bi",
 };
+
+/** 書き出しの方式を決める環境変数（./video-tools.mjs が conf として読む） */
+const VIDEO_KEYS = ["CONTROL_VIDEO_RENDER_DOCKER", "CONTROL_VIDEO_RENDER_IMAGE"];
+const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k]).map((k) => [k, obj[k]]));
 
 const dirOf = (ctx) => join(ctx.W, "frontend/next-js");
 const planeDirOf = (ctx) => join(ctx.W, "backend/control-plane");
@@ -175,6 +184,13 @@ export async function check(ctx) {
   const livekitMissing = Object.keys(DEV_LIVEKIT).filter((k) => !env[k]);
   if (livekitMissing.length) notes.push(`音声 BI（/voice）の環境変数が無い: ${livekitMissing.join("・")}（このモジュールを apply すると開発の SFU の値が入る）`);
   else notes.push(`音声 BI（/voice）の SFU: ${env.LIVEKIT_URL}（開発の SFU は cd backend/livekit-system && docker compose up -d）`);
+  // キャンペーンの動画（任意の機能。止めない）。キーの値は出さない
+  if (!env.GEMINI_API_KEY) notes.push("! GEMINI_API_KEY が空（キャンペーンの動画の BGM が作られず、campaign-video-render は skipped になる。開発では空でよい）");
+  else if (!env.GEMINI_API_KEY.startsWith("AIza")) notes.push("! GEMINI_API_KEY が AIza で始まらない（Gemini API のキーの形ではない可能性がある）");
+  const videoTools = await videoToolFindings({ ...ctx, conf: { ...ctx.conf, ...pick(env, VIDEO_KEYS) } });
+  for (const w of videoTools.warns) notes.push(`! 動画の書き出し: ${w}`);
+  for (const h of videoTools.hints) notes.push(`! 動画の書き出し（参考）: ${h}`);
+  notes.push(...videoTools.notes);
 
   const publicUrl = publicUrlOf(env);
   notes.push(`ブラウザで開く URL（BETTER_AUTH_URL）: ${publicUrl}`);
@@ -291,6 +307,19 @@ export async function apply(ctx) {
       "~/.config/comegin/setup/dev.conf にエディタで ANTHROPIC_API_KEY=<キー> を書く（chmod 600。echo で書かない）",
       "同じコマンドを実行し直す（環境変数ファイルに写る。dev サーバーが動いていれば起動し直す）。setup/manual-steps.md の 7.3",
       "開発でエージェントを動かさない（skipped のままでよい）と判断したときだけ、書かずに yes",
+    ]);
+  // キャンペーンの動画（任意の機能。2026-12-25）。キーと道具がそろわなければ手順を出して yes を待つ（本番の next-js-prod と同じ流儀）
+  const videoWarns = [];
+  if (!written.GEMINI_API_KEY) videoWarns.push("GEMINI_API_KEY が空。BGM が作られず、campaign-video-render は skipped になる");
+  else if (!written.GEMINI_API_KEY.startsWith("AIza")) videoWarns.push("GEMINI_API_KEY が AIza で始まらない（Gemini API のキーの形ではない可能性がある）");
+  const videoTools = await videoToolFindings({ ...ctx, conf: { ...ctx.conf, ...pick(written, VIDEO_KEYS) } });
+  for (const h of videoTools.hints) ctx.log(`! 動画の書き出し（参考）: ${h}`);
+  for (const n of videoTools.notes) ctx.log(n);
+  if (videoWarns.length || videoTools.warns.length)
+    await ctx.confirm("video-render-optional", `キャンペーンの動画（campaign-video-render）の準備がそろっていない: ${[...videoWarns, ...videoTools.warns].join("／")}`, [
+      "Gemini API のキー: Google AI Studio で作り、~/.config/comegin/setup/dev.conf にエディタで GEMINI_API_KEY=<キー> を書く（chmod 600。echo で書かない）。setup/manual-steps.md の 7.12",
+      ...(videoTools.warns.length ? videoRenderSteps(videoTools.warns).slice(0, -1) : []),
+      "同じコマンドを実行し直す。開発でキャンペーンの動画を作らない（skipped のままでよい）と判断したときだけ、入れずに yes",
     ]);
   const outside = written.CONTROL_ADMIN_EMAILS.split(",").map((s) => s.trim()).filter((s) => s && !s.toLowerCase().endsWith(`@${domain}`));
   if (outside.length)

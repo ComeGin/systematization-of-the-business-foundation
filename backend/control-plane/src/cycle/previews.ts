@@ -21,6 +21,8 @@ import { articlePublicUrl, siteBase } from "./urls.js";
 
 /** 画面に出す記事の本文の上限（文字数） */
 const BODY_MARKDOWN_MAX = 20_000;
+/** 画面に出す動画の書き起こしの冒頭（文字数） */
+const VIDEO_TRANSCRIPT_HEAD = 400;
 const DIFF_STAT_MAX = 4_000;
 const GIT_TIMEOUT_MS = 15_000;
 
@@ -94,6 +96,19 @@ function bodyOf(article: StrapiArticle, strapiBaseUrl: string): string {
       const url = str(block.file.url);
       const name = str(block.file.name) ?? "ファイル";
       if (url) parts.push(str(block.file.mime)?.startsWith("image/") ? `![${name}](${absoluteMediaUrl(url, strapiBaseUrl)})` : `[配布ファイル: ${name}]`);
+    } else if (component === "shared.video") {
+      // 動画そのものは画面に出さない。承認の判断に要る題名・長さ・説明・書き起こしの冒頭だけ（2026-12-25 のレビューの 5）
+      const title = str(block.title)?.trim() || "（題名なし）";
+      const seconds = typeof block.duration_seconds === "number" && Number.isFinite(block.duration_seconds) ? `（${Math.round(block.duration_seconds)}秒）` : "";
+      const lines = [`[動画: ${title}${seconds}]`];
+      const description = str(block.description)?.trim();
+      if (description) lines.push(description);
+      const transcript = str(block.transcript)?.trim();
+      if (transcript) {
+        const head = transcript.length > VIDEO_TRANSCRIPT_HEAD ? `${transcript.slice(0, VIDEO_TRANSCRIPT_HEAD - 1)}…` : transcript;
+        lines.push(`書き起こし（冒頭）:\n${head.split("\n").map((line) => `> ${line}`).join("\n")}`);
+      }
+      parts.push(lines.join("\n\n"));
     }
   }
   const text = parts.join("\n\n");

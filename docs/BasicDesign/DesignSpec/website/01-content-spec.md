@@ -1564,6 +1564,10 @@ ComeGin
 | 潜在（課題探求） | 課題を知る | 無料 DL | なし | 無料相談（本文中には置かない） |
 | 準顕在（手法比較） | 手法を比べる | 無料 DL | なし | 無料相談（本文中には置かない） |
 | 顕在・指名（導入検討） | 導入を検討する | 無料相談 | 無料 DL | なし |
+| **配布ファイルのある記事**（本文に Strapi の `shared.media` の zip・PDF がある。**検索意図によらない**。2026-12-25 に追加） | （どれでも） | 8-6 は**配布ファイル**（本文の配布ファイルへの案内）。8-8 は顕在なら上の行のまま（無料相談）、潜在・準顕在なら主を置かない | 無料 DL（8-8 の無料 DL ブロックを secondary に） | 潜在・準顕在では無料相談（上の行と同じ） |
+
+- **2026-12-25 にユーザーが決めた**: 福祉向けの記事のように、記事に配布ファイル（Plugin の zip・PDF。`blog` の `lib/files.ts` が取り込み、`ArticleBlocks` が本文のリンク〈§6.3 の 32〉にする）があるときは、**本文中の CTA（8-6）をその配布ファイルへの案内に差し替える**。公開リポジトリの zip の DL（`source_dl`）は記事末（8-8）に**副**で残す。配布ファイルの無い記事は上の 3 行のまま変えない。判定はビルド時に本文のブロックで行う（`[slug].astro` の `collectDownloads`。Strapi に印の項目を足さない）。
+- 顕在の記事で配布ファイルがあると、8-6（配布ファイル）と 8-8（無料相談）の 2 種が主になる（下の §6.3 の注「主 CTA は 1 種類」の例外）。顕在の記事に配布ファイルを付けるかは記事ごとに決め、付けたらこの形になる。
 
 - **Figma では「潜在・準顕在」の形（主 ＝ 無料 DL）で組む。** 顕在の記事の形は、8-6 と 8-8 の差し替え文言だけを注記で示す。
 - ヘッダーの「無料相談」はどの記事でも残る（00-brief の 4 節で数えない扱い）が、**ブログ記事では Outline に弱める**（G2 の決定 F2。1.3）。顕在の記事でもヘッダーは Outline のまま（記事本文の主 CTA が Primary を担う）。
@@ -1610,6 +1614,7 @@ ComeGin
   - 表（3 列 ×3 行）: 見出し行「項目」「内容」「備考」、本文は「サンプル」
   - コード: `pnpm install`（1 行）
   - h2: 「まとめ」／段落「まとめのサンプルです。」
+- **動画（Strapi の `shared.video`。2026-12-25。ADR-37。Figma では組まない）**: 本文の内容を映像にしたもの（ナレーションなし・BGM だけ）なので、`figcaption` の題名・長さの下に「この動画は記事の内容をまとめたものです。内容は本文と、下の「動画の内容（文字）」と同じです。」（書き起こしが無ければ「内容は本文と同じです。」）を出し、JIS X 8341-3 の 1.2.5 の「テキストのメディアによる代替」と明示する（`<video>` の `aria-describedby` にも結ぶ。文言は `site-content/blog.ts` の `blogArticle.video`、部品は blog モジュールの `components/ArticleVideo.astro`）。ポスター（`poster`）の無い動画は構造化データの `VideoObject` を出さない（`thumbnailUrl` が必須のため。動画そのものは出す）
 
 #### 8-6 記事中 CTA（`CONV`、主）
 
@@ -1622,6 +1627,13 @@ ComeGin
 - 顕在（注記だけ）:
   - 見出し: 「導入の進め方を、具体的にご相談いただけます」
   - ボタン: 「無料で相談する」（Primary）→ `/contact`
+- **配布ファイルのある記事**（検索意図によらない。上の 2 つより先に判定する。2026-12-25。Figma では組まない）:
+  - 見出し: 「この記事の配布ファイルを、無料でダウンロードできます」
+  - 本文: 「ボタンを押すと、この記事の中のダウンロードのリンクへ移ります。」（押すとページの中を移るだけで、ダウンロードは始まらないことを先に伝える。3.2.5 の予測できる動き・2.4.4）
+  - ボタン: 「配布ファイル（ZIP・2.3 MB）を受け取る」（Primary。括弧の中は最初の配布ファイルの形式と大きさ。複数なら「2 点」のように点数）→ 同じページの `#article-file`（本文の**最初の**配布ファイルのリンクの段落。`ArticleBlocks` が `id` と `tabindex="-1"` を付ける）。§6.3 の 27b `dl_article_file_inline`
+  - 「ダウンロード」ではなく「受け取る」にした: ボタンはページの中を移るだけで、ダウンロードは本文のリンク（`dl_article_file`）が担う。#27 の「構築の手順書を受け取る」（`#source-dl` へ移る）と同じ言い方にそろえた
+  - フォーカス: `data-astro-reload`（`file_dl` の CTA に付く）でページ移動の Router に扱わせず、ブラウザーの `#` の移動に任せる。飛び先の段落は `tabindex="-1"` なのでフォーカスが移り、次の Tab で中のダウンロードのリンクに進む（2.4.3）。段落は操作する部品ではないので枠は出さない（スキップリンクの `#main` と同じ扱い）。固定のヘッダーに隠れないのは `<html>` の `scroll-padding-top`（2.4.11）
+  - `source-dl` の `lib/redirect.ts`（`cta_type` が `source_dl` のリンクを拾い、zip を開いて `/contact` へ移す）は、`cta_type` が `file_dl` のこの CTA を拾わない（`MANUAL_CTA_IDS` に足す必要も無い）
 
 #### 8-7 著者（`TRUST`）
 
@@ -1641,6 +1653,7 @@ ComeGin
 
 - 潜在・準顕在（Figma で組む形）: 無料 DL ブロック（7-5 と同じ部品・文言。`cta_role` は primary。`id="source-dl"`）
 - 顕在（注記だけ）: CTA バナー（見出し「導入をご検討中なら、無料でご相談ください」、ボタン「無料で相談する」）＋ その下に無料 DL ブロック（同じ部品。`cta_role` は secondary）
+- **配布ファイルのある記事**（2026-12-25）: 顕在なら上の行のまま。潜在・準顕在なら無料 DL ブロックだけを置き、`cta_role` を **secondary** にする（顕在の記事の無料 DL ブロックと同じ形。主は 8-6 の配布ファイル）。部品・文言・遷移（zip ＋ `/contact`）は変えない
 - 2026-10-20 から、どちらも 7-5 と同じくトップの 1-9 と同じ CTA（`SourceDlBlock`）。それまでは潜在・準顕在が強調版、顕在が控えめ版のメールのフォーム（`SourceDownloadBlock`）
 
 #### 8-9 関連記事（`CONTENT`）
@@ -2266,6 +2279,7 @@ ComeGin
 | 無料 DL | 副（ブログでは主） | ホワイトペーパー 相当（メール必須） | `source_dl` | Mautic 無料 DL フォーム（`MAUTIC_FORM_ID_SOURCE_DL`） | セグメント `wp-download`、ポイント `+10`、資料名と流入ページの URL を保存、通知なし、ナーチャリングのキャンペーンへ |
 | チャット | 補助（CTA の数に入れない） | —（`CVR-assist`） | `chat` | Chatwoot（Web サイトの受信箱。**Cookie の同意後にだけ読み込む**。K3） | Mautic には入らない |
 | オンライン面談の予約 | 主（完了画面だけ） | —（BA-04 に対応する CTA が無い。商談プロセス C5 の 2 段目） | `booking` | Cal.com（**SaaS〈cal.com〉を埋め込む。ADR-24〈2026-10-06〉。旧版はセルフホスト**。ComeGin の Google Calendar の空き時間を参照する。`AA-02` の `I-25`） | Mautic には入らない（**CV にも数えない**。6.2） |
+| 記事の配布ファイル（**2026-12-25 に追加**。ADR-32・ADR-37） | 副（記事の本文の中のリンク。CTA の数に入れない） | —（BA-04 に対応する CTA が無い。キャンペーンの記事〈`email_campaign`〉の配布ファイル〈Plugin の zip・1 次資料のまとめの PDF〉） | `file_dl` | 公開サイトの `/files/<hash>/<name>`（ビルドで `dist/` に取り込んだファイルをそのままダウンロードさせる。無料相談への遷移を足さない） | Mautic には入らない（**CV にも数えない**。押した数だけを `cta_clicked` で数える） |
 
 **`cta_type` の値を実態に合わせて改めた（F7。2026-10-01 にユーザーが「名前を実態に合わせる」と決め、ia-copy が値を決めた）。**
 
@@ -2276,9 +2290,12 @@ ComeGin
 | `trial` | **使わない** | 無料トライアルはこのサイトに無い。値を消すのではなく「使わない」として残す（将来トライアルを始めたときに意味が変わらないようにするため） |
 | （未定・案 `chat`） | **`chat`** | チャットでの相談。他の 2 値と同じく「訪問者が申し込む／受け取るものの種類」を表す 1 語の小文字の名前にそろえた（`chat_consult` のような修飾語付きにしないのは、他の 2 値が修飾語を持たないため） |
 | （無し） | **`booking`** | C5 で増えたオンライン面談の予約。上と同じ規則で付けた |
+| （無し） | **`file_dl`** | 2026-12-25 に増えた記事の配布ファイル（Plugin の zip・PDF）のダウンロード。`source_dl` と分けるのは、`source_dl` のリンクは押すと公開リポジトリの zip を開いて無料相談へ移る（§1 の注。`source-dl` モジュールの `lib/redirect.ts` が `source_dl` のリンクをすべて拾う）のに対し、記事のファイルはそのままダウンロードさせて遷移を足さないため。上と同じ規則で付けた |
 
 - 命名の規則: **訪問者の側から見た「申し込む／受け取るものの種類」を、1 語の小文字の `snake_case` で表す。** 社内の呼び方（デモ、ホワイトペーパー）や送信先の製品名（Mautic、Cal.com）は使わない。
 - **`cta_type` の正本は DA-01 である。** この表の新しい値を DA-01 に反映するまで、DA-01 と食い違う（10.3 の F7'）。`DA/02-metrics-and-kpi.md` の `CVR-wp` / `CVR-demo` / `CVR-trial` という指標 ID も同じ論点に含まれる（指標 ID は `cta_type` とは別系統の識別子なので、改めるかどうかは DA の判断）。
+- **本文の配布ファイルのリンク（`dl_article_file`）は `cta_viewed` を送らない**（2026-12-25）。記事の本文の中のリンクで、`cta_viewed` の数（`CTA-views-7d`。ADR-35 の AB テストを始める目安）の母数を増やさないため。押した数は `cta_clicked` で数える（§6.3 の 32）。DA-01 の `E-06` の `cta_type` にも同じ日に足した。
+  - **同じ `file_dl` でも、8-6 の案内（`dl_article_file_inline`。§6.3 の 27b。同じ日に追加）は `cta_viewed` を送る。** 8-6 の主 CTA（`dl_article_inline`・`consult_article_inline`。どちらも送る）を差し替えるもので、記事の 1 回の表示で 8-6 が 1 回見える数は変わらない（母数を増やさない）。送らないと、配布ファイルを付けた記事の 8-6 が `CTR-cta` と `CTA-views-7d` から消える。**送るかは `cta_type` ではなく `cta_id` ごとに決める**（`site-content/cta.ts` の `trackView`）。
 - `cta_type` は PostHog のイベントのプロパティとして送る値であり、**Mautic のフォームの別名（`consult` / `source-dl`）とは別物**である（たまたま語が同じになっている。片方を変えるときにもう片方を一緒に変えない）。
 
 ### 6.2 計測イベント（PostHog）
@@ -2289,12 +2306,13 @@ ComeGin
 |---|---|---|---|
 | `cta_viewed` | CTA の要素が画面内に 50% 以上入ったとき（1 ページの表示につき 1 つの CTA で 1 回） | `cta_id` `cta_type` `cta_role`（`primary` / `secondary` / `assist`） `page_path` | DA-02 の 4.2（名前は既定。プロパティは G2 で承認済み） |
 | `cta_clicked` | CTA のボタン・リンクを押したとき | 上と同じ ＋ `destination` | DA-02 の 4.2（同上） |
-| `form_started` | フォームのいずれかの入力欄に初めてフォーカスしたとき | `form_key`（`consult` / `source_dl`） `mautic_form_id` `cta_id` `page_path` | G2 で承認済み（DA-02 の「フォーム離脱率」を測るため。命名は DA-02 の規則に合わせた。DA-02 への取り込みは F8'） |
+| `form_started` | フォームのいずれかの入力欄に初めてフォーカスしたとき | `form_key`（`consult` / `source_dl`） `mautic_form_id` `cta_id` `page_path` ＋ `service`（**2026-12-25 に追加**。`/contact/?service=` の値が 6 種〈`environment-setup` `development` `development-vibe` `development-full` `consulting` `partnership`〉のどれかのときだけ入れる。`cta_clicked` の `service` と同じ名前・値。下の `form_*` の 3 つにも同じく入る） | G2 で承認済み（DA-02 の「フォーム離脱率」を測るため。命名は DA-02 の規則に合わせた。DA-02 への取り込みは F8'） |
 | `form_validation_failed` | 送信ボタンを押して入力エラーが出たとき | 上と同じ ＋ `fields`（エラーのあった項目名の配列。**値は送らない**） | G2 で承認済み |
-| `form_submitted` | Mautic から成功の応答が返ったとき | `form_key` `mautic_form_id` `cta_id` `page_path` | G2 で承認済み |
+| `form_submitted` | Mautic から成功の応答が返ったとき | `form_key` `mautic_form_id` `cta_id` `page_path` ＋ `service`（あるときだけ。業務提携の相談の送信数は `service = 'partnership'` で数える） | G2 で承認済み |
 | `form_submit_failed` | エラー応答・通信断・10 秒の無応答のとき | 上と同じ ＋ `error_kind`（`timeout` / `network` / `http_4xx` / `http_5xx` / `duplicate`） | G2 で承認済み |
 | `booking_viewed` | 完了画面の予約枠（6'-2）が画面内に 50% 以上入ったとき（1 ページの表示につき 1 回） | `cta_id`（`booking_thanks_embed`） `cta_type`（`booking`） `cta_role`（`primary`） `page_path` | **2026-10-01 に新設を提案**（下の理由） |
 | `booking_scheduled` | Cal.com の埋め込みから「予約が完了した」通知を受けたとき | 上と同じ | **2026-10-01 に新設を提案**（同上） |
+| `video_played` | 記事の動画（Strapi の `shared.video`。ADR-37）が**最初に再生されたとき**（1 つの動画の表示につき 1 回。一時停止の後の再開・最初からの見直しでは送らない。同意の無いまま再生した分は記録だけして、後から送らない） | `article_slug` `video_title` `duration_seconds`（あるときだけ） `page_path` | **2026-12-25 に新設**（キャンペーンの記事の動画が見られたかを数える。命名は DA-02 の 4.2 の「対象_過去分詞」。実装は blog モジュールの `components/ArticleVideo.astro` の 1 か所） |
 | `story_chapter_view` | 物語の章（`[data-chapter]`。トップの入口の場所も含む）の上端が画面の真ん中より上に来たとき（1 ページの表示につき 1 つの章で 1 回。同意の無いまま入った章は数えず、同意の後にもう一度入れば送る） | `page`（パス） `chapter_id`（章の id） | **2026-12-18 に新設**（文言の一覧 `docs/superpowers/specs/2026-12-16-story-scroll-copy.md` の GTM-10。どの章で読むのをやめたかを見る。実装は story モジュールの `client/chapter-view.ts` の 1 か所） |
 
 **予約の 2 イベントを新しく足す理由**（命名は DA-02 の 4.2 の「対象_過去分詞」の `snake_case` に合わせた）:
@@ -2308,6 +2326,7 @@ ComeGin
 
 - **どのイベントも Cookie の同意の後にだけ送る**（PostHog は同意まで初期化しない。`DetailedDesign/02` の 3 節）。同意の前の操作を溜めて後から送らない。**`booking_*` も同じ**（予約枠そのものは同意していない訪問者にも表示するが、イベントは送らない。10.4 の K5）。
 - **プロパティにメールアドレス・氏名・会社名・相談内容を入れない**（`distinct_id` に email を入れない規則と同じ扱い。DA-05）。
+- **`video_played` は再生の 1 回目だけを送り、視聴の長さ・完了は送らない**（2026-12-25）。動画は音声なしで 60〜90 秒の短いもので、見られたかどうかが分かれば足りる。見られ方の詳しい測り方は ADR-37 の未決定事項。プロパティに個人に関わる値を入れない（下の注）
 - **2026-10-08 に無料相談フォームに任意の 2 項目（従業員数・IT の担当部署。§5.1）が増えたが、イベントは増やさない**（計画の B-5）。`form_started`〜`form_submit_failed` はそのまま使う。**2 項目の値もプロパティに入れない**（値の正本は Mautic。PostHog で企業の規模を切りたくなったら、そのときに DA で決める）。`form_validation_failed` の `fields` にもこの 2 項目は現れない（検証しないため）
 - **2026-10-08 に G-A で無料 DL のブロックが渡すものが手順書になったが、`cta_type: source_dl` と `form_key: source_dl` は変えない**（§6.1 の F7 の命名規則は「訪問者が受け取るものの種類」だが、集計の継続を優先する。G-A の決定）。ブロックに足した「ソースコードを見る（GitHub）」のリンクは CTA ではない（§6.3.1）
 - **CV は `form_submitted` で数えない。** CV の正本は Mautic のフォーム送信（DA-02 の 1.2）で、PostHog のイベントは `CTR-cta` とフォーム離脱率に使う。**`booking_scheduled` も CV に数えない**（CV の後の段であり、数えると 1 人を 2 回数える）。
@@ -2351,21 +2370,24 @@ ComeGin
 | 25' | 完了 | 6'-2 予約枠（Cal.com の埋め込み） | オンライン面談の日時をお選びください | **主** | `booking_thanks_embed` | `booking` | Cal.com（SaaS〈cal.com〉の埋め込み。ADR-24。`AA-02` の `I-25`） | `booking_viewed` `booking_scheduled` |
 | 26 | ブログ一覧 | 7-5 無料 DL ブロック | ソースコードを無料 DL（**2026-10-20。旧 `構築の手順書を受け取る`〈Mautic 無料 DL フォーム〉**） | **主** | `dl_blog_section` | `source_dl` | zip のダウンロード ＋ `/contact?cta=dl_blog_section&from=/blog` | `cta_viewed` `cta_clicked` |
 | 27 | ブログ記事 | 8-6 記事中 CTA | 構築の手順書を受け取る | **主**（潜在・準顕在） | `dl_article_inline` | `source_dl` | `#source-dl` | `cta_viewed` `cta_clicked` |
+| 27b | ブログ記事（配布ファイルのある記事のみ。検索意図によらず 27・29 に代わる。**2026-12-25 に追加**） | 8-6 記事中 CTA | 配布ファイル（形式・大きさ。複数なら点数）を受け取る | **主** | `dl_article_file_inline` | `file_dl` | `#article-file`（本文の最初の配布ファイルのリンクの段落。ダウンロードはしない。`/contact` へも移らない） | `cta_viewed` `cta_clicked`（§6.1 の注） |
 | 28 | ブログ記事 | 8-8 記事末 無料 DL ブロック | ソースコードを無料 DL（**2026-10-20。旧 `構築の手順書を受け取る`**） | **主**（潜在・準顕在） | `dl_article_end` | `source_dl` | zip のダウンロード ＋ `/contact?cta=dl_article_end&from=/blog/<slug>` | `cta_viewed` `cta_clicked` |
 | 29 | ブログ記事（顕在の記事のみ・注記） | 8-6 記事中 CTA | 無料で相談する | **主** | `consult_article_inline` | `consult` | `/contact?cta=…&from=/blog/<slug>` | `cta_viewed` `cta_clicked` |
 | 30 | ブログ記事（顕在の記事のみ・注記） | 8-8 記事末 CTA バナー | 無料で相談する | **主** | `consult_article_end` | `consult` | 同上 | `cta_viewed` `cta_clicked` |
 | 31 | ブログ記事（顕在の記事のみ・注記） | 8-8 無料 DL ブロック | ソースコードを無料 DL（**2026-10-20。旧 `構築の手順書を受け取る`**） | 副 | `dl_article_end` | `source_dl` | zip のダウンロード ＋ `/contact?cta=dl_article_end&from=/blog/<slug>` | `cta_viewed` `cta_clicked` |
+| 32 | ブログ記事（配布ファイルのある記事のみ。**2026-12-25 に追加**） | 本文の配布ファイルのリンク（Strapi の `shared.media` の zip・PDF） | ファイル名（形式と大きさ）をダウンロード（「をダウンロード」は同じ日に足した。リンクの目的を名前に入れる。2.4.4） | 副（CTA の数に入れない） | `dl_article_file` | `file_dl` | `/files/<hash>/<name>`（そのままダウンロード） | `cta_clicked` だけ（**`cta_viewed` を送らない**。§6.1 の注） |
 
 - **2026-10-08 に G-A で、無料 DL ブロック（9・12・19・26・28・31）と記事中 CTA（27）の文言を `ソースコードを受け取る` から「構築の手順書を受け取る」に改めた**（メールで届くものが手順書になったため）。**`cta_id`・`cta_type`・遷移先・イベントは 1 つも変えていない**。Figma の注記は文言だけ直す。ほかの行（`ソースコードを無料 DL`・`受け取る`・`無料で相談する`）は変えていない
 - `/contact` へのリンクの `?cta=` と `?from=` は、フォームの hidden（`cta_id` / `page_url`）に渡すためのもの（5.1）。Figma の注記には `cta_id` と遷移先のパスだけを書けばよい。
-- **各画面の主 CTA の種類**: トップ・サービス一覧・サービス詳細・料金・会社概要・無料相談 ＝ 無料相談。ブログ一覧 ＝ 無料 DL。ブログ記事 ＝ 検索意図で切り替え（Figma の例は無料 DL）。**完了 ＝ オンライン面談の予約**（2026-10-01 の C5 で増えた。それまでは「主 CTA なし」だった）。404・法務 ＝ 主 CTA なし。どの画面でも主 CTA は 1 種類に収まっている。
+- **各画面の主 CTA の種類**: トップ・サービス一覧・サービス詳細・料金・会社概要・無料相談 ＝ 無料相談。ブログ一覧 ＝ 無料 DL。ブログ記事 ＝ 検索意図で切り替え（Figma の例は無料 DL）。**配布ファイルのある記事は 8-6 が配布ファイル（27b）で、顕在の記事では 8-8 の無料相談と 2 種になる**（§4.8 の注。2026-12-25）。**完了 ＝ オンライン面談の予約**（2026-10-01 の C5 で増えた。それまでは「主 CTA なし」だった）。404・法務 ＝ 主 CTA なし。どの画面でも主 CTA は 1 種類に収まっている。
 - **Figma で組まないサービス詳細 3 ページ（環境構築・コンサル・業務提携）の CTA は §4.3.4 の表にある。** `cta_id` の重複はこの表と §4.3.4 を合わせて見る。
 - **主 CTA のボタンはすべて `Button` Primary、副 CTA は Secondary / Ghost / Link** にそろえる（qa-reviewer の「main の中で主 CTA の variant が 1 種類」の検査に合わせる）。ブログで無料 DL が主になるときは Primary にする。**例外はブログ一覧・記事のヘッダーの「無料相談」で、Outline にする**（ヘッダーは main の外なので、上の検査には掛からない）。
 - 「詳しく見る」「料金の一覧を見る」などのページ内・ページ間の移動リンクは CTA ではないので計測しない。
 - **同じ `cta_id` を 2 つの画面で使わない。** 同じ見た目・同じ文言でも画面が違えば別の ID にする（`cta_id` 単位の集計が混ざるため）。トップのサービスカードは `dl_top_card`、サービス一覧のサービスカードは `dl_services_card`、料金のカードは `dl_pricing_card` と分けている。
 - **完了画面の予約枠（25'）だけはボタンを持たない**（Cal.com が描画するため）。`cta_viewed` / `cta_clicked` の代わりに `booking_viewed` / `booking_scheduled` を使う（6.2）。
-- **1 つの画面の中で複数のボタンに同じ ID を使っているのは 3 か所だけ**で、いずれも内訳をプロパティで分けられるようにしてある。
+- **1 つの画面の中で複数のボタンに同じ ID を使っているのは 4 か所だけ**で、いずれも内訳をプロパティで分けられるようにしてある。
   - `consult_development_card`（プラン 2 種）と `consult_pricing_card`（料金 5 種）は、`cta_clicked` の `service` プロパティで分ける。
+  - `dl_article_file`（記事の配布ファイル。2026-12-25）は、ファイルが複数でも 1 つの ID で、ファイルは `cta_clicked` の `destination`、記事は `page_path` で分ける。
   - `dl_article_end`（記事末の無料 DL ブロック）は、記事の検索意図で `cta_role` が変わる（潜在・準顕在は `primary`、顕在は `secondary`）。ブロックの位置と送信先は同じなので ID は分けない。
 
 ### 6.3.1 CTA ではないリンク（公開リポジトリ。2026-10-08 に G-A で追加）

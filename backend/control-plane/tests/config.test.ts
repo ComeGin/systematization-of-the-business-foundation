@@ -63,6 +63,8 @@ describe("loadControlPlaneConfig: 中核", () => {
         n8nExport: null,
         strapi: null,
         openai: null,
+        gemini: null,
+        videoRender: { docker: false, image: "comegin-video-render:0.10.59", maxBitrate: "4M" },
         deploy: null,
         mautic: null,
         mauticPublish: null,
@@ -573,6 +575,89 @@ describe("loadControlPlaneConfig: メールの送信（campaign-send）", () => 
       expect(failWith({ ...BASE, CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID: id }).message).toMatch(
         /CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID: /,
       );
+    });
+  });
+});
+
+describe("loadControlPlaneConfig: キャンペーンの動画（BGM と書き出し。2026-12-25）", () => {
+  const KEY = "AIzaSyTESTKEY-SECRET-0123456789";
+
+  describe("正常系", () => {
+    it("空入力: 何も設定しなければ gemini は null、videoRender は既定（docker を使わない・comegin-video-render:0.10.59・4M）", () => {
+      const config = loadControlPlaneConfig(BASE);
+      expect(config.gemini).toBeNull();
+      expect(config.videoRender).toEqual({ docker: false, image: "comegin-video-render:0.10.59", maxBitrate: "4M" });
+    });
+
+    it("空入力: 空文字・空白だけは未設定と同じ（env ファイルの `VAR=`）", () => {
+      const config = loadControlPlaneConfig({
+        ...BASE,
+        GEMINI_API_KEY: "",
+        CONTROL_MUSIC_MODEL: " ",
+        CONTROL_VIDEO_RENDER_DOCKER: "",
+        CONTROL_VIDEO_RENDER_IMAGE: "",
+        CONTROL_VIDEO_MAX_BITRATE: " ",
+      });
+      expect(config.gemini).toBeNull();
+      expect(config.videoRender).toEqual({ docker: false, image: "comegin-video-render:0.10.59", maxBitrate: "4M" });
+    });
+
+    it("入力: キーがあれば gemini になり、音楽のモデルの既定は lyria-4", () => {
+      expect(loadControlPlaneConfig({ ...BASE, GEMINI_API_KEY: KEY }).gemini).toEqual({ apiKey: KEY, musicModel: "lyria-4" });
+      expect(loadControlPlaneConfig({ ...BASE, GEMINI_API_KEY: KEY, CONTROL_MUSIC_MODEL: "lyria-4.1-preview" }).gemini).toEqual({
+        apiKey: KEY,
+        musicModel: "lyria-4.1-preview",
+      });
+    });
+
+    it("入力: CONTROL_VIDEO_RENDER_DOCKER=true のときだけ docker を使い、イメージとビットレートを読む（ダイジェスト付きも可）", () => {
+      const image = `registry.example/comegin-video-render:0.10.59@sha256:${"a".repeat(64)}`;
+      const config = loadControlPlaneConfig({
+        ...BASE,
+        CONTROL_VIDEO_RENDER_DOCKER: "true",
+        CONTROL_VIDEO_RENDER_IMAGE: image,
+        CONTROL_VIDEO_MAX_BITRATE: "2500k",
+      });
+      expect(config.videoRender).toEqual({ docker: true, image, maxBitrate: "2500k" });
+      expect(loadControlPlaneConfig({ ...BASE, CONTROL_VIDEO_RENDER_DOCKER: "false" }).videoRender.docker).toBe(false);
+    });
+
+    it("入力: キーが AIza で始まらなければ WARN を出すだけで止めない（値は出さない）", () => {
+      const odd = "not-a-google-key-SECRET";
+      const config = loadControlPlaneConfig({ ...BASE, GEMINI_API_KEY: odd });
+      expect(config.gemini).toEqual({ apiKey: odd, musicModel: "lyria-4" });
+      const logged = stderr.mock.calls.map((call) => String(call[0])).join("\n");
+      expect(logged).toMatch(/WARN config GEMINI_API_KEY が AIza で始まっていない/);
+      expect(logged).not.toContain(odd);
+    });
+
+    it("入力: AIza で始まるキーなら警告を出さない", () => {
+      loadControlPlaneConfig({ ...BASE, GEMINI_API_KEY: KEY });
+      expect(stderr.mock.calls.map((call) => String(call[0])).join("\n")).not.toMatch(/GEMINI_API_KEY/);
+    });
+  });
+
+  describe("異常系", () => {
+    it.each(["Lyria-4", "lyria 4", "-lyria", "lyria/4", "a".repeat(65)])("入力: CONTROL_MUSIC_MODEL=%s なら ConfigError", (model) => {
+      const { message, logged } = failWith({ ...BASE, GEMINI_API_KEY: KEY, CONTROL_MUSIC_MODEL: model });
+      expect(message).toMatch(/CONTROL_MUSIC_MODEL: /);
+      expect(message).not.toContain(KEY);
+      expect(logged).not.toContain(KEY);
+    });
+
+    it.each(["yes", "1", "TRUE", "on"])("入力: CONTROL_VIDEO_RENDER_DOCKER=%s（true / false 以外）なら ConfigError", (value) => {
+      expect(failWith({ ...BASE, CONTROL_VIDEO_RENDER_DOCKER: value }).message).toMatch(/CONTROL_VIDEO_RENDER_DOCKER: /);
+    });
+
+    it.each(["Comegin:1", "image name", "img;rm -rf /", "img:tag@sha256:short", "$(id)"])(
+      "入力: CONTROL_VIDEO_RENDER_IMAGE=%s（イメージ名の形でない・シェルの特殊文字）なら ConfigError",
+      (image) => {
+        expect(failWith({ ...BASE, CONTROL_VIDEO_RENDER_IMAGE: image }).message).toMatch(/CONTROL_VIDEO_RENDER_IMAGE: /);
+      },
+    );
+
+    it.each(["4", "4m", "0M", "4G", "123456M", "4 M"])("入力: CONTROL_VIDEO_MAX_BITRATE=%s なら ConfigError", (rate) => {
+      expect(failWith({ ...BASE, CONTROL_VIDEO_MAX_BITRATE: rate }).message).toMatch(/CONTROL_VIDEO_MAX_BITRATE: /);
     });
   });
 });

@@ -158,6 +158,41 @@ describe("stageJobs（⑤ 公開・送信）", () => {
   });
 });
 
+describe("stageJobs（③ 下書き。動画の書き出し〈2026-12-25〉）", () => {
+  describe("正常系", () => {
+    it("入力: campaign-video-render はアイキャッチの後・配布ファイルの直前に並ぶ（定義の時刻の順によらない）", () => {
+      const jobs = [
+        { id: "campaign-asset-upload", cron: "0 5 * * *", after: [] },
+        { id: "campaign-video-render", cron: "0 9 * * *", after: [] },
+        { id: "article-cover", cron: "0 6 * * *", after: [] },
+        { id: "cycle-campaign", cron: "0 4 * * 2", after: [] },
+      ];
+      expect(stageJobs("draft", jobs).map((job) => job.id)).toEqual([
+        "cycle-campaign",
+        "article-cover",
+        "campaign-video-render",
+        "campaign-asset-upload",
+      ]);
+    });
+
+    it("空入力: 定義に campaign-video-render が無ければ、ほかのジョブだけを並べる", () => {
+      const jobs = [
+        { id: "campaign-asset-upload", cron: "0 5 * * *", after: [] },
+        { id: "article-cover", cron: "0 6 * * *", after: [] },
+      ];
+      expect(stageJobs("draft", jobs).map((job) => job.id)).toEqual(["article-cover", "campaign-asset-upload"]);
+    });
+  });
+
+  describe("異常系", () => {
+    it("入力: campaign-video-render は ⑤ 公開・④ 確認の段階には入らない", () => {
+      const jobs = [{ id: "campaign-video-render", cron: "0 9 * * *", after: [] }];
+      expect(stageJobs("publish", jobs)).toEqual([]);
+      expect(stageJobs("review", jobs)).toEqual([]);
+    });
+  });
+});
+
 describe("「実行した」の後の配信の確認と campaign-send", () => {
   const SHA = "d".repeat(40);
   const outcome = (itemId: string, result: string) => ({ itemId, proposalId: "PRP-2026-0003", result, blockers: [], reason: null, segmentCount: 8 });

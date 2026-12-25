@@ -205,6 +205,8 @@ flowchart TB
 | キャンペーンの記事 1 本（メールから案内するページ。1 次資料のまとめは**記事の本文そのもの**として書く） | 本番の Strapi の下書き | `campaign-planner`（`strapi-prod` の作成のツール。`content-writer` と同じ書き方の規則〈出典・事実確認〉に従う） |
 | 配布ファイル（ソースコードの zip、必要なら 1 次資料のまとめの PDF 版） | 原稿は作業ツリーの `campaign-assets/<proposal_id>/`。配布物は**本番の Strapi のメディアライブラリ**に上げて記事に結び、ビルドで `dist/` に取り込んで公開サイトから配る | 原稿は `campaign-planner`、パッケージとアップロードは builtin `campaign-asset-upload` |
 
+〔2026-12-25 の注記: ADR-37 で、一式に**動画とアイキャッチ**を足した（`manifest.yaml` は v2。`cover`〈人や別の担当が `cover.png` を置いたときだけ。ループでは書かず、既存の `article-cover` が作る〉・`video`〈`video.mp4`・`poster.jpg`・`transcript.md` と題・説明・長さ〉を任意の欄に、`files` は空の配列を許す。v1 と互換）。動画の原稿は `campaign-planner` が `video/` に hyperframes の形で書き（`video/bgm.prompt.md`・`transcript.md` も）、新しい builtin `campaign-video-render` が BGM（Gemini API の Lyria）を作ってネットワークを切った環境で書き出し、`campaign-asset-upload` が Strapi に上げて記事の `blocks` の末尾の `shared.video` に結ぶ。公開サイトは `video/mp4`（50 MB まで）だけを `dist/` に取り込んで `<video>` と書き起こしと VideoObject で描く（下の「公開サイトでファイルを配れるようにする」の「動画は止める」を mp4 に限って改めた）。Plugin の MCP サーバは TypeScript の原稿（`plugin/server/src/`）だけを書き、人が端末で `ops/templates/plugin-server/` の雛形を使って `plugin/dist/server.mjs` に束ねる（ユーザーの決定）。日中に人が `cycle-campaign` →（MCP サーバがあれば）束ね → `campaign-video-render` → `campaign-asset-upload` →（OK の後）`campaign-send` の順に進める（`ops/README.md`）。一式の形の取り決めは `.superpowers/sdd/2026-12-25-welfare-campaign/contract.md`〕
+
 - 新しいエージェント `campaign-planner`（`.claude/agents/campaign-planner.md`。13 本目）:
   - 読む: 承認済みの `email_campaign` の E-13、根拠の E-12、公開済みの記事（Strapi の参照。重複を避け、内部リンクの候補にする）、Mautic のセグメント（参照）。
   - 書く（1 回の実行で 1 件の E-13 だけ）:
@@ -222,7 +224,7 @@ flowchart TB
   - 原稿（`campaign-assets/`）は作業ツリーに残り、人が他の差分と同じくコミットして PR で残す（配布物の元を Git に残すため）。
 #### 5.8.1 読み手とファイルの形（ユーザーの指示。2026-11-09）
 
-- **読み手は、介護・障がい福祉を運営している法人・事業所**（経営者・管理者・事務の担当）。キャンペーンの記事・1 次資料のまとめ・Plugin・メールは、この読み手の業務の課題（記録・請求・人員配置・運営指導への備え・報酬改定への対応など）に向けて書く。送信先のセグメントは、この読み手のコンタクトを集めた既存のセグメントを E-13 が指す（無ければ `campaign` の項目の手順に「セグメントを作る」を出す。エージェントはセグメントを作らない。5.11 の 3）。
+- **読み手は、介護・障がい福祉を運営している法人・事業所**（経営者・管理者・事務の担当）。〔2026-12-25 の注記: ADR-37 で、読み手を**障害福祉・介護（主）と児童系（放課後等デイサービス・児童発達支援）の事業所を運営する法人の経営・管理側**（読者 D。キーワードの `audience` は `welfare_partner`）に広げた。教育は児童系だけ。利用者本人・家族向けの語は使わず、「大阪」「大阪府」を書かない（`docs/superpowers/specs/2026-12-25-icp-market-research-design.md`）。出典にこども家庭庁（障害児支援の所管）を足した。実績は公開サイトの導入事例だけ〕キャンペーンの記事・1 次資料のまとめ・Plugin・メールは、この読み手の業務の課題（記録・請求・人員配置・運営指導への備え・報酬改定への対応など）に向けて書く。送信先のセグメントは、この読み手のコンタクトを集めた既存のセグメントを E-13 が指す（無ければ `campaign` の項目の手順に「セグメントを作る」を出す。エージェントはセグメントを作らない。5.11 の 3）。
 - **1 次資料のまとめ**: 出典は公的機関・一次資料に限る（厚生労働省の告示・通知・Q&A、報酬改定の資料、都道府県・市区町村の運営指導の資料、個人情報保護委員会のガイダンスなど）。各出典に URL・参照日・要点・**どの時点の制度か**（改定の年度）を書く。制度の解釈を断定せず、「最終的な判断は指定権者・専門家に確かめる」旨を記事に入れる。`campaign-planner` には出典を集めるための `WebSearch`・`WebFetch` を許す（`knowledge-scout` と同じ）。
 - **ソースコードは Agent Plugins 1.0 の形式の Plugin**（Agentic AI Foundation〈Linux Foundation〉が定める、Agent Skills と MCP サーバを入れる持ち運べる形。仕様は https://agent-plugins.org/specification 、2026-11-09 に確認）:
 

@@ -42,3 +42,57 @@ describe("dispatchFormSuccess", () => {
     });
   });
 });
+
+// createFormEvents の service（2026-12-25。業務提携の相談を PostHog で数えるため、form_* に ?service= の種類を入れる）
+describe("createFormEvents（service）", () => {
+  const trackMock = async () => vi.mocked((await import("@/modules/analytics/client")).track);
+
+  describe("正常系", () => {
+    it("入力: serviceOf が種類を返せば form_started・form_validation_failed・form_submitted・form_submit_failed に service を入れる", async () => {
+      vi.stubGlobal("location", { pathname: "/contact/" });
+      const track = await trackMock();
+      track.mockClear();
+      const { createFormEvents } = await import("@/modules/forms/lib/events");
+      const events = createFormEvents("consult", 12, "consult_partnership_hero", () => "partnership");
+      events.started();
+      events.validationFailed(["email"]);
+      events.submitted();
+      events.failed("duplicate");
+      const base = { form_key: "consult", mautic_form_id: 12, cta_id: "consult_partnership_hero", page_path: "/contact/", service: "partnership" };
+      expect(track.mock.calls).toEqual([
+        ["form_started", base],
+        ["form_validation_failed", { ...base, fields: ["email"] }],
+        ["form_submitted", base],
+        ["form_submit_failed", { ...base, error_kind: "duplicate" }],
+      ]);
+    });
+
+    it("入力: serviceOf は送るたびに呼ぶ（その時点の種類を入れる）", async () => {
+      vi.stubGlobal("location", { pathname: "/contact/" });
+      const track = await trackMock();
+      track.mockClear();
+      const { createFormEvents } = await import("@/modules/forms/lib/events");
+      let current: "consulting" | "partnership" = "consulting";
+      const events = createFormEvents("consult", 12, "consult_contact_form", () => current);
+      events.started();
+      current = "partnership";
+      events.submitted();
+      expect(track.mock.calls.map(([, props]) => (props as { service?: string }).service)).toEqual(["consulting", "partnership"]);
+    });
+  });
+
+  describe("異常系", () => {
+    it("空入力: serviceOf を渡さない・null を返すなら service を入れない（form_started は 1 回だけ）", async () => {
+      vi.stubGlobal("location", { pathname: "/contact/" });
+      const track = await trackMock();
+      track.mockClear();
+      const { createFormEvents } = await import("@/modules/forms/lib/events");
+      const plain = createFormEvents("consult", null, "consult_contact_form");
+      plain.started();
+      plain.started();
+      createFormEvents("consult", null, "consult_contact_form", () => null).submitted();
+      expect(track).toHaveBeenCalledTimes(2);
+      for (const [, props] of track.mock.calls) expect(props).not.toHaveProperty("service");
+    });
+  });
+});

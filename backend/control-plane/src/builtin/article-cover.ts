@@ -14,13 +14,20 @@
 //     ただし生成・アップロードの失敗が記事ごとに連続 MAX_CONSECUTIVE_FAILURES 回に達したら対象から外す（毎日の枠と課金を取り続けないため。
 //     戻すには kv の `article-cover:failures:<documentId>` を消す）。アップロードが auth_failed・permission_denied で失敗したら、その実行の以降の生成を打ち切る。
 //   - 画像のバイト列・API キー・トークンはログにも結果にも出さない。
-import { readFile } from "node:fs/promises";
+//   - 作業場の campaign-assets/*/manifest.yaml に cover があり article_document_id が一致し、cover.source のファイル（cover.png）が
+//     作業場に通常のファイルとしてあり PNG（先頭のシグネチャ）の記事は、生成も結び付けもしない（2026-12-25。campaign-asset-upload が結ぶ）。
+//     manifest に cover があっても、ファイルが無い・PNG でないなら従来どおり作る（承認が詰まらないように。理由はログに出す。レビューの 10）。
+//     見送った件数は summary に出す。
+import { constants as fsConstants } from "node:fs";
+import { lstat, open, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { parse as parseYaml } from "yaml";
 import type { BuiltinHandler, RunResult } from "../context.js";
 import type { FailureClass } from "../contract.js";
-import { COVER_PROMPT_FILE } from "../constants/paths.js";
+import { CAMPAIGN_ASSETS_DIR, COVER_PROMPT_FILE } from "../constants/paths.js";
 import { IntegrationError } from "../integrations/http.js";
 import { createOpenAiClient, generateCoverImage } from "../integrations/openai-image.js";
+import { COVER_SOURCE, MAX_IMAGE_BYTES, isPng } from "./campaign-asset-upload.js";
 import { type DraftArticle, StrapiClient } from "../integrations/strapi.js";
 import { logLine } from "../log.js";
 import { resolveImageModel } from "../models/service.js";
@@ -40,6 +47,82 @@ const PLACEHOLDER_DESCRIPTION = "{{description}}";
 /** 雛形の `{{title}}`・`{{description}}` を置き換えるだけ（置換文字列の `$` を解釈しないよう split/join を使う） */
 export function buildCoverPrompt(template: string, article: { title: string; description: string }): string {
   return template.split(PLACEHOLDER_TITLE).join(article.title).split(PLACEHOLDER_DESCRIPTION).join(article.description).trim();
+}
+
+const PROPOSAL_DIR = /^PRP-\d{4}-\d{4}$/;
+const MANIFEST_FILE = "manifest.yaml";
+const MAX_MANIFEST_CHARS = 64 * 1024;
+
+/** path が通常のファイルで PNG（先頭のシグネチャ）なら null、そうでなければ理由。シンボリックリンクはたどらない（O_NOFOLLOW） */
+async function pngProblem(path: string): Promise<string | null> {
+  let handle;
+  try {
+    handle = await open(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return "ファイルが無い";
+    if (code === "ELOOP") return "シンボリックリンク";
+    return `開けない（${code ?? "不明"}）`;
+  }
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) return "通常のファイルでない";
+    if (info.size > MAX_IMAGE_BYTES) return `上限（${Math.floor(MAX_IMAGE_BYTES / 1024 / 1024)} MB）を超えている`;
+    const head = new Uint8Array(8);
+    const { bytesRead } = await handle.read(head, 0, head.length, 0);
+    return bytesRead === head.length && isPng(head) ? null : "PNG でない";
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * 作業場の campaign-assets/<PRP>/manifest.yaml に cover があり、cover.source のファイルが作業場にあって PNG の記事（documentId）の一覧。
+ * manifest に cover があってもファイルが使えない記事は入れない（従来どおり作る。理由はログに出す）。
+ * 費用を出さないための判定なので、厳密な検証（readManifest）は通さない（ほかの欄の誤りは campaign-asset-upload が失敗として出す）
+ */
+async function campaignCoverReadyArticleIds(worktree: string, runId: string): Promise<Set<string>> {
+  const ids = new Set<string>();
+  const root = join(worktree, CAMPAIGN_ASSETS_DIR);
+  let entries;
+  try {
+    entries = await readdir(root, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return ids;
+    throw error;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !PROPOSAL_DIR.test(entry.name)) continue;
+    const dir = join(root, entry.name);
+    let record: Record<string, unknown>;
+    try {
+      const manifestPath = join(dir, MANIFEST_FILE);
+      if (!(await lstat(manifestPath)).isFile()) continue;
+      const raw = await readFile(manifestPath, "utf8");
+      if (raw.length > MAX_MANIFEST_CHARS) continue;
+      const data: unknown = parseYaml(raw);
+      if (typeof data !== "object" || data === null || Array.isArray(data)) continue;
+      record = data as Record<string, unknown>;
+    } catch {
+      continue; // 無い・読めない・YAML でない manifest は数えない
+    }
+    const documentId = record.article_document_id;
+    const cover = record.cover;
+    if (cover === undefined || cover === null || typeof documentId !== "string" || !/^[A-Za-z0-9]{1,64}$/.test(documentId)) continue;
+    const source = typeof cover === "object" && !Array.isArray(cover) ? (cover as Record<string, unknown>).source : undefined;
+    // manifest の cover.source は cover.png だけ（campaign-asset-upload の取り決め）。違う名前は使えない
+    if (source !== COVER_SOURCE) {
+      logLine("INFO", "article-cover", `${entry.name}: manifest の cover.source が ${COVER_SOURCE} でないため、記事 ${documentId} のアイキャッチは従来どおり作る`, runId);
+      continue;
+    }
+    const problem = await pngProblem(join(dir, COVER_SOURCE));
+    if (problem) {
+      logLine("INFO", "article-cover", `${entry.name}: manifest に cover があるが ${COVER_SOURCE} を使えない（${problem}）ため、記事 ${documentId} のアイキャッチは従来どおり作る`, runId);
+      continue;
+    }
+    ids.add(documentId);
+  }
+  return ids;
 }
 
 function skipped(reason: string): RunResult {
@@ -75,15 +158,20 @@ export const articleCover: BuiltinHandler = async ({ ctx, runId, signal }): Prom
   if (!template.includes(PLACEHOLDER_TITLE)) return skipped(`${COVER_PROMPT_FILE} に ${PLACEHOLDER_TITLE} が無い`);
 
   const strapi = new StrapiClient(config.strapi.baseUrl, config.strapi.readToken, config.strapi.writeToken);
-  let drafts: DraftArticle[];
+  let allDrafts: DraftArticle[];
   try {
-    drafts = await strapi.listDraftArticlesWithoutCover(signal);
+    allDrafts = await strapi.listDraftArticlesWithoutCover(signal);
   } catch (error) {
     if (error instanceof IntegrationError) {
       return { outcome: "failure", summary: `Strapi の下書きの記事を読めなかった（${error.failureClass}）`, targetIds: [], failureClass: error.failureClass };
     }
     throw error;
   }
+  // キャンペーンの一式（作業場の campaign-assets/*/manifest.yaml）に cover があり、cover.png が作業場にあって PNG の記事は、画像を作らず結びもしない
+  // （campaign-asset-upload が manifest の cover.png を結ぶ。ここで作ると費用が出たうえ、後で置き換えられる。2026-12-25）
+  const campaignCovers = await campaignCoverReadyArticleIds(config.worktree, runId);
+  const drafts = allDrafts.filter((draft) => !campaignCovers.has(draft.documentId));
+  const campaignSkipped = allDrafts.length - drafts.length;
 
   // 公開版の cover を引き継ぐだけの下書き（画像は作らないので、タイトルも失敗の回数も問わない）
   const inheritable = drafts.filter((draft) => draft.hasPublishedCover === true);
@@ -112,6 +200,7 @@ export const articleCover: BuiltinHandler = async ({ ctx, runId, signal }): Prom
     .slice(0, openai.maxPerRun);
 
   const excludedNotes = [
+    campaignSkipped > 0 ? `キャンペーンの一式（manifest.yaml）に cover があり cover.png が用意済みの記事 ${campaignSkipped} 件は作らなかった（campaign-asset-upload が結ぶ）` : null,
     untitled > 0 ? `タイトルの無い下書き ${untitled} 件は対象外` : null,
     dropped > 0 ? `失敗が続くため対象から外した記事 ${dropped} 件` : null,
   ].filter((line) => line !== null);

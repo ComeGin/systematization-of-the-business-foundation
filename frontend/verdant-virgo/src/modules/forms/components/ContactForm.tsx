@@ -92,7 +92,8 @@ export default function ContactForm({
   const uid = useId();
   const id = (name: string) => `${uid}-${name}`;
   const events = useMemo(
-    () => createFormEvents("consult", formId, "consult_contact_form"),
+    // 相談の種類（?service=）を form_* の service に入れる（業務提携の相談を数える。2026-12-25）
+    () => createFormEvents("consult", formId, "consult_contact_form", consultServiceInterest),
     [formId],
   );
 
