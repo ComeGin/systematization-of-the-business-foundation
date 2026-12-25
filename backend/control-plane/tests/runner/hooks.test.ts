@@ -384,6 +384,97 @@ describe("inspectAgentSpecific（campaign-planner のキャンペーンの送信
   });
 });
 
+describe("inspectAgentSpecific（campaign-planner の続きから。campaignResume）", () => {
+  const CREATE_ARTICLE = "mcp__strapi-prod__create_article";
+  const RESUME_ARTICLE = "this run resumes an existing campaign (manifest.yaml exists): creating articles is not allowed";
+  const RESUME_WRITE = "this run resumes an existing campaign (manifest.yaml exists): file writes are not allowed";
+  const MAUTIC_CREATE = "mcp__mautic-prod__mautic_create_record";
+  const email = (overrides: Record<string, unknown> = {}) => ({
+    resource: "emails",
+    data: { name: "PRP-2026-0007 メール", subject: "s", customHtml: "<p>本文</p><p>{unsubscribe_text}</p>", emailType: "template", isPublished: false, ...overrides },
+  });
+  const campaign = (overrides: Record<string, unknown> = {}) => ({
+    resource: "campaigns",
+    data: { name: "PRP-2026-0007", isPublished: false, lists: [{ id: 3 }], events: [{ id: "new_1", type: "email.send", properties: { email: 12 } }], ...overrides },
+  });
+  const assetPath = () => join(wt, "campaign-assets/PRP-2026-0007/email.md");
+  const resume = () => ({ ...paths, campaignResume: true });
+
+  describe("正常系", () => {
+    it("空入力: campaignResume が無い（省略）ときは、記事の下書きの作成と campaign-assets/ への書き込みをこれまでどおり許す", () => {
+      expect(paths.campaignResume).toBeUndefined();
+      expect(inspectAgentSpecific("campaign-planner", CREATE_ARTICLE, { data: { title: "t" } }, paths)).toBeNull();
+      expect(inspectAgentSpecific("campaign-planner", "Write", { file_path: assetPath(), content: "x" }, paths)).toBeNull();
+      expect(inspectAgentSpecific("campaign-planner", "Edit", { file_path: assetPath() }, paths)).toBeNull();
+    });
+
+    it("入力: campaignResume が false のときも、記事の作成と書き込みは許す", () => {
+      const off = { ...paths, campaignResume: false };
+      expect(inspectAgentSpecific("campaign-planner", CREATE_ARTICLE, { data: { title: "t" } }, off)).toBeNull();
+      expect(inspectAgentSpecific("campaign-planner", "Write", { file_path: assetPath(), content: "x" }, off)).toBeNull();
+    });
+
+    it("入力: 続きからでも Read・Glob・Grep と Strapi の読み取り（get_article・list_article）は通す", () => {
+      expect(inspectAgentSpecific("campaign-planner", "Read", { file_path: join(wt, "campaign-assets/PRP-2026-0007/manifest.yaml") }, resume())).toBeNull();
+      expect(inspectAgentSpecific("campaign-planner", "Glob", { pattern: "campaign-assets/**" }, resume())).toBeNull();
+      expect(inspectAgentSpecific("campaign-planner", "Grep", { pattern: "x" }, resume())).toBeNull();
+      expect(inspectAgentSpecific("campaign-planner", "mcp__strapi-prod__get_article", { documentId: "o2rl" }, resume())).toBeNull();
+      expect(inspectAgentSpecific("campaign-planner", "mcp__strapi-prod__list_article", {}, resume())).toBeNull();
+    });
+
+    it("入力: 続きからでも Mautic のメールとキャンペーンの作成（未公開・規則どおり）は通し、Mautic の読み取りも通す", () => {
+      expect(inspectAgentSpecific("campaign-planner", MAUTIC_CREATE, email(), resume())).toBeNull();
+      expect(inspectAgentSpecific("campaign-planner", MAUTIC_CREATE, campaign(), resume())).toBeNull();
+      expect(inspectAgentSpecific("campaign-planner", "mcp__mautic-prod__mautic_list_records", { resource: "emails", search: "PRP-2026-0007" }, resume())).toBeNull();
+    });
+
+    it("入力: ほかのエージェントには campaignResume が true でも効かない", () => {
+      expect(inspectAgentSpecific("content-writer", CREATE_ARTICLE, { data: { title: "t" } }, resume())).toBeNull();
+      expect(inspectAgentSpecific("lead-ops", "Write", { file_path: join(wt, "docs/a.md") }, resume())).toBeNull();
+    });
+  });
+
+  describe("異常系", () => {
+    it("入力: 続きからでは Strapi の create_article を拒む（どの strapi の MCP サーバ名でも）", () => {
+      for (const tool of [CREATE_ARTICLE, "mcp__strapi__create_article", "mcp__strapi-dev__create_article"]) {
+        expect(inspectAgentSpecific("campaign-planner", tool, { data: { title: "t" } }, resume()), tool).toBe(RESUME_ARTICLE);
+      }
+    });
+
+    it("空入力: 続きからでは引数の無い create_article も拒む（下書きの検査より先に止める）", () => {
+      expect(inspectAgentSpecific("campaign-planner", CREATE_ARTICLE, undefined, resume())).toBe(RESUME_ARTICLE);
+    });
+
+    it.each(["Write", "Edit", "MultiEdit", "NotebookEdit"])("入力: 続きからでは %s を campaign-assets/ の下でも拒む", (tool) => {
+      expect(inspectAgentSpecific("campaign-planner", tool, { file_path: assetPath(), notebook_path: assetPath(), content: "x" }, resume())).toBe(RESUME_WRITE);
+    });
+
+    it("空入力: 続きからでは置き場の無い書き込み（file_path なし）も拒む", () => {
+      expect(inspectAgentSpecific("campaign-planner", "Write", {}, resume())).toBe(RESUME_WRITE);
+    });
+
+    it("入力: 続きからでも Strapi の公開・削除はこれまでの理由で拒む（続きからの判定より先）", () => {
+      expect(inspectAgentSpecific("campaign-planner", "mcp__strapi-prod__publish_article", {}, resume())).toBe("publishing or deleting Strapi content is not allowed");
+      expect(inspectAgentSpecific("campaign-planner", "mcp__strapi-prod__delete_article", {}, resume())).toBe("publishing or deleting Strapi content is not allowed");
+    });
+
+    it("入力: 続きからでも Mautic の作成の検査はこれまでどおり（公開・{unsubscribe_text} なし・別のセグメント・更新は拒む）", () => {
+      expect(inspectAgentSpecific("campaign-planner", MAUTIC_CREATE, email({ isPublished: true }), resume())).toBe(
+        "Mautic records must be created with isPublished false",
+      );
+      expect(inspectAgentSpecific("campaign-planner", MAUTIC_CREATE, email({ customHtml: "<p>本文</p>" }), resume())).toBe(
+        "Mautic emails must include the {unsubscribe_text} token in customHtml",
+      );
+      expect(inspectAgentSpecific("campaign-planner", MAUTIC_CREATE, campaign({ lists: [{ id: 4 }] }), resume())).toBe(
+        "キャンペーンの送信先は email-optin のセグメントだけ",
+      );
+      expect(inspectAgentSpecific("campaign-planner", "mcp__mautic-prod__mautic_update_record", email(), resume())).toBe(
+        "only creating Mautic records is allowed",
+      );
+    });
+  });
+});
+
 describe("createPreToolUseGuard", () => {
   const call = (tool_name: string, tool_input: unknown): HookInput =>
     ({
@@ -425,6 +516,16 @@ describe("createPreToolUseGuard", () => {
         },
       });
       expect(onDeny).toHaveBeenCalledWith("Write", "package and build configuration cannot be written");
+    });
+
+    it("入力: campaign-planner の続きから（agentName と campaignResume）では、作業場の中の Write もフックで deny にする", async () => {
+      const onDeny = vi.fn();
+      const guard = createPreToolUseGuard({ ...paths, agentName: "campaign-planner", campaignResume: true }, onDeny);
+      const result = await guard(call("Write", { file_path: join(wt, "campaign-assets/PRP-2026-0007/email.md"), content: "x" }), "t", options());
+      expect(result).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+      expect(onDeny).toHaveBeenCalledWith("Write", "this run resumes an existing campaign (manifest.yaml exists): file writes are not allowed");
+      // 読み取りは通る
+      expect(await guard(call("Read", { file_path: join(wt, "campaign-assets/PRP-2026-0007/manifest.yaml") }), "t", options())).toEqual({});
     });
 
     it("入力: onDeny が無くても拒否は返す（落ちない）", async () => {

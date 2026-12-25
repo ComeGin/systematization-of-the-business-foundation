@@ -215,6 +215,16 @@ OPENAI_API_KEY=
 CONTROL_OPENAI_IMAGE_MODEL=
 CONTROL_OPENAI_IMAGE_SIZE=
 CONTROL_COVER_MAX_PER_RUN=
+# キャンペーンの動画（任意。2026-12-25。builtin campaign-video-render。setup/manual-steps.md の 7.12・7.13）。dev.conf にも書ける（空でよい）。
+# BGM は Gemini API の Lyria（キーは AIza で始まる。1 回ごとに課金。無ければ BGM が作られず campaign-video-render は skipped）。モデルは空なら lyria-4
+GEMINI_API_KEY=
+CONTROL_MUSIC_MODEL=
+# 書き出しは docker の --network none でしか行わない。true なら監視アプリが docker run する（ユニットの User を docker グループに入れる＝root 相当。選ぶのは人）。
+# 空か false なら監視アプリは書き出さず、人が端末で実行するコマンドを結果に出す。イメージは空なら comegin-video-render:0.10.59（上流の hyperframes-renderer の上に onprem/video-render で作る派生。hyperframes の CLI の版と合わせる）、
+# 映像のビットレートの上限は空なら 4M（動画を 50 MB に収めるため）。hyperframes のテレメトリを止める HYPERFRAMES_NO_TELEMETRY=1 は端末の ~/.bashrc に書く（推奨。人が決める。ここには書かない）
+CONTROL_VIDEO_RENDER_DOCKER=
+CONTROL_VIDEO_RENDER_IMAGE=
+CONTROL_VIDEO_MAX_BITRATE=
 # Mautic の参照専用の API 認証情報（任意。control-plane 用に別に発行。ID とシークレットは 2 つで 1 組）。URL は空なら MAUTIC_BASE_URL、無ければ https://mkt.comegin.com
 CONTROL_MAUTIC_URL=
 CONTROL_MAUTIC_CLIENT_ID=

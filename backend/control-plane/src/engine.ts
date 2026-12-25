@@ -6,11 +6,11 @@
 //   3. エージェントまたは builtin を実行（手動の起動は完了を待たずに返す）
 //   4. 結果を PII 検査にかけて E-15 に確定し、リースを返し、S3 への写しを試みる
 // E-15 に書くのはこのエンジン（監視アプリのサーバー側）だけ。実行側（エージェント）には書かせない。
-import { readdir } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { BUILTIN_HANDLERS, missingConfigFor } from "./builtin/index.js";
 import type { EngineContext, RunResult } from "./context.js";
-import { PROPOSALS_DIR, VERDANT_VIRGO_DIR } from "./constants/paths.js";
+import { CAMPAIGN_ASSETS_DIR, CAMPAIGN_MANIFEST_FILE, PROPOSALS_DIR, VERDANT_VIRGO_DIR } from "./constants/paths.js";
 import { MANUAL_AGENT_DEFAULTS } from "./constants/timeouts.js";
 import type { BuiltinJob, ManualRunAccepted, ProposalKind, RunTrigger } from "./contract.js";
 import { shellQuote } from "./cycle/commands.js";
@@ -220,7 +220,11 @@ export class Engine {
         // 観測には、直近に送ったキャンペーンの行を足す（次の提案が開封・クリック・配信停止の結果を使えるように。設計書 7.6）
         const sent = job?.agent === "analytics-reporter" ? sentCampaignLines(this.ctx, new Date()) : [];
         const agentPrompt = [withProposal, siteUrl ? `SITE_URL: ${siteUrl}` : "", sent.join("\n")].filter(Boolean).join("\n\n");
-        const result = await runAgent({ ctx: this.ctx, runId, startedAt, definition, prompt: agentPrompt, timeoutSec, maxTurns, signal });
+        // campaign-planner の「続きから」（2026-12-25）: 作業場に campaign-assets/<proposal_id>/manifest.yaml があれば、記事の下書きと原稿は作り済み。
+        // フックで記事の作成とファイルの書き込みを拒み、Mautic のメールとキャンペーンだけを作らせる（定義の分岐と同じ条件を、エージェントに頼らずに守る）
+        const campaignResume = picked !== null && agent === "campaign-planner" && (await hasCampaignManifest(config.worktree, picked.proposal_id));
+        if (campaignResume) logLine("INFO", "engine", `続きから: ${picked!.proposal_id} の ${CAMPAIGN_MANIFEST_FILE} があるため、記事の作成とファイルの書き込みを拒む`, runId);
+        const result = await runAgent({ ctx: this.ctx, runId, startedAt, definition, prompt: agentPrompt, timeoutSec, maxTurns, signal, campaignResume });
         // 起票前チェックで止めた事実を skipped として残す（DD-06 の 1.2）。
         // 判定は決定論的に行う: proposal-writer が success で終わったのに E-13 が 1 件も増えていない。
         if (agent === "proposal-writer" && result.outcome === "success" && (await this.countProposals()) <= proposalsBefore) {
@@ -347,5 +351,18 @@ export class Engine {
     } catch (error) {
       logLine("WARN", "engine", `写しの試行に失敗: ${error instanceof Error ? error.name : "不明"}`);
     }
+  }
+}
+
+/**
+ * 作業場に `campaign-assets/<proposal_id>/manifest.yaml` があるか（campaign-planner の「続きから」の判定）。
+ * シンボリックリンクもたどらずに「ある」と数える（拒む側に倒す）。読めない（権限など）ときも「ある」とする
+ */
+async function hasCampaignManifest(worktree: string, proposalId: string): Promise<boolean> {
+  try {
+    await lstat(join(worktree, CAMPAIGN_ASSETS_DIR, proposalId, CAMPAIGN_MANIFEST_FILE));
+    return true;
+  } catch (error) {
+    return !(error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR"));
   }
 }

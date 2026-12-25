@@ -1,0 +1,12 @@
+packages:
+  - '.'
+
+# サプライチェーン対策（リポジトリの MCP サーバと同じ）
+minimumReleaseAge: 10080 # 公開から 7 日未満のバージョンはインストールしない（分）
+trustPolicy: no-downgrade
+blockExoticSubdeps: true
+
+# 束ねるときは --ignore-scripts で入れる。esbuild の postinstall（バイナリの置き換え）は動かさず、
+# optionalDependencies の @esbuild/<platform> の実行ファイルをそのまま使う
+allowBuilds:
+  esbuild: false

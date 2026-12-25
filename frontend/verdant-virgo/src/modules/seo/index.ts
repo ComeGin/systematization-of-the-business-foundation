@@ -10,7 +10,9 @@ export {
   representativePerson,
   schemaIds,
   serializeJsonLd,
+  videoObject,
   type BlogPostingInput,
+  type VideoObjectInput,
 } from "./lib/jsonld";
 export { articleOgImage, OG_IMAGE_SIZE } from "./lib/og-image";
 export { default as JsonLd } from "./components/JsonLd.astro";

@@ -93,8 +93,15 @@ export async function strapiGet<T>(pathAndQuery: string): Promise<T> {
   }
 }
 
-const DOWNLOAD_TIMEOUT_MS = 60_000;
+/** 取得の打ち切りの下限と、上限の 1 MB あたりの時間（50 MB で 300 秒・20 MB で 120 秒。2026-12-25 のレビューの 15） */
+const DOWNLOAD_TIMEOUT_MIN_MS = 60_000;
+const DOWNLOAD_TIMEOUT_PER_MB_MS = 6_000;
 const DOWNLOAD_RETRIES = 2;
+
+/** 取得の打ち切り（上限のバイト数に比例。下限 60 秒） */
+function downloadTimeoutMs(maxBytes: number): number {
+  return Math.max(DOWNLOAD_TIMEOUT_MIN_MS, Math.ceil((maxBytes / 1024 / 1024) * DOWNLOAD_TIMEOUT_PER_MB_MS));
+}
 
 /**
  * メディアのファイルをバイト列で取得する（配布ファイル。DD-05 の 1.5.3）。
@@ -105,9 +112,10 @@ export async function strapiDownload(url: string, maxBytes: number, what: string
   const target = new URL(url);
   const headers: Record<string, string> = {};
   if (target.origin === strapiOrigin()) headers.Authorization = `Bearer ${apiToken()}`;
+  const timeoutMs = downloadTimeoutMs(maxBytes);
   for (let attempt = 0; ; attempt++) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), DOWNLOAD_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(target, { headers, signal: controller.signal });
       if (!response.ok) {
@@ -128,7 +136,7 @@ export async function strapiDownload(url: string, maxBytes: number, what: string
       if (attempt < DOWNLOAD_RETRIES) continue;
       throw new StrapiBuildError(
         error instanceof Error && error.name === "AbortError"
-          ? `${what} の取得が ${DOWNLOAD_TIMEOUT_MS / 1000} 秒以内に終わりませんでした。`
+          ? `${what} の取得が ${timeoutMs / 1000} 秒以内に終わりませんでした。`
           : `${what} を取得できませんでした（Strapi か S3 に接続できません）。`,
       );
     } finally {

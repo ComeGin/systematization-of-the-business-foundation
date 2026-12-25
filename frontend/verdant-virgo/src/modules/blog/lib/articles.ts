@@ -2,9 +2,11 @@
 // - 公開済み（publishedAt あり）だけを取る。0 件ならビルドを失敗させる（空のサイトを公開しない）。
 // - 1 回のビルドで 1 度だけ取得し、一覧・カテゴリ・記事のページで使い回す。
 // - 公開サイトに出すメディアが画像でなければビルドを失敗させる（1.5.3）。ただし shared.media の zip・PDF は配布ファイルとして取り込む
-//   （20 MB まで。ビルドで dist/files/ に置く。lib/files.ts）。動画などは従来どおり失敗させる。
+//   （20 MB まで。ビルドで dist/files/ に置く。lib/files.ts）。
+// - shared.video の動画は video/mp4 だけを 50 MB まで dist/files/ に取り込む（2026-12-25。ADR-37）。ポスターは画像の規則（assertImage）。
+//   webm などほかの動画、shared.media・cover に置いた動画は従来どおり失敗させる。
 import { strapiGet, StrapiBuildError } from './strapi';
-import { isDistributionMime, toDistributionFile } from './files';
+import { isDistributionMime, MAX_VIDEO_BYTES, toDistributionFile, VIDEO_MIME } from './files';
 import { toAbsoluteMediaUrl } from './media';
 import { BLOG_CATEGORIES, findBlogCategory } from './categories';
 import type { Article, ArticleBlock, SearchIntent, StrapiMedia } from './types';
@@ -22,6 +24,8 @@ const QUERY = [
   'populate[blocks][on][shared.quote]=true',
   'populate[blocks][on][shared.media][populate][file]=true',
   'populate[blocks][on][shared.slider][populate][files]=true',
+  'populate[blocks][on][shared.video][populate][file]=true',
+  'populate[blocks][on][shared.video][populate][poster]=true',
 ]
   .map((part) => {
     const [key, value] = part.split('=');
@@ -38,7 +42,7 @@ function assertImage(media: StrapiMedia | null | undefined, where: string): Stra
   if (!media) return null;
   if (!media.mime?.startsWith('image/')) {
     throw new StrapiBuildError(
-      `${where} のメディアが画像ではありません（${media.mime}）。公開サイトで使えるのは画像と、記事の media ブロックの zip・PDF（20 MB まで）だけです。`,
+      `${where} のメディアが画像ではありません（${media.mime}）。公開サイトで使えるのは画像と、記事の media ブロックの zip・PDF（20 MB まで）と、video ブロックの mp4（${MAX_VIDEO_BYTES / 1024 / 1024} MB まで）だけです。`,
     );
   }
   return media;
@@ -52,7 +56,43 @@ function normalizeMediaBlock(block: Extract<ArticleBlock, { __component: 'shared
   if (isDistributionMime(file.mime)) {
     return { ...block, file: null, download: toDistributionFile(file, file.mime, where, toAbsoluteMediaUrl) };
   }
+  if (file.mime?.startsWith('video/')) {
+    throw new StrapiBuildError(
+      `${where} に動画（${file.mime}）があります。動画は media ではなく video ブロック（shared.video）に置いてください（題名と書き起こしを添えるため）。`,
+    );
+  }
   return { ...block, file: assertImage(file, where) };
+}
+
+/**
+ * shared.video。動画は video/mp4 だけを配布ファイルとして dist/files/ に取り込み（50 MB まで）、ポスターは画像の規則で検査する。
+ * 動画が無い・題名が無い・mp4 以外の動画はビルドを止める（公開ページから Strapi・S3 の動画を直接参照させない。DD-05 の 1.5.3・1.5.4）。
+ */
+function normalizeVideoBlock(block: Extract<ArticleBlock, { __component: 'shared.video' }>, slug: string): ArticleBlock {
+  const where = `記事「${slug}」の video`;
+  const file = block.file;
+  if (!file) {
+    throw new StrapiBuildError(`${where} に動画がありません。Strapi の記事の video ブロックに mp4 を選ぶか、ブロックを消してください。`);
+  }
+  if (file.mime !== VIDEO_MIME) {
+    throw new StrapiBuildError(
+      `${where} の動画の形式（${file.mime}）は公開サイトで配れません。mp4（H.264/AAC）に書き出し直して、Strapi の動画を差し替えてください。`,
+    );
+  }
+  const title = block.title?.trim();
+  if (!title) {
+    throw new StrapiBuildError(`${where} の題名（title）が空です。動画の内容が分かる題名を Strapi で入れてください。`);
+  }
+  return {
+    ...block,
+    title,
+    description: block.description?.trim() || null,
+    transcript: block.transcript?.trim() || null,
+    duration_seconds: typeof block.duration_seconds === 'number' ? block.duration_seconds : null,
+    poster: assertImage(block.poster, `${where} のポスター`),
+    file: null,
+    video: toDistributionFile(file, VIDEO_MIME, where, toAbsoluteMediaUrl),
+  };
 }
 
 function normalizeBlock(block: ArticleBlock, slug: string): ArticleBlock {
@@ -64,6 +104,8 @@ function normalizeBlock(block: ArticleBlock, slug: string): ArticleBlock {
       return normalizeMediaBlock(block, slug);
     case 'shared.slider':
       return { ...block, files: (block.files ?? []).map((file) => assertImage(file, `記事「${slug}」の slider`)!) };
+    case 'shared.video':
+      return normalizeVideoBlock(block, slug);
     default:
       throw new StrapiBuildError(`記事「${slug}」に未対応のブロック（${(block as { __component: string }).__component}）があります。`);
   }

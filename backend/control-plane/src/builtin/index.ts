@@ -11,6 +11,7 @@ import { articleCover } from "./article-cover.js";
 import { backup } from "./backup.js";
 import { campaignAssetUpload } from "./campaign-asset-upload.js";
 import { campaignSend } from "./campaign-send.js";
+import { campaignVideoRender } from "./campaign-video-render.js";
 import { cycleClose, cycleOpen } from "./cycle.js";
 import { cycleCollect } from "./cycle-collect.js";
 import { publishedArticleCheck } from "./published-article-check.js";
@@ -28,6 +29,7 @@ export const BUILTIN_HANDLERS: Readonly<Record<BuiltinJob, BuiltinHandler>> = {
   "n8n-export": n8nExport,
   "article-cover": articleCover,
   "campaign-asset-upload": campaignAssetUpload,
+  "campaign-video-render": campaignVideoRender,
   "campaign-send": campaignSend,
   "cycle-open": cycleOpen,
   "cycle-collect": cycleCollect,
@@ -93,6 +95,10 @@ export function missingConfigFor(builtin: BuiltinJob, config: ControlPlaneConfig
     case "cycle-close":
       // 周の判定に起点が要る。Strapi・Mautic・GitHub が無いときは、それを使う項目だけを確かめられない理由つきで飛ばす（ジョブは止めない）
       return config.cycleAnchor ? [] : ["CONTROL_CYCLE_ANCHOR"];
+    case "campaign-video-render":
+      // GEMINI_API_KEY が無くても、BGM の指示（bgm.prompt.md）の無い動画は書き出せる。BGM の要る一式だけをハンドラが見送る。
+      // docker を使わない設定（既定）でも、人が実行するコマンドを結果に出すので止めない
+      return [];
     case "heartbeat":
     case "runlog-flush":
     case "backup":

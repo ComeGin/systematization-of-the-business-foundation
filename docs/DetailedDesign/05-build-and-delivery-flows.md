@@ -52,7 +52,7 @@
 | **記事が 0 件** | **ビルドを失敗させる** | 同上。「取得できたが 0 件」（`empty_but_ok`）は、ビルドにおいては成功ではない |
 | 一部の記事の取得に失敗 | **ビルドを失敗させる** | 部分的に欠けたサイトを公開しない |
 | **画像の取得・変換に失敗** | **ビルドを失敗させる**（1.5） | 画像の欠けたページを公開しない。記事の一部欠けと同じ扱い |
-| **公開サイトで使うメディアが画像・zip・PDF のいずれでもない**（動画など。**zip・PDF は 2026-11-09 に取り込む対象にした**）。または **zip・PDF が 20 MB を超える** | **ビルドを失敗させる**（1.5.3） | `<Image>` でも配布ファイルとしても `dist/` に取り込めず、Strapi を直接参照するしかなくなる |
+| **公開サイトで使うメディアが画像・zip・PDF・`shared.video` の mp4 のいずれでもない**（mp4 以外の動画、`shared.media`・`cover` に置いた動画など。**zip・PDF は 2026-11-09 に、`shared.video` の mp4 は 2026-12-25〈ADR-37〉に取り込む対象にした**）。または **zip・PDF が 20 MB、mp4 が 50 MB を超える** | **ビルドを失敗させる**（1.5.3） | `<Image>` でも配布ファイルとしても `dist/` に取り込めず、Strapi を直接参照するしかなくなる |
 | **`dist/` に Strapi の URL か、メディアの S3 のバケットの URL が残っている** | **ビルドを失敗させる**（1.5.4。S3 は ADR-16 で加えた） | 公開後の表示が Strapi（またはそのメディアの S3）の稼働に依存する。**しかも静かに壊れる** |
 
 **`empty_but_ok` の扱いが観測と逆になる。** DD-01 の 4.2 は `empty_but_ok` を成功として扱うと決めたが、**それは観測の文脈での話**である。ビルドでは 0 件は失敗にあたる。
@@ -117,10 +117,10 @@
 | `alt` | Strapi の `alternativeText` を使う。空なら `alt=""`（装飾扱い）で出し、**件数をビルドログに出す** | 空の `alt` でビルドを止めると記事を公開できなくなる。件数を出すのは Lighthouse の accessibility（しきい値 0.9）が落ちたときに原因を追えるようにするため |
 | 本文（Markdown）中の画像 | `shared.rich-text` の `body`（`richtext` 型＝Markdown）に書かれた画像も**同じ規則で変換する**。そのまま HTML にしない | Markdown をそのまま HTML にすると、`![](/uploads/...)` が Strapi の URL のまま出る |
 | `og:image` | `shared.seo` の `shareImage` を `getImage()` で JPEG に変換し、`SITE_URL` を前に付けた**絶対 URL**にする | `getImage()` が返すのは `/_astro/...` という相対パスで、`og:image` には使えない。WebP を読めない SNS のクローラーがあるため形式を固定する |
-| 対象のフィールド | `article.cover`、`shared.media.file`、`shared.slider.files`、`shared.seo.shareImage`、`author.avatar` | Strapi のスキーマのうち、公開サイトに出る `media` 型のすべて |
+| 対象のフィールド | `article.cover`、`shared.media.file`、`shared.slider.files`、`shared.seo.shareImage`、`author.avatar`、`shared.video.poster`（2026-12-25。ADR-37。`<video poster>` と VideoObject の `thumbnailUrl` に使うので、`srcset` を作らず原寸の WebP 1 枚にする） | Strapi のスキーマのうち、公開サイトに出る `media` 型のすべて（`shared.video.file` の動画は画像ではないので 1.5.3 の配布ファイルとして扱う） |
 | `global.favicon` | **Strapi から取らない。** `frontend/verdant-virgo/public/` の `favicon.svg` / `favicon.ico` を使い続ける（`Layout.astro` の現状のまま） | `.ico` は画像変換の対象にならない。ファビコンは記事と違って頻繁に変わらないため、Strapi で管理する利点が無い |
 
-#### 1.5.3 画像・zip・PDF 以外のメディアはビルドを失敗させる（2026-11-09 に ADR-32 で改めた）
+#### 1.5.3 画像・zip・PDF・動画の mp4 以外のメディアはビルドを失敗させる（2026-11-09 に ADR-32、2026-12-25 に ADR-37 で改めた）
 
 Strapi 側の `media` フィールドは、ほぼすべてが `allowedTypes: ["images", "files", "videos"]`（スキャフォールドの既定）になっている。**動画は `<Image>` で処理できない**ため、公開サイトに出すと Strapi を直接参照するしかない。
 
@@ -129,9 +129,15 @@ Strapi 側の `media` フィールドは、ほぼすべてが `allowedTypes: ["i
 - **画像（`image/`）**: 従来どおり 1.5.2 の規則で `dist/_astro/` に取り込む。
 - **配布ファイル（`application/zip`・`application/pdf`）**: 公開記事の `shared.media` のファイルだけを対象に、**ビルドが Strapi から取得して `dist/files/<hash>/<name>` に置き、記事はそのパスにリンクする**（実装は `frontend/verdant-virgo/src/modules/blog/lib/files.ts` と `src/pages/files/[hash]/[name].ts`）。`<hash>` は Strapi の URL のパスから作る（アップロードごとに変わり、取得しなくてもリンクを決められる）。`<name>` は URL に使える文字だけにし、拡張子を `mime` に合わせる。**公開ページから Strapi・S3 へのリクエストは出ない**ため、1.5.4 の検査（`dist/` に Strapi・S3 の URL が残っていない）は**そのまま効く**。
 - **大きさの上限は 1 ファイル 20 MB**（Strapi の `size` が超えていれば取得の前に、取得したバイト数が超えれば取得の中で失敗させる。`campaign-asset-upload` の上限と同じ値）。
-- **動画とその他の形式（上の 2 つ以外の `mime`）、20 MB を超える配布ファイル、取得に失敗した配布ファイルは、今までどおりビルドを失敗させる**（`StrapiBuildError`）。
+- **動画（`video/mp4`。2026-12-25。AA-05 の ADR-37）**: 記事の部品 `shared.video`（`file`〈videos〉・`poster`〈images〉・`title`・`description`・`transcript`〈rich text〉・`duration_seconds`。`backend/strapi-system/src/components/shared/video.json`）の動画だけを、**配布ファイルと同じ仕組みで `dist/files/<hash>/<name>.mp4` に取り込み、自サイトから配る**（上限は **1 ファイル 50 MB**。zip・PDF の 20 MB とは別。Strapi の `size` で取得の前に、取得したバイト数で取得の中で検査する）。ポスターは画像の規則（1.5.2）で `dist/_astro/` に取り込む。
+  - 描画は `<figure>` の中の `<video controls preload="none" playsinline poster>`（**自動再生しない・先読みしない**。LCP と通信量。JIS X 8341-3 の 1.4.2・2.2.2）と、題名・長さ・説明の `<figcaption>`、その直後の `<details>`（「動画の内容（文字）」）に書き起こし（`transcript`。本文の rich-text と同じサニタイズで HTML にする。見出しは目次を乱さないよう太字の段落にする）。無音声の動画では書き起こし＝画面の文字の全文で、1.2.1 の代替にあたる。`<video>` の名前は題名（`aria-labelledby`）。実装は `frontend/verdant-virgo/src/modules/blog/components/ArticleVideo.astro`。
+  - 構造化データは BlogPosting の `video` に VideoObject（`name`・`description`・`thumbnailUrl`〈ポスターの絶対 URL〉・`uploadDate`〈記事の `publishedAt`〉・`duration`〈ISO 8601。例 `PT1M15S`〉・`contentUrl`〈`dist/files/` の絶対 URL〉。値の無い項目は書かない）。実装は `src/modules/seo/lib/jsonld.ts` の `videoObject`。
+  - **mp4 以外の動画（`webm` など）、`shared.media` と `cover` に置いた動画（題名と書き起こしを添えられないため）、動画か題名の無い `shared.video` はビルドを失敗させる**（`StrapiBuildError`。メッセージに直し方を書く）。
+  - Strapi の側は `shared.video` を記事の `blocks` に足した。**本番の Strapi を再ビルド・再起動して初めて効き**、画面で作った Admin トークンには `shared.video` の項目を許可し直す（ADR-37 の帰結）。**公開サイトのビルドは `populate[blocks][on][shared.video]` を要求するので、本番の Strapi に `shared.video` が入る前にこの版の Astro をビルドすると、Strapi が populate を拒んでビルドが止まる**（順序は Strapi が先）。
+  - 配信は CloudFront（`/files/*`）。`Content-Type` は配信の転送（`cloud/deploy-site.mjs` の `aws s3 sync`）が拡張子から `video/mp4` を付け、シーク（`Range`）は CloudFront と S3 が既定で応じる。**開発サーバー（`astro dev`）の `/files/` は `Range` に応じない**ため、Safari では開発中に再生できないことがある（ビルドの成果物と配信には影響しない）。
+- **その他の形式（上のどれでもない `mime`）、上限を超える配布ファイル・動画、取得に失敗した配布ファイル・動画は、今までどおりビルドを失敗させる**（`StrapiBuildError`）。
 - Strapi の入力の側は、`config/plugins.ts` の upload の許可する種類に `application/zip` を足してある（PDF は既定で許可）。**本番の Strapi を再デプロイして初めて効く**（`onprem/README.md`）。
-- **ビルドの時間と `dist/` の大きさが配布ファイルの分だけ増える**（5 節）。記事が非公開化・削除されれば、そのファイルも次のビルドから `dist/` に入らない。
+- **ビルドの時間と `dist/` の大きさが配布ファイルと動画の分だけ増える**（5 節。動画は 1 本 50 MB まで）。記事が非公開化・削除されれば、そのファイルも次のビルドから `dist/` に入らない。
 
 #### 1.5.4 `dist/` に Strapi と S3 の URL が残っていないことをビルドの最後に検査する
 
@@ -409,7 +415,8 @@ flowchart LR
 - **計測対象の URL を 3 本に増やす案（B）の代表記事の選び方。** 固定すると決めたが、その記事が削除・非公開化されたときにどうするかが未定（`I-01` の穴 1 により、非公開化はイベントとしても検知できない。**ADR-17 の後は、3.2 の公開の確認が「公開済みから消えた記事」として見つけられる**ため、気づく手段はできた。どう差し替えるかは未定のまま）。
 - **デプロイ後の再計測を `E-12` の正本にするか。** 4.2 のとおり preview と CloudFront ではスコアが一致しない。**現在の `LH-seo` 1.0 は preview での値**であり、配信後の値は測っていない。どちらを死守ラインの判定に使うかが決まっていない。判断者 `R1` `R2`。
 - **`I-09` が通った後のビルド時間。** 4.1 のとおり `pnpm lh` の実行時間が伸びる。日次バッチに収まるかは記事数に依存し、現時点では分からない。**1.5 の決定で画像の変換が加わり、さらに伸びる**（1 枚の画像から `srcset` 用に複数のサイズが生成される）。ビルド全体の上限 5 分に収まるかは、画像の枚数が決まるまで分からない。
-- **（2026-11-09 に ADR-32 で一部解決）動画・PDF を公開サイトで扱う方法。** **PDF と zip は、ビルド時に `dist/` へ取り込む（上限 20 MB）と決めた**（1.5.3）。**動画は今までどおり失敗させる**（扱いたくなった場合は、「ビルド時に `dist/` へそのままコピーする」か「Strapi の `allowedTypes` を絞って入力の段階で防ぐ」かを決める。後者は Strapi のスキーマの変更になる）。判断者 `R1`。
+- **（2026-11-09 に ADR-32、2026-12-25 に ADR-37 で解決）動画・PDF を公開サイトで扱う方法。** **PDF と zip は、ビルド時に `dist/` へ取り込む（上限 20 MB）と決めた**（1.5.3）。**動画は `video/mp4` だけを、記事の `shared.video` に置いたものに限って、同じくビルド時に `dist/` へ取り込み自サイトから配る（上限 50 MB）と決めた**（1.5.3。AA-05 の ADR-37）。mp4 以外の動画と、`shared.media`・`cover` に置いた動画は今までどおり失敗させる（入力の段階で防ぐ〈Strapi の `allowedTypes` を絞る〉ことはしていない。ビルドが止まって気づく）。
+- **（2026-12-25 に追加。ADR-37）動画の取り込みの実績。** 50 MB の上限・ビルドの時間（mp4 をビルドのたびに Strapi から取り直す）・`dist/` の大きさと CloudFront の転送の量を、本番の最初の 1 本で確かめる。取得の方法（本番の S3 の署名付き URL）は配布ファイルと同じ根（下の「本番の Strapi のメディアをビルドが取得する方法」）。動画の再生を測るか（PostHog の再生のイベント）は ADR-37 の未決定事項。判断者 `R1`。
 - **（2026-11-09 に追加。ADR-32）配布ファイルの上限（20 MB）と枚数の実績。** 上限・取得の方法（Strapi の URL からの取得に署名付き URL が要るか。上の「本番の Strapi のメディアをビルドが取得する方法」と同じ根）を、本番の最初の配布ファイルで確かめる。取得できなければ記事のビルドが止まる。判断者 `R1`。
 - **（2026-11-09 に ADR-31 で解決）公開の確認の前回の結果の置き場と、トークンの共用。** 前回の結果は監視アプリの SQLite の kv（`published-article-check:*`）に持ち、読み取り専用のトークン（`CONTROL_STRAPI_READ_TOKEN`）は配信用のビルドと共用する（監視アプリのサーバー側だけ。エージェントに渡さない。TA-07 の 3.5）。
 - **本番の Strapi が止まっている間はビルドが失敗し、公開サイトの更新が止まる**（1.2。ADR-16）。ADR-15 の時点では Strapi が同じ開発機にあり、ビルドと Strapi が同時に止まるだけだった。ADR-16 の後は、**AWS 側（ALB・`strapi` のタスク・RDS・メディアの S3）の障害とローカルから AWS への回線断のどれでもビルドが止まる。** 失敗させる判断は変えない（空や欠けたサイトを公開しない）が、急ぎの修正（誤記の訂正など）を AWS 側の障害の間に出す手段が無い。**止まっている間は古い成果物が配信され続ける**（3.3）ことを許容とするか、手元の直近の取得結果で組み立てる逃げ道を設けるかは決めていない。判断者 `R1`。

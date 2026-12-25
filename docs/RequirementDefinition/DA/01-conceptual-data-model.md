@@ -50,7 +50,7 @@ erDiagram
     }
     CTA {
         string cta_id PK "E-06"
-        string cta_type "consult / source_dl / chat / booking"
+        string cta_type "consult / source_dl / chat / booking / file_dl"
         string mautic_form_id "受け皿の Mautic フォーム ID"
     }
 ```
@@ -199,6 +199,7 @@ erDiagram
 | `trial` | **使わない**（値は残す） | 無料トライアルはサイトに無い。**値を消さずに「使わない」として残す**のは、将来トライアルを始めたときに意味が変わらないようにするためである |
 | （未定） | **`chat`** | チャットでの相談（`CVR-assist`。CTA の数には入れない） |
 | （無し） | **`booking`** | **オンライン面談の予約**（`I-25`。BA-04 の商談プロセスの段 2。2026-10-01 に増えた） |
+| （無し） | **`file_dl`** | **記事の配布ファイル（Plugin の zip・1 次資料のまとめの PDF）のダウンロード**（2026-12-25 に増えた。ADR-32・ADR-37）。`source_dl` と分けるのは、`source_dl` は押すと無料相談へ移る動きを持ち、記事のファイルはそのままダウンロードさせるため。CV に数えず、`cta_viewed` も送らない（`01-content-spec.md` の 6.1） |
 
 - **命名の規則は「訪問者の側から見た、申し込む／受け取るものの種類を 1 語の小文字の `snake_case` で表す」。** 社内の呼び方（デモ・ホワイトペーパー）や送信先の製品名（Mautic・Cal.com）を値に使わない。
 - **`cta_type` は PostHog のイベントのプロパティとしても送る**（DA-02 の 4.4）。**Mautic のフォームの別名（`consult` / `source_dl`）とは別物である**（たまたま語が同じになっている。2026-10-05 に alias を `source-dl` から `source_dl` に改めた。Mautic のフォームの結果は alias を名前に含む表に入るため、英数字と `_` だけにする。片方を変えるときにもう片方を一緒に変えない）。

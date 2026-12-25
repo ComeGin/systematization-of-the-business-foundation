@@ -1,7 +1,7 @@
 // エージェントの起動（runner/agent の runAgent）と builtin の実行（BUILTIN_HANDLERS）は vi.mock で差し替え、
 // Agent SDK・GitHub・AWS・Chatwoot には繋がない。E-15 は makeCtx の :memory: の SQLite（基準 D の例外: 記録の中身を確かめるのが本質）。
 // エージェント定義と E-13 の数え上げは、エンジン自身のファイル操作なので os.tmpdir() の下の一時ディレクトリで確かめる。
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BuiltinInput, RunResult } from "../src/context.js";
@@ -471,6 +471,110 @@ describe("Engine.start のエージェントの起動", () => {
       const { runId } = await engine.start({ trigger: "manual", adHoc: { agent: "seo-auditor", prompt: "p" } });
       expect(await finished(runId)).toMatchObject({ outcome: "failure", summary: "実行中に内部エラーが発生した" });
       expect(ctx.leases.acquire("agent:seo-auditor", "other", 1_000)).toBe(true);
+    });
+  });
+});
+
+describe("Engine の campaign-planner の続きから（作業場の manifest.yaml の判定。2026-12-25）", () => {
+  const PRP = "PRP-2026-0007";
+  const manifestDir = () => join(root, "wt", "campaign-assets", PRP);
+  const manifestPath = () => join(manifestDir(), "manifest.yaml");
+
+  /** 承認済みの email_campaign の E-13 を main に置き、作用のジョブ（cycle-campaign 相当）を返す */
+  function setupCampaignJob(agent = "campaign-planner") {
+    ctx = makeCtx(
+      makeConfig({ mainCheckout: join(root, "main"), worktree: join(root, "wt"), anthropic: { apiKey: "sk-ant-test" }, cycleAnchor: "2026-12-21" }),
+    );
+    engine = new Engine(ctx);
+    writeAgent(agent);
+    const text = proposalText({ id: PRP, state: "approved" }).replace("kind: technical_seo", "kind: email_campaign");
+    writeAt(join(root, "main"), `${PROPOSALS}/${PRP}.md`, text);
+    mkdirSync(join(root, "wt"), { recursive: true });
+    return makeJob({ id: "cycle-campaign", kind: "agent", agent, builtin: null, prompt: "キャンペーンを作る", proposalKinds: ["email_campaign"] });
+  }
+
+  async function runAndArgs(job: ReturnType<typeof makeJob>) {
+    const { runId, accepted } = await engine.start({ trigger: "schedule", job });
+    expect(accepted).toBe(true);
+    await finished(runId);
+    expect(mocks.runAgent).toHaveBeenCalledTimes(1);
+    return mocks.runAgent.mock.calls[0]![0] as AgentRunInput;
+  }
+
+  describe("正常系", () => {
+    it("入力: 作業場に campaign-assets/<PRP>/manifest.yaml があれば campaignResume: true で起動し、INFO のログを出す", async () => {
+      const job = setupCampaignJob();
+      writeAt(manifestDir(), "manifest.yaml", `proposal_id: ${PRP}\n`);
+      const args = await runAndArgs(job);
+      expect(args.campaignResume).toBe(true);
+      expect(args.prompt).toContain(`PRP: ${PRP}`);
+      expect(logged()).toContain(`続きから: ${PRP} の manifest.yaml があるため、記事の作成とファイルの書き込みを拒む`);
+    });
+
+    it("空入力: manifest.yaml が無ければ campaignResume: false（これまでどおり）で、続きからのログを出さない", async () => {
+      const job = setupCampaignJob();
+      const args = await runAndArgs(job);
+      expect(args.campaignResume).toBe(false);
+      expect(logged()).not.toContain("続きから:");
+    });
+
+    it("空入力: 作業場に campaign-assets/ 自体が無くても false", async () => {
+      const job = setupCampaignJob();
+      expect((await runAndArgs(job)).campaignResume).toBe(false);
+    });
+
+    it("入力: 別の PRP の manifest.yaml だけがあっても false（選んだ E-13 の置き場だけを見る）", async () => {
+      const job = setupCampaignJob();
+      writeAt(join(root, "wt", "campaign-assets", "PRP-2026-0001"), "manifest.yaml", "proposal_id: PRP-2026-0001\n");
+      expect((await runAndArgs(job)).campaignResume).toBe(false);
+    });
+
+    it("入力: campaign-planner でないエージェントは、manifest.yaml があっても false", async () => {
+      const job = setupCampaignJob("content-writer");
+      writeAt(manifestDir(), "manifest.yaml", `proposal_id: ${PRP}\n`);
+      expect((await runAndArgs(job)).campaignResume).toBe(false);
+    });
+
+    it("空入力: E-13 を選ばない手動の起動（エージェントだけ）は、manifest.yaml があっても false", async () => {
+      setupCampaignJob();
+      writeAt(manifestDir(), "manifest.yaml", `proposal_id: ${PRP}\n`);
+      const { runId } = await engine.start({ trigger: "manual", adHoc: { agent: "campaign-planner", prompt: "続けて" } });
+      await finished(runId);
+      expect((mocks.runAgent.mock.calls[0]![0] as AgentRunInput).campaignResume).toBe(false);
+    });
+  });
+
+  describe("異常系", () => {
+    it("入力: manifest.yaml がシンボリックリンク（壊れたリンクも）なら、たどらずに「ある」とみなす（拒む側に倒す）", async () => {
+      const job = setupCampaignJob();
+      mkdirSync(manifestDir(), { recursive: true });
+      symlinkSync(join(root, "nowhere.yaml"), manifestPath());
+      expect((await runAndArgs(job)).campaignResume).toBe(true);
+    });
+
+    it("入力: manifest.yaml がディレクトリでも「ある」とみなす", async () => {
+      const job = setupCampaignJob();
+      mkdirSync(manifestPath(), { recursive: true });
+      expect((await runAndArgs(job)).campaignResume).toBe(true);
+    });
+
+    it("入力: 途中（campaign-assets/<PRP>）が通常のファイルで ENOTDIR なら「無い」（false）", async () => {
+      const job = setupCampaignJob();
+      writeAt(join(root, "wt", "campaign-assets"), PRP, "ファイル");
+      expect((await runAndArgs(job)).campaignResume).toBe(false);
+    });
+
+    it("サーバ: lstat が ENOENT・ENOTDIR 以外のエラー（権限など）なら「ある」とみなす", async () => {
+      // 本物の EACCES を起こす（node:fs/promises の名前空間は ESM で spyOn できない）。root では権限の検査が効かないので確かめられない
+      if (process.getuid?.() === 0) return;
+      const job = setupCampaignJob();
+      mkdirSync(manifestDir(), { recursive: true });
+      chmodSync(manifestDir(), 0o000);
+      try {
+        expect((await runAndArgs(job)).campaignResume).toBe(true);
+      } finally {
+        chmodSync(manifestDir(), 0o700);
+      }
     });
   });
 });

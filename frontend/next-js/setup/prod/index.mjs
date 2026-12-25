@@ -19,6 +19,9 @@
 //       cycle（CONTROL_CYCLE_ANCHOR が無い・月曜でない）・strapi-tokens（本番の Strapi の URL と読み取りトークン。書き込みトークンは任意）・
 //       deploy-values（配信のコマンドに埋める 3 つ。バケットとディストリビューション ID は prod.conf に無ければスタックの出力から）・
 //       openai（OPENAI_API_KEY。任意の機能。無ければ警告だけ。あって形が違うときだけ止まる）・
+//       gemini（GEMINI_API_KEY。キャンペーンの動画の BGM。2026-12-25。任意の機能。無い・AIza で始まらないは警告だけ。CONTROL_MUSIC_MODEL の形が違うときだけ止まる）・
+//       video-render（CONTROL_VIDEO_RENDER_*・CONTROL_VIDEO_MAX_BITRATE の形が違うときだけ止まる。ホストは videoToolFindings が見る。CONTROL_VIDEO_RENDER_DOCKER=true のときだけ
+//       docker・書き出しのイメージ・ユニットの User の docker グループ・ユニットの PATH を警告にし、false のときと hyperframes の CLI・doctor は参考〈止めない〉）・
 //       mautic-reader（Mautic の参照専用の認証情報。任意の機能。無ければ警告だけ。一部だけ・ほかと同じ値のときだけ止まる）・
 //       mautic-publish（campaign-send の送信の認証情報。2026-12-24。任意の機能。無ければ警告だけ。片方だけ・CONTROL_MAUTIC_URL が空・ほかと同じ ID のとき止まる）。
 //       同じ所で CONTROL_CAMPAIGN_SEND_READY を毎回作り直す: 送信の前提の 3 つ（状態の MAUTIC_PROD_SES_FEEDBACK_DONE・SES_PROD_MAIL_TYPE_MARKETING と、
@@ -51,6 +54,8 @@
 //         CONTROL_STRAPI_READ_TOKEN（必須）・CONTROL_STRAPI_URL（既定 http://127.0.0.1:1338）・CONTROL_STRAPI_WRITE_TOKEN（任意）・
 //         CONTROL_DEPLOY_AWS_PROFILE（必須。人の SSO のプロファイル名）・CONTROL_DEPLOY_BUCKET・CONTROL_DEPLOY_DISTRIBUTION_ID（空ならスタックの出力 AstroBucketName・DistributionId）・
 //         OPENAI_API_KEY（任意）・CONTROL_OPENAI_IMAGE_MODEL・CONTROL_OPENAI_IMAGE_SIZE・CONTROL_COVER_MAX_PER_RUN（任意）・
+//         GEMINI_API_KEY（任意）・CONTROL_MUSIC_MODEL（任意。既定 lyria-4）・CONTROL_VIDEO_RENDER_DOCKER（任意。既定 false）・
+//         CONTROL_VIDEO_RENDER_IMAGE（任意。既定 comegin-video-render:0.10.59。onprem/video-render の派生）・CONTROL_VIDEO_MAX_BITRATE（任意。既定 4M）・
 //         CONTROL_MAUTIC_CLIENT_ID・CONTROL_MAUTIC_CLIENT_SECRET（任意。2 つで 1 組）・CONTROL_MAUTIC_URL（既定は MAUTIC_BASE_URL、無ければ https://mkt.comegin.com）・
 //         CONTROL_MAUTIC_PUBLISH_CLIENT_ID・CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET（任意。2 つで 1 組。campaign-send 専用）・MAUTIC_PROD_TRACKABLE_URLS_DONE（申告）・
 //         CONTROL_WORKTREE_SYNC（任意）
@@ -62,6 +67,7 @@ import { REGION, STACK, awsJson, describeStack, outputOf, requireMainStack } fro
 import { registerSecret } from "../../../../setup/lib/core.mjs";
 import { commitDrift, describeChanges } from "../../../../setup/lib/drift.mjs";
 import { prodValueProblems as livekitValueProblems } from "../../../../backend/livekit-agent/setup/index.mjs";
+import { DEFAULT_VIDEO_RENDER_IMAGE, VIDEO_RENDER_MANUAL, videoRenderSteps, videoToolFindings } from "../video-tools.mjs";
 import { DEFAULT_HOSTED_DOMAIN, DEV_LIVEKIT, GROUPS, LOCAL_URL, probe, publicUrlOf, validateGroups, verifyGoogle } from "../index.mjs";
 
 // 音声 BI（/voice）の SFU の既定の URL（cloud の親スタックの出力 LivekitUrl と同じ。setup/setup.conf.example の「音声 SEO BI エージェント」）
@@ -530,12 +536,18 @@ export async function prodValues(ctx, main, file) {
 }
 
 // ---------------------------------------------------------------------------
-// 改善の周（2026-11-09）の設定。止まる id: agent-worktree・cycle・strapi-tokens・deploy-values・openai・mautic-reader・mautic-publish（2026-12-24）
+// 改善の周（2026-11-09）の設定。止まる id: agent-worktree・cycle・strapi-tokens・deploy-values・openai・gemini・video-render（2026-12-25）・mautic-reader・mautic-publish（2026-12-24）
 // ---------------------------------------------------------------------------
 
 const DEFAULT_STRAPI_URL = "http://127.0.0.1:1338";
 const DEFAULT_MAUTIC_URL = "https://mkt.comegin.com";
-const CYCLE_IDS = ["cycle", "strapi-tokens", "deploy-values", "openai", "mautic-reader", "mautic-publish"];
+const CYCLE_IDS = ["cycle", "strapi-tokens", "deploy-values", "openai", "gemini", "video-render", "mautic-reader", "mautic-publish"];
+// キャンペーンの動画（2026-12-25。builtin campaign-video-render）。形は backend/control-plane/src/config.ts の検査と同じ（違うと監視アプリが起動時に例外にする）。
+// 既定値も config.ts と同じ（音楽のモデル・書き出しのイメージ）
+const MUSIC_MODEL = /^[a-z0-9][a-z0-9.-]{0,63}$/;
+const VIDEO_RENDER_IMAGE = /^[a-z0-9][a-z0-9._/-]{0,127}(?::[A-Za-z0-9._-]{1,128})?(?:@sha256:[a-f0-9]{64})?$/;
+const VIDEO_MAX_BITRATE = /^[1-9]\d{0,4}[kM]$/;
+const DEFAULT_MUSIC_MODEL = "lyria-4";
 /** 送信の認証情報（campaign-send 用）と同じ ID であってはいけない、ほかの用途のキー（mautic-prod の setup と同じ一覧） */
 const OTHER_MAUTIC_CLIENT_ID_KEYS = ["MAUTIC_CLIENT_ID", "MAUTIC_RO_CLIENT_ID", "MAUTIC_SETUP_CLIENT_ID", "N8N_MAUTIC_CLIENT_ID", "CONTROL_MAUTIC_CLIENT_ID"];
 const yes = (v) => /^(yes|true|1)$/i.test(String(v ?? "").trim());
@@ -587,6 +599,7 @@ export const CYCLE_JOB_IDS = [
   "article-cover",
   "campaign-asset-upload",
   "campaign-send",
+  // campaign-video-render（2026-12-25）は入れない。手動で起動するジョブ（daily_manual）で周のジョブではなく、有効化の検査の対象外
 ];
 
 /** main のチェックアウトの ops/schedules で enabled: true の周のジョブ（無ければ空） */
@@ -724,6 +737,27 @@ export function cycleSettings(ctx, stack, stackError = null, required = true) {
   values.CONTROL_OPENAI_IMAGE_SIZE = c.CONTROL_OPENAI_IMAGE_SIZE ?? "";
   values.CONTROL_COVER_MAX_PER_RUN = c.CONTROL_COVER_MAX_PER_RUN ?? "";
 
+  // gemini: キャンペーンの動画の BGM（Gemini API の Lyria。builtin campaign-video-render。2026-12-25）。任意の機能（キーが無ければ警告だけ）。
+  // キーの形は Google が変えうるので、openai と同じく止めずに警告にする（control-plane も起動時に警告だけを出す）。モデル名の形の誤りは起動時の例外になるので止める
+  const gemini = c.GEMINI_API_KEY;
+  if (!gemini) warns.gemini.push("GEMINI_API_KEY が無い。BGM が作られず、campaign-video-render は skipped になる（キャンペーンの動画が作られない。ほかの周のジョブは動く）");
+  else if (!gemini.startsWith("AIza")) warns.gemini.push("GEMINI_API_KEY が AIza で始まらない（Gemini API のキーの形ではない可能性がある。書き間違いなら campaign-video-render が BGM の生成で認証に失敗する）");
+  if (c.CONTROL_MUSIC_MODEL && !MUSIC_MODEL.test(c.CONTROL_MUSIC_MODEL)) {
+    stops.gemini.push(`CONTROL_MUSIC_MODEL が英小文字・数字・ピリオド・ハイフンのモデル名ではない（監視アプリが起動時に例外にする。既定の ${DEFAULT_MUSIC_MODEL} でよければ行を消す）`);
+  }
+  values.GEMINI_API_KEY = gemini ?? "";
+  values.CONTROL_MUSIC_MODEL = c.CONTROL_MUSIC_MODEL ?? "";
+
+  // video-render: 動画の書き出しの方式（2026-12-25）。既定は docker を使わず、人が端末で実行するコマンドを結果に出す。
+  // ここでは形だけを見る（誤りは起動時の例外になるので止める）。ホスト（docker とイメージ。true のときだけ警告）は videoToolFindings が見る
+  const renderDocker = c.CONTROL_VIDEO_RENDER_DOCKER;
+  if (renderDocker && renderDocker !== "true" && renderDocker !== "false") stops["video-render"].push("CONTROL_VIDEO_RENDER_DOCKER が true か false ではない（監視アプリが起動時に例外にする。既定は false）");
+  if (c.CONTROL_VIDEO_RENDER_IMAGE && !VIDEO_RENDER_IMAGE.test(c.CONTROL_VIDEO_RENDER_IMAGE)) stops["video-render"].push(`CONTROL_VIDEO_RENDER_IMAGE が docker のイメージ名（名前:タグ。既定 ${DEFAULT_VIDEO_RENDER_IMAGE}）の形ではない`);
+  if (c.CONTROL_VIDEO_MAX_BITRATE && !VIDEO_MAX_BITRATE.test(c.CONTROL_VIDEO_MAX_BITRATE)) stops["video-render"].push("CONTROL_VIDEO_MAX_BITRATE が 数字と k か M（例 4M）の形ではない");
+  values.CONTROL_VIDEO_RENDER_DOCKER = renderDocker ?? "";
+  values.CONTROL_VIDEO_RENDER_IMAGE = c.CONTROL_VIDEO_RENDER_IMAGE ?? "";
+  values.CONTROL_VIDEO_MAX_BITRATE = c.CONTROL_VIDEO_MAX_BITRATE ?? "";
+
   // mautic-reader: 参照専用ロールの認証情報（control-plane 用に別に発行）。任意の機能。URL・ID・シークレットは 3 つで 1 組
   const mid = c.CONTROL_MAUTIC_CLIENT_ID;
   const msecret = c.CONTROL_MAUTIC_CLIENT_SECRET;
@@ -779,6 +813,8 @@ const CYCLE_TITLES = {
   "strapi-tokens": "本番の Strapi の読み取りトークン（と任意の書き込みトークン）を発行して書く",
   "deploy-values": "配信のコマンドに埋める値（バケット・ディストリビューション ID・SSO のプロファイル名）を書く",
   openai: "OpenAI の API キー（アイキャッチ画像用）を直す",
+  gemini: "Gemini API のキー（キャンペーンの動画の BGM 用）を直す",
+  "video-render": "動画の書き出しの設定とホストの道具（hyperframes・Chrome・ffmpeg・docker）を直す",
   "mautic-reader": "Mautic の参照専用の API 認証情報（control-plane 用）を直す",
   "mautic-publish": "Mautic の送信の API 認証情報（campaign-send 用）と送信の前提を直す",
 };
@@ -787,6 +823,8 @@ const CYCLE_MANUAL = {
   "strapi-tokens": "setup/manual-steps.md の 7.8（読み取りは article と category の find・findOne〈下書きを含む〉、書き込みはアップロードと article の更新だけで公開は付けない。発行した後、開発の Strapi で書き込みトークンが公開できないことを確かめる）",
   "deploy-values": "cloud/README.md の 4.14（バケットは親スタックの出力 AstroBucketName、ディストリビューション ID は DistributionId。プロファイル名は人が SSO で使っているもの。監視アプリはコマンドに埋めるだけで配信しない）",
   openai: "setup/manual-steps.md の 7.7",
+  gemini: "setup/manual-steps.md の 7.12（Google AI Studio で Gemini API のキーを作る。Lyria は 1 回ごとに課金される）",
+  "video-render": VIDEO_RENDER_MANUAL,
   "mautic-reader": "setup/manual-steps.md の 7.9（参照専用ロール〈mautic-prod-ro と同じ権限〉の API 認証情報を、control-plane 用に別に発行する）",
   "mautic-publish": "onprem/README.md の「監視アプリの送信の資格情報」。送信の前提の 3 つは node setup/setup.mjs --target prod の mautic-prod が確かめて状態に置く（クリックの追跡は prod.conf の MAUTIC_PROD_TRACKABLE_URLS_DONE で申告する）",
 };
@@ -935,6 +973,8 @@ const ITEM_TITLES = {
   "strapi-tokens": "本番の Strapi の読み取りトークン（書き込みトークンは任意。無いとアイキャッチと配布ファイルは動かない）",
   "deploy-values": "配信のコマンドに埋める値（バケット・ディストリビューション ID・SSO のプロファイル名）",
   openai: "OpenAI の API キー（任意。無いとアイキャッチ画像は作られない）",
+  gemini: "Gemini API のキー（任意。無いとキャンペーンの動画の BGM が作られず、campaign-video-render は skipped）",
+  "video-render": "動画の書き出しの設定とホストの道具（任意。hyperframes・Chrome・ffmpeg・docker と書き出しのイメージ）",
   "mautic-reader": "Mautic の参照専用の API 認証情報（任意。無いとキャンペーンの中身と送信の確認が出ない）",
   "mautic-publish": "Mautic の送信の API 認証情報と送信の前提（任意。そろわないと campaign-send は送らない）",
   "prod-values": "チェックアウトの環境変数ファイルが本番の値",
@@ -1045,6 +1085,11 @@ export async function check(ctx) {
   const needStack = !ctx.conf.CONTROL_DEPLOY_BUCKET || !ctx.conf.CONTROL_DEPLOY_DISTRIBUTION_ID;
   const { stack: cycleStack, error: stackError } = needStack ? await readStackSafe(ctx) : { stack: null, error: null };
   const cs = cycleSettings(ctx, cycleStack, stackError, cycleRequired);
+  // 動画の書き出しの道具（警告だけ。2026-12-25）
+  const videoTools = await videoToolFindings(ctx);
+  cs.warns["video-render"].push(...videoTools.warns);
+  for (const h of videoTools.hints) notes.push(`! 動画の書き出し（参考）: ${h}`); // false のときの docker・イメージと、イメージを作る道具。止めない
+  notes.push(...videoTools.notes);
   for (const id of CYCLE_IDS) {
     const stopsOf = cs.stops[id];
     const warnsOf = cs.warns[id];
@@ -1211,6 +1256,11 @@ export async function apply(ctx) {
 
   // 5. 本番の値 → チェックアウトの .env
   const { values, missing, cycle } = await prodValues(ctx, main, file);
+  // 動画の書き出しの道具（警告だけ。2026-12-25）。check と同じく video-render の警告に足し、下の confirm で入れ方を出す
+  const videoTools = await videoToolFindings(ctx);
+  cycle.warns["video-render"].push(...videoTools.warns);
+  for (const h of videoTools.hints) ctx.log(`! 動画の書き出し（参考）: ${h}`);
+  for (const n of videoTools.notes) ctx.log(n);
   // 改善の周の設定。止まるのは、形の誤り・片方だけ・同じ値の使い回しと、周のジョブが 1 本でも有効なときの値の欠落（起点・Strapi の読み取り・配信の値）。ほかは警告
   for (const id of CYCLE_IDS) {
     if (cycle.stops[id].length) ctx.manual(id, CYCLE_TITLES[id], cycleSteps(id, cycle.stops[id]));
@@ -1218,7 +1268,8 @@ export async function apply(ctx) {
   for (const id of CYCLE_IDS) {
     if (!cycle.warns[id].length) continue;
     await ctx.confirm(`${id}-optional`, `${CYCLE_TITLES[id]}: ${cycle.warns[id].join("／")}`, [
-      ...cycleSteps(id, cycle.warns[id]).slice(0, -1),
+      // 動画の書き出しの警告は道具の入れ方（形の誤り〈stops〉は上の manual で prod.conf を直す手順）
+      ...(id === "video-render" ? videoRenderSteps(cycle.warns[id]) : cycleSteps(id, cycle.warns[id])).slice(0, -1),
       "同じコマンドを実行し直す。この機能をまだ使わない（skipped のままでよい）と判断したときだけ、書かずに yes",
     ]);
   }

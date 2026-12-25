@@ -9,8 +9,14 @@
 // リード文が長い記事や h2 が無い記事でも本文の最後へ回らないよう、最初の段落で分ける（修正 1。lib/opening.ts の splitOpening）。
 // slider は JS を使わず、画像を縦に並べる（計画書 P-4）。
 // media が zip・PDF のときは、ビルドで dist/files/ に取り込んだファイルへのダウンロードのリンクにする（DD-05 の 1.5.3。src/pages/files/）。
+// 最初の配布ファイルの段落には id（ARTICLE_FILE_ANCHOR_ID）と tabindex="-1" を付ける（2026-12-25）。配布ファイルのある記事の 8-6（dl_article_file_inline）の飛び先で、
+// ブラウザーの # の移動がここへフォーカスを移し（tabindex="-1" なので移せる）、次の Tab が中のダウンロードのリンクに進む（2.4.3）。
+// 段落は操作する部品ではないので枠は出さない（global.css の #main・main h1[tabindex="-1"] と同じ扱い）。
+// video（shared.video。2026-12-25。ADR-37）は dist/files/ の mp4 を <video controls preload="none"> で出し、書き起こしを <details> で添える（ArticleVideo）。
+import ArticleVideo from './ArticleVideo.astro';
 import StrapiImage from './StrapiImage.astro';
-import { formatFileSize } from '../lib/files';
+import { ctaDataAttributes } from '@/modules/site-content/cta';
+import { ARTICLE_FILE_ANCHOR_ID, fileDetail } from '../lib/files';
 import { splitOpening } from '../lib/opening';
 import type { PreparedBlock, PreparedBody } from '../lib/body';
 
@@ -23,8 +29,12 @@ interface Props {
 
 const { body, slug, class: className } = Astro.props;
 const segments = splitOpening(body);
+// 配布ファイルのリンクの計測（cta_clicked。cta_type は file_dl で、source-dl の遷移を足さない。2026-12-25）。data-astro-reload もここに入る
+const fileCta = ctaDataAttributes('dl_article_file');
 // 0: 最初の段落 → after-lead → 1: リード文の残り → inline-cta → 2: 最初の h2 から後
 const groups: PreparedBlock[][] = [segments.opening, segments.lead, segments.rest];
+// 8-6 の飛び先にする、文書の順で最初の配布ファイル（同じファイルを 2 回置いても id は 1 つ）
+const firstDownload = groups.flat().find((block) => block.kind === 'download');
 ---
 
 <div class:list={['typeset', className]}>
@@ -42,15 +52,21 @@ const groups: PreparedBlock[][] = [segments.opening, segments.lead, segments.res
               {block.title && <footer>{block.title}</footer>}
             </blockquote>
           ) : block.kind === 'download' ? (
-            <p>
-              {/* data-astro-reload: ページ移動の Router（ClientRouter）に扱わせない（download 属性でも扱わないが、/files/ はページではないことを明示する） */}
-              <a href={block.file.href} download={block.file.name} data-astro-reload>
+            <p
+              id={block === firstDownload ? ARTICLE_FILE_ANCHOR_ID : undefined}
+              tabindex={block === firstDownload ? -1 : undefined}
+              class={block === firstDownload ? 'focus-visible:outline-none' : undefined}
+            >
+              {/* data-astro-reload（fileCta に含む）: ページ移動の Router（ClientRouter）に扱わせない（download 属性でも扱わないが、/files/ はページではないことを明示する）。
+                  data-cta-*: 押すと analytics が cta_clicked（cta_id は dl_article_file、destination はファイルのパス）を送る（同意があるときだけ） */}
+              <a href={block.file.href} download={block.file.name} {...fileCta}>
                 {block.file.name}
-                <span>
-                  {`（${block.file.mime === 'application/zip' ? 'ZIP' : 'PDF'}${formatFileSize(block.file.sizeKb) ? `・${formatFileSize(block.file.sizeKb)}` : ''}）`}
-                </span>
+                {/* リンク名はファイル名・形式と大きさ・目的（2.4.4。2026-12-25 に「をダウンロード」を足した） */}
+                <span>{`（${fileDetail(block.file)}）をダウンロード`}</span>
               </a>
             </p>
+          ) : block.kind === 'video' ? (
+            <ArticleVideo video={block.video} slug={slug} />
           ) : block.kind === 'media' ? (
             <figure>
               <StrapiImage media={block.media} context={`記事「${slug}」の media`} />

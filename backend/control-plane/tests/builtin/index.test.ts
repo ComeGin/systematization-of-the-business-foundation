@@ -28,6 +28,7 @@ const ALL_BUILTINS: BuiltinJob[] = [
   "cycle-close",
   "article-cover",
   "campaign-asset-upload",
+  "campaign-video-render",
   "campaign-send",
   "backup",
 ];
@@ -50,7 +51,7 @@ describe("missingConfigFor", () => {
       expect(missingConfigFor("n8n-export", makeConfig({ n8nExport: n8n, github }))).toEqual([]);
     });
 
-    it.each(["silence-check", "lighthouse", "a11y"] as const)("空入力: %s は連携の設定が 1 つも無くても何も挙げない", (builtin) => {
+    it.each(["silence-check", "lighthouse", "a11y", "campaign-video-render"] as const)("空入力: %s は連携の設定が 1 つも無くても何も挙げない", (builtin) => {
       expect(missingConfigFor(builtin, makeConfig())).toEqual([]);
     });
   });

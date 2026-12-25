@@ -88,6 +88,7 @@ export type BuiltinJob =
   | "cycle-close"
   | "article-cover"
   | "campaign-asset-upload"
+  | "campaign-video-render"
   | "campaign-send"
   | "backup";
 

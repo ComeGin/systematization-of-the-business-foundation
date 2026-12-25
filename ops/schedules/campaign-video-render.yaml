@@ -1,0 +1,30 @@
+id: campaign-video-render
+description: "campaign-planner が作業場に書いた動画の原稿（hyperframes のプロジェクト）に、Gemini API の Lyria で作った BGM を付け、ネットワークを切った環境で mp4 とポスターに書き出す（エージェントは使わない。アップロード・公開はしない。cycle-campaign の後、campaign-asset-upload の前に起動する）"
+enabled: false
+# 日中に毎日の運用から手動で起動する（2026-12-25。ADR-37。enabled は false のまま）。cycle-campaign（日中に手動。Mautic の 7:50〜24:00）が原稿を書いた後に動かすので、夜の定期実行にしない。
+daily_manual: true
+# 実行の順（人が手で起動する。after では待たない。cycle-campaign が動かない日も、書き出していない原稿があれば動く）:
+#   cycle-campaign → campaign-video-render（ここ）→ campaign-asset-upload → （OK の後）campaign-send
+# 下の cron は定義の形を満たすためだけに置き、使わない（定期実行は無効。有効に戻すなら、cycle-campaign が原稿を書いた後の日中の時刻のまま、Lighthouse・a11y の計測〈夜の窓〉と重ねない）。
+# 書き出しは Chrome と FFmpeg で機械の資源を使う。
+cron: "0 9 * * *"
+kind: builtin
+agent: null
+builtin: campaign-video-render
+after: []
+# 60〜90 秒・1920x1080・30 fps の書き出し（最大 2,700 フレーム）と BGM の生成 1 回が収まる長さ（暫定）。途中で打ち切ると、その一式は次の起動で最初からやり直す
+timeout_sec: 1800
+overview: |
+  エージェントを使わない決まった処理。日中に毎日の運用から手動で起動する（定期実行は無効）。作業場の campaign-assets/<proposal_id>/video/（index.html のあるもの）ごとに、(a) video/bgm.prompt.md があり video/assets/bgm.mp3 が無ければ、Gemini API の Lyria（lyria-4。instrumental）で BGM を作って video/assets/bgm.mp3 に置く（GEMINI_API_KEY が無ければ BGM と書き出しを見送る）。(b) video/ を一時ディレクトリに写して外部参照（http(s):// と // で始まる参照。コメントの中の URL も）を検査し、CONTROL_VIDEO_RENDER_DOCKER=true のときだけ hyperframes のイメージを docker run --network none で動かして video.mp4（1920x1080・H.264・50 MB 以下を ffprobe で確かめる）に書き出す（エージェントが書いた HTML と JS を、鍵を持つプロセスや localhost に届く環境で動かさない）。(c) poster.jpg を同じイメージの ffmpeg で切り出す。docker を使わない設定・docker やイメージが無いときは書き出さず、人が端末で実行するコマンド（絶対パス入り）を結果に出して skipped で終える。video.mp4 が video/ のどのファイルより新しければ作り直さない。Strapi へのアップロードと記事への結び付けは campaign-asset-upload が行う。
+stage: create
+io:
+  reads:
+    - "作業場の campaign-assets/<proposal_id>/video/（hyperframes の原稿・bgm.prompt.md）と manifest.yaml"
+  writes:
+    - "Gemini API（lyria-4）への BGM の生成の依頼（費用が出る。bgm.mp3 が無い一式ごとに 1 回）"
+    - "作業場の campaign-assets/<proposal_id>/video/assets/bgm.mp3・video.mp4・poster.jpg"
+  does_not_write:
+    - "本番の Strapi（アップロードと記事への結び付けは campaign-asset-upload）"
+    - "Mautic（メール・キャンペーン・セグメント）"
+    - "公開サイト（記事の公開・配信は人）"
+    - "エージェントが書いた原稿（video/ の HTML・transcript.md・manifest.yaml）の中身"

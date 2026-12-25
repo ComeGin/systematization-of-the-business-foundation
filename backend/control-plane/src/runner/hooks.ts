@@ -36,6 +36,12 @@ export interface GuardPaths {
    * campaign-planner がキャンペーンを作るとき、lists がこの 1 つだけかを見る。設定に無ければ null で、キャンペーンを作らせない
    */
   campaignSegmentId: number | null;
+  /**
+   * campaign-planner の「続きから」（2026-12-25）。起動の時点で作業場に `campaign-assets/<proposal_id>/manifest.yaml` があった
+   * （記事の下書きと原稿は作り済み）。true なら記事の作成とファイルの書き込みをすべて拒み、Mautic のメールとキャンペーンの作成だけを残す。
+   * 判定は engine.ts（起動の直前に lstat）。省略は false
+   */
+  campaignResume?: boolean;
 }
 
 const ENV_FILE = /^\.env(\..+)?$/;
@@ -268,7 +274,13 @@ function checkStrapiDraftOnly(toolInput: unknown): string | null {
 
 function inspectCampaignPlanner(toolName: string, toolInput: unknown, paths: GuardPaths): string | null {
   if (STRAPI_HUMAN_ONLY_TOOL.test(toolName)) return "publishing or deleting Strapi content is not allowed";
-  if (/^mcp__strapi(?:-[a-z0-9-]+)?__create_article$/.test(toolName)) return checkStrapiDraftOnly(toolInput);
+  const createsArticle = /^mcp__strapi(?:-[a-z0-9-]+)?__create_article$/.test(toolName);
+  // 続きから: 記事の下書きと原稿は作り済み。2 本目の記事と原稿の上書きを、定義の分岐に頼らず止める（Mautic の作成は下の守りのまま）
+  if (paths.campaignResume === true) {
+    if (createsArticle) return "this run resumes an existing campaign (manifest.yaml exists): creating articles is not allowed";
+    if (WRITE_TOOLS.has(toolName)) return "this run resumes an existing campaign (manifest.yaml exists): file writes are not allowed";
+  }
+  if (createsArticle) return checkStrapiDraftOnly(toolInput);
   if (MAUTIC_RECORD_WRITE_TOOL.test(toolName)) {
     if (!toolName.endsWith("_create_record")) return "only creating Mautic records is allowed";
     const input = (toolInput ?? {}) as Record<string, unknown>;

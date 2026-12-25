@@ -53,7 +53,12 @@ export const blogIndex = {
   pagination: { previous: "前へ", next: "次へ" },
   // 7-4 一覧の件数（2026-12-20 の U2）。一覧の頭に出し、タブ・ページ送りで一覧だけを入れ替えたときは同じ文を role="status" で知らせる。
   // category はカテゴリ名（すべての記事の一覧では null）。2 ページ以上あるときだけ何ページ目かを足す
-  listCount: (category: string | null, total: number, page: number, totalPages: number) =>
+  listCount: (
+    category: string | null,
+    total: number,
+    page: number,
+    totalPages: number,
+  ) =>
     `${category === null ? "すべての記事" : `「${category}」の記事`} ${total} 件${totalPages > 1 ? `（${page} / ${totalPages} ページ目）` : ""}`,
   // 一覧の領域の名前（入れ替えの後にフォーカスを移す領域。件数の文と組で読む）
   listLabel: "記事の一覧",
@@ -101,6 +106,17 @@ export const blogArticle = {
   // 8-4 目次。Desktop は右に追従、Mobile は本文の前の Accordion（閉じた状態）
   tocLabel: "目次",
 
+  // 8-5 本文の動画（shared.video。2026-12-25。ADR-37。blog の ArticleVideo）。書き起こしの開閉の名前と、再生できないブラウザーへの案内
+  video: {
+    transcriptSummary: "動画の内容（文字）",
+    unsupported: "お使いのブラウザーでは動画を再生できません。",
+    download: "動画をダウンロード",
+    // 動画は本文の内容を映像にしたもの（ナレーションなし・BGM だけ）。JIS X 8341-3 の 1.2.5 の「テキストのメディアによる代替」と明示する
+    // （2026-12-25 のレビューの 7。DesignSpec 01-content-spec の shared.video）。書き起こしがあれば、それも同じ内容と示す
+    mediaAlternative: "この動画は記事の内容をまとめたものです。内容は本文と、下の「動画の内容（文字）」と同じです。",
+    mediaAlternativeWithoutTranscript: "この動画は記事の内容をまとめたものです。内容は本文と同じです。",
+  },
+
   // 8-6 記事中 CTA（CONV、主）。最初の h2 の直前。CTABanner の小型・インライン版
   inlineCta: {
     // 潜在・準顕在。§6.3 の #27 dl_article_inline → 同じページの #source-dl。GitHub のリンクは置かない
@@ -112,6 +128,15 @@ export const blogArticle = {
     consult: {
       heading: "導入の進め方を、具体的にご相談いただけます",
       button: "無料で相談する",
+    },
+    // 配布ファイル（Strapi の shared.media の zip・PDF）のある記事（検索意図によらない。2026-12-25）。§6.3 の #27b dl_article_file_inline → 本文の最初の配布ファイル（#article-file）。
+    // ボタンはページの中を移るだけなので「ダウンロード」ではなく「受け取る」（#27 の「構築の手順書を受け取る」と同じ言い方）。何が・どれだけの大きさかをボタンに入れる（2.4.4）
+    articleFile: {
+      heading: "この記事の配布ファイルを、無料でダウンロードできます",
+      body: "ボタンを押すと、この記事の中のダウンロードのリンクへ移ります。",
+      /** detail は 1 つなら形式と大きさ（例: ZIP・2.3 MB。blog の fileDetail）、複数なら点数 */
+      button: (detail: string) => `配布ファイル（${detail}）を受け取る`,
+      count: (n: number) => `${n} 点`,
     },
   },
 

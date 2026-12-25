@@ -1326,6 +1326,7 @@ dig +short stats.comegin.com
 - 手順 2-0〜2-5 を確かめ、通らなければ止める。main のチェックアウトの `dist` を選び、チェックアウトが `origin/main` と違うか `dist` が古いときだけ、`checkout --detach origin/main` と `pnpm install --frozen-lockfile`・`pnpm build` を `yes` で行える（夜のジョブが同じチェックアウトを使う 0〜8 時は避ける）
 - **入力待ち（`yes` 以外なら何もせずに終了コード 3）**: `dist` の選択・チェックアウトを合わせる・ビルドし直す・警告（`_build.json` が無い・`origin/main` より古いビルド）・配信の実行・`aws sso login`（セッションが切れているときだけ）・`aws sso logout`
 - 主体が配信用（`AWSReservedSSO_ComeginProdDeploy_…`。または IAM ユーザー `comegin-prod-deploy`）でなければ止める。同期 2 本と無効化の後、公開サイトの `build-info.json` が配ったビルドに変わるまで最長 10 分待ち（配信用の主体は `GetInvalidation` を持たないので、公開サイトの側で待つ）、`sitemap-0.xml`・`robots.txt`・`_build.json` を確かめる（手順 5）
+- **記事の動画（`/files/<ハッシュ>/<名前>.mp4`。Strapi の部品 `shared.video` をビルドが `dist/` に取り込んだもの。2026-12-25）は、同期のコマンドを変えずに配る。** Content-Type は `aws s3 sync` が拡張子から `video/mp4` にし、Cache-Control はほかの配布ファイル（zip・PDF）と同じ 2 本目の `public,max-age=0,must-revalidate`。**CloudFront は Range のリクエストを既定で受け（`Managed-CachingOptimized` のまま）、206 で返すので、シークに追加の設定は要らない。** `deploy-site.mjs` は `dist` に mp4 があれば、手順 5 でその 1 本を `Range: bytes=0-0` で読み、206 と `video/mp4` を確かめる（違えば ✗。Content-Type が違うときは、その 1 本だけ `aws s3 cp <dist のファイル> s3://<バケット>/files/… --content-type video/mp4 --cache-control public,max-age=0,must-revalidate` で上げ直して無効化する）
 - `--check` は確かめるだけ（AWS に触れない。チェックアウトは `git fetch` だけ）。監視アプリの画面に出る 4 本のコマンドを手で実行してもよい（同じ操作。確かめは手順 2・5 を手で行う）
 
 **ビルドの前提（どれかが欠けると、壊れたサイトか開発のサイトが公開される）**

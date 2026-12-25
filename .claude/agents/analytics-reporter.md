@@ -142,18 +142,23 @@ WHERE event = '$web_vitals'
 
 - 本番の `cta_viewed` の件数を、**直近 7 日（`endDate` の 6 日前〜`endDate`。両端を含む）**で数え、`CTA-views-7d` として書く。`fetch.range` は `from` が `endDate` の 6 日前、`to` が `endDate`（1 の 35 日とは違う。この E-12 だけ）
 - 同じ 7 日の `cta_clicked` も数えて本文に書く（指標にはしない。`CTR-cta` は未着手のまま）
+- **同じ 7 日・同じ `$host` の条件で、キャンペーンの成果の 3 つも数える**（2026-12-25。ADR-37。DA-02 の 4.2）: 記事の配布ファイルのダウンロード（`cta_clicked` かつ `cta_id` が `dl_article_file`）、記事の動画の再生（`video_played`）、業務提携の相談の送信（`form_submitted` かつ `service` が `partnership`）。`dl_article_file` は `cta_viewed` を送らないので、`CTA-views-7d` の値はこれで変わらない
 
 ```sql
 SELECT
   countIf(event = 'cta_viewed') AS cta_viewed,
-  countIf(event = 'cta_clicked') AS cta_clicked
+  countIf(event = 'cta_clicked') AS cta_clicked,
+  countIf(event = 'cta_clicked' AND properties.cta_id = 'dl_article_file') AS file_dl,
+  countIf(event = 'video_played') AS video_played,
+  countIf(event = 'form_submitted' AND properties.service = 'partnership') AS partnership_submitted
 FROM events
-WHERE event IN ('cta_viewed', 'cta_clicked')
+WHERE event IN ('cta_viewed', 'cta_clicked', 'video_played', 'form_submitted')
   AND match(properties.$host, '^([a-z0-9-]+\\.)*comegin\\.com$')
   AND toDate(toTimeZone(timestamp, 'Asia/Tokyo')) BETWEEN toDate('<endDate>') - 6 AND toDate('<endDate>')
 ```
 
-- `metrics`: `CTA-views-7d`。0 件なら 0 を入れて `empty_but_ok`
+- `metrics`: `CTA-views-7d`・`CTA-file-dl-7d`（`file_dl`）・`VIDEO-played-7d`（`video_played`）・`FORM-partnership-7d`（`partnership_submitted`）。0 件の値も 0 として入れる（4 つとも 0 なら `empty_but_ok`）
+- **`FORM-partnership-7d` は CV ではない。** 同意した訪問者の分だけで、`service` は `/contact/?service=partnership` から来たときだけ入る。業務提携の相談の数の正本は Mautic のフォーム送信（DA-02 の 1.2）で、本文に「PostHog の同意した訪問者の分。CV の正本は Mautic」と 1 行書く。`CTA-file-dl-7d`・`VIDEO-played-7d` も同意した訪問者の分である
 - **1,000 以上なら、本文の最初の行に「AB テストの目安（ADR-35。直近 7 日の `cta_viewed` が 1,000 回）に届いた。始めるかは `R3` がユーザーと決める」と書く。** 届いていなければ「目安まで残り n 回」と 1 行書く。AB テストを始める・提案するのはこのエージェントの役目ではない（判断や提案はしない）
 - 本文に「**同意した訪問者だけの件数**。ページの表示 1 回につき、1 つの CTA で 1 回」と 1 行書く
 

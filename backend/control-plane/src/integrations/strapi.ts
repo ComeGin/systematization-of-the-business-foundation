@@ -1,4 +1,5 @@
 // 本番の Strapi 5 の REST（Content API）。published-article-check（読み取り）と article-cover・campaign-asset-upload（書き込み）が使う。
+// campaign-asset-upload は配布ファイル（shared.media）・アイキャッチ（cover）・動画（shared.video。2026-12-25）を下書きに結ぶ。
 // - 読み取りは readToken、書き込みは writeToken。writeToken が無いときの書き込みメソッドは IntegrationError（auth_failed）。
 // - 下書きは `status=draft`、公開版は `status=published`（Strapi 5 の指定）。
 // - 応答の形が想定と違えば invalid_response にする（黙って進めない）。トークンと応答の本文はログに出さない。
@@ -42,11 +43,24 @@ export interface UploadFile {
   name: string;
   mime: string;
   data: Uint8Array;
+  /** メディアの代替テキスト（Strapi の alternativeText。画像だけ。2026-12-25） */
+  alternativeText?: string;
 }
 
 export interface UploadedFile {
   id: number;
   url: string;
+}
+
+/** 記事に足す shared.video の中身（file・poster はアップロード済みのファイルの id） */
+export interface ArticleVideoBlock {
+  fileId: number;
+  posterId: number;
+  title: string;
+  description: string;
+  /** 書き起こし（画面の文字の全文。Markdown。shared.video の transcript〈richtext〉） */
+  transcript: string;
+  durationSeconds: number;
 }
 
 interface ListResponse {
@@ -96,7 +110,15 @@ const ARTICLE_POPULATE = [
   "populate[blocks][on][shared.quote]=true",
   "populate[blocks][on][shared.rich-text]=true",
   "populate[blocks][on][shared.slider][populate][files]=true",
+  // 動画（2026-12-25）。populate しないと書き戻すときにメディアが落ちる（file は必須）
+  "populate[blocks][on][shared.video][populate][file]=true",
+  "populate[blocks][on][shared.video][populate][poster]=true",
 ].join("&");
+
+/** 動的ゾーンのブロックが、指定のファイル（populate 済みのメディア）を file に持つか */
+function blockHasFile(block: Record<string, unknown>, component: string, fileId: number): boolean {
+  return block.__component === component && mediaOf(block.file)?.id === fileId;
+}
 
 export class StrapiClient {
   constructor(
@@ -236,11 +258,13 @@ export class StrapiClient {
     const headers = this.writeHeaders();
     const form = new FormData();
     form.append("files", new Blob([new Uint8Array(file.data)], { type: file.mime }), file.name);
+    if (file.alternativeText !== undefined) form.append("fileInfo", JSON.stringify({ alternativeText: file.alternativeText }));
     const result = await fetchJson<unknown>({
       upstream: "other",
       url: this.url("upload"),
       init: { method: "POST", headers, body: form },
-      timeoutMs: UPLOAD_TIMEOUT_MS,
+      // 動画（50 MB まで）は Strapi から S3 への送り出しまで待つので、大きさに応じて延ばす（1 MB あたり 4 秒）
+      timeoutMs: UPLOAD_TIMEOUT_MS + Math.ceil(file.data.length / (1024 * 1024)) * 4_000,
       signal,
       // 二重にアップロードしないよう、再試行しない
       budgetMs: 0,
@@ -270,14 +294,49 @@ export class StrapiClient {
   }
 
   /**
-   * 下書きの blocks の末尾に shared.media（file）を足す。writeToken が要る。
+   * 下書きの blocks の末尾に 1 つ足す。writeToken が要る。
    * 下書きを読み、既存の blocks を書き戻せる形にしてから、足した全体を PUT する（動的ゾーンは部分更新できない）。
+   * 同じファイルを持つ同じ種類のブロックが既にあれば足さない（前回の PUT は通ったが kv に覚える前に止まった、のやり直しで二重にしない）。
+   * 足したら true、既にあって足さなかったら false。
    */
-  async attachArticleFile(documentId: string, fileId: number, signal: AbortSignal): Promise<void> {
+  private async appendArticleBlock(
+    documentId: string,
+    block: Record<string, unknown> & { __component: string; file: number },
+    signal: AbortSignal,
+    what: string,
+  ): Promise<boolean> {
     this.writeHeaders();
     const draft = await this.getArticle(documentId, "draft", signal);
-    if (!draft) throw new IntegrationError("invalid_response", "ファイルを添える下書きが見つからない");
-    const blocks = [...blocksForWrite(draft.blocks), { __component: "shared.media", file: fileId }];
-    await this.putDraft(documentId, { blocks }, signal, "配布ファイルの添付");
+    if (!draft) throw new IntegrationError("invalid_response", `${what}の先の下書きが見つからない`);
+    if (draft.blocks.some((existing) => blockHasFile(existing, block.__component, block.file))) return false;
+    const blocks = [...blocksForWrite(draft.blocks), block];
+    await this.putDraft(documentId, { blocks }, signal, what);
+    return true;
+  }
+
+  /** 下書きの blocks の末尾に shared.media（file）を足す。writeToken が要る。同じファイルの shared.media が既にあれば足さない */
+  async attachArticleFile(documentId: string, fileId: number, signal: AbortSignal): Promise<void> {
+    await this.appendArticleBlock(documentId, { __component: "shared.media", file: fileId }, signal, "配布ファイルの添付");
+  }
+
+  /**
+   * 下書きの blocks の末尾に shared.video を足す（2026-12-25。取り決め 4 節の部品）。writeToken が要る。
+   * 同じ動画のファイルの shared.video が既にあれば足さない
+   */
+  async attachArticleVideo(documentId: string, video: ArticleVideoBlock, signal: AbortSignal): Promise<void> {
+    await this.appendArticleBlock(
+      documentId,
+      {
+        __component: "shared.video",
+        file: video.fileId,
+        poster: video.posterId,
+        title: video.title,
+        description: video.description,
+        transcript: video.transcript,
+        duration_seconds: video.durationSeconds,
+      },
+      signal,
+      "動画の添付",
+    );
   }
 }

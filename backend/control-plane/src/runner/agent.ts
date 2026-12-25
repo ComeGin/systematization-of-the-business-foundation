@@ -46,6 +46,8 @@ export interface AgentRunInput {
   maxTurns: number | null;
   /** 停止要求（監視アプリの停止など）。 */
   signal: AbortSignal;
+  /** campaign-planner の「続きから」（GuardPaths.campaignResume。engine.ts が決める）。省略は false */
+  campaignResume?: boolean;
 }
 
 const failure = (summary: string, failureClass: FailureClass, extra: Partial<RunResult> = {}): RunResult => ({
@@ -174,6 +176,7 @@ export async function runAgent(input: AgentRunInput): Promise<RunResult> {
                 agentHome,
                 agentName: definition.name,
                 campaignSegmentId: config.campaignSend.segmentId,
+                campaignResume: input.campaignResume === true,
               },
               (tool, reason) => logLine("WARN", "agent", `ツール呼び出しを拒否した: ${tool}: ${reason}`, runId),
             ),

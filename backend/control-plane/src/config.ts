@@ -80,6 +80,26 @@ const RawSchema = z.object({
   ),
   // 1 回の実行で作る枚数の上限（費用の上限）。1〜10
   CONTROL_COVER_MAX_PER_RUN: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(10).default(3)),
+  // キャンペーンの動画の BGM（builtin campaign-video-render。Gemini API の Lyria）。キーが無ければ BGM は作らない（2026-12-25）
+  GEMINI_API_KEY: optionalString,
+  // 音楽のモデル（既定 lyria-4）
+  CONTROL_MUSIC_MODEL: z.preprocess(
+    emptyToUndefined,
+    z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/, "英小文字・数字・ピリオド・ハイフンのモデル名にしてください").optional(),
+  ),
+  // 動画の書き出し（builtin campaign-video-render）を、このプロセスから docker（--network none）で行うか。既定 false。
+  // false なら書き出さず、人が端末で実行するコマンドを結果に出す（docker を使える利用者は docker グループ＝root 相当になるため、明示して有効にする）
+  CONTROL_VIDEO_RENDER_DOCKER: z.preprocess(emptyToUndefined, z.enum(["true", "false"]).default("false")),
+  // 書き出しに使う docker のイメージ（hyperframes の render --docker が作るものの上に onprem/video-render/Dockerfile で作る派生）
+  CONTROL_VIDEO_RENDER_IMAGE: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9._/-]{0,127}(?::[A-Za-z0-9._-]{1,128})?(?:@sha256:[a-f0-9]{64})?$/, "docker のイメージ名（名前:タグ）にしてください")
+      .optional(),
+  ),
+  // 動画の映像のビットレートの上限（50 MB に収めるため。例 4M）
+  CONTROL_VIDEO_MAX_BITRATE: z.preprocess(emptyToUndefined, z.string().regex(/^[1-9]\d{0,4}[kM]$/, "数字と k か M（例 4M）にしてください").optional()),
   // 配信（deploy の項目に出す aws のコマンドの埋め込み先）。3 つともグループ
   CONTROL_DEPLOY_BUCKET: optionalString,
   CONTROL_DEPLOY_DISTRIBUTION_ID: optionalString,
@@ -144,6 +164,13 @@ export interface ControlPlaneConfig {
   strapi: { baseUrl: string; readToken: string; writeToken: string | null } | null;
   /** アイキャッチ画像の生成（OpenAI）。OPENAI_API_KEY があるときだけ非 null。キーはエージェントに渡さない */
   openai: { apiKey: string; imageModel: string; imageSize: string; maxPerRun: number } | null;
+  /** キャンペーンの動画の BGM（Gemini の Lyria）。GEMINI_API_KEY があるときだけ非 null。キーはエージェントにも子プロセスにも渡さない */
+  gemini: { apiKey: string; musicModel: string } | null;
+  /**
+   * キャンペーンの動画の書き出し（builtin campaign-video-render）。docker が true のときだけ、このプロセスから docker（--network none）で書き出す。
+   * image は hyperframes のイメージ、maxBitrate は映像のビットレートの上限（hyperframes の --max-bitrate）
+   */
+  videoRender: { docker: boolean; image: string; maxBitrate: string };
   /** 配信の埋め込み先（バケット・ディストリビューション ID・aws の SSO プロファイル）。3 つ揃ったときだけ非 null */
   deploy: { bucket: string; distributionId: string; awsProfile: string } | null;
   /** 本番の Mautic の読み取り（参照専用ロールの OAuth2 client_credentials）。3 つ揃ったときだけ非 null。エージェントには渡さない */
@@ -186,6 +213,15 @@ export interface ControlPlaneConfig {
 // サイズ: `1536x1024`（GPT Image の全モデルが対応する標準の横長 3:2。記事の OGP の 1200x630 へ切り出しやすい）。応答は常に base64（b64_json）。
 const DEFAULT_OPENAI_IMAGE_MODEL = "gpt-image-2.5-sunburst";
 const DEFAULT_OPENAI_IMAGE_SIZE = "1536x1024";
+
+// キャンペーンの動画（2026-12-25）。
+// 音楽のモデル: Gemini API の Lyria（interactions API。2026-12-25 に Gemini API のドキュメントで確認）。
+// イメージ: hyperframes 0.10.59 の render --docker が作る hyperframes-renderer:<版> の上に、onprem/video-render/Dockerfile で
+// root 以外の uid で書き出せるようにした派生のイメージ（comegin-video-render:<版>。2026-12-25）。hyperframes の版を上げたら合わせる。
+// ビットレート: 90 秒で映像 4 Mbps ≒ 45 MB。音声（AAC）を足しても 50 MB（公開サイトの取り込みの上限）に収まる。
+const DEFAULT_MUSIC_MODEL = "lyria-4";
+const DEFAULT_VIDEO_RENDER_IMAGE = "comegin-video-render:0.10.59";
+const DEFAULT_VIDEO_MAX_BITRATE = "4M";
 
 // 送信の時間帯の既定（毎日 8:00〜23:00 JST。設計書 6.2 の 1 番。2026-12-25 に 9 時から 8 時に改めた〈毎日の運用の 8 時に合わせる〉）
 const DEFAULT_CAMPAIGN_SEND_HOURS = { from: 8, to: 23 };
@@ -398,6 +434,12 @@ const Schema = RawSchema.transform((env, ctx): ControlPlaneConfig => {
           maxPerRun: env.CONTROL_COVER_MAX_PER_RUN,
         }
       : null,
+    gemini: env.GEMINI_API_KEY ? { apiKey: env.GEMINI_API_KEY, musicModel: env.CONTROL_MUSIC_MODEL ?? DEFAULT_MUSIC_MODEL } : null,
+    videoRender: {
+      docker: env.CONTROL_VIDEO_RENDER_DOCKER === "true",
+      image: env.CONTROL_VIDEO_RENDER_IMAGE ?? DEFAULT_VIDEO_RENDER_IMAGE,
+      maxBitrate: env.CONTROL_VIDEO_MAX_BITRATE ?? DEFAULT_VIDEO_MAX_BITRATE,
+    },
     deploy: deployOk
       ? {
           bucket: env.CONTROL_DEPLOY_BUCKET!,
@@ -451,5 +493,9 @@ export function loadControlPlaneConfig(env: NodeJS.ProcessEnv = process.env): Co
     throw new ConfigError(message);
   }
   if (result.data.statusConfigError !== null) logLine("WARN", "config", result.data.statusConfigError);
+  // Gemini の API キーの形は警告だけ（値は出さない。形が変わっても BGM 以外を止めない）
+  if (result.data.gemini && !result.data.gemini.apiKey.startsWith("AIza")) {
+    logLine("WARN", "config", "GEMINI_API_KEY が AIza で始まっていない（Gemini API のキーか確かめる）");
+  }
   return result.data;
 }

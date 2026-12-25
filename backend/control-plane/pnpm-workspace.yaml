@@ -5,3 +5,5 @@ packages:
 minimumReleaseAge: 10080 # 公開から 7 日未満のバージョンはインストールしない（分）
 trustPolicy: no-downgrade
 blockExoticSubdeps: true
+allowBuilds:
+  protobufjs: false # @google/genai の依存。postinstall は不要（2026-12-25）

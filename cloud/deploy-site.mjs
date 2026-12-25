@@ -22,7 +22,8 @@
 //   5. 要約を出して yes を待つ → 配信用のプロファイル（CONTROL_DEPLOY_AWS_PROFILE。既定 comegin-prod-deploy）で
 //      aws sso login（セッションが切れているときだけ）→ 主体が ComeginProdDeploy であることを確かめる
 //   6. 同期（_astro/ を長期キャッシュで先に → それ以外を --delete で）→ 無効化。この順を入れ替えない（逆にすると更新が一巡遅れる）
-//   7. 公開サイトの build-info.json が配ったビルドに変わるまで待ち（無効化は数分かかる。最長 10 分）、sitemap・robots.txt・_build.json を確かめる
+//   7. 公開サイトの build-info.json が配ったビルドに変わるまで待ち（無効化は数分かかる。最長 10 分）、sitemap・robots.txt・_build.json を確かめる。
+//      dist に動画（files/**/*.mp4。2026-12-25）があれば、その 1 本が video/mp4 で Range の要求に 206 を返すかも確かめる
 //   8. aws sso logout を yes で行う（同じ sso-session の管理者のプロファイルもログアウトになる）
 //
 // _build.json（監視アプリの配信の項目の確かめに使う印）:
@@ -343,8 +344,48 @@ async function waitForBuild(settings, info, { fetchImpl, sleep, log }) {
   }
 }
 
-async function verifyLive(settings, mark, fetchImpl) {
+/**
+ * dist の配布ファイルの動画（files/<ハッシュ>/<名前>.mp4。2026-12-25。記事の shared.video）のうち 1 本の URL のパス（無ければ null）。
+ * Content-Type は aws s3 sync が拡張子から決める（.mp4 は video/mp4）ので、同期のコマンドには足さない（監視アプリの commands.ts と同じ 3 本のまま）。
+ * 配った後に、その 1 本が video/mp4 で、Range の要求に 206 を返すか（シークできるか）を verifyLive が確かめる
+ */
+export function firstVideoPathOf(dist) {
+  const root = join(dist, "files");
+  if (!existsSync(root)) return null;
+  for (const hash of readdirSync(root).sort()) {
+    const dir = join(root, hash);
+    if (!statSync(dir).isDirectory()) continue;
+    const name = readdirSync(dir).sort().find((n) => /\.mp4$/i.test(n));
+    if (name) return `/files/${encodeURIComponent(hash)}/${encodeURIComponent(name)}`;
+  }
+  return null;
+}
+
+/** 動画の 1 本を Range: bytes=0-0 で読み、問題の文を返す（無ければ null）。中身は 1 バイトしか取らない */
+async function videoProblem(settings, path, fetchImpl) {
+  let res;
+  try {
+    res = await fetchImpl(`${settings.origin}${path}`, { headers: { range: "bytes=0-0", "cache-control": "no-cache" }, signal: AbortSignal.timeout(15_000) });
+  } catch (e) {
+    return `動画 ${path} を読めない（${String(e?.message ?? e).split("\n")[0]}）`;
+  }
+  try {
+    await res.body?.cancel?.(); // 1 バイトだけなので読まずに閉じる
+  } catch {
+    /* 閉じられなくても判定には関係しない */
+  }
+  const type = res.headers?.get?.("content-type") ?? "";
+  if (res.status !== 206) return `動画 ${path} が Range の要求に 206 を返さない（HTTP ${res.status}。シークできない・配っていない可能性がある）`;
+  if (!/^video\/mp4\b/i.test(type)) return `動画 ${path} の Content-Type が video/mp4 ではない（${type || "無い"}。aws s3 sync が拡張子から決めた値。cp で --content-type video/mp4 を付けて上げ直す）`;
+  return null;
+}
+
+async function verifyLive(settings, mark, fetchImpl, videoPath = null) {
   const problems = [];
+  if (videoPath) {
+    const problem = await videoProblem(settings, videoPath, fetchImpl);
+    if (problem) problems.push(problem);
+  }
   const sitemap = await fetchText(`${settings.origin}/sitemap-0.xml?t=${Date.now()}`, fetchImpl);
   const hosts = new Set([...(sitemap ?? "").matchAll(/<loc>(https?:\/\/[^/<]+)/g)].map((m) => m[1]));
   if (hosts.size !== 1 || !hosts.has(settings.origin)) problems.push(`sitemap-0.xml のホストが ${settings.origin} だけではない（${[...hosts].join("・") || "読めない"}）`);
@@ -523,8 +564,9 @@ export async function runSiteDeploy(opts, deps) {
   // 7. 公開サイトで確かめる（配信用の主体は GetInvalidation を持たないので、公開サイトの build-info.json で待つ）
   log(`\n公開サイトで確かめる（無効化の完了を待つ。最長 ${WAIT_TOTAL_MS / 60_000} 分）`);
   const arrived = await waitForBuild(settings, info, { fetchImpl, sleep, log });
-  const problems = arrived ? await verifyLive(settings, fresh.mark, fetchImpl) : [`${WAIT_TOTAL_MS / 60_000} 分待っても、公開サイトの build-info.json が配ったビルドに変わらない（無効化の状態を CloudFront の画面で見る）`];
-  if (problems.length === 0) log("  ✓ build-info.json・sitemap・robots.txt" + (fresh.mark?.commit ? "・_build.json" : "") + " が配ったビルドと合う");
+  const videoPath = firstVideoPathOf(candidate.dist);
+  const problems = arrived ? await verifyLive(settings, fresh.mark, fetchImpl, videoPath) : [`${WAIT_TOTAL_MS / 60_000} 分待っても、公開サイトの build-info.json が配ったビルドに変わらない（無効化の状態を CloudFront の画面で見る）`];
+  if (problems.length === 0) log("  ✓ build-info.json・sitemap・robots.txt" + (fresh.mark?.commit ? "・_build.json" : "") + " が配ったビルドと合う" + (videoPath ? `（動画 ${videoPath} は video/mp4 で Range に 206）` : ""));
   for (const p of problems) log(`  ✗ ${p}`);
 
   log(
