@@ -82,7 +82,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:1338/_health   # 204
 1. **マージは月曜 02:50（`weekly-keyword-research` の終了の目安）より後に行い、同じ週の日曜までに 2〜3 を済ませる。** 定期実行の定義は承認済みの main から読まれるので、マージした時点で次の月曜の実行が新しい定義になる。日曜までに済ませられないと分かったら、`ops/schedules/weekly-keyword-research.yaml` を `enabled: false` にする PR を先にマージし、3 の後に戻す（監視アプリの画面には、ジョブを 1 本だけ止める操作が無い）
 2. この変更が入った `origin/main` のチェックアウトで `node onprem/build.mjs strapi` → `sudo systemctl restart comegin-strapi`（常駐させていないときは `onprem/strapi` で `docker compose up -d`）
 3. 次の 2 つを確かめる
-   - 本番の管理画面の Content Manager で、Keyword に「audience」の項目（4 つの値）が出る
+   - 本番の管理画面（オンプレのマシンのブラウザで `http://127.0.0.1:1338/admin`。別の端末からは `ssh -L 1338:127.0.0.1:1338 <オンプレのマシン>` の後に同じ URL）の Content Manager → Keyword で、既存の語を開くか Create new entry を押し、「audience」の項目（`midsize_owner`・`small_owner`・`field_staff`・`welfare_partner` の 4 つ）が選べる。新しい語は保存しない
    - **エージェントのトークンで `audience` が通る。** 本番の MCP（`strapi-prod`）を登録した Claude Code で、`create_keyword` の入力の定義（ツールの input schema）に `audience` と 4 つの値があることを見る。無ければ、Admin トークンの権限が項目単位で絞られている恐れがあるので、トークンの権限に `audience` を足す（下書きまでの権限のまま。ADR-17）
 4. 3 の後に、OpenSEO の Context を設定スクリプト（下の「OpenSEO の Context（正本）」）で反映する
 
