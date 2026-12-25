@@ -83,7 +83,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:1338/_health   # 204
 2. この変更が入った `origin/main` のチェックアウトで `node onprem/build.mjs strapi` → `sudo systemctl restart comegin-strapi`（常駐させていないときは `onprem/strapi` で `docker compose up -d`）
 3. 次の 2 つを確かめる
    - 本番の管理画面（オンプレのマシンのブラウザで `http://127.0.0.1:1338/admin`。別の端末からは `ssh -L 1338:127.0.0.1:1338 <オンプレのマシン>` の後に同じ URL）の Content Manager → Keyword で、既存の語を開くか Create new entry を押し、「audience」の項目（`midsize_owner`・`small_owner`・`field_staff`・`welfare_partner` の 4 つ）が選べる。新しい語は保存しない
-   - **エージェントのトークンで `audience` が通る。** 本番の MCP（`strapi-prod`）を登録した Claude Code で、`create_keyword` の入力の定義（ツールの input schema）に `audience` と 4 つの値があることを見る。無ければ、Admin トークンの権限が項目単位で絞られている恐れがあるので、トークンの権限に `audience` を足す（下書きまでの権限のまま。ADR-17）
+   - **エージェントのトークンで `audience` が通る。** オンプレのマシンで `( set -a; . ~/.config/comegin/mcp/strapi-prod.env; set +a; node onprem/strapi/check-keyword-audience.mjs )` を動かし、`create_keyword`・`update_keyword` の 2 行がどちらも `✓ … audience あり … 値: midsize_owner・small_owner・field_staff・welfare_partner` になることを見る（エージェントと同じトークンで本番の MCP の `tools/list` を読むだけで、何も書かない。2 の前に動かすと `✗ … intent_code はあるが audience が無い` になる）。2 の後も ✗ なら、Admin トークンの権限が項目単位で絞られている恐れがあるので、トークンの権限に `audience` を足す（下書きまでの権限のまま。ADR-17）
 4. 3 の後に、OpenSEO の Context を設定スクリプト（下の「OpenSEO の Context（正本）」）で反映する
 
 ### 3. n8n（`n8n/`）
