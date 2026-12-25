@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { campaignFingerprint, snapshotFrom } from "../../src/cycle/fingerprint.js";
-import { type PreviewSources, campaignPreview } from "../../src/cycle/previews.js";
+import { type PreviewSources, articlePreview, campaignPreview } from "../../src/cycle/previews.js";
 import { IntegrationError } from "../../src/integrations/http.js";
 import type { MauticReader } from "../../src/integrations/mautic.js";
 import type { StrapiArticle, StrapiClient } from "../../src/integrations/strapi.js";
@@ -151,5 +151,75 @@ describe("campaignPreview の指紋（異常系）", () => {
     const { src } = sources(data);
     const outcome = await campaignPreview(PROPOSAL, created(), null, src);
     expect("preview" in outcome && outcome.preview).toMatchObject({ fingerprint: null });
+  });
+});
+
+// 承認の画面の記事の本文（bodyOf）の shared.video の扱い（2026-12-25 のレビューの 5）。
+// 動画そのもの（file・poster の URL）は出さず、題名・長さ・説明・書き起こしの冒頭（400 文字）だけを出す
+describe("articlePreview の動画のブロック", () => {
+  const videoBlock = (overrides: Record<string, unknown> = {}) => ({
+    __component: "shared.video",
+    title: "1 分でわかる記録の電子化",
+    description: "動画の説明",
+    transcript: "# 書き起こし\n1 行目\n2 行目",
+    duration_seconds: 88.4,
+    file: { id: 31, url: "/uploads/video_abc.mp4", mime: "video/mp4", name: "video.mp4" },
+    poster: { id: 32, url: "/uploads/poster_abc.jpg", mime: "image/jpeg", name: "poster.jpg" },
+    ...overrides,
+  });
+  const withBlocks = (blocks: Record<string, unknown>[]) => {
+    const { src } = sources(raws([{ id: 3 }]));
+    src.strapi = { getArticle: vi.fn(async () => ({ ...article, blocks })) } as unknown as StrapiClient;
+    return src;
+  };
+  const bodyOfBlocks = async (blocks: Record<string, unknown>[]) => {
+    const outcome = await articlePreview("doc1", withBlocks(blocks));
+    expect("preview" in outcome).toBe(true);
+    return "preview" in outcome && outcome.preview ? outcome.preview.bodyMarkdown : "";
+  };
+
+  describe("正常系", () => {
+    it("入力: 題名・長さ（四捨五入の秒）・説明・書き起こしの冒頭を出し、動画とポスターの URL は出さない", async () => {
+      const body = await bodyOfBlocks([videoBlock()]);
+      expect(body).toBe("[動画: 1 分でわかる記録の電子化（88秒）]\n\n動画の説明\n\n書き起こし（冒頭）:\n> # 書き起こし\n> 1 行目\n> 2 行目");
+      expect(body).not.toContain("video_abc.mp4");
+      expect(body).not.toContain("poster_abc.jpg");
+    });
+
+    it("入力: 書き起こしが 400 文字を超えるときは 399 文字＋「…」で切る", async () => {
+      const body = await bodyOfBlocks([videoBlock({ transcript: "あ".repeat(500), description: null })]);
+      expect(body).toBe(`[動画: 1 分でわかる記録の電子化（88秒）]\n\n書き起こし（冒頭）:\n> ${"あ".repeat(399)}…`);
+    });
+
+    it("入力: 書き起こしがちょうど 400 文字なら切らない", async () => {
+      const body = await bodyOfBlocks([videoBlock({ transcript: "い".repeat(400), description: null })]);
+      expect(body.endsWith(`> ${"い".repeat(400)}`)).toBe(true);
+    });
+
+    it("入力: ほかのブロック（本文）との間は空行でつなぐ", async () => {
+      const body = await bodyOfBlocks([
+        { __component: "shared.rich-text", body: "本文の段落" },
+        videoBlock({ description: null, transcript: null }),
+      ]);
+      expect(body).toBe("本文の段落\n\n[動画: 1 分でわかる記録の電子化（88秒）]");
+    });
+
+    it("空入力: 題名が無い・空白だけなら「（題名なし）」、説明・書き起こしが無ければその行を出さない", async () => {
+      expect(await bodyOfBlocks([videoBlock({ title: null, description: undefined, transcript: "" })])).toBe("[動画: （題名なし）（88秒）]");
+      expect(await bodyOfBlocks([videoBlock({ title: "   ", description: "  ", transcript: "  " })])).toBe("[動画: （題名なし）（88秒）]");
+    });
+  });
+
+  describe("異常系", () => {
+    it("入力: 長さが数でない・有限でないときは秒を出さない", async () => {
+      for (const duration_seconds of ["88", null, Number.NaN, Number.POSITIVE_INFINITY]) {
+        expect(await bodyOfBlocks([videoBlock({ duration_seconds, description: null, transcript: null })])).toBe("[動画: 1 分でわかる記録の電子化]");
+      }
+    });
+
+    it("入力: 書き起こしの中の個人情報（メールアドレス）は伏せる", async () => {
+      const body = await bodyOfBlocks([videoBlock({ transcript: "問い合わせは taro@example.com まで" })]);
+      expect(body).not.toContain("taro@example.com");
+    });
   });
 });

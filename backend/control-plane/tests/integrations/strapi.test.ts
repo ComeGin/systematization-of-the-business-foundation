@@ -355,7 +355,8 @@ describe("StrapiClient.listDraftArticlesWithoutCover", () => {
     });
 
     it("空入力: 下書きが無ければ空の配列", async () => {
-      fetchMock.mockResolvedValue(page([]));
+      // Response の本文は 1 回しか読めないので、呼ぶたびに作る（一覧・公開版・公開版の cover なしの 3 回）
+      fetchMock.mockImplementation(async () => page([]));
       expect(await client().listDraftArticlesWithoutCover(signal())).toEqual([]);
     });
   });

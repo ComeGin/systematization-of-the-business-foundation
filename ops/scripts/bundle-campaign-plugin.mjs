@@ -93,6 +93,13 @@ const ALLOWED_BUILTINS = new Set([
  * 表を引いて文字列を返すだけで、ファイルを読み書きしない（PRP-2026-0007 の原稿は node: の組み込みを 1 つも import しない）。
  * process はグローバルを許可したメンバーだけで使う。依存〈SDK〉は node:process を使うので、metafile の検査では ALLOWED_BUILTINS
  */
+/**
+ * 原稿が import してよい依存の指定子（完全一致。2026-12-25。自動のセキュリティレビュー）。パッケージ単位で許すと、zod/v4/core のような
+ * サブパスや、zod の Doc（new Function でコードを作る JIT）に届く。配る MCP サーバに要るのは SDK の入口と stdio と zod の型だけ。
+ * 足すときは、その指定子が文字列からコードを作る・通信する・ファイルを読み書きする口を出さないことを確かめてから
+ */
+const SOURCE_ALLOWED_SPECIFIERS = new Set(["@modelcontextprotocol/server", "@modelcontextprotocol/server/stdio", "zod", "zod/v4"]);
+
 const SOURCE_ALLOWED_BUILTINS = new Set([
   "node:util",
   "node:buffer",
@@ -182,6 +189,10 @@ const AST_FORBIDDEN_IDENTIFIERS = [
   "getOwnPropertyDescriptors",
   "getPrototypeOf",
   "setPrototypeOf",
+  // zod の文字列からコードを作る口（z.core.Doc の compile は new Function。配った先は --disallow-code-generation-from-strings でも止まる。2026-12-25）
+  "core",
+  "Doc",
+  "compile",
   // 受け手を問わず（process.on(...) の戻り値・リスナーの this も process なので、process の許可のメンバーだけでは足りない。2026-12-25）
   "binding",
   "_linkedBinding",
@@ -595,8 +606,8 @@ async function collectSources(sourceRoot, allowedPackages) {
             problems.push(`${childRel}: ${specifier} は使えない（絶対パス・URL の形の指定子）`);
           } else if (specifier.startsWith("node:")) {
             if (!SOURCE_ALLOWED_BUILTINS.has(specifier)) problems.push(`${childRel}: ${specifier} は使えない（許可した node: の組み込みだけ。process はグローバルを許可したメンバーだけで使う）`);
-          } else if (!allowedPackages.has(packageNameOf(specifier))) {
-            problems.push(`${childRel}: ${specifier} は使えない（雛形の dependencies と、node: を付けた組み込みだけ）`);
+          } else if (!allowedPackages.has(packageNameOf(specifier)) || !SOURCE_ALLOWED_SPECIFIERS.has(specifier)) {
+            problems.push(`${childRel}: ${specifier} は使えない（${[...SOURCE_ALLOWED_SPECIFIERS].join("・")} と、許可した node: の組み込みだけ）`);
           }
         }
         sources.set(childRel, data);
