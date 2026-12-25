@@ -52,8 +52,8 @@ BA-02 が内製化の対象とした 6 種の外部サービスのうち、**AA 
 
 | エージェント | 接続する MCP | `CHATWOOT_ACCESS_LEVEL` | `MAUTIC_ACCESS_LEVEL` | Strapi 側の権限 | 承認が必要な操作 |
 |---|---|---|---|---|---|
-| `agent/keyword-researcher` | strapi-mcp（本番は `strapi-prod`）／ **OpenSEO**（2.4） | **接続しない** | **接続しない** | `E-01` の作成・更新（`api::keyword.keyword`） | `E-01` の `adoption_status` を `採用` にする（`R2`）／ **見積もり 2,000 クレジット超の調査**（`R2`） |
-| `agent/knowledge-scout` | **OpenSEO**（2.4） | **接続しない** | **接続しない** | なし | 知見の採用（`R2`）／ **見積もり 2,000 クレジット超の調査**（`R2`） |
+| `agent/keyword-researcher` | strapi-mcp（本番は `strapi-prod`）／ **OpenSEO**（2.4） | **接続しない** | **接続しない** | `E-01` の作成・更新（`api::keyword.keyword`） | `E-01` の `adoption_status` を `採用` にする（`R2`）／ **見積もり 1,200 クレジット（2026-12-25 に 2,000 から下げた）超の調査**（`R2`） |
+| `agent/knowledge-scout` | **OpenSEO**（2.4）／ strapi-mcp（本番は `strapi-prod`。2026-12-25 に追加） | **接続しない** | **接続しない** | `E-01` の**参照だけ**（`list_keyword`・`get_keyword`。月次の市場調査で読者の付いた語を選ぶため） | 知見の採用（`R2`）／ **見積もり 2,000 クレジット超の調査**（`R2`） |
 | `agent/content-planner` | strapi-mcp（本番は `strapi-prod`） | **接続しない** | **接続しない** | `E-03` の作成・更新 | 企画の採否決定（`R2`。BA-04 のステップ 1） |
 | `agent/content-writer` | strapi-mcp（本番は `strapi-prod`） | **接続しない** | **接続しない** | `E-04` の**下書きのみ**（`publishedAt` を設定する権限を与えない。本番は `strapi-prod` のトークンに公開・非公開化・削除の権限が無い。ADR-17） | なし（**記事の公開・公開済み記事への更新の反映・削除は `R2` が本番の管理画面で自ら行う**。ADR-17。このエージェントには実行手段が無い） |
 | `agent/quality-checker` | なし（ファイル読み取りのみ） | **接続しない** | **接続しない** | `E-04` の参照のみ | なし（`自律`） |
@@ -101,8 +101,8 @@ OpenSEO の MCP は `ACCESS_LEVEL` を持たず、Streamable HTTP の 1 プロ�
 |---|---|---|
 | 3 本に共通（`seo-auditor` / `keyword-researcher` / `knowledge-scout`） | `whoami` / `list_projects` / `get_project_context` | 発生しない |
 | `agent/seo-auditor` | `get_search_console_performance` / `inspect_urls` / `get_rank_tracker` / `get_audit_status` / `get_audit_issues` / `get_audit_pages` | **発生しない**（GSC は自分の Google アカウントのデータであり計量されない。他は保存済みの結果を読むだけ） |
-| `agent/keyword-researcher` | `research_keywords` / `get_keyword_metrics` / `get_domain_keyword_suggestions` / `get_serp_results` / `search_serp_locations` / `get_search_console_performance` / `list_saved_keywords` / `save_keywords` | **発生する**（キーワード調査は 1 シードあたり約 30〜100 クレジット、SERP は 1 キーワードあたり約 5） |
-| `agent/knowledge-scout` | `find_serp_competitors` / `get_domain_overview` / `get_ranked_keywords` / `get_backlinks_overview` / `get_serp_results` / `list_saved_keywords` | **発生する**（ドメイン概要は約 100〜300 クレジット、被リンク概要は約 50） |
+| `agent/keyword-researcher` | `research_keywords` / `get_keyword_metrics` / `get_serp_results` / `search_serp_locations` / `get_search_console_performance` / `list_saved_keywords` / `save_keywords` | **発生する**（キーワード調査は 1 シードあたり約 30〜100 クレジット、SERP は 1 キーワードあたり約 5） |
+| `agent/knowledge-scout` | `find_serp_competitors` / `get_domain_overview` / `get_ranked_keywords` / `get_backlinks_overview` / `get_serp_results` / `list_saved_keywords`（OpenSEO 以外に `strapi-prod` の `list_keyword`・`get_keyword`。2026-12-25） | **発生する**（ドメイン概要は約 100〜300 クレジット、被リンク概要は約 50） |
 | **`agent/analytics-reporter`**（2026-10-06 に追加。ADR-25。`.claude/agents/analytics-reporter.md` の `tools` と同じ） | `list_projects` / `get_project_context` / `get_google_analytics_traffic_acquisition` / `get_google_analytics_page_performance` / `get_google_analytics_organic_landing_pages` / `get_google_analytics_organic_overview` / `get_google_analytics_measurement_health` | **発生しない**（GA4 のレポートは OpenSEO のクレジットを使わない。`middleware/open-seo-main/specs/0007-google-analytics-mcp-integration.md`。GA4 の Data API のクォータは使う） |
 
 **どのエージェントにも許可しないツール**と、その理由。
@@ -177,8 +177,8 @@ DA-02 の 5 節が定義したデータ契約を、エージェント別に割�
 | エージェント | 取得範囲 | 上限 | 根拠 |
 |---|---|---|---|
 | `agent/seo-auditor` | `.lighthouse/` の最新ビルド結果 ／ GSC は**直近 35 日のうち 3 日前までの確定データ**（OpenSEO の `get_search_console_performance`。ページ単位） | GSC は 1 回 1,000 行まで（OpenSEO の上限）。`hasMore` が真なら `startRow` で続きを取る | GSC のデータは 2〜3 日遅れて確定する（AA-02 の 3.5） |
-| `agent/keyword-researcher` | 1 回の実行で**シード 10 個まで**。市場は日本（日本語）に固定する | 見積もり 2,000 クレジットまで。超えるなら `R2` の承認 | 月次予算 10 USD（ADR-10）を週次の実行で割った値 |
-| `agent/knowledge-scout` | 1 回の実行で**競合ドメイン 5 件まで** | 同上 | 同上 |
+| `agent/keyword-researcher` | 1 回の実行で**シード 10 個まで**（読者の枠 A 4・B 2・C 2・D 2。2026-12-25）。市場は日本（日本語）に固定する | 見積もり **1,200** クレジットまで（2026-12-25 に 2,000 から下げた。`get_domain_keyword_suggestions` を許可リストから外した。`docs/superpowers/specs/2026-12-25-icp-market-research-design.md` の 6.3）。超えるなら `R2` の承認 | 月次予算 10 USD（ADR-10）を週次の実行で割った値 |
+| `agent/knowledge-scout` | 1 回の実行で**競合ドメイン 5 件まで**（月次の定期実行 `monthly-market-research` は SERP 2 語・ドメイン 3 件・見積もり 1,650。2026-12-25） | 見積もり 2,000 クレジットまで。超えるなら `R2` の承認 | 同上 |
 | `agent/analytics-reporter` | **GA4・Mautic・PostHog とも直近 35 日、終端は 3 日前の終わり（JST）**（2026-10-06 に ADR-25 で変えた。旧版は Umami で、終端は昨日）・ランキングは上位 100 件／ GA4 は `E-12` を 2 件（流入・ページ）に分け、PostHog の `$web_vitals`（p75）は別の `E-12` にする（DA-02 の 5.1）／ Mautic はフォーム送信の集計のみ。**GA4 が未接続なら `auth_failed`** | `truncation_message` を見たら期間を狭めて取り直す。GA4 の `hasMore` が残ったまま全件が要る指標（`PAGEVIEW-count`）は書かない。**しきい値で欠けた値を 0 で埋めない** | 前月比較が取れる最小期間（DA-02 の 5.1）。終端の 3 日は GA4 の反映の遅れ（24〜48 時間） |
 | `agent/conversation-triage` | **直近の未解決の会話に限定。最大 4 ページ**（会話 25 件／ページのサーバ固定） | 4 ページ | 件数ではなくページ数で上限を書く（Chatwoot のページ件数がサーバ固定のため） |
 | `agent/lead-ops` | トスアップ対象の `E-09` のみ（`dateAdded` で絞る） | 一覧の 1 ページ分ずつ | 定期的に全件を舐めない（固定ページ件数のためリクエストが件数に比例する） |

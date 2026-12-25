@@ -47,12 +47,13 @@ ops/
 | `daily-observe-ops` | agent | 毎日 04:00 | `ops-watcher`。直近 24 時間の例外 |
 | `daily-propose` | agent | 毎日 04:30 | `proposal-writer`。**観測 2 本（seo・ops）を `after` で待つ**（2026-11-25 から。会話と集計は手動なので外した）。起票前チェック 16 項目を通したものだけ起票 |
 | `monthly-analysis` | agent | 毎月 1 日 05:00 | `proposal-writer`。順位・流入・CVR の月次の判断（`after` は `daily-observe-seo` だけ。2026-11-25 から集計は手動なので外した） |
+| `monthly-market-research` | agent | 毎月 15 日 03:30 | `knowledge-scout`。ICP（読者 A）と提携先（読者 D）の語の SERP の競合と、提携先の業界の公的な出典を `E-12`（`source: market`）に残す。**費用が発生する**（見積もり 1,650 クレジット。2026-12-25 に追加） |
 | `weekly-lighthouse` | builtin | 毎週月曜 00:30 | `pnpm lh`（`lighthouse`） |
 | `weekly-observe-lighthouse` | agent | 毎週月曜 01:45 | `seo-auditor`。計測の完了を `after` で待ち、`source: lighthouse` に正規化 |
 | `weekly-a11y` | builtin | 毎週月曜 01:15 | `pnpm a11y:ci`（`a11y`。`astro build` から axe の検査まで。回すのは `summary.json` に結果を書く spec〈`pages`・`states`・`service-hours`〉だけで、振る舞いの検査は回さない〈2026-12-17。全 spec では 30 分の枠を毎週超えた〉。時間切れではプロセスのグループごと止める）。結果の `.a11y/*.json` を作業ツリーに写す。**`after` を持たない**（Lighthouse の揺れで止めない・古い `dist` を測らない）。`weekly-lighthouse`（01:00 までに終わる）とは時刻で重ねない。**UI を変える提案を自動で起票する前提**（下の注記） |
 | `weekly-observe-a11y` | agent | 毎週月曜 02:00 | `quality-checker` の項目 6 だけ。検査の完了を `after` で待ち、`QC-a11y-*` を `source: quality` に正規化。**UI を変える提案を自動で起票する前提**（下の注記） |
 | `weekly-observe-serp-audit` | agent | 毎週月曜 02:00 | `seo-auditor`。ランク追跡とサイト監査の保存済みの結果（`serp` `site_audit`） |
-| `weekly-keyword-research` | agent | 毎週月曜 02:30 | `keyword-researcher`。**費用が発生する**（1 回 2,000 クレジットまで） |
+| `weekly-keyword-research` | agent | 毎週月曜 02:30 | `keyword-researcher`。**費用が発生する**（1 回 1,200 クレジットまで。2026-12-25 に 2,000 から下げた） |
 | `weekly-content-draft` | agent | 毎週火曜・金曜 02:30 | `content-writer`。承認済みの企画から下書きを 1 回 1 本・週 2 本（公開は `R2`。2026-11-11 に火曜だけから増やした） |
 | `weekly-content-plan` | agent | 毎週水曜 02:30 | `content-planner`。採用済みのキーワードから企画を起案 |
 | `heartbeat` | builtin | 5 分ごと | ハートビート（CloudWatch）。途絶えたら改善ループが止まっている |
@@ -102,6 +103,7 @@ ops/
 | 月曜 01:45・02:00 | `weekly-observe-lighthouse`・`weekly-observe-a11y`・`weekly-observe-serp-audit` | 02:15 |
 | 月・火・水・金 02:30 | `weekly-keyword-research`（月）・`weekly-content-draft`（火・金）・`weekly-content-plan`（水） | 02:50 |
 | 日・火〜土 03:00 | `article-cover`（**月曜は 03:00〜03:30 の保守の窓を避けて動かさない**。`timeout_sec` 1200） | 03:20 |
+| 毎月 15 日 03:30 | `monthly-market-research`（`knowledge-scout`。`article-cover` の後。15 日が月曜でも保守の窓〈03:00〜03:30〉の後に始まる。`timeout_sec` 1200） | 03:50 |
 | 毎日 04:00 | 観測 2 本（`daily-observe-seo`・`daily-observe-ops`。並列。会話と集計は 2026-11-25 から手動） | 04:20 |
 | 毎週火曜 04:00（**無効**。下の「日中に手動」。定期実行は使わない。有効に戻すなら 7:50 以降にずらす） | `cycle-campaign`（周の 8 日目。定期実行は使わず、日中に毎日の運用から手動で起動する。観測と同時刻で、別のエージェント。書き先も別） | 04:30（有効にしたときだけ） |
 | 毎日 04:30 | `daily-propose`（観測 2 本を `after` で待つ） | 04:45 |
@@ -128,7 +130,7 @@ ops/
 
 | エージェント | 理由 |
 |---|---|
-| `knowledge-scout` | 競合ドメインの指定（1 回 5 件まで）が要るので、管理者の指示で起動する。費用が発生する |
+| `knowledge-scout` | **2026-12-25 から月 1 回は定期実行**（`monthly-market-research`。上の表）。それ以外に、競合ドメインを指定して調べるとき（1 回 5 件まで）は管理者の指示で起動する。費用が発生する。**手で起動するときは、プロンプトに月の残りの枠以下の上限を書く**: 定期実行の分（週のキーワード調査 1,200 × 月曜の数 ＋ 月次 1,650 ＋ ランク追跡 約 1,100）は、月曜が 4 回の月で約 7,550、5 回の月で約 8,750。月 10,000 クレジット（10 USD）までの残りは、それぞれ約 2,450・約 1,250 で、その月にすでに手で起動した分を差し引く（2026-12-25） |
 | `quality-checker` | 検査の対象と項目をプロンプトで指定する（指定が無ければ Lighthouse と構造化データだけ）。公開前の下書きの確認は管理者の指示で起動する。**項目 6（WCAG の機械検査）だけは `weekly-observe-a11y` で定期実行する** |
 | `lead-ops` | 本番の Mautic への書き込み。トスアップ対象の期間をプロンプトで固定してから、管理者の指示で起動する |
 

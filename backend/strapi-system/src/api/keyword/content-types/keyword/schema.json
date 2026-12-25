@@ -31,6 +31,10 @@
       "type": "enumeration",
       "enum": ["latent", "semi_explicit", "explicit"]
     },
+    "audience": {
+      "type": "enumeration",
+      "enum": ["midsize_owner", "small_owner", "field_staff", "welfare_partner"]
+    },
     "content_plans": {
       "type": "relation",
       "relation": "oneToMany",

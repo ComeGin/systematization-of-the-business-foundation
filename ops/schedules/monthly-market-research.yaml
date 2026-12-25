@@ -1,0 +1,43 @@
+id: monthly-market-research
+description: "月 1 回、ICP（読者 A）と提携先（読者 D）の語の SERP で上位にいる相手を調べ、E-12（source: market）に残す。費用が発生する（1 回 1,650 クレジットの見積もり。上限 2,000）"
+# 2026-12-25 に追加（docs/superpowers/specs/2026-12-25-icp-market-research-design.md の 6.4）。毎月 15 日 03:30 は、02:30・03:00 の実行と重ならず 8 時までに終わる時刻。
+enabled: true
+cron: "30 3 15 * *"
+kind: agent
+agent: knowledge-scout
+builtin: null
+after: []
+prompt: |
+  月次の市場調査として、ICP と提携先の語の SERP で上位にいる相手を調べ、E-12（source: market）に書く。
+
+  取得の範囲と費用の上限（変えない）:
+  - 費用: 見積もり 1,650 クレジット（find_serp_competitors 300 × 2・get_domain_overview 300 × 3・get_backlinks_overview 50 × 3）。2,000 を超える調査は行わない。調査系の呼び出しは再試行しない
+  - 市場: 日本・日本語（locationCode と languageCode は渡さず、プロジェクトの既定に任せる）
+  - get_ranked_keywords と get_serp_results は使わない
+
+  手順:
+  1. 本番の Strapi の E-01（list_keyword）から、audience が midsize_owner の語と welfare_partner の語を 1 つずつ選ぶ。adoption_status が adopted のものを優先し、無ければ candidate のうち monthly_volume の大きいもの。先月の SERP ごとの E-12（docs/audits/market/ の先月の分。target_ref が market serp=）と同じ語は選ばない。該当が無いとき、または list_keyword が失敗したときは、その読者の語を get_project_context の current_goal から 1 つ決める（先月と違う語）。「大阪」「大阪府」を含む語は選ばない
+  2. その 2 語で find_serp_competitors を 1 回ずつ呼ぶ
+  3. 出てきた相手から、get_project_context の競合に無く、先月の競合ドメインごとの E-12（target_ref が market domain=）にも無いものを合わせて 3 件まで選び、get_domain_overview と get_backlinks_overview を取る。外すもの: 媒体（Qiita・Zenn・note・公的機関・ニュース・個人ブログ）と、業務パッケージ・SaaS の製品の公式サイト（介護ソフト・会計 SaaS など）。残るのは、支援会社・SIer・コンサルなど ICP と提携先に同じ価値を売る事業者。該当が 0 件なら、ドメインの調査を行わない
+  4. 提携先の業界について、Web 調査（費用なし）で公的な出典（省庁・公的研究機関・公益法人）から、現場の業務とデジタル化の課題を調べる。業界メディアからの孫引きはしない
+  5. 書く: SERP ごとの E-12 を 2 ファイル（target_ref は "market serp=<語句>"。metrics は MARKET-serp-top-domains〈上位 10 件のドメインの数〉と MARKET-serp-candidates〈除外の後の数〉。候補が 0 件でも書く。相手が返って除外で 0 件なら outcome は ok、相手が 1 件も返らなければ empty_but_ok）と、手順 3 で調べた競合ドメインごとの E-12（target_ref は "market domain=<ドメイン>"）。SERP ごとの E-12 の本文には、見出し「(a) 上位の顔ぶれ」「(b) 競合の一覧に足す・外す候補」「(c) 提携先の業界の課題と出典」（welfare_partner の語の E-12 だけ。URL・発行元・年度）「(d) 次の週の語の候補」（読者を付けて 5 個まで）を置く
+
+  書かないもの: docs/knowledge/ の調査メモ、OpenSEO の Context（競合の一覧を含む。書き換えは人が行う）、E-01。
+timeout_sec: 1200
+max_turns: 60
+# 監視アプリに出す説明（2026-11-06。docs/superpowers/specs/2026-11-06-job-agent-info-design.md の 4 節）
+overview: |
+  月に 1 回、Agent knowledge-scout を起動し、ICP（中規模企業の経営者）と提携先（福祉・介護・教育事業者）の語を 1 つずつ選んで、SERP で上位にいる相手を調べる。媒体と業務パッケージ・SaaS の製品サイトを外した事業者を 3 件まで、ドメイン概要と被リンク概要で調べる。提携先の業界の課題は公的な出典から調べる。結果は SERP ごとと競合ドメインごとの E-12（source: market）に書き、次の週のキーワード調査と企画が読む。費用が発生する（見積もり 1,650 クレジット）。
+stage: observe
+io:
+  reads:
+    - "本番の Strapi の E-01（audience が midsize_owner・welfare_partner の語。参照だけ）"
+    - "OpenSEO の SERP の競合・ドメイン概要・被リンク概要（費用が出る）"
+    - "OpenSEO のプロジェクトの説明と競合（get_project_context）"
+    - "Web の公的な出典（省庁・公的研究機関・公益法人）"
+  writes:
+    - "E-12（docs/audits/market/。SERP ごとと競合ドメインごと。作業ツリー）"
+  does_not_write:
+    - "OpenSEO の Context の競合の一覧（足す・外す候補を E-12 に書き、人が直す）"
+    - "調査メモ（docs/knowledge/。手で起動したときだけ書く）"
+    - "E-01"

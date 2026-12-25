@@ -328,8 +328,8 @@ OpenSEO は**オンプレの道具**（TA-07 の 3.7。正本のデータは持�
 |---|---|---|---|
 | `seo-auditor` | `daily-observe-seo`（毎日 04:00）・`weekly-observe-serp-audit`（月曜 02:00） | Search Console の実績・URL 検査・保存済みの順位計測とサイト監査 | 出ない |
 | `analytics-reporter` | `daily-observe-analytics`（2026-11-25 から手動。8 時以降に今すぐ実行） | GA4（本番のプロパティ。5 本だけ） | 出ない |
-| `keyword-researcher` | `weekly-keyword-research`（月曜 02:30） | キーワード調査（DataForSEO） | **出る**（1 回の見積もり 2,000 クレジットまで） |
-| `knowledge-scout` | — | 競合ドメインの市場データ（DataForSEO） | **出る**（同じ上限） |
+| `keyword-researcher` | `weekly-keyword-research`（月曜 02:30） | キーワード調査（DataForSEO） | **出る**（1 回の見積もり 1,200 クレジットまで。2026-12-25 に 2,000 から下げた） |
+| `knowledge-scout` | `monthly-market-research`（毎月 15 日 03:30。2026-12-25 に追加）。ほかは手で起動 | 競合ドメインと SERP の競合の市場データ（DataForSEO） | **出る**（1 回の見積もり 2,000 クレジットまで。月次は 1,650） |
 
 どのツールを使えるかは、エージェント定義（`.claude/agents/*.md`）の `tools` の許可リストで決まる（`openseo` の登録には `ACCESS_LEVEL` が無い。`ops/README.md` の MCP の表）。
 

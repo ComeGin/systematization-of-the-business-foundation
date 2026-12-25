@@ -77,6 +77,15 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:1338/_health   # 204
 
 **アップロードの許可を変えたときは、本番の Strapi を再ビルド・再起動する**（2026-11-09。キャンペーンの配布物〈Agent Plugins の zip〉を builtin `campaign-asset-upload` がアップロードするため、`backend/strapi-system/config/plugins.ts` の許可するメディアの種類に `application/zip` を足した。**設定は起動時に読まれるので、このイメージで本番を作り直して再起動するまで、zip のアップロードは拒否される**）。イメージは `backend/strapi-system/Dockerfile` でビルドされる（`onprem/strapi/compose.yml` の `build.context`）ので、この変更が入った `origin/main` のチェックアウトで `node onprem/build.mjs strapi` → `sudo systemctl restart comegin-strapi`（常駐させていないときは `onprem/strapi` で `docker compose up -d`）する。再起動後、管理画面の Media Library に zip を試しに 1 つアップロードして通ることを確かめる（試しのファイルは消す）。この再起動を済ませる前に `campaign-asset-upload` を有効にしない（アップロードが失敗して、周の項目が止まる）。
 
+**keyword（`E-01`）に読者の項目 `audience` を足したときも、本番の Strapi を再ビルド・再起動する**（2026-12-25。`docs/superpowers/specs/2026-12-25-icp-market-research-design.md` の 7 節）。新しい `keyword-researcher` は `create_keyword` に `audience` を必ず渡すので、古い Strapi のままだと作成が失敗し、失敗した作成はやり直さない規則のためその週の候補が 0 件になる。次の順で行う。
+
+1. **マージは月曜 02:50（`weekly-keyword-research` の終了の目安）より後に行い、同じ週の日曜までに 2〜3 を済ませる。** 定期実行の定義は承認済みの main から読まれるので、マージした時点で次の月曜の実行が新しい定義になる。日曜までに済ませられないと分かったら、`ops/schedules/weekly-keyword-research.yaml` を `enabled: false` にする PR を先にマージし、3 の後に戻す（監視アプリの画面には、ジョブを 1 本だけ止める操作が無い）
+2. この変更が入った `origin/main` のチェックアウトで `node onprem/build.mjs strapi` → `sudo systemctl restart comegin-strapi`（常駐させていないときは `onprem/strapi` で `docker compose up -d`）
+3. 次の 2 つを確かめる
+   - 本番の管理画面の Content Manager で、Keyword に「audience」の項目（4 つの値）が出る
+   - **エージェントのトークンで `audience` が通る。** 本番の MCP（`strapi-prod`）を登録した Claude Code で、`create_keyword` の入力の定義（ツールの input schema）に `audience` と 4 つの値があることを見る。無ければ、Admin トークンの権限が項目単位で絞られている恐れがあるので、トークンの権限に `audience` を足す（下書きまでの権限のまま。ADR-17）
+4. 3 の後に、OpenSEO の Context を設定スクリプト（下の「OpenSEO の Context（正本）」）で反映する
+
 ### 3. n8n（`n8n/`）
 
 ```bash
@@ -174,6 +183,7 @@ OpenSEO の本番のプロジェクト（Domain が `comegin.com`）の Project 
 - **画面や SAM で文を直したら、正本にも写す。** 写さないと、次の apply で正本の文に戻る。正本に無い競合・主要ページ・自由欄（SAM やエージェントが足したもの）は消さない。
 - 調査記録（research log）は記録なので正本に置かない（エージェントと SAM が `appendResearchLog` で足す）。
 - 料金は税別で書く（創業計画書の料金表が正）。
+- 2026-12-25 に、`current_goal` の優先 2・4 を読者の枠（A 中規模企業の経営者 4・B 小規模事業者 2・C 現場・技術 2・D 提携先 2。A・B・D は KD 45 まで）に改め、`operating-rules` に「キーワードに読者を付ける・『大阪』を入れない」を足した（`docs/superpowers/specs/2026-12-25-icp-market-research-design.md`）。反映は下の Strapi の再起動の後に、上の設定スクリプトで行う
 
 ### 常駐させる（音声 SEO BI エージェント）
 
@@ -588,7 +598,7 @@ sqlite3 "$D/e15.sqlite" "DELETE FROM kv WHERE key = 'campaign-send:inflight:emai
 1. 費用の出ない builtin: `runlog-flush`・`daily-silence-check`・`daily-miswrite-check`
 2. 観測のエージェント 4 本（`daily-observe-*`）→ 数日 `success` が続いたら `daily-propose`・`daily-i13-file`（起票の PR が出始める）
 3. Lighthouse・a11y（`weekly-lighthouse`・`weekly-observe-lighthouse`・`weekly-a11y`・`weekly-observe-a11y`。a11y はチェックアウトで `pnpm exec playwright install chromium` の後。DD-09 の 7 節）、`weekly-observe-serp-audit`・`published-article-check`
-4. 費用が出る・本番の正本に書くもの（`weekly-keyword-research`〈OpenSEO のクレジット〉・`weekly-content-plan`・`weekly-content-draft`〈本番の Strapi に下書き〉・`monthly-analysis`）
+4. 費用が出る・本番の正本に書くもの（`weekly-keyword-research`〈OpenSEO のクレジット〉・`monthly-market-research`〈OpenSEO のクレジット。2026-12-25 に追加〉・`weekly-content-plan`・`weekly-content-draft`〈本番の Strapi に下書き〉・`monthly-analysis`）
 5. `daily-n8n-export` は、本番の n8n の API キーのスコープを判断してから（`setup/00-setup-overview.md` の 6 節）
 6. **改善の周（2026-11-09。`ops/README.md` の「改善の周」）。** 前提は、`next-js-prod` の周の設定（`agent-worktree`・`cycle`・`strapi-tokens`〈読み取り〉・`deploy-values`）が止まらないこと。`CONTROL_CYCLE_ANCHOR` の**月曜より前に**有効にする（`cycle-open` が周の 0 日目に周を開くため）。順に、数日〜1 周 `success`・`skipped` の理由を見てから次へ:
    1. 費用の出ない周のジョブ: `cycle-open`（月曜 00:00）→ `cycle-collect`（毎日 07:00。**2026-11-20 に有効にした**。周を開く・期間の終わった周を閉じるのも行うので、`cycle-open`・`cycle-close` が無効でも周は回る）→ `cycle-close`（月曜 00:05）。`cycle-open`・`cycle-close` は毎週起動して処理の中で判定する（`cycle-open` は 0 日目でない週に `skipped`〈「周の <n> 日目」〉、`cycle-close` は期間が終わって閉じていない周が無い週〈周の途中・`cycle-open` が先に閉じた週〉に `skipped` で正常）。`published-article-check`（3 で有効にしたもの）も `CONTROL_CYCLE_ANCHOR` と `SITE_URL` が要る
@@ -608,7 +618,7 @@ sqlite3 "$D/e15.sqlite" "DELETE FROM kv WHERE key = 'campaign-send:inflight:emai
 |---|---|---|
 | 毎日 00:00 | `published-article-check` | 記事の一覧が最後に確かめた配信と同じで、`frontend/verdant-virgo` にも変更が無ければ `success`（何もしない）。変わっていれば本番の値でビルドと計測を行い、周の deploy の項目（OK 待ち）が出る（承認前の古い deploy の項目は置き換えられる。公開サイトに関係しないコミットでは作り直さない。OK 済み・実行済み・確かめられなかった〈`failed_check`〉の古い項目があるあいだは `skipped`。`failed_check` は人が差し戻すまで残る。同じ差分を配信し直すなら、差し戻さずに（failed_check のまま）この項目で「実行した」を押し直す。差し戻した場合は、新しい記事の公開か公開サイト（frontend/verdant-virgo）の変更があったときだけ、次の夜に新しい配信の項目が作られる（変更が無いあいだは作られない）。）。`CONTROL_STRAPI_*`・`SITE_URL`・`CONTROL_CYCLE_ANCHOR` が無ければ `skipped`。`timeout_sec` は 1500 |
 | 月曜 00:30〜02:15 | Lighthouse → a11y → 観測 3 本（lighthouse・a11y・SERP 監査） | Lighthouse と a11y は時刻で重ねない。観測は `after` で計測の成功を待つ |
-| 月曜 02:30 | `weekly-keyword-research` | **OpenSEO の費用が出る**（1 回の見積もりの上限は 2,000 クレジット） |
+| 月曜 02:30 | `weekly-keyword-research` | **OpenSEO の費用が出る**（1 回の見積もりの上限は 1,200 クレジット。2026-12-25 に 2,000 から下げた）。`SUMMARY` の読者ごとの件数と空いた枠 |
 | 火曜・金曜 02:30 | `weekly-content-draft` | **本番の Strapi に下書きを書く**（1 回 1 本・週 2 本）。承認済みの企画（E-03）が無ければ `skipped` |
 | 水曜 02:30 | `weekly-content-plan` | 採用済みの E-01 が無ければ `skipped` |
 | 毎日 04:00 | 観測のエージェント 2 本（`daily-observe-seo`・`daily-observe-ops`。会話〈`daily-observe-conversations`〉と集計〈`daily-observe-analytics`〉は 2026-11-25 から手動。本番の Chatwoot・Mautic が 0 時〜7 時 50 分に止まるため、8 時以降に今すぐ実行する） | E-12 が `docs/audits/` に出るか。`success` か `skipped` か |
@@ -622,6 +632,7 @@ sqlite3 "$D/e15.sqlite" "DELETE FROM kv WHERE key = 'campaign-send:inflight:emai
 | 毎日 06:30 | `cycle-apply-content` | 承認済みの `content_rewrite` の E-13 が無ければ `skipped` |
 | 毎日 07:00 | `cycle-collect` | 周の項目を集める。`CONTROL_CYCLE_ANCHOR` が無ければ `skipped` |
 | 毎月 1 日 05:00 | `monthly-analysis` | — |
+| 毎月 15 日 03:30 | `monthly-market-research` | **OpenSEO の費用が出る**（見積もり 1,650 クレジット。上限 2,000）。`docs/audits/market/` に SERP ごとの E-12 が 2 つあること |
 | 毎日 05:30〜06:15 | `daily-i13-file`・`daily-silence-check`・`daily-n8n-export`（`daily-miswrite-check` は 2026-11-25 から手動） | builtin。i13 と n8n-export は GitHub に PR を作ることがある |
 
 **オンプレのマシンは夜（0〜8 時）も動かしておく。** スケジューラは監視アプリのプロセスの中にあり（cron 式は Asia/Tokyo）、マシンが止まっていた時刻の実行は、起動した後に取り戻さない。2026-11-03 は、マシン（VirtualBox の VM）が 11:28 に起動したため、最初の夜の実行（00:00〜06:15）は 1 本も動かなかった。VM の中のアイドル時の休止は無効（`gsettings get org.gnome.settings-daemon.plugins.power sleep-inactive-ac-timeout` が `0`）でも、ホストの電源・休止と VM の自動起動はホスト側で設定する（VM の中からは確かめられない）。翌朝に `journalctl -u comegin-control --since "<その日> 00:00" | grep -a 'engine 起動'` で、0〜6 時の実行が出ていることを確かめる。
