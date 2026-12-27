@@ -35,6 +35,10 @@ const DEPLOY_DEFAULT = [
 
 /** 項目の key → 手順（文字列の配列。番号は runner が振る） */
 export const FIX_STEPS = {
+  "next-js-prod.strapi-tokens": [
+    "「いまの状態」に content-plan と keyword の find が無いとあれば、本番の Strapi の管理画面（http://127.0.0.1:1338/admin）→ Settings → API Tokens で CONTROL_STRAPI_READ_TOKEN のトークンを開き、Content-plan と Keyword の find を足して保存する（値は変わらないので prod.conf は直さない）",
+    "それ以外（URL・トークンが無い・書き込みトークンが読み取りと同じ）は、setup/manual-steps.md の 7.8 のとおり直して ~/.config/comegin/setup/prod.conf に書き（値は画面に出さない）、node setup/frontend.mjs --target prod --phase operate を実行する",
+  ],
   "cloud.global-commit": [
     syncWorktree("cloud/"),
     "AWS の資格情報（本番のアカウント）が使える端末で、node cloud/deploy.mjs --config-env global を実行する（us-east-1 の CloudFront 用の ACM と WAF。sam deploy だけ。変更セットが表示されたら中身を見て y で答える）",

@@ -66,7 +66,10 @@ export interface Article {
   /** 要約（80 字まで）。一覧の BlogCard と meta description に使う */
   description: string;
   slug: string;
+  /** 表示と並びに使う公開日（初回の公開日 first_published_at。無ければ Strapi の publishedAt） */
   publishedAt: string;
+  /** Strapi の publishedAt（最後に公開した日時） */
+  lastPublishedAt: string;
   updatedAt: string;
   cover: StrapiMedia | null;
   category: BlogCategory | null;
@@ -74,5 +77,5 @@ export interface Article {
   blocks: ArticleBlock[];
 }
 
-/** 記事の検索意図（01-content-spec.md §4.8。BA-04 の CTA の出し分け） */
+/** 記事の検索意図（01-content-spec.md §4.8。BA-04 の CTA の出し分け）。企画のキーワードから取る（intents.ts） */
 export type SearchIntent = 'latent' | 'semi' | 'explicit';

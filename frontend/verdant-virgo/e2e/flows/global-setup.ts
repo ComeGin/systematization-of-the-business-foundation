@@ -1,9 +1,11 @@
 // E2E（pnpm e2e）の globalSetup。webServer（E2E の dev サーバー）が起動した後に 1 回だけ動く。
 //   1. 開発スタックが動いているかを確かめる（落ちていれば何も作らずに止める）
 //   2. テスト用データを作る: 開発の Strapi に記事 3 本（名前は e2e-<実行の ID>- で始める）
-//        - adoption … 「導入を検討する」（顕在）の公開記事。記事中と記事末に無料相談の CTA が出る
-//        - issues   … 「課題を知る」（潜在）の公開記事。無料相談の CTA は出ず、無料 DL の CTA が出る
+//        - adoption … 顕在（explicit）の公開記事。カテゴリは「現場の仕組みとツール」。記事中と記事末に無料相談の CTA が出る
+//        - issues   … 潜在の公開記事（企画が無いので潜在に倒れる）。カテゴリは「経営と業務改善」。無料相談の CTA は出ず、無料 DL の CTA が出る
 //        - draft    … 公開しない下書き。公開サイトに出てはいけない
+//      2026-12-27（ADR-38）: カテゴリは読者の 3 分類になり、CTA の検索意図はカテゴリでなく企画（content-plan）→ キーワードの
+//      intent_code から取る（blog/lib/intents.ts）。adoption には intent_code が explicit のキーワードと、それと記事を結ぶ企画を作る
 //      dev サーバーは表示のたびに Strapi から取り直す（blog/lib/articles.ts）ので、作った記事はすぐ画面に出る
 //   3. 作ったものを環境変数 E2E_SEED でテストに渡し、戻り値の関数（globalTeardown の代わり）で消す。
 //      チャットのテストが消せずに残した Chatwoot のコンタクト（訪問者がオンラインの間は消せない）も、ここで消す
@@ -11,8 +13,11 @@ import type { FullConfig } from "@playwright/test";
 import {
   categoryDocumentId,
   createArticle,
+  createIntentPlan,
   deleteArticle,
+  deleteIntentPlan,
   deleteLeftoverE2eArticles,
+  deleteLeftoverE2ePlans,
   deletePendingChatwootContacts,
   publishArticle,
   unreachableServices,
@@ -61,15 +66,23 @@ export default async function globalSetup(_config: FullConfig) {
   }
   // 前回の実行が途中で止まって残したコンタクトがあれば、先に消す
   await deletePendingChatwootContacts();
-  // 同じく、前回の実行が残した記事があれば先に消す（残るとビルドのページが増え、目次などの検査を乱す）
+  // 同じく、前回の実行が残した企画・キーワードと記事があれば先に消す（記事が残るとビルドのページが増え、目次などの検査を乱す。
+  // 企画は記事を指すので先に消す）
+  const leftoverPlans = await deleteLeftoverE2ePlans();
+  if (leftoverPlans > 0)
+    console.log(
+      `前の回が残した E2E の企画とキーワードを ${leftoverPlans} 件消した`,
+    );
   const leftovers = await deleteLeftoverE2eArticles();
   if (leftovers > 0)
     console.log(`前の回が残した E2E の記事を ${leftovers} 件消した`);
 
-  const created: string[] = [];
+  // 後片付け（作った順の逆に消す。企画は記事より先）
+  const cleanups: (() => Promise<void>)[] = [];
   const make = async (
     spec: Omit<SeedArticle, "documentId">,
     publish: boolean,
+    intentCode?: "latent" | "semi_explicit" | "explicit",
   ): Promise<SeedArticle> => {
     const documentId = await createArticle({
       title: spec.title,
@@ -84,17 +97,23 @@ export default async function globalSetup(_config: FullConfig) {
         },
       ],
     });
-    created.push(documentId);
+    cleanups.push(() => deleteArticle(documentId));
     if (publish) await publishArticle(documentId);
+    if (intentCode) {
+      const plan = await createIntentPlan({
+        name: spec.slug,
+        intentCode,
+        articleDocumentId: documentId,
+      });
+      cleanups.push(() => deleteIntentPlan(plan));
+    }
     return { ...spec, documentId };
   };
 
   const teardown = async () => {
     const failures: string[] = [];
-    for (const documentId of created.reverse()) {
-      await deleteArticle(documentId).catch((error: unknown) =>
-        failures.push(String(error)),
-      );
+    for (const cleanup of cleanups.reverse()) {
+      await cleanup().catch((error: unknown) => failures.push(String(error)));
     }
     // チャットのテストが、訪問者がオンラインの間で消せずに残したコンタクト（support/devstack.ts）
     await deletePendingChatwootContacts().catch((error: unknown) =>
@@ -110,15 +129,13 @@ export default async function globalSetup(_config: FullConfig) {
     const seed: Seed = {
       runId: RUN_ID,
       adoption: await make(
-        article("adoption", "consider-adoption", "導入を検討する記事"),
+        article("adoption", "practice", "顕在の記事"),
         true,
+        "explicit",
       ),
-      issues: await make(
-        article("issues", "know-the-issues", "課題を知る記事"),
-        true,
-      ),
+      issues: await make(article("issues", "management", "潜在の記事"), true),
       draft: await make(
-        article("draft", "consider-adoption", "公開しない下書き"),
+        article("draft", "practice", "公開しない下書き"),
         false,
       ),
     };

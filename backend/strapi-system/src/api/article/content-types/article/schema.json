@@ -23,6 +23,9 @@
       "type": "uid",
       "targetField": "title"
     },
+    "first_published_at": {
+      "type": "datetime"
+    },
     "cover": {
       "type": "media",
       "multiple": false,

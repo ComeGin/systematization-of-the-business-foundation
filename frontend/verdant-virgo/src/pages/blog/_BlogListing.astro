@@ -6,13 +6,13 @@
 // 動き: 導入 7-3 の 72.2%・53.8%・50.8% は画面に入ったとき 1 回だけ 0 から数え上がる（motion の CountUp。最終値は最初の HTML にあり、読み上げはそれだけ）。
 // 記事の一覧は罫線が左から右へ引かれる（editorial の罫線の動きは使わず、静かな組み）。2026-12-20 に Reveal をやめた（先頭の 1 本は最初の画面の近くに出るため）。
 // 2026-12-20（Task 13。レイアウトの設計書 4.5・4.6 節。章には分けない〈文言の一覧 BLG-02〉。h1 は BLG-01）:
-// - 記事の一覧の頭を、写真（blogIndex。左）と文の組み（editorial の PhotoHead）にした。文の列は導入の 3 段落目（3 つの段階の案内。カテゴリのタブの説明）とタブ。
+// - 記事の一覧の頭を、写真（blogIndex。左）と文の組み（editorial の PhotoHead）にした。文の列は導入の 3 段落目（読者の 3 分類の案内。カテゴリのタブの説明）とタブ。
 // - 一覧は先頭の 1 本を大きく（_ArticleCard の feature。shadcn/ui の Card）、残りを罫線の一覧（row）にした。スマホは残りを横スライド（Swipe。設計書 4.6 節）。
 // 2026-12-20（U2）: カテゴリのタブとページ送りで、ヒーローとタブを残して一覧（件数・記事の行・ページ送り）だけを入れ替える（page-transition の
 // 一覧だけの入れ替え。lib/partial.ts の印: data-nav-keep・data-nav-sync・data-nav-anchor・data-nav-partial・data-nav-focus・data-nav-status）。
 // JS が無いときは今まで通り普通のリンクで各ページ（URL・title・canonical・JSON-LD はページごと）を開く。
 // ファイル名の先頭の _ でページにならない（Astro のルーティングの対象外）。
-import { ALL_CATEGORIES_LABEL, BLOG_CATEGORIES, type Article } from '@/modules/blog';
+import { ALL_CATEGORIES_LABEL, BLOG_CATEGORIES, getVisibleCategories, type Article } from '@/modules/blog';
 import { BaseLayout, PageIntro, type BreadcrumbItem } from '@/modules/layout';
 import { AtelierPlace } from '@/modules/atelier';
 import { Section } from '@/modules/marketing-ui';
@@ -50,7 +50,8 @@ const basePath = categorySlug ? `/blog/category/${categorySlug}/` : '/blog/';
 const pageHref = (n: number) => (n === 1 ? basePath : `${basePath}page/${n}/`);
 const tabs = [
   { label: ALL_CATEGORIES_LABEL, href: '/blog/', active: !categorySlug },
-  ...BLOG_CATEGORIES.map((category) => ({
+  // タブに出すのは公開記事があるカテゴリだけ（記事 0 本のカテゴリはページも作らない）
+  ...(await getVisibleCategories()).map((category) => ({
     label: category.label,
     href: `/blog/category/${category.slug}/`,
     active: category.slug === categorySlug,
@@ -63,7 +64,7 @@ const breadcrumb: BreadcrumbItem[] = blogIndex.breadcrumb.slice(1).map((crumb) =
 const PERCENT = /(\d+(?:\.\d+)?%)/;
 const segmentsOf = (sentence: string) => sentence.split(PERCENT).filter((part) => part !== '');
 const isPercent = (part: string) => /^\d+(?:\.\d+)?%$/.test(part);
-// 導入の段落: 冒頭の板には数字の 2 段落、3 段落目（3 つの段階の案内）は記事の一覧の頭（タブの前）に置く
+// 導入の段落: 冒頭の板には数字の 2 段落、3 段落目（読者の 3 分類の案内）は記事の一覧の頭（タブの前）に置く
 const introParagraphs = hero.paragraphs.slice(0, -1);
 const listLead = hero.paragraphs.at(-1)!;
 const [feature, ...rest] = articles;
@@ -102,7 +103,7 @@ const pageLinkClass = (current: boolean) =>
     <PhotoHead side="left">
       <p class="type-body-lg ed-lead text-text-body" data-lead>{listLead.sentences.join('')}</p>
       {/* 狭い幅ではタブを折り返す（§4.7 の 7-4 の「Mobile は横スクロール」から変えた。2026-10-18）。
-          横スクロールの枠では、幅 320px で最後のタブ「導入を検討する」が枠から 76px はみ出し、Tab でフォーカスしても
+          横スクロールの枠では、幅 320px で最後のタブが枠から 76px はみ出し、Tab でフォーカスしても
           Chromium は枠を送らなかった（一部が見えているため）。フォーカスしたタブが欠けて見えるので折り返す（2.4.7・2.4.11） */}
       {/* 一覧どうしの移動では、タブは同じ要素のまま残り、aria-current と見た目だけ行き先のものになる（data-nav-sync）。画面の上の位置も保つ（data-nav-anchor） */}
       <nav aria-label="カテゴリ" data-nav-anchor>

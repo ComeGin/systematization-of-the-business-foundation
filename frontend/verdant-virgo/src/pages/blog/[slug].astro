@@ -1,7 +1,7 @@
 ---
 // 画面 8 ブログ記事（/blog/<slug>）。01-content-spec.md §4.8。Figma は Blog 記事 / Desktop（42:6400）・Mobile（44:6472）。
 // 記事は blog モジュールが Strapi からビルド時に取る（ADR-11）。ヘッダーの「無料相談」は Outline（F2）。
-// 主 CTA は記事の検索意図（カテゴリ）で切り替える（§4.8 の表）:
+// 主 CTA は記事の検索意図（企画のキーワードの intent_code。カテゴリではない）で切り替える（§4.8 の表）:
 //   潜在・準顕在 … 8-6 記事中 CTA ＝ 無料 DL（dl_article_inline → #source-dl）、8-8 ＝ 無料 DL ブロック（dl_article_end・primary）
 //   顕在・指名   … 8-6 ＝ 無料相談（consult_article_inline）、8-8 ＝ CTA バナー（consult_article_end）＋ 無料 DL ブロック（dl_article_end・secondary）
 //   配布ファイルのある記事（本文に shared.media の zip・PDF がある。検索意図によらない。2026-12-25 のユーザーの決定）… 8-6 ＝ 配布ファイルへの案内
@@ -55,7 +55,7 @@ interface Props {
 const { article } = Astro.props;
 const seo = articleSeo(article.title, article.description);
 const from = Astro.url.pathname;
-const explicit = getArticleIntent(article) === 'explicit';
+const explicit = (await getArticleIntent(article)) === 'explicit';
 const body = await prepareArticleBody(article);
 const related = await getRelatedArticles(article, 3);
 // 本文の配布ファイル（zip・PDF）。1 つ以上あれば 8-6 をその案内にし、8-8 の無料 DL ブロックを副にする

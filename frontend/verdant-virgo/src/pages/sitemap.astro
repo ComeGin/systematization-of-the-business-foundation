@@ -6,6 +6,7 @@
 // 2026-12-20（Task 14。設計書 4.5・4.6 節）: 文字の大きさ（h1 60px／36px・h2 36px／30px・導入文 20px／18px）と格子だけを揃えた。リンクの一覧は editorial の IndexList（`ordered={false}` の `<ul>` なので番号は描かない）。
 // 動き: 4 つのまとまり（節）が、画面に入るとき下から静かに上がる（motion の Reveal）。同じ段の節は遅れを付けて、左から右へ順に。
 import { AtelierPlace } from '@/modules/atelier';
+import { getVisibleCategories } from '@/modules/blog';
 import { IndexList } from '@/modules/editorial';
 import { BaseLayout } from '@/modules/layout';
 import { Reveal } from '@/modules/motion';
@@ -13,9 +14,11 @@ import { SEO } from '@/modules/site-content/seo';
 import { sitemapPage } from '@/modules/site-content/sitemap';
 
 const seo = SEO.sitemap;
-const { h1, lead, groups } = sitemapPage;
+// ブログの節に並べるのは公開記事があるカテゴリだけ
+const page = sitemapPage(await getVisibleCategories());
+const { h1, lead, groups } = page;
 // ホームはパンくずの部品が先頭に足す
-const breadcrumb = sitemapPage.breadcrumb.slice(1).map((crumb) => ({ ...crumb }));
+const breadcrumb = page.breadcrumb.slice(1).map((crumb) => ({ ...crumb }));
 ---
 
 <BaseLayout title={seo.title} description={seo.description} noindex={seo.noindex} breadcrumb={breadcrumb} breadcrumbTone="surface">

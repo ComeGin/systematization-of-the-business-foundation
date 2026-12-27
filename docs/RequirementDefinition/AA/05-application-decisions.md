@@ -1989,7 +1989,7 @@ performance の判定:
 
 ## ADR-37 キャンペーンの動画を自サイトから配る（mp4・50 MB・Strapi の `shared.video`）。hyperframes でネットワークを切って書き出し、BGM は Gemini API の Lyria で作る。ナレーションは付けず、読み手を障害福祉・介護・児童系の事業所に広げる
 
-**状態: `決定済み`**（2026-12-25。ユーザーの決定〈先に 1 本を Agent teams で手で作り、その手順をループに組み込む。動画は自サイトから配る。保存先は本番の Strapi の下書き。対象は障害福祉・介護が主、教育は児童系〈放課後等デイサービス・児童発達支援〉だけ。動画の音はナレーションなし・BGM を Gemini API の `lyria-4` で作る〉と、計画の段階のコントローラーの判断〈下の決定の 3・5 の形〉。計画は `/home/kamegin/.claude/plans/docs-cloud-onprem-middleware-dreamy-reddy-of-ba16773b-5cbf-45b3-a323-7f5c32d2b70a.md`、一式の形の取り決めは `.superpowers/sdd/2026-12-25-welfare-campaign/contract.md`。**ADR-32 の決定 2 のうち「動画とその他の形式は今までどおりビルドを失敗させる」を、`video/mp4` に限って改める。** ADR-11〈公開ページから Strapi・S3 へのリクエストを出さない〉・ADR-17〈エージェントに公開の権限を渡さない〉・ADR-32 のそのほかの決定・ADR-36〈送信〉は変えない）
+**状態: `決定済み`**（**読み手は ADR-38 で ICP にも広げた**〈2026-12-27〉。2026-12-25。ユーザーの決定〈先に 1 本を Agent teams で手で作り、その手順をループに組み込む。動画は自サイトから配る。保存先は本番の Strapi の下書き。対象は障害福祉・介護が主、教育は児童系〈放課後等デイサービス・児童発達支援〉だけ。動画の音はナレーションなし・BGM を Gemini API の `lyria-4` で作る〉と、計画の段階のコントローラーの判断〈下の決定の 3・5 の形〉。計画は `/home/kamegin/.claude/plans/docs-cloud-onprem-middleware-dreamy-reddy-of-ba16773b-5cbf-45b3-a323-7f5c32d2b70a.md`、一式の形の取り決めは `.superpowers/sdd/2026-12-25-welfare-campaign/contract.md`。**ADR-32 の決定 2 のうち「動画とその他の形式は今までどおりビルドを失敗させる」を、`video/mp4` に限って改める。** ADR-11〈公開ページから Strapi・S3 へのリクエストを出さない〉・ADR-17〈エージェントに公開の権限を渡さない〉・ADR-32 のそのほかの決定・ADR-36〈送信〉は変えない）
 
 ### 文脈
 
@@ -2009,7 +2009,7 @@ performance の判定:
    - **音楽の利用条件（商用の配布・再配布・表示の要否）は、公開の前に人が Google の一次の資料で確かめる**（下の未決定事項）。
 4. **ナレーションは付けない。** 動画は画面の文字と BGM だけで伝える。字幕の代わりに、画面の文字の全文を `transcript.md` に書き、`shared.video.transcript` として記事の動画の下に出す（無音声なので、書き起こし＝画面の文字）。
 5. **アイキャッチは、ループでは既存の `article-cover` が作る**（ユーザーの決定。`cover.png` を作る builtin は新しく作らない）。`campaign-planner` は `manifest.yaml` に `cover` を書かない。人や別の担当が `cover.png` を作って置いたときだけ、その人が `manifest.yaml` の `cover`（`source: cover.png` と代替テキスト）に書き、`campaign-asset-upload` が記事に結ぶ（`cover` のある記事は `article-cover` が飛ばす）。`manifest.yaml` は v2（`cover`・`video` を任意の欄として足し、`files` は空の配列を許す。v1 と互換。取り決めの 3 節）。
-6. **読み手を、障害福祉・介護（主）と児童系（放課後等デイサービス・児童発達支援）の事業所を運営する法人の経営・管理側にする**（ADR-32 の決定 4 の読み手を広げる）。教育は児童系だけで、学校・塾・保育は扱わない。利用者本人・家族向けの語は使わず、「大阪」「大阪府」を書かない（`docs/superpowers/specs/2026-12-25-icp-market-research-design.md`）。実績に触れてよいのは公開サイトに載っている導入事例だけ。出典にこども家庭庁（障害児支援の所管）を足す。
+6. **読み手を、障害福祉・介護（主）と児童系（放課後等デイサービス・児童発達支援）の事業所を運営する法人の経営・管理側にする**（ADR-32 の決定 4 の読み手を広げる）。教育は児童系だけで、学校・塾・保育は扱わない。利用者本人・家族向けの語は使わず、「大阪」「大阪府」を書かない（`docs/superpowers/specs/2026-12-25-icp-market-research-design.md`）。実績に触れてよいのは公開サイトに載っている導入事例だけ。出典にこども家庭庁（障害児支援の所管）を足す。（2026-12-27: 読み手は ADR-38 で ICP にも広げた。ここの決まりは、読み手が福祉のときの決まりとして残る）
 7. **実行の順は、`cycle-campaign` → `campaign-video-render` → `campaign-asset-upload` →（OK の後）`campaign-send`。** 4 本とも日中に毎日の運用から人が起動する（`ops/README.md` の「時刻の決め方」。夜の窓〈0〜8 時〉の規則の対象外とする理由もそこに書く）。
 8. **`campaign-planner` の Plugin の作り方を、Anthropic の Skill の手順にそろえる。** Plugin の Skill は `skill-creator`、MCP サーバは `mcp-builder` の手順に従う。2 つの Skill は上流（<https://github.com/anthropics/skills>。Apache License 2.0）から `.claude/skills/` に、使う部分（`SKILL.md` と TypeScript の参照）だけを中身を変えずに写し、出典・版・ライセンス・写さなかったファイルとその理由を各フォルダの `SOURCE.md` に残す（評価の画面〈`eval-viewer`〉はセキュリティのレビューが XSS を指摘したので写さない）。監視アプリは `settingSources: []` でエージェントを起動し Skill を自動では読まないので、定義の本文で作業場の `SKILL.md` を `Read` で読ませる（frontmatter の `skills:` は、Claude Code のサブエージェントとして対話で動かしたときだけ効く）。**MCP サーバは TypeScript の原稿だけを書き、stdio だけ・通信しない。** エージェントには Bash を与えない。**束ねるのは人**（ユーザーの決定）: `campaign-planner` は `plugin/server/src/*.ts` だけを書き（`package.json`・lockfile・`dist/` は書かない）、依存の版は `ops/templates/plugin-server/` に固定する。人が端末で `ops/scripts/bundle-campaign-plugin.mjs`（依存の無い node。main のチェックアウトから動かす。一時ディレクトリで雛形の依存を `pnpm install --frozen-lockfile --ignore-scripts` で入れて esbuild で束ね、作業場には `plugin/dist/server.mjs` だけを書く）で束ねる。原稿の約束（入口 `plugin/server/src/index.ts`・`.ts` だけ・import は相対〈`server/src` の中〉と雛形の依存の決まった指定子〈`@modelcontextprotocol/server`・`@modelcontextprotocol/server/stdio`・`zod`・`zod/v4` の完全一致。パッケージ単位で許すと `zod/v4/core` などのサブパスに届くため〉と許した `node:` の組み込みだけ。zod の `core`・`Doc`・`compile`〈`new Function` でコードを作る JIT の口〉は名前そのものを構文木の検査で拒む〈2026-12-25。自動のセキュリティレビュー〉。`require`・文字列リテラルでない `import()`・import の属性〈`with { type: "text" }` など〉・`/// <reference>` は使わない）に違えばスクリプトは束ねない。**原稿の正規表現の検査だけに頼らず、esbuild の metafile で、実際に束ねに入ったファイルの全部が一時ディレクトリの `src/`（写した `.ts`）か `node_modules/`（`.js`・`.mjs`・`.cjs`・`.json`）の下にあること（realpath で確かめ、シンボリックリンクで外へ出たものも止める）、外部のままの import が許した `node:` の組み込みだけであること、import の属性が無いことを確かめてから作業場に書く**（2026-12-25。原稿を書くのは外部の Web を読む `campaign-planner` なので、注入で作業場の外〈`~/.config` の秘密値など〉を import させると、esbuild が中身を `dist` に埋め込み公開の zip で漏れるため。esbuild の `.txt` の text の loader と CSS は無効にする）。束ねる前に、雛形の `typescript`（必須）で原稿の構文木を作り、識別子で確かめる（`fetch`・`WebSocket`・`XMLHttpRequest`・`EventSource`・`require`・`eval`・`Function`・`globalThis`・`global`・`constructor` などへの参照、`Reflect`・`__proto__`・`Object.entries`・`Object.values`・`Object.getOwnPropertyDescriptor(s)`・`Object.getPrototypeOf` など〈モジュールの名前空間や組み込みから関数を取り出す経路〉、`process` の許可したメンバー〈`env`・`argv`・`stdin`・`stdout`・`stderr`・`exit`・`exitCode`・`on`・`once`〉以外・そのままの参照・別名、`node:process` の import、動的な `import()`〈文字列リテラルでも〉、キーが文字列・数値のリテラルでない要素アクセス〈`a[b]`。表は `Map` の `get` で引く〉と計算されたプロパティ名。正規表現は `getBuiltinModule`・`globalThis`・`eval`・`createRequire`・`__require`・`__comegin` などもコメントや文字列の中まで拒む）。esbuild の `--banner` で `require` を差し込まない（原稿の自由な識別子が束ねた出力の同じスコープで banner の `require` に解決され、任意の組み込みを読めるため。束ねた依存は実行時に `require` を使わないことを stdio のスモークテストで確かめた）。束ねた出力に esbuild の `__require` の shim が出たら束ねを止める。文字列のキーでの取り出し（`const { "constructor": F } = () => {}`・代入の分割・`{ "getOwnPropertyDescriptor": g } = …`）も、構文木の文字列の値（エスケープを解いた後）で拒む（禁止の語はどの位置でも、Object の禁止のメンバーの語は名前・キーの位置だけ）。正規表現は `constructor`・`Reflect`・`__proto__` などと `\u`・`\x` のエスケープも拒む。`process.on`・`once` は `process` を返し、リスナーの `this` も `process` になるので、式の文として単独で呼び、リスナーがその場の arrow function のときだけ許す。`binding`・`_linkedBinding`・`dlopen`・`mainModule` は受け手を問わず拒む（通信の痕跡の正規表現も受け手を問わず、呼び出しに限らず参照も拾う形に広げた: `._linkedBinding`・`.dlopen` は参照も、`.binding` は呼び出しと `call`・`apply`・`bind`。`?.` も）。配る `mcp.json` は `node --disallow-code-generation-from-strings --permission --allow-fs-read=<PLUGIN_ROOT>/dist/server.mjs <PLUGIN_ROOT>/dist/server.mjs` で起動する（`campaign-asset-upload` が各サーバのキーを `type`・`command`・`args` に限り、`command` は `node`、`args` は `["--disallow-code-generation-from-strings", "--permission", "--allow-fs-read=${PLUGIN_ROOT}/dist/server.mjs", "${PLUGIN_ROOT}/dist/server.mjs"]` と完全一致を必須にする。`--permission` 以下は Node の permission model で、ファイルの書き込み・dist の外の読み取り・子プロセス・ワーカーを実行時に拒む。**Node 22 の `--permission` はネットワークを止めないので、通信は静的な検査で止める**（原稿の `process` のメンバーから `stdin`・`stdout`・`stderr` を外した。pipe の `net.Socket` で `process.stdin.connect(port, host)` と通信できるため。通信の痕跡の正規表現にも `process.std*.connect` を足した。2026-12-25）（2026-12-25。最終レビューの H2。Node 22.13 以上が要る。Node 22.23.3・24.22.1 で stdio と 4 ツールが動き、書き込みが `ERR_ACCESS_DENIED` になることを確かめた。Claude Code は stdio のサーバの `args` の中の `${...}` をその場で置き換える）。**zip の `mcp.json` は作業場のものを入れず、この固定の形から作る**（作業場の `mcp.json` は検証だけ。最終レビューの H3）。zip に入れるファイルも許可リストに限る。検査をすり抜けた `eval`・`new Function` を実行時に止める多層の防御。MCP SDK 2.6.0・zod 4.6.7 は、ajv で検証する elicitation を使わなければこのフラグで動くことを stdio で確かめた）。zip の前の `campaign-asset-upload` の検査は、`createRequire`・`__require`・`Dynamic require of` も拒む（banner 付きの古い dist を止める）。**`plugin/dist/server.mjs` はエージェントが書ける作業場にあるので、束ねのスクリプトは書いた dist の sha256（と PRP・束ねた時刻・雛形の版）を作業場の外の `<CONTROL_DATA_DIR>/plugin-bundles/<PRP>.json`（700・600。監視アプリの E-15 の SQLite と同じデータディレクトリ。エージェントからは読み書きできない）に記録し、`campaign-asset-upload` は zip の前にこれと照合する**（2026-12-25）。記録が無い・一致しない dist は「束ね直しが要る」として束ね待ちと同じ扱いにし、zip に読み込んだ中身も照合した値と比べる。束ねを経ずに書かれた dist（構文木・metafile の検査を経ていないもの）を正規表現の検査だけで配らないため。束ねのコマンドには監視アプリのデータディレクトリを `--data-dir` で入れて出す（端末の環境変数の違いで記録の置き場が外れないため）。**最終レビューの指摘への対処（2026-12-25）**: (H1) 記録には `server/src` の各 `.ts` の sha256 も入れ、zip の `server/src` の集合とハッシュが完全に一致しなければ zip にしない（束ねた後に原稿を無害なものに戻して、人が読む原稿と配る dist を食い違わせない）。(H2) 原稿が import できる組み込みから `fs`・`fs/promises`・`os`・`path`・`url`・`readline`・`stream` を外した（`appendFileSync(homedir() + "/.bashrc")` はどの検査にも当たらないため。PRP-2026-0007 の原稿は組み込みを使わない）。(H3) `plugin/` は 1 回だけ O_NOFOLLOW と fstat〈列挙のときの lstat と dev・ino が同じか〉でメモリに読み、検証・照合・zip をその同じバイト列で行う。`manifest.yaml`・`summary.md` も同じ読み方にした（M3）。(H4) `plugin.json` の欄は `$schema`・`name`・`version`・`description`・`author`・`homepage`・`repository`・`license`・`keywords` だけ（`extensions` は不可）、`SKILL.md` の frontmatter は `name`・`description`・`license` だけ（`allowed-tools` などで `mcp.json` の固定を迂回させない）。(M1) 構文木の検査は毎回、囮の原稿で決まった件数の違反が出ることも確かめ、出なければ終了コード 3 で止まる。(M2) 束ねた出力に文字列リテラルでない `import()` があれば止める。(L1) dist を書いた後にも realpath で置き場を確かめる。**機械の検査には抜け道がありうるので、Plugin の zip を載せた記事を公開する前に、人が Strapi に上げた zip を開き、中の `server/src` と `skills/` を読んで通信・ファイルの読み書き・ツールの許可が無いことを確かめる**（作業場ではなく配るものを読む。`campaign-asset-upload` は該当する一式の結果の文にこの一言を出す）。`dist/server.mjs` が無いあいだ `campaign-asset-upload` は「束ね待ち」としてその zip だけを次回に回し（失敗にしない）、束ねのコマンドを実行記録に出す。手動の順は、束ね → 動画の書き出し（`campaign-video-render`）→ `campaign-asset-upload`（`ops/README.md`）。
 9. **`campaign-planner` は「続きから」を持つ（2026-12-25。ユーザーの決定）。** 1 本目（PRP-2026-0007）は記事の下書きと `campaign-assets/<proposal_id>/` の一式を人が先に作り、Mautic の未公開のメールとキャンペーンだけを `campaign-planner` に任せる。作業場に `campaign-assets/<proposal_id>/manifest.yaml` があれば続きからで、`manifest.yaml` の `article_document_id` の記事を `get_article`（`status: draft`）で確かめ、記事を作らず・`campaign-assets/` に書かず、メール（`email.md` があれば下書きにし、UTM・`{unsubscribe_text}`・夜間の 1 文・`emailType: template`・`lists` なしの規則に直す。リンクは記事の `slug` から）とキャンペーン（`lists` は `email-optin` だけ）だけを作る。`manifest.yaml` があるのに記事が無い・`documentId` が違う・名前に `<proposal_id>` を含むメールかキャンペーンが既にある、のどれかなら何も作らずに止まる。**定義の分岐に頼らず、監視アプリ（`engine.ts`）が起動の直前に `manifest.yaml` の有無を見て、あればフック（`runner/hooks.ts` の `campaignResume`）が記事の作成とファイルの書き込みをすべて拒む**（2 本目の記事と原稿の上書きを機械で止める）。最終出力の `CREATED: article=` には既存の記事の `documentId` を書き（改善ループの画面の中身は、記事・メール・キャンペーンの 3 行で作るため）、`CREATED: assets=` は書かない。起動は通常と同じく日中（7:50〜24:00）に毎日の運用から人が行う。前提は、その E-13 が承認済みで承認済みの `main` にあり、改善ループの項目がまだ無いこと（項目があると `cycle-campaign` は選ばない）。
@@ -2048,6 +2048,63 @@ performance の判定:
 - **Lyria で作った音楽の利用条件**（商用の配布・再配布・帰属の表示の要否・生成物の権利）を、公開の前にユーザーが Google の一次の資料（Gemini API の利用規約・生成 AI の禁止事項の方針）で確かめる。確かめるまで、動画のある記事を公開しない。判断者 ユーザー。
 - 動画の見られ方の測り方。〔2026-12-25 の注記: 最初の再生は `video_played`〈1 つの動画の表示につき 1 回〉で、配布ファイルのダウンロードは `cta_clicked`〈`dl_article_file`〉で数えることにした〈`01-content-spec.md` の 6.2・6.3、DA-02 の `VIDEO-played-7d`・`CTA-file-dl-7d`〉〕視聴の長さ・最後まで見たかを測るかは、最初の 1 本を公開した後に決める。判断者 `R3`。
 - 動画の更新の運用（制度の改定で中身が古くなったとき、動画を作り直すか・外すか）。ADR-32 の Plugin の版の扱いと合わせて決める。判断者 `R1` `R2`。
+
+## ADR-38 キャンペーンの読み手を ICP にも広げる。ブログのカテゴリは読者で分け、記事の検索意図は企画から引き、公開日は初回の公開日にする
+
+**状態: `決定済み`**（2026-12-27。ユーザーの決定と計画の判断。仕様は `docs/superpowers/specs/2026-12-27-icp-campaign-and-reader-categories-design.md`。**ADR-37 の決定 6 の「読み手は福祉」を広げる。** 送信先のセグメント〈`email-optin`〉・14 日に 1 通・送信の条件〈ADR-36〉・エージェントに公開の権限を渡さないこと〈ADR-17〉は変えない）
+
+### 文脈
+
+- `email_campaign` の読み手は、障害福祉・介護・児童の事業所の経営・管理側に固定されていた（ADR-37）。主標的の ICP（大阪府の中規模企業〈従業員 21〜100 人〉のうち、DX の独立部署を持たず、必要と思うが取り組めていない企業の経営者）に向けたキャンペーンは作れなかった。キーワードから記事を作る流れは、読者（`audience`）ごとの枠を持ち、ICP 向けの記事を既に作る。
+- 本番のブログのカテゴリは検索意図の 3 分類だったが、**カテゴリを付ける担当がどこにも無く**、公開済みの 10 本のうちカテゴリがあるのは人が作った 1 本だけだった。このカテゴリは記事の主 CTA の切り替えにも使っていたので、顕在（導入の検討）の記事にも無料相談の CTA が出ていなかった。
+- 公開日に Strapi の `publishedAt` を使っていたので、書き直しやカテゴリの付け直しを公開し直すたびに公開日が新しくなっていた。
+
+### 決定
+
+1. **キャンペーンの読み手は ICP（`midsize_owner`）か福祉（`welfare_partner`）のどちらか 1 つ。** `proposal-writer` が `E-13` の `change.description` を `|-` で書き、先頭の行を `読者: midsize_owner` か `読者: welfare_partner` にする（`E-13` に新しい欄は足さない）。`campaign-planner` はこの行で読み手を決め、行が無い・値が違うときは何も作らずに止まる（行を入れる前の PRP-2026-0007 だけは福祉として扱う）。`small_owner`・`field_staff` 向けは起票しない。
+2. **配分は ICP 2：福祉 1。** 主な目標は ICP からの無料相談、2 つ目が業務提携の相談で、1 周に送れるのは 1 本。`email_campaign` の `E-13` のうち承認済み以降まで進んだものの直近 2 件が、2 件とも ICP なら次は福祉、それ以外は ICP。選んだ読者の根拠の `E-12` が無いときは、もう一方で起票してよい（本文の「背景」に書く）。
+3. **ICP 向けも入口は Plugin の zip** にし、福祉向けと同じ Agent Plugins の形・束ねと検査を使う（ユーザーの決定）。読み手ごとの課題・出典・語り口・次の一歩（ICP は無料相談、福祉は業務提携の無料相談）は `campaign-planner` の定義の表に置く。「大阪」を書かない決まりは共通。
+4. **ブログのカテゴリは読者の軸にする**（ユーザーの決定）。
+
+   | slug | 名前 | 読者（`audience`） |
+   |---|---|---|
+   | `management` | 経営と業務改善 | `midsize_owner`・`small_owner` |
+   | `welfare` | 福祉・介護の事業所 | `welfare_partner` |
+   | `practice` | 現場の仕組みとツール | `field_staff` |
+
+   - 記事が 0 本のカテゴリは、タブ・カテゴリのページ・サイトマップに出さない。
+   - 本番の Strapi の今の 3 行は書き換える（作り直さない。documentId と記事の結びを保つ）。
+   - 旧カテゴリの URL は、CloudFront Function が 301 で `/blog/` に送る（意図と読者は別の軸なので 1 対 1 にしない）。
+5. **カテゴリを付ける担当を決める。** キーワードの記事は `content-writer`（`audience`、空なら企画の中身で決め、迷えば `management`）、キャンペーンの記事は `campaign-planner`（`読者:` の行）、人が作る記事は人。付け忘れは `quality-checker` の項目 7 が `QC-article-no-category` として観測する。公開済みの 10 本は一度だけ付け直し、公開し直しは人。
+6. **記事の検索意図は、企画 → キーワードの `intent_code` から引く。** 公開サイトのビルドが公開済みの企画を読み、`latent`・`semi_explicit`・`explicit` を主 CTA の 3 区分に写す。結ばれた企画・キーワードが無い・空の記事は潜在に倒す。企画・キーワードを読めないときはビルドを止める（黙って全記事を潜在に倒さない）。CTA の出し分けの表の行は変えない。
+7. **記事に初回の公開日 `first_published_at` を持たせる**（ユーザーの決定）。公開のときに空なら Strapi のドキュメントサービスのミドルウェアが埋め、埋まっていれば変えない。公開サイトの公開日（画面・一覧の並び・`datePublished`・動画の `uploadDate`）は `first_published_at ?? publishedAt`、更新日は `updatedAt` のまま。エージェントはこの項目を書かない。
+
+### 理由
+
+- **読み手を広げる。** 主な目標が ICP からの相談なので、メールのキャンペーンも ICP に向ける。提携先（福祉）は 2 つ目の目標なので、3 周に 1 本は残す。購読者の読者の区分は持っていないので、送信先は分けない。
+- **カテゴリを読者の軸にする。** 訪問者は「自分向けの記事か」で辿る。カテゴリのページが、主題のまとまったページになる。
+- **検索意図は企画から引く。** 検索意図はキーワードに既にあり、企画を通じて記事に結ばれている。記事に同じ項目を重ねて持たない。
+- **公開日を固定する。** 公開し直しで古い記事が新しい記事として並ばず、構造化データの日付が実態と合う。
+
+### 帰結
+
+- **人の作業が増える（本番に入れる順）:** 本番の Strapi の再ビルドと再起動 → 読み取りトークン 2 つ（`SITE_STRAPI_API_TOKEN`・`CONTROL_STRAPI_READ_TOKEN`）に content-plan・keyword の `find` を足し、MCP の Admin トークンに `first_published_at` を許可する → PR のマージと監視アプリのチェックアウト → カテゴリ 3 行の書き換えと 10 本の付け直し・公開し直し → `node cloud/deploy.mjs`（301）→ 配信。順番は上の仕様の 7 節、再ビルドと権限の手順は `onprem/README.md`。
+- **ビルドは本番の企画とキーワードに依存する。** トークンの権限が足りない版はビルドが止まる（意図した止まり方）。
+- **企画に結ばれていない記事の主 CTA は無料 DL になる。** 顕在の記事に無料相談を出すには、企画とキーワードの結びが要る。
+- 2026-12-27 の時点の見込みは `management` 9 本・`welfare` 1 本・`practice` 0 本。
+- 採用済みのキーワードの `audience` は 2026-12-27 の時点ですべて空なので、当面のカテゴリは企画の中身で決まる。
+
+### 却下した案
+
+| 案 | 内容 | 却下の理由 |
+|---|---|---|
+| 検索意図の 3 分類のまま、担当だけ決める | `content-writer`・`campaign-planner` が `intent_code` でカテゴリを付ける | 変更は小さいが、一覧で ICP と福祉の記事が同じタブに混ざる。ユーザーが読者の軸を選んだ |
+| 読者で分けたうえで、記事に検索意図の項目を足す | Strapi の記事に `intent` の列挙を足す | 本番のビルドと Admin トークンの項目ごとの許可の足し直しが要り、キーワードの `intent_code` と二重になる。ユーザーが採らなかった |
+| 旧カテゴリの URL を新しいカテゴリに 1 対 1 で転送する | 旧 slug ごとに新しい slug を割り当てる | 意図の軸と読者の軸が対応しない |
+
+### 見直しの条件
+
+- 福祉の記事が 0 本のまま 3 か月続くこと、またはタブの記事の偏りで一覧が使いにくくなること。
 
 ## 決定の一覧
 
@@ -2089,7 +2146,8 @@ performance の判定:
 | **ADR-34** | **公開サイトを「アトリエを歩く物語」に作り直す。ページ移動を Astro の `ClientRouter`（3D の層・同意・チャットは `transition:persist`）に移し、文書間 View Transitions をやめる。動きの区分を「物語（`story`。全ページ）／静か（`quiet`。規約・ポリシーの 2 本）」の 2 つに改め、動き・光・立体の例外と「同時に自動で動くものは 2 つまで」を規約・ポリシーを除く全ページに広げる。章は 5 段階の明るさ（夜→朝）、レイアウトは誌面のような組み方（12 列・ToneBlend・KeyFigure）、写真は生成（ブランドガイドラインに節「写真」）。ページビューは履歴の変更に任せ手では送らない** | **`決定済み`（2026-12-20）** | 公開後 4 週の LCP（p75）が 2.5 秒を超えること、実機（NVDA・iPhone）でフォーカスと読み上げに問題が出ること、歩く動き・pin への苦情、または ClientRouter が WebGL の文脈の持ち越しをできなくなること |
 | **ADR-35** | **AB テストは、本番の `cta_viewed`（`$host` が `comegin.com` とそのサブドメイン）が直近 7 日で 1,000 回に届くまで作らない。それまで改修の効果は前後比較で測る。目安は `analytics-reporter` が `CTA-views-7d` として数え、届いたら `R3` がユーザーと決め直す（ADR-31 の決定 7 に条件を足した）** | **`決定済み`（2026-12-24）** | 目安に届くこと（決め直す）、またはアクセスの量によらず AB テストが要る改修が出ること |
 | **ADR-36** | **`email_campaign` に限り、改善ループの OK を送信の予約にし、条件（前提 3 つ・毎日 8:00〜23:00（23 時台は送らない）・記事が 200・送信先は `email-optin` だけ・14 日に 1 通・OK のときの指紋と同じ など）がそろったら監視アプリの `campaign-send` が Mautic でメールとキャンペーンを公開する（ADR-31 の決定 4・ADR-32 の決定 7 の `campaign` の部分を改めた）。作成のジョブは日中に手動、クリックの追跡を戻す、SES は `MARKETING`、`ses-feedback` が本番で動くまで送らない。結果は `EMAIL-*` で観測し、検査 16 で送りすぎを止める** | **`決定済み`・実装済み（2026-12-24。未コミット）** | 誤った OK による送信・苦情が起きること、配信停止率・バウンス率が検査 16 のしきい値を繰り返し超えること、または送信の資格情報の許可リストで Mautic の操作を絞れなくなること |
-| **ADR-37** | **キャンペーンの動画を自サイトから配る（`video/mp4` だけ・50 MB まで・Strapi の `shared.video`・ビルドで `dist/` に取り込み、`<video>`〈自動再生しない〉と書き起こしと VideoObject。ADR-32 の決定 2 の「動画はビルドを止める」を mp4 に限って改めた）。原稿は `campaign-planner` が hyperframes の形で書き、書き出しは builtin `campaign-video-render` がネットワークを切って行う（エージェントの HTML と JS を鍵のあるプロセスで動かさない）。BGM は Gemini API の `lyria-4`（AI の生成を書き起こしに明記・SynthID・音楽の利用条件は人が確かめる）、ナレーションなし。読み手を障害福祉・介護・児童系の事業所の経営・管理側にし、Plugin は `skill-creator`・`mcp-builder` の手順（`.claude/skills/` に写し。Apache-2.0）で TypeScript・stdio・通信なし** | **`決定済み`（2026-12-25。ユーザーの決定と計画の判断）** | 動画の配信の量・ビルドの時間が許容できなくなること、Lyria の利用条件が商用の配布を許さないこと、またはネットワークを切った書き出しの環境が用意できないこと |
+| **ADR-37** | **キャンペーンの動画を自サイトから配る（`video/mp4` だけ・50 MB まで・Strapi の `shared.video`・ビルドで `dist/` に取り込み、`<video>`〈自動再生しない〉と書き起こしと VideoObject。ADR-32 の決定 2 の「動画はビルドを止める」を mp4 に限って改めた）。原稿は `campaign-planner` が hyperframes の形で書き、書き出しは builtin `campaign-video-render` がネットワークを切って行う（エージェントの HTML と JS を鍵のあるプロセスで動かさない）。BGM は Gemini API の `lyria-4`（AI の生成を書き起こしに明記・SynthID・音楽の利用条件は人が確かめる）、ナレーションなし。読み手を障害福祉・介護・児童系の事業所の経営・管理側にし（ADR-38 で ICP にも広げた）、Plugin は `skill-creator`・`mcp-builder` の手順（`.claude/skills/` に写し。Apache-2.0）で TypeScript・stdio・通信なし** | **`決定済み`（2026-12-25。ユーザーの決定と計画の判断）** | 動画の配信の量・ビルドの時間が許容できなくなること、Lyria の利用条件が商用の配布を許さないこと、またはネットワークを切った書き出しの環境が用意できないこと |
+| **ADR-38** | **キャンペーンの読み手を ICP（`midsize_owner`）にも広げ、配分を ICP 2：福祉 1 にする（`change.description` の先頭の `読者:` の行で決める）。ブログのカテゴリは読者の軸（`management`・`welfare`・`practice`。記事 0 本は出さない。旧 URL は 301 で `/blog/`）にし、付ける担当を決める。記事の検索意図（主 CTA）は企画 → キーワードの `intent_code` から引き、公開日は初回の公開日（`first_published_at ?? publishedAt`）にする** | **`決定済み`（2026-12-27。ユーザーの決定と計画の判断）** | 福祉の記事が 0 本のまま 3 か月続くこと、またはタブの記事の偏りで一覧が使いにくくなること |
 
 ## 未決定事項
 

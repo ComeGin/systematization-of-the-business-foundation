@@ -2,8 +2,10 @@
 // dev サーバーは表示のたびに Strapi から取り直すので、作った記事は再起動なしで出る（blog/lib/articles.ts）。
 // 2026-12-20（Task 13）: 一覧は先頭の 1 本を大きく（[data-article-feature]）、残りを罫線の一覧（[data-article-rows]）にした。h1 は BLG-01。
 // 記事は冒頭の帯を低くし、最初の画面に h1 と要点の枠が入る組みにした（アイキャッチはリード文の後。2026-12-21 に「本文の最初の段落」から改めた）。
+// 2026-12-27（ADR-38）: カテゴリは読者の 3 分類（記事のあるものだけをタブに出す）。CTA の検索意図は企画 → キーワードの intent_code から取る。
 import { expect, test } from "./support/fixtures";
-import { BLOG_CATEGORIES } from "../../src/modules/blog/lib/categories";
+import { strapiContent } from "./support/devstack";
+import { ALL_CATEGORIES_LABEL, BLOG_CATEGORIES } from "../../src/modules/blog/lib/categories";
 import { blogArticle, blogIndex } from "../../src/modules/site-content/blog";
 // 純粋な関数だけを読む（page-transition の公開口 client.ts は astro:transitions/client を読むので、Node の試験からは lib を直に読む）
 import { partialScrollTop, partialShortfall } from "../../src/modules/page-transition/lib/partial";
@@ -28,7 +30,7 @@ test.describe("ブログ", () => {
       const issues = main.getByRole("link", { name: seed.issues.title });
       await expect(adoption).toBeVisible();
       await expect(issues).toBeVisible();
-      // 後から公開した issues が先（publishedAt の新しい順）
+      // 後から公開した issues が先（公開日〈first_published_at。無ければ publishedAt〉の新しい順）
       const titles = await main
         .getByRole("heading", { level: 2 })
         .allTextContents();
@@ -56,6 +58,29 @@ test.describe("ブログ", () => {
         "content",
         seed.adoption.description,
       );
+    });
+
+    test("タブは「すべて」と、公開記事が 1 本以上あるカテゴリだけを、決めた並び（経営と業務改善 → 福祉・介護の事業所 → 現場の仕組みとツール）で出す", async ({
+      page,
+      seed,
+    }) => {
+      // 期待値は開発の Strapi の公開記事から作る（種の記事のほかの検証用の記事のカテゴリによって、出るタブが変わる）
+      const res = await strapiContent<{ data?: { category?: { slug?: string } | null }[] }>(
+        "articles?status=published&pagination[pageSize]=100&fields[0]=slug&populate[category][fields][0]=slug",
+      );
+      expect(res.status, "開発の Strapi の公開記事を読めた").toBe(200);
+      const used = new Set((res.json?.data ?? []).map((a) => a.category?.slug));
+      // 種の記事のカテゴリ（現場の仕組みとツール・経営と業務改善）は必ず出る
+      expect(used.has(seed.adoption.categorySlug) && used.has(seed.issues.categorySlug)).toBe(true);
+      const expected = [ALL_CATEGORIES_LABEL, ...BLOG_CATEGORIES.filter((c) => used.has(c.slug)).map((c) => c.label)];
+      await page.goto("/blog/");
+      const tabs = page.getByRole("navigation", { name: "カテゴリ" }).getByRole("link");
+      await expect(tabs).toHaveText(expected);
+      // 記事の無いカテゴリのページは作らない（404）
+      for (const c of BLOG_CATEGORIES.filter((c) => !used.has(c.slug))) {
+        const response = await page.goto(`/blog/category/${c.slug}/`);
+        expect(response?.status(), `${c.slug} のページ`).toBe(404);
+      }
     });
 
     // 2026-12-20（U2）: タブとページ送りは、ヒーローとタブを残して一覧（件数・記事の行・ページ送り）だけを入れ替える（page-transition の list。lib/partial.ts）。
@@ -255,6 +280,7 @@ test.describe("ブログ", () => {
     // 押した移動（restorePartialScroll）と戻る・進む（restoreTraverseShortfall）の両方で、一覧の領域の min-height に足りない分を足す。
     // 画面を縦に高く（2700px）して、種の記事の少ないカテゴリを短い一覧にする（足したことを min-height で確かめ、条件が作れていなければ落とす）。
     // 1440 幅の実測（2026-12-20）: タブの文書の上端 1187px、/blog/ の文書 4298px、「導入を検討する」の一覧（3 本）の文書 3488px
+    // （2026-12-27: 開発の Strapi の「導入を検討する」の行は slug を practice〈現場の仕組みとツール〉に書き換えた。記事の結びはそのまま）
     test("行き先の一覧が短くても、タブの位置を保つ（押した移動でも、戻る・進むでも）", async ({ page, seed }) => {
       await page.setViewportSize({ width: 1440, height: 2700 });
       await page.goto("/blog/");
@@ -363,7 +389,7 @@ test.describe("ブログ", () => {
       expect(partialShortfall({ top: 100, documentHeight: 400, viewportHeight: 900 })).toBe(600);
     });
 
-    test("顕在（導入を検討する）の記事は、記事中と記事末に無料相談の CTA を出す", async ({
+    test("顕在（企画のキーワードの intent_code が explicit）の記事は、記事中と記事末に無料相談の CTA を出す", async ({
       page,
       seed,
     }) => {
@@ -377,7 +403,7 @@ test.describe("ブログ", () => {
       await expect(page.getByTestId("dl_article_inline")).toHaveCount(0);
     });
 
-    test("潜在（課題を知る）の記事は、無料相談の CTA を出さず、無料 DL の CTA を出す", async ({
+    test("企画の結ばれていない記事は潜在に倒し、無料相談の CTA を出さず、無料 DL の CTA を出す", async ({
       page,
       seed,
     }) => {

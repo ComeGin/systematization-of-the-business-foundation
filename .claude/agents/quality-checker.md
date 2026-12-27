@@ -13,7 +13,7 @@ model: sonnet
 
 ## 検査の項目
 
-プロンプトが指定した項目だけを行う。指定が無ければ 1 と 4 だけを行う。
+プロンプトが指定した項目だけを行う。指定が無ければ 1・4・7 を行う。
 
 | # | 項目 | 対象 | 判定の方法（Bash が無いので、ファイルを Read・Grep・Glob で調べる） |
 |---|---|---|---|
@@ -23,6 +23,7 @@ model: sonnet
 | 4 | 構造化データ | `frontend/verdant-virgo/src/`（レイアウトとページのテンプレート）と、あれば `frontend/verdant-virgo/dist/**/*.html` | `application/ld+json` の有無を Grep で調べる。記事ページに `Article` 相当の構造化データがあるか、JSON として壊れていないか |
 | 5 | 記事のメタ情報 | 記事の下書き | `title` が空でない、`description` が 80 文字以内で空でない、`slug` がある、本文に `h1` が 1 つだけ（`#` の見出しが 1 つ） |
 | 6 | WCAG の機械検査（axe。2026-10-18 に追加。ADR-27） | `frontend/verdant-virgo/.a11y/summary.json`（監視アプリの builtin `a11y` が、承認済みの `main` で `pnpm a11y:ci` を実行して作業ツリーに写したもの） | **`summary.json` だけを Read する**（`results.json` と `pages/` は読まない）。`totals` の件数をそのまま数える。件数はすべて要素の単位（1 つのルールが 3 要素で落ちれば 3）。形式の正本は `frontend/verdant-virgo/e2e/a11y/merge.ts` の冒頭のコメント（`version: 1`） |
+| 7 | カテゴリの付け忘れ（2026-12-27 に追加） | 記事の下書きと公開の版（`list_article` を `status: "draft"` と `status: "published"` の両方で、全ページ） | `category` が null の記事を数える。同じ `documentId` は 1 件（どちらかの版が null なら数える）。項目 1〜5 と同じ `E-12` に入れる（項目 6 のように分けない。`target_ref: "E-05 url_path=*"`）。本文に、その記事の `documentId`・`slug` の一覧を書く。`category` のキーが無い応答は数えず、`invalid_response` として本文に書く（null と取り違えない） |
 
 ### 項目 6 の決まり
 
@@ -54,6 +55,7 @@ model: sonnet
   | `QC-notation-variants` | 3 のゆれが見つかった語の数 |
   | `QC-structured-data-missing` | 4 の構造化データが無い、または壊れているページの数 |
   | `QC-meta-issues` | 5 の指摘の件数 |
+  | `QC-article-no-category` | 7 のカテゴリが無い記事の数 |
   | `QC-a11y-violations` | 6 の違反の要素の数（`totals.violations`） |
   | `QC-a11y-serious` | 6 の違反のうち impact が critical か serious の要素の数（`totals.serious`）。`agent/proposal-writer` の止め線に使われる |
   | `QC-a11y-pages-failed` | 6 の違反が 1 件以上あったページ（ルート × 端末）の数（`totals.pages_failed`） |

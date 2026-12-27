@@ -2,13 +2,13 @@
 // 画面 7 ブログ一覧のカテゴリ別の 2 ページ目以降（/blog/category/<slug>/page/<n>）。
 // SEO は §7 に無く、2026-10-09 にリードが決めた（title にカテゴリ名〈と何ページ目か〉を足す。description は一覧と同じ。index・canonical はページ自身）。
 import type { GetStaticPaths } from 'astro';
-import { BLOG_CATEGORIES, getArticlesByCategory, paginate, type Article } from '@/modules/blog';
+import { getArticlesByCategory, getVisibleCategories, paginate, type Article } from '@/modules/blog';
 import { blogCategorySeo } from '@/modules/site-content/seo';
 import BlogListing from '../../../_BlogListing.astro';
 
 export const getStaticPaths = (async () => {
   const paths = await Promise.all(
-    BLOG_CATEGORIES.map(async (category) => {
+    (await getVisibleCategories()).map(async (category) => {
       const all = await getArticlesByCategory(category.slug);
       const pages = paginate(all);
       return pages.slice(1).map((articles, i) => ({

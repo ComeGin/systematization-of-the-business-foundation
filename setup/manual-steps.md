@@ -445,7 +445,7 @@ docker inspect -f '{{.State.Status}} {{.HostConfig.RestartPolicy.Name}}' open-se
 
 | トークン | `prod.conf` のキー | 権限（Custom） | 使う処理 |
 |---|---|---|---|
-| 読み取り | `CONTROL_STRAPI_READ_TOKEN`（**周のジョブを 1 本でも有効にするときに必須。それまでは無くても止めない**） | **Article・Category の `find`・`findOne` だけ**（下書きも読める権限にする。公開済みの記事の一覧・記事の状態の確認に使う。配信用のビルドの `STRAPI_API_TOKEN` にもなる） | `published-article-check`・`cycle-collect` |
+| 読み取り | `CONTROL_STRAPI_READ_TOKEN`（**周のジョブを 1 本でも有効にするときに必須。それまでは無くても止めない**） | **Article・Category の `find`・`findOne` と、Content-plan・Keyword の `find` だけ**（下書きも読める権限にする。Content-plan・Keyword は公開サイトのビルドが記事の検索意図を引くのに使う。公開済みの記事の一覧・記事の状態の確認に使う。配信用のビルドの `STRAPI_API_TOKEN` にもなる） | `published-article-check`・`cycle-collect` |
 | 書き込み | `CONTROL_STRAPI_WRITE_TOKEN`（任意） | **アップロード（Upload の `upload`）と Article の `update` だけ。公開の権限は付けない**（`publish` が無い。記事の公開は R2 が管理画面で行う）。Article の `create`・`delete` も付けない | `article-cover`・`campaign-asset-upload` |
 
 - **書き込みトークンが公開できないことを、開発の Strapi で確かめる**（spec 5.7）。開発の Strapi（`127.0.0.1:1337`）に同じ権限のトークンを作り、下書きの記事に `PUT /api/articles/<documentId>` で `{"data":{"publishedAt":"2026-01-01T00:00:00.000Z"}}` を送って、公開されない（403 か、`publishedAt` が変わらない）ことを見る。**権限に `publish` を付けていなくても、更新で `publishedAt` を書けてしまわないか**を、開発の Strapi の実際の挙動で確かめる。**公開できてしまうなら書き込みトークンを使わず**、アップロード済みのファイルを人が記事に結ぶ運用にする（`article-cover` は、記事の更新が 403 のとき、アップロードまでにして `cover-pending:<documentId>:<fileId>` を残し、人が結ぶ手順を画面に出す）

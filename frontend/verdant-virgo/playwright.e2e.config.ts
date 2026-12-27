@@ -34,6 +34,8 @@ export default defineConfig({
     env: {
       ASTRO_DEV_BACKGROUND: "1",
       E2E_RUN_ID: RUN_ID,
+      // 記事の取得（dev サーバー側）も開発の Strapi の 127.0.0.1 に向ける
+      STRAPI_URL: DEV.strapi,
       PUBLIC_MAUTIC_BASE: DEV.mautic,
       PUBLIC_CONSENT_BASE: DEV.consentApi,
       PUBLIC_CHATWOOT_BASE: DEV.chatwoot,

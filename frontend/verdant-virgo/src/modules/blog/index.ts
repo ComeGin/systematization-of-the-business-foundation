@@ -5,6 +5,7 @@ export {
   getAllArticles,
   getArticlesByCategory,
   getArticleIntent,
+  getVisibleCategories,
   getRelatedArticles,
   paginate,
   ARTICLES_PER_PAGE,
@@ -14,6 +15,7 @@ export {
   BLOG_CATEGORIES,
   ALL_CATEGORIES_LABEL,
   findBlogCategory,
+  type Audience,
   type BlogCategorySlug,
 } from "./lib/categories";
 export { toAbsoluteMediaUrl } from "./lib/media";
