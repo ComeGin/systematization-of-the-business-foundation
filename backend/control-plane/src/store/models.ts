@@ -15,7 +15,8 @@ const HISTORY_LIMIT = 50;
 
 /**
  * 実行モデルの選択と、その変更の履歴。書くのは監視アプリのサーバー側だけ（画面の操作から。エージェントには書かせない）。
- * scope の形: "anthropic:default"（全体の既定）・"anthropic:agent:<名前>"（エージェントごと）・"openai:image"（アイキャッチ画像）
+ * scope の形: "anthropic:default"（全体の既定）・"anthropic:agent:<名前>"（エージェントごと）・"openai:image"（アイキャッチ画像）・
+ * "gemini:music"（キャンペーンの動画の BGM。2026-12-27）・"livekit:<用途>"（音声 BI のエージェント）
  */
 export class ModelSettingsStore {
   constructor(private readonly db: DatabaseSync) {}

@@ -31,6 +31,7 @@ const SOURCE_LABEL: Record<AgentRow["source"], string> = {
 const SCOPE_LABEL = (scope: string): string => {
   if (scope === "anthropic:default") return "Anthropic・全体の既定";
   if (scope === "openai:image") return "OpenAI・アイキャッチ画像";
+  if (scope === "gemini:music") return "Gemini・キャンペーンの動画の BGM";
   if (scope.startsWith("livekit:")) {
     const use = scope.slice("livekit:".length);
     return `音声 BI・${LIVEKIT_USE_LABEL[use as keyof typeof LIVEKIT_USE_LABEL] ?? use}`;
@@ -39,7 +40,8 @@ const SCOPE_LABEL = (scope: string): string => {
 };
 
 /**
- * 実行モデル（2026-11-12）。Anthropic は全体の既定と Agent ごとの上書き、OpenAI はアイキャッチ画像のモデル。
+ * 実行モデル（2026-11-12）。Anthropic は全体の既定と Agent ごとの上書き、OpenAI はアイキャッチ画像のモデル、
+ * Gemini はキャンペーンの動画の BGM のモデル（2026-12-27）。
  * 選ぶとすぐ保存し、次の実行から効く（実行中のものは変わらない）。画面の選択は承認済み main の定義の model より優先する。
  */
 export function ModelsView({ initial }: { initial: ModelSettingsView }) {
@@ -48,9 +50,10 @@ export function ModelsView({ initial }: { initial: ModelSettingsView }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const { anthropic, openai } = view;
+  const { anthropic, openai, gemini } = view;
   const anthropicReady = anthropic.configured && anthropic.available.ok;
   const openaiReady = openai.configured && openai.available.ok;
+  const geminiReady = gemini.configured && gemini.available.ok;
 
   async function change(key: string, label: string, target: ModelSettingTarget, value: string) {
     const model = value === UNSET ? null : value;
@@ -77,11 +80,12 @@ export function ModelsView({ initial }: { initial: ModelSettingsView }) {
       anthropic.default ? `全体の既定に従う（${anthropic.default.model}）` : `定義の model に従う（${row.definitionModel ?? "なし"}）`,
     );
   const imageOptions = modelOptions(openai.available, [], openai.image.override?.model ?? null, `選ばない（環境変数・既定: ${openai.image.fallback ?? "なし"}）`);
+  const musicOptions = modelOptions(gemini.available, [], gemini.music.override?.model ?? null, `選ばない（環境変数・既定: ${gemini.music.fallback ?? "なし"}）`);
 
   return (
     <ContentLayout
       header={
-        <Header variant="h1" info={<InfoLink />} description="エージェント（Anthropic）・アイキャッチ画像（OpenAI）・音声 BI のエージェント（LiveKit。OpenAI）で使うモデルを選びます。選ぶとすぐ保存され、次の実行（音声 BI は次のセッション）から使われます。">
+        <Header variant="h1" info={<InfoLink />} description="エージェント（Anthropic）・アイキャッチ画像（OpenAI）・キャンペーンの動画の BGM（Gemini）・音声 BI のエージェント（LiveKit。OpenAI）で使うモデルを選びます。選ぶとすぐ保存され、次の実行（音声 BI は次のセッション）から使われます。">
           実行モデル
         </Header>
       }
@@ -200,6 +204,33 @@ export function ModelsView({ initial }: { initial: ModelSettingsView }) {
             <Box>
               次の実行で使う: <Box variant="code">{openai.image.effective ?? "（OPENAI_API_KEY が無いので作らない）"}</Box>{" "}
               <Badge color={openai.image.source === "screen" ? "blue" : "grey"}>{openai.image.source === "screen" ? "画面の選択" : "環境変数・既定"}</Badge>
+            </Box>
+          </SpaceBetween>
+        </Container>
+
+        <Container header={<Header variant="h2" description="builtin の campaign-video-render が、キャンペーンの動画の BGM（instrumental）を作るときに使います">Gemini（キャンペーンの動画の BGM）</Header>}>
+          <SpaceBetween size="m">
+            <AvailabilityAlert provider="Gemini" configured={gemini.configured} available={gemini.available} keyName="GEMINI_API_KEY" />
+            <FormField
+              label="音楽のモデル"
+              description="選ばないときは、環境変数 CONTROL_MUSIC_MODEL（無ければ既定 lyria-4）を使います。BGM は 1 曲ごとに課金され、再試行はしません。モデルによって曲の長さ（Lyria 3 Clip は 30 秒で、90 秒の動画には足りません）と費用が違います。"
+              secondaryControl={gemini.music.override ? <Box variant="small" color="text-body-secondary">{choiceText(gemini.music.override)}</Box> : undefined}
+            >
+              <Select
+                selectedOption={findOption(musicOptions, gemini.music.override?.model ?? null)}
+                options={musicOptions}
+                disabled={!geminiReady || busy !== null}
+                statusType={busy === "gemini:music" ? "loading" : "finished"}
+                filteringType="auto"
+                onChange={({ detail }) => void change("gemini:music", "BGM のモデル", { provider: "gemini", use: "music" }, detail.selectedOption.value ?? UNSET)}
+              />
+            </FormField>
+            <Box>
+              次の実行で使う: <Box variant="code">{gemini.music.effective ?? "（GEMINI_API_KEY が無いので BGM を作らない）"}</Box>{" "}
+              <Badge color={gemini.music.source === "screen" ? "blue" : "grey"}>{gemini.music.source === "screen" ? "画面の選択" : "環境変数・既定"}</Badge>
+            </Box>
+            <Box variant="small" color="text-body-secondary">
+              既に video/assets/bgm.mp3 がある一式は作り直しません。モデルを変えて作り直すときは、その一式の bgm.mp3 を消してから実行します。
             </Box>
           </SpaceBetween>
         </Container>

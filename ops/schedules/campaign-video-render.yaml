@@ -15,7 +15,7 @@ after: []
 # 60〜90 秒・1920x1080・30 fps の書き出し（最大 2,700 フレーム）と BGM の生成 1 回が収まる長さ（暫定）。途中で打ち切ると、その一式は次の起動で最初からやり直す
 timeout_sec: 1800
 overview: |
-  エージェントを使わない決まった処理。日中に毎日の運用から手動で起動する（定期実行は無効）。作業場の campaign-assets/<proposal_id>/video/（index.html のあるもの）ごとに、(a) video/bgm.prompt.md があり video/assets/bgm.mp3 が無ければ、Gemini API の Lyria（lyria-4。instrumental）で BGM を作って video/assets/bgm.mp3 に置く（GEMINI_API_KEY が無ければ BGM と書き出しを見送る）。(b) video/ を一時ディレクトリに写して外部参照（http(s):// と // で始まる参照。コメントの中の URL も）を検査し、CONTROL_VIDEO_RENDER_DOCKER=true のときだけ hyperframes のイメージを docker run --network none で動かして video.mp4（1920x1080・H.264・50 MB 以下を ffprobe で確かめる）に書き出す（エージェントが書いた HTML と JS を、鍵を持つプロセスや localhost に届く環境で動かさない）。(c) poster.jpg を同じイメージの ffmpeg で切り出す。docker を使わない設定・docker やイメージが無いときは書き出さず、人が端末で実行するコマンド（絶対パス入り）を結果に出して skipped で終える。video.mp4 が video/ のどのファイルより新しければ作り直さない。Strapi へのアップロードと記事への結び付けは campaign-asset-upload が行う。
+  エージェントを使わない決まった処理。日中に毎日の運用から手動で起動する（定期実行は無効）。作業場の campaign-assets/<proposal_id>/video/（index.html のあるもの）ごとに、(a) video/bgm.prompt.md があり video/assets/bgm.mp3 が無ければ、Gemini API の Lyria（lyria-4。instrumental）で BGM を作って video/assets/bgm.mp3 に置く（GEMINI_API_KEY が無ければ BGM と書き出しを見送る）。(b) video/ を一時ディレクトリに写して（renders/ と、hyperframes のプレビューが自動で作る .hyperframes/・.thumbnails/ などのキャッシュは写さない）外部参照（http(s):// と // で始まる参照。コメントの中の URL も）を検査し、CONTROL_VIDEO_RENDER_DOCKER=true のときだけ hyperframes のイメージを docker run --network none で動かして video.mp4（1920x1080・H.264・50 MB 以下を ffprobe で確かめる）に書き出す（エージェントが書いた HTML と JS を、鍵を持つプロセスや localhost に届く環境で動かさない）。(c) poster.jpg を同じイメージの ffmpeg で切り出す。docker を使わない設定・docker やイメージが無いときは書き出さず、人が端末で実行するコマンド（絶対パス入り）を結果に出して skipped で終える。video.mp4 が video/ のどのファイルより新しければ作り直さない。Strapi へのアップロードと記事への結び付けは campaign-asset-upload が行う。
 stage: create
 io:
   reads:

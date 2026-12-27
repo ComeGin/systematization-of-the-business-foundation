@@ -3,7 +3,8 @@
 // 作業場の `campaign-assets/<proposal_id>/video/`（hyperframes のプロジェクト。index.html があるもの）を対象に:
 //   (a) `video/bgm.prompt.md` があり `video/assets/bgm.mp3` が無ければ、Gemini の Lyria で BGM（instrumental）を作って置く（既にあれば作らない）。
 //       GEMINI_API_KEY が無ければ、その一式は BGM も書き出しも見送る（BGM の無い動画を作らない）。
-//   (b) `video/` を一時ディレクトリに写し（シンボリックリンク・公開してはいけない名前・特殊ファイルは拒む。renders/ は写さない）、
+//   (b) `video/` を一時ディレクトリに写し（シンボリックリンク・公開してはいけない名前・特殊ファイルは拒む。renders/ と、
+//       hyperframes のプレビュー・検査が自動で作るキャッシュ〈.hyperframes/ など。TOOL_OWNED_DIRS〉は写さない）、
 //       外部への参照（`http://`・`https://`・`ws(s)://`・引用符や `(`・`=` の直後の `//`）が無いことを確かめてから、
 //       書き出しのイメージ（CONTROL_VIDEO_RENDER_IMAGE。既定 comegin-video-render:<版>＝上流の hyperframes-renderer の上に onprem/video-render/Dockerfile で
 //       root 以外の uid から Chrome を起動できるようにした派生）を `docker run --network none` で動かして `video.mp4` に書き出す。
@@ -43,6 +44,7 @@ import type { FailureClass } from "../contract.js";
 import { CAMPAIGN_ASSETS_DIR } from "../constants/paths.js";
 import { IntegrationError } from "../integrations/http.js";
 import { MAX_MUSIC_PROMPT_CHARS, createGeminiClient, generateMusic } from "../integrations/gemini-music.js";
+import { resolveMusicModel } from "../models/service.js";
 import { logLine } from "../log.js";
 import {
   AssetError,
@@ -63,8 +65,15 @@ const INDEX_FILE = "index.html";
 const BGM_PROMPT_FILE = "bgm.prompt.md";
 const BGM_DIR = "assets";
 const BGM_FILE = "bgm.mp3";
-/** hyperframes の書き出しの既定の置き場。写さない（古い書き出しを中に入れない） */
-const RENDERS_DIR = "renders";
+/**
+ * video/ の直下の、原稿ではないディレクトリ。写さず、検査にも新しさの比較にも入れない（人のコマンドでも消す）。
+ *   - renders: hyperframes の書き出しの既定の置き場（古い書き出しを中に入れない）
+ *   - ほかは hyperframes の preview・check・snapshot・render が自動で作るキャッシュと記録（0.10.59 の APP_OWNED_DIRS と同じ名前）。
+ *     プレビューの HTML（.hyperframes/preview/）は hyperframes のランタイムを埋め込んだもので URL を含み、.hyperframes/video-state.json は
+ *     書き出しの直後に更新されて video.mp4 より新しくなる（2026-12-27。外部参照の誤検知と、要らない作り直しの原因だった）。
+ *     CLI の render は .hyperframes/ の Studio の手動の編集（studio-manual-edits.json など）を読まないので、除いても書き出しは変わらない
+ */
+const TOOL_OWNED_DIRS: readonly string[] = ["renders", ".hyperframes", ".thumbnails", ".transcode-cache", ".waveform-cache"];
 
 const MAX_PROJECT_FILES = 2000;
 const MAX_PROJECT_DEPTH = 8;
@@ -223,7 +232,7 @@ async function stageProject(source: string, dest: string): Promise<StagedProject
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const entry of entries) {
       const childRel = rel === "" ? entry.name : `${rel}/${entry.name}`;
-      if (rel === "" && entry.name === RENDERS_DIR) continue;
+      if (rel === "" && TOOL_OWNED_DIRS.includes(entry.name)) continue;
       // GSAP は書き出しの直前にイメージの版で置き換えるので、作業場のもの（プレビュー用の写し）は写さず検査もしない（新しさの比較にも入れない）
       if (childRel === GSAP_PROJECT_PATH) continue;
       if (isForbiddenPublishName(entry.name)) {
@@ -549,7 +558,7 @@ function humanCommand(input: { image: string; videoDir: string; proposalDir: str
   return [
     'PROJ="$(mktemp -d)"',
     `cp -R ${shellQuote(input.videoDir)}/. "$PROJ"/`,
-    'rm -rf "$PROJ/renders"',
+    `rm -rf ${TOOL_OWNED_DIRS.map((name) => `"$PROJ/${name}"`).join(" ")}`,
     'mkdir -p "$PROJ/assets"',
     `rm -f ${gsapTarget}`,
     `docker run --rm --pull never --network none --user ${HUMAN_USER} --read-only --entrypoint cat ${input.image} ${GSAP_IN_IMAGE} > ${gsapTarget}`,
@@ -649,6 +658,9 @@ export const campaignVideoRender: BuiltinHandler = async ({ ctx, runId, signal, 
   let upToDate = 0;
   let failed = 0;
   let waiting = 0;
+  // BGM のモデル: 監視アプリの「実行モデル」の画面の選択 → 環境変数 CONTROL_MUSIC_MODEL（無ければ既定 lyria-4）。2026-12-27。
+  // 1 回の実行の途中で画面の選択が変わっても、同じ回の一式はすべて同じモデルで作る（最初に 1 回だけ決める）
+  const musicModel = config.gemini ? (resolveMusicModel(ctx.models, config) ?? config.gemini.musicModel) : null;
   let musicGenerated = false;
   let firstFailureClass: FailureClass | null = null;
   let dockerChecked: string | null | undefined;
@@ -682,7 +694,7 @@ export const campaignVideoRender: BuiltinHandler = async ({ ctx, runId, signal, 
       continue;
     }
     if (promptKind === "file" && bgmKind === null) {
-      if (!config.gemini) {
+      if (!config.gemini || !musicModel) {
         waiting++;
         notes.push(`${proposalId}: BGM の指示（${BGM_PROMPT_FILE}）があるが GEMINI_API_KEY が無いため、BGM と書き出しを見送った`);
         continue;
@@ -692,12 +704,12 @@ export const campaignVideoRender: BuiltinHandler = async ({ ctx, runId, signal, 
         const prompt = new TextDecoder("utf-8").decode(data);
         const client = createGeminiClient(config.gemini.apiKey);
         musicGenerated = true;
-        const music = await generateMusic(client, prompt, config.gemini.musicModel, signal);
+        const music = await generateMusic(client, prompt, musicModel, signal);
         const assetsKind = await kindOf(bgmDir);
         if (assetsKind === null) await mkdir(bgmDir);
         else if (assetsKind !== "dir") throw new AssetError(`video/${BGM_DIR} がディレクトリでない`);
         await writeIntoWorktree(bgmDir, BGM_FILE, music, runId);
-        notes.push(`${proposalId}: BGM を作った（${config.gemini.musicModel}・${Math.round(music.length / 1024)} KB）`);
+        notes.push(`${proposalId}: BGM を作った（${musicModel}・${Math.round(music.length / 1024)} KB）`);
       } catch (error) {
         fail(proposalId, `BGM を作れなかった（${error instanceof IntegrationError ? error.message : errorText(error)}）`, failureClassOf(error));
         continue;
@@ -911,6 +923,6 @@ export const campaignVideoRender: BuiltinHandler = async ({ ctx, runId, signal, 
     targetIds,
     ...(outcome === "skipped" ? { skipReason: dockerChecked ?? "BGM の設定（GEMINI_API_KEY）が無い" } : {}),
     failureClass: failed > 0 ? firstFailureClass : aborted ? "timeout" : null,
-    model: musicGenerated && config.gemini ? config.gemini.musicModel : null,
+    model: musicGenerated ? musicModel : null,
   };
 };

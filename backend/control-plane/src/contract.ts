@@ -537,14 +537,21 @@ export type LiveKitModelUse = "live" | "backend" | "vision";
 
 /**
  * 選ぶ単位。"anthropic:default" は全体の既定、"anthropic:agent:<名前>" はエージェントごとの上書き、
- * "openai:image" はアイキャッチ画像（builtin article-cover）、"livekit:<用途>" は音声 BI のエージェントのモデル。
+ * "openai:image" はアイキャッチ画像（builtin article-cover）、"gemini:music" はキャンペーンの動画の BGM（builtin campaign-video-render。
+ * Gemini API の Lyria。2026-12-27）、"livekit:<用途>" は音声 BI のエージェントのモデル。
  */
-export type ModelSettingScope = "anthropic:default" | `anthropic:agent:${string}` | "openai:image" | `livekit:${LiveKitModelUse}`;
+export type ModelSettingScope =
+  | "anthropic:default"
+  | `anthropic:agent:${string}`
+  | "openai:image"
+  | "gemini:music"
+  | `livekit:${LiveKitModelUse}`;
 
 /** 変える対象（API の入力）。agent が null なら Anthropic の全体の既定 */
 export type ModelSettingTarget =
   | { provider: "anthropic"; agent: string | null }
   | { provider: "openai"; use: "image" }
+  | { provider: "gemini"; use: "music" }
   | { provider: "livekit"; use: LiveKitModelUse };
 
 /**
@@ -632,6 +639,20 @@ export interface ModelSettingsView {
     image: {
       override: ModelChoice | null;
       /** 画面で選んでいないときの値（環境変数 CONTROL_OPENAI_IMAGE_MODEL、無ければ既定）。キーが無ければ null */
+      fallback: string | null;
+      effective: string | null;
+      source: "screen" | "fallback";
+    };
+  };
+  /** キャンペーンの動画の BGM（Gemini API の Lyria。builtin campaign-video-render。2026-12-27） */
+  gemini: {
+    /** GEMINI_API_KEY があるか（無ければ BGM は作らず、BGM の要る一式は書き出しも見送る） */
+    configured: boolean;
+    /** Gemini API の models.list のうち、音楽のモデル（lyria-。リアルタイムの音楽のモデルは除く） */
+    available: AvailableModels;
+    music: {
+      override: ModelChoice | null;
+      /** 画面で選んでいないときの値（環境変数 CONTROL_MUSIC_MODEL、無ければ既定 lyria-4）。キーが無ければ null */
       fallback: string | null;
       effective: string | null;
       source: "screen" | "fallback";

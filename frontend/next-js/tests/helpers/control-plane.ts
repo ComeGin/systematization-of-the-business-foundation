@@ -22,6 +22,11 @@ const EMPTY_MODEL_SETTINGS: ModelSettingsView = {
     available: { ok: false, reason: "テスト", models: [] },
     image: { override: null, fallback: null, effective: null, source: "fallback" },
   },
+  gemini: {
+    configured: false,
+    available: { ok: false, reason: "テスト", models: [] },
+    music: { override: null, fallback: null, effective: null, source: "fallback" },
+  },
   livekit: {
     configured: false,
     available: { live: { ok: false, reason: "テスト", models: [] }, text: { ok: false, reason: "テスト", models: [] } },
