@@ -57,7 +57,7 @@ import {
   PLUGIN_BUNDLE_RECORDS_SUBDIR,
 } from "../constants/paths.js";
 import { IntegrationError } from "../integrations/http.js";
-import { StrapiClient } from "../integrations/strapi.js";
+import { StrapiClient, StrapiRequestError } from "../integrations/strapi.js";
 import { logLine } from "../log.js";
 
 /** 1 ファイルの大きさの上限（公開サイトのビルドが取り込む上限と同じ。frontend/verdant-virgo の blog/lib/articles.ts） */
@@ -1187,6 +1187,14 @@ function failureClassOf(error: unknown): FailureClass {
   return error instanceof IntegrationError ? error.failureClass : "invalid_response";
 }
 
+/**
+ * Strapi が失敗の応答に付けた理由を、summary に足す形（「。Strapi の理由: …」）で返す。無ければ空（2026-12-27）。
+ * 分類（invalid_response など）だけでは、400 の中身（どの項目が・なぜ）を人が調べ直す手間が要ったため
+ */
+function strapiReasonSuffix(error: unknown): string {
+  return error instanceof StrapiRequestError ? `。Strapi の理由: ${error.reason}` : "";
+}
+
 /** 作業ツリーの campaign-assets/ の下の、manifest.yaml のある proposal のディレクトリ名（昇順） */
 async function listProposalDirs(root: string): Promise<string[]> {
   let entries;
@@ -1376,7 +1384,7 @@ export const campaignAssetUpload: BuiltinHandler = async ({ ctx, runId, signal }
         ({ id: fileId } = await strapi.uploadFile({ name: asset.name, mime: asset.mime, data: asset.data }, signal));
       } catch (error) {
         const failureClass = failureClassOf(error);
-        fail(proposalId, `${asset.name} のアップロードに失敗した（${failureClass}）`, failureClass);
+        fail(proposalId, `${asset.name} のアップロードに失敗した（${failureClass}）${strapiReasonSuffix(error)}`, failureClass);
         if (failureClass === "auth_failed" || failureClass === "permission_denied") fatalClass = failureClass;
         proposalFailed = true;
         break;
@@ -1401,7 +1409,7 @@ export const campaignAssetUpload: BuiltinHandler = async ({ ctx, runId, signal }
         ));
       } catch (error) {
         const failureClass = failureClassOf(error);
-        fail(proposalId, `${item.key} のアップロードに失敗した（${failureClass}）`, failureClass);
+        fail(proposalId, `${item.key} のアップロードに失敗した（${failureClass}）${strapiReasonSuffix(error)}`, failureClass);
         if (failureClass === "auth_failed" || failureClass === "permission_denied") fatalClass = failureClass;
         proposalFailed = true;
         break;
@@ -1426,7 +1434,7 @@ export const campaignAssetUpload: BuiltinHandler = async ({ ctx, runId, signal }
         kv.set(`${ATTACHED_KEY_PREFIX}${proposalId}:${fileName}`, "1");
       } catch (error) {
         const failureClass = failureClassOf(error);
-        fail(proposalId, `${fileName} を記事に結べなかった（${failureClass}）。アップロードは済んでいる`, failureClass);
+        fail(proposalId, `${fileName} を記事に結べなかった（${failureClass}）。アップロードは済んでいる${strapiReasonSuffix(error)}`, failureClass);
         if (failureClass === "auth_failed" || failureClass === "permission_denied") fatalClass = failureClass;
         proposalFailed = true;
         break;
@@ -1443,7 +1451,7 @@ export const campaignAssetUpload: BuiltinHandler = async ({ ctx, runId, signal }
         kv.set(`${ATTACHED_KEY_PREFIX}${proposalId}:${COVER_SOURCE}`, "1");
       } catch (error) {
         const failureClass = failureClassOf(error);
-        fail(proposalId, `${COVER_SOURCE} を記事の cover に結べなかった（${failureClass}）。アップロードは済んでいる`, failureClass);
+        fail(proposalId, `${COVER_SOURCE} を記事の cover に結べなかった（${failureClass}）。アップロードは済んでいる${strapiReasonSuffix(error)}`, failureClass);
         if (failureClass === "auth_failed" || failureClass === "permission_denied") fatalClass = failureClass;
         continue;
       }
@@ -1470,7 +1478,7 @@ export const campaignAssetUpload: BuiltinHandler = async ({ ctx, runId, signal }
         kv.set(`${ATTACHED_KEY_PREFIX}${proposalId}:${VIDEO_SOURCE}`, "1");
       } catch (error) {
         const failureClass = failureClassOf(error);
-        fail(proposalId, `${VIDEO_SOURCE} を記事に結べなかった（${failureClass}）。アップロードは済んでいる`, failureClass);
+        fail(proposalId, `${VIDEO_SOURCE} を記事に結べなかった（${failureClass}）。アップロードは済んでいる${strapiReasonSuffix(error)}`, failureClass);
         if (failureClass === "auth_failed" || failureClass === "permission_denied") fatalClass = failureClass;
         continue;
       }

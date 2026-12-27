@@ -1,9 +1,11 @@
 // 本番の Strapi の REST（src/integrations/strapi.ts）の単体テスト。2026-12-25 の変更（shared.video の populate・
 // 同じファイルのブロックを二重に足さない・attachArticleVideo・uploadFile の代替テキストと大きさに応じたタイムアウト）を中心に、
 // 読み取りと書き込みの主な挙動を確かめる。global fetch のモックで差し替える（実 Strapi には繋がない）。
+// 2026-12-27: 書き戻すブロックの __component を先頭のキーにすること（本番の GET の応答はメディアのキーが先）と、
+// 失敗の応答の Strapi の理由（StrapiRequestError）を足した。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IntegrationError } from "../../src/integrations/http.js";
-import { type ArticleVideoBlock, StrapiClient } from "../../src/integrations/strapi.js";
+import { type ArticleVideoBlock, StrapiClient, StrapiRequestError } from "../../src/integrations/strapi.js";
 
 const BASE = "https://cms.example.test";
 const READ = "strapi_read_TOKEN";
@@ -150,6 +152,14 @@ describe("StrapiClient.uploadFile", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it("サーバ: 403 に Strapi の理由が付いていれば、分類は permission_denied のまま理由を残す", async () => {
+      fetchMock.mockResolvedValue(json({ data: null, error: { status: 403, name: "ForbiddenError", message: "Forbidden" } }, 403));
+      const error = await client().uploadFile({ name: "a.png", mime: "image/png", data: new Uint8Array([1]) }, signal()).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(StrapiRequestError);
+      expect(error).toMatchObject({ failureClass: "permission_denied", reason: "ForbiddenError: Forbidden" });
+      expect(String((error as Error).message)).toBe("ファイルのアップロード: permission_denied (HTTP 403)。Strapi の理由: ForbiddenError: Forbidden");
+    });
+
     it("サーバ: 接続できなくても再試行しない（budget 0）", async () => {
       fetchMock.mockRejectedValue(new TypeError("fetch failed"));
       await expect(client().uploadFile({ name: "a.png", mime: "image/png", data: new Uint8Array([1]) }, signal())).rejects.toMatchObject({
@@ -200,11 +210,12 @@ describe("StrapiClient.setArticleCover", () => {
 describe("StrapiClient.attachArticleVideo", () => {
   describe("正常系", () => {
     it("入力: 下書きを読み、既存の blocks を書き戻せる形（id を捨て、メディアはファイルの id）にして、末尾に shared.video を足して PUT する", async () => {
+      // 本番の Strapi 5.53 の GET の応答と同じく、メディアのキーが __component より前にある順で返す（2026-12-27）
       fetchMock.mockResolvedValueOnce(
         draftResponse([
-          { id: 1, __component: "shared.rich-text", body: "本文" },
-          { id: 2, __component: "shared.media", file: { id: 5, url: "/uploads/a.zip", mime: "application/zip" } },
-          { id: 3, __component: "shared.slider", files: [{ id: 6, url: "/a.png" }, { id: 7, url: "/b.png" }] },
+          { id: 1, body: "本文", __component: "shared.rich-text" },
+          { id: 2, file: { id: 5, url: "/uploads/a.zip", mime: "application/zip" }, __component: "shared.media" },
+          { id: 3, files: [{ id: 6, url: "/a.png" }, { id: 7, url: "/b.png" }], __component: "shared.slider" },
         ]),
       );
       fetchMock.mockResolvedValueOnce(json({ data: {} }));
@@ -233,6 +244,25 @@ describe("StrapiClient.attachArticleVideo", () => {
           ],
         },
       });
+    });
+
+    it("入力: 書き戻すブロックはどれも __component が先頭のキー（Strapi 5.53 はメディアのキーの後の __component を Invalid key で弾く）", async () => {
+      fetchMock.mockResolvedValueOnce(
+        draftResponse([
+          { id: 1, body: "本文", __component: "shared.rich-text" },
+          { id: 2, file: { id: 5, url: "/uploads/a.zip", mime: "application/zip" }, __component: "shared.media" },
+          { id: 3, files: [{ id: 6, url: "/a.png" }], __component: "shared.slider" },
+          { id: 4, file: { id: 40, url: "/old.mp4", mime: "video/mp4" }, poster: { id: 41, url: "/old.jpg", mime: "image/jpeg" }, title: "古い", __component: "shared.video" },
+        ]),
+      );
+      fetchMock.mockResolvedValueOnce(json({ data: {} }));
+      await client().attachArticleVideo("doc1", VIDEO, signal());
+      const blocks = JSON.parse(String(calls()[1]![1].body)).data.blocks as Record<string, unknown>[];
+      expect(blocks).toHaveLength(5);
+      for (const block of blocks) expect(Object.keys(block)[0]).toBe("__component");
+      // 先頭に移しても、ほかのキーの順と値は変えない
+      expect(Object.keys(blocks[1]!)).toEqual(["__component", "file"]);
+      expect(Object.keys(blocks[3]!)).toEqual(["__component", "file", "poster", "title"]);
     });
 
     it("入力: 既存の shared.video（populate 済みの file・poster）も、書き戻すときはファイルの id にする（落とさない）", async () => {
@@ -288,6 +318,45 @@ describe("StrapiClient.attachArticleVideo", () => {
       fetchMock.mockResolvedValueOnce(draftResponse([]));
       fetchMock.mockResolvedValueOnce(json({}, 403));
       await expect(client().attachArticleVideo("doc1", VIDEO, signal())).rejects.toMatchObject({ failureClass: "permission_denied" });
+    });
+
+    it("サーバ: PUT が 400 で Strapi が理由を付けたら、StrapiRequestError（invalid_response）に name と message だけを残す", async () => {
+      fetchMock.mockResolvedValueOnce(draftResponse([]));
+      fetchMock.mockResolvedValueOnce(
+        json(
+          {
+            data: null,
+            error: { status: 400, name: "ValidationError", message: "Invalid key __component at blocks", details: { key: "__component", path: "blocks", source: "body" } },
+          },
+          400,
+        ),
+      );
+      const error = await client().attachArticleVideo("doc1", VIDEO, signal()).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(StrapiRequestError);
+      expect(error).toBeInstanceOf(IntegrationError);
+      expect(error).toMatchObject({ failureClass: "invalid_response", reason: "ValidationError: Invalid key __component at blocks" });
+      expect(String((error as Error).message)).toBe("動画の添付: invalid_response (HTTP 400)。Strapi の理由: ValidationError: Invalid key __component at blocks");
+      // details（送った値の場所など）は載せない
+      expect(String((error as Error).message)).not.toContain("source");
+    });
+
+    it("サーバ: Strapi の理由の改行・制御文字は空白に潰し、200 文字で切る", async () => {
+      fetchMock.mockResolvedValueOnce(draftResponse([]));
+      fetchMock.mockResolvedValueOnce(json({ error: { name: "ValidationError", message: `1 行目\n2 行目\t${"あ".repeat(300)}` } }, 400));
+      const error = (await client().attachArticleVideo("doc1", VIDEO, signal()).catch((e: unknown) => e)) as StrapiRequestError;
+      expect(error.reason.startsWith("ValidationError: 1 行目 2 行目 あ")).toBe(true);
+      expect(error.reason).not.toMatch(/[\n\t]/);
+      expect(error.reason).toHaveLength(201);
+      expect(error.reason.endsWith("…")).toBe(true);
+    });
+
+    it("サーバ: 失敗の本文に error が無ければ、理由の無い IntegrationError のまま", async () => {
+      fetchMock.mockResolvedValueOnce(draftResponse([]));
+      fetchMock.mockResolvedValueOnce(json({ message: "Bad Request" }, 400));
+      const error = await client().attachArticleVideo("doc1", VIDEO, signal()).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(IntegrationError);
+      expect(error).not.toBeInstanceOf(StrapiRequestError);
+      expect(String((error as Error).message)).toBe("動画の添付: invalid_response (HTTP 400)");
     });
   });
 });
