@@ -62,6 +62,7 @@ const article = (blocks: Article["blocks"]): Article => ({
   description: "",
   slug: "welfare-plan",
   publishedAt: "2026-12-25T00:00:00.000Z",
+  lastPublishedAt: "2026-12-25T00:00:00.000Z",
   updatedAt: "2026-12-25T00:00:00.000Z",
   cover: null,
   category: null,

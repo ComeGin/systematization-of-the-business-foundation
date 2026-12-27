@@ -75,6 +75,8 @@ export async function eventually<T>(
 // ---- Strapi ----
 
 export const ARTICLE = "api::article.article";
+export const KEYWORD = "api::keyword.keyword";
+export const CONTENT_PLAN = "api::content-plan.content-plan";
 
 let strapiJwt: string | undefined;
 
@@ -191,13 +193,101 @@ export async function deleteLeftoverE2eArticles(): Promise<number> {
 
 /** 後片付け。既に無ければ何もしない */
 export async function deleteArticle(documentId: string): Promise<void> {
-  const res = await contentManager(ARTICLE, `/${documentId}`, {
+  await deleteEntry(ARTICLE, documentId, "記事");
+}
+
+async function deleteEntry(
+  uid: string,
+  documentId: string,
+  what: string,
+): Promise<void> {
+  const res = await contentManager(uid, `/${documentId}`, {
     method: "DELETE",
   });
   if (res.status !== 200 && res.status !== 404)
     throw new Error(
-      `Strapi の記事 ${documentId} を消せない（HTTP ${res.status}）`,
+      `Strapi の${what} ${documentId} を消せない（HTTP ${res.status}）`,
     );
+}
+
+/** 管理者で 1 件作る（下書きと公開の無い型: keyword・content-plan）。documentId を返す */
+async function createEntry(
+  uid: string,
+  what: string,
+  data: Record<string, unknown>,
+): Promise<string> {
+  const res = await contentManager<{ data?: { documentId?: string } }>(
+    uid,
+    "",
+    { method: "POST", body: data },
+  );
+  if (res.status !== 201 || !res.json?.data?.documentId) {
+    throw new Error(
+      `Strapi に${what}を作れない（HTTP ${res.status}: ${res.text.slice(0, 200)}）`,
+    );
+  }
+  return res.json.data.documentId;
+}
+
+/**
+ * 記事の CTA の検索意図は、企画（content-plan）→ キーワードの intent_code から取る（blog/lib/intents.ts。2026-12-27。ADR-38）。
+ * 記事に検索意図を与えるため、キーワード（採用済み）と、それと記事を結ぶ企画（承認済み）を作る。
+ * 公開した後の記事に結ぶ（公開サイトは status=published で企画の article を読む）。作った 2 件の documentId を返す
+ */
+export async function createIntentPlan(spec: {
+  /** e2e- で始める（後片付けの目印。phrase は一意） */
+  name: string;
+  intentCode: "latent" | "semi_explicit" | "explicit";
+  articleDocumentId: string;
+}): Promise<{ keyword: string; contentPlan: string }> {
+  const keyword = await createEntry(KEYWORD, "キーワード", {
+    phrase: spec.name,
+    adoption_status: "adopted",
+    intent_code: spec.intentCode,
+  });
+  try {
+    const contentPlan = await createEntry(CONTENT_PLAN, "企画", {
+      title_draft: spec.name,
+      plan_state: "approved",
+      keyword,
+      article: spec.articleDocumentId,
+    });
+    return { keyword, contentPlan };
+  } catch (error) {
+    await deleteEntry(KEYWORD, keyword, "キーワード").catch(() => {});
+    throw error;
+  }
+}
+
+/** createIntentPlan の後片付け（企画 → キーワードの順。既に無ければ何もしない） */
+export async function deleteIntentPlan(ids: {
+  keyword: string;
+  contentPlan: string;
+}): Promise<void> {
+  await deleteEntry(CONTENT_PLAN, ids.contentPlan, "企画");
+  await deleteEntry(KEYWORD, ids.keyword, "キーワード");
+}
+
+/** 前の回が残した E2E の企画とキーワード（題・語句が e2e- で始まる）を消す。消した件数を返す */
+export async function deleteLeftoverE2ePlans(): Promise<number> {
+  let count = 0;
+  for (const [uid, field, what] of [
+    [CONTENT_PLAN, "title_draft", "企画"],
+    [KEYWORD, "phrase", "キーワード"],
+  ] as const) {
+    const res = await contentManager<{ results?: { documentId: string }[] }>(
+      uid,
+      `?page=1&pageSize=100&filters[$and][0][${field}][$startsWith]=e2e-`,
+    );
+    if (res.status !== 200 || !Array.isArray(res.json?.results))
+      throw new Error(
+        `Strapi の E2E の${what}の一覧を読めない（HTTP ${res.status}）`,
+      );
+    for (const { documentId } of res.json.results)
+      await deleteEntry(uid, documentId, what);
+    count += res.json.results.length;
+  }
+  return count;
 }
 
 // ---- Mautic ----

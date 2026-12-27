@@ -16,7 +16,7 @@
 // - 進め方: 番号つきの罫線の一覧（IndexList。スマホは横スライド）。期間（3-6 だけ）は本文の上の小さな注記（meta）。
 // - 関連する記事: 3 枚のカード（BlogCard）。スマホは横スライド（editorial の Swipe。設計書 4.6 節「ブログの記事」）。
 //   2026-12-20（ユーザーの修正 U3）: トップの CHAPTER 08 のサービスのカードと同じ見た目（BlogCard の variant="service"。画像の枠〈準備中〉は残す）。プランの PricingCard も同じ面（章が morning なので data-tone-surface="day"）。
-import { BLOG_CATEGORIES } from '@/modules/blog';
+import { findBlogCategory, type BlogCategorySlug } from '@/modules/blog';
 import { AtelierPlace } from '@/modules/atelier';
 import { IndexList, Swipe, blendFor, type IndexItem } from '@/modules/editorial';
 import { BaseLayout, PageIntro } from '@/modules/layout';
@@ -63,9 +63,9 @@ const from = Astro.url.pathname;
 const { h1, breadcrumb, hero, gallery, plans, fit, steps, faq, related, banner } = detail;
 const photoSide = PHOTO_SIDE[slug];
 
-const categoryLabel = (intent: (typeof related.cardIntents)[number]) => {
-  const category = BLOG_CATEGORIES.find((c) => c.intent === intent);
-  if (!category) throw new Error(`services/[slug]: 検索意図「${intent}」のカテゴリがありません。`);
+const categoryLabel = (categorySlug: BlogCategorySlug) => {
+  const category = findBlogCategory(categorySlug);
+  if (!category) throw new Error(`services/[slug]: カテゴリ「${categorySlug}」がありません。`);
   return category.label;
 };
 
@@ -197,9 +197,9 @@ const TONE_NOTE = 'type-small text-[var(--tone-muted)]';
       <Swipe label={related.heading}>
         <ul class="ed-swipe__list gap-4 md:grid md:grid-cols-3 md:gap-6" role="list">
           {
-            related.cardIntents.map((intent) => (
+            related.cardCategories.map((categorySlug) => (
               <li class="ed-swipe__item" data-swipe-item>
-                <BlogCard variant="service" href="/blog/" title={blogCardSample.title} excerpt={blogCardSample.excerpt} date={blogCardSample.date} category={categoryLabel(intent)} />
+                <BlogCard variant="service" href="/blog/" title={blogCardSample.title} excerpt={blogCardSample.excerpt} date={blogCardSample.date} category={categoryLabel(categorySlug)} />
               </li>
             ))
           }

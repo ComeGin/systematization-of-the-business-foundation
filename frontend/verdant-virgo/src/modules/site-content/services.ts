@@ -13,7 +13,7 @@ import {
   PRICING_DESCRIPTIONS,
   type PricingKey,
 } from './pricing';
-import type { SearchIntent } from '@/modules/blog';
+import type { BlogCategorySlug } from '@/modules/blog';
 import type { PhotoKey } from '@/modules/media';
 import { contactHref, type CtaId, type ServiceInterest } from './cta';
 
@@ -286,10 +286,10 @@ export interface ServiceDetailCopy {
   readonly steps: StepsSection;
   readonly faq: FaqSection;
   /**
-   * 関連記事（BlogCard ×3。ダミーの中身は blog.ts の blogCardSample、Badge の語は blog モジュールの BLOG_CATEGORIES の label）。
-   * cardIntents は 3 枚の Badge の並び。Figma（47:8744）の表示は 3 枚とも「課題を知る」だが、仕様書 7-4（カテゴリの見立てを 3 種で示す）に合わせて 3 種にした
+   * 関連記事（BlogCard ×3。ダミーの中身は blog.ts の blogCardSample、Badge の語は読者のカテゴリの label〈blog モジュールの BLOG_CATEGORIES〉）。
+   * cardCategories は 3 枚の Badge の並び。Figma（47:8744）の表示は 3 枚とも同じ語だが、仕様書 7-4（カテゴリの見立てを 3 種で示す）に合わせて 3 種にした
    */
-  readonly related: SectionCopy & { readonly cardIntents: readonly SearchIntent[] };
+  readonly related: SectionCopy & { readonly cardCategories: readonly BlogCategorySlug[] };
   readonly banner: CtaBannerCopy;
 }
 
@@ -311,7 +311,7 @@ const FIT_SECTION = { heading: 'こんな方に向いています' } as const;
 const FAQ_HEADING = 'よくある質問';
 const RELATED = {
   heading: '関連する記事',
-  cardIntents: ['latent', 'semi', 'explicit'],
+  cardCategories: ['management', 'welfare', 'practice'],
 } as const satisfies ServiceDetailCopy['related'];
 const SERVICE_CTA_LABEL = 'このサービスを相談する';
 

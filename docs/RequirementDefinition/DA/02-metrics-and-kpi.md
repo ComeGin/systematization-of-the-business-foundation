@@ -186,6 +186,7 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 | `QC-a11y-serious`（同上） | 違反のうち影響度が critical と serious のものの件数。**AA-04 の 3.8 の止め線** | 同上 | 同上 | 同上 | 未配線 |
 | `QC-a11y-pages-failed`（同上） | 違反が 1 件以上あったページ（ルート × 端末）の数 | 同上 | 同上 | 同上 | 未配線 |
 | `QC-a11y-incomplete`（同上） | axe が判定できず、人の判断が要るもの（`incomplete`）の件数。**合格・不合格には数えない** | 同上 | 同上 | 同上 | 未配線 |
+| `QC-article-no-category`（2026-12-27 に追加） | 読者のカテゴリ（`category`）が無い記事の件数（下書きと公開の版を `documentId` で重ねて数える） | `agent/quality-checker` | `list_article` を読む項目 7 が `E-12`（`source: quality`）に書く | 項目の指定なし（既定は 1・4・7）か、7 を指定して実行したとき | 未配線 |
 | `ERR-rate` | 期間内の例外発生件数 | PostHog（Error Tracking。**本番用のプロジェクト**。ADR-16） | `backend/strapi-system/src/middlewares/posthog-error.ts` 経由の例外 | 日次 | **実装済み**（Strapi のサーバ側のみ） |
 | `GSC-impressions` / `GSC-clicks` / `GSC-ctr` / `GSC-position` | 検索結果の表示回数 / クリック数 / クリック率 / 平均掲載順位（ページ単位） | Google Search Console | **OpenSEO の `get_search_console_performance`**（3 日前までの確定分） | 日次（対象期間を 3 日ずらす） | 未着手 |
 | `GSC-brand-impressions` / `GSC-brand-clicks`（2026-12-10 に追加） | 指名検索（下の注記の「指名の判定」に当たる検索語句）の表示回数 / クリック数 | 同上 | `get_search_console_performance` を `dimensions: ["query","page"]` で取り、`agent/seo-auditor` が語句を分類して**件数だけ**を書く（語句そのものは書かない） | 日次 | 未配線 |

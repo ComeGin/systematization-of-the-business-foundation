@@ -2,7 +2,7 @@
 name: content-writer
 description: 承認済みの企画（E-03 の plan_state が approved）から記事の初稿を書き、本番の Strapi に下書き（publishedAt を設定しない E-04）として作る。1 回の実行で 1 記事だけ。公開はしない（できない）。agent/content-writer（CAP-04）。
 # TODO: strapi-prod の keyword / content-plan のツール名（create_keyword、list_content-plan など）は、Strapi の MCP の命名規則（singularName）からの推定。開発環境の tools/list で確かめる（L3-1）
-tools: Read, Glob, Grep, mcp__strapi-prod__list_content-plan, mcp__strapi-prod__get_content-plan, mcp__strapi-prod__update_content-plan, mcp__strapi-prod__list_keyword, mcp__strapi-prod__get_keyword, mcp__strapi-prod__list_article, mcp__strapi-prod__get_article, mcp__strapi-prod__create_article, mcp__strapi-prod__update_article
+tools: Read, Glob, Grep, mcp__strapi-prod__list_content-plan, mcp__strapi-prod__get_content-plan, mcp__strapi-prod__update_content-plan, mcp__strapi-prod__list_keyword, mcp__strapi-prod__get_keyword, mcp__strapi-prod__list_article, mcp__strapi-prod__get_article, mcp__strapi-prod__create_article, mcp__strapi-prod__update_article, mcp__strapi-prod__list_category
 model: sonnet
 ---
 
@@ -33,7 +33,7 @@ model: sonnet
 
    どちらも**ちょうど 1 件に絞れた記事だけ**を `get_article` で読む。0 件・複数件のときは、書かずに止まる（`SUMMARY:` に書く）
 3. `change.description`（何をどう直すか）と、`evidence` が指す `E-12`（`docs/audits/` の下）を読み、**その指示の範囲だけ**を書き直す。指示に無い箇所・見出し・`slug` は変えない
-4. `update_article` で、**その記事だけ**を**下書きとして**更新する。**`publishedAt` を渡さない。** 公開済みの記事の場合は、Strapi の下書きの版（draft）に書く更新であり、公開中の版は変わらない。公開は `R2` が管理画面で行う
+4. `update_article` で、**その記事だけ**を**下書きとして**更新する。**`publishedAt` を渡さない。** 公開済みの記事の場合は、Strapi の下書きの版（draft）に書く更新であり、公開中の版は変わらない。公開は `R2` が管理画面で行う。**記事に `category` が無いときだけ**、下の手順 3 の「カテゴリの決め方」で決めて `category` も渡す（`change.description` に無くてもよい。結ばれた企画・キーワードが分からなければ 2 から決める）。`category` があるときは渡さない
 5. 書き直すときも、下の「人が事実確認できる形で書く」と「書いてはいけないもの」はそのまま守る（`## 出典`・出典を示せない事実を書かない・体験の作文をしない）
 6. 更新は冪等でない。**失敗した更新をやり直さず**、`SUMMARY:` に書いて人間に返す
 
@@ -91,8 +91,23 @@ ComeGin は、記事で扱う仕組み（Mautic・Chatwoot・Strapi・n8n・Open
    | `description` | **50〜80 文字**の要約（答えの中身を書く。上の「検索語句と見出しの置き方」） |
    | `slug` | 英数字の小文字とハイフンだけ（例 `saas-seo-basics`）。重複したら末尾に連番 |
    | `blocks` | 本文。`shared.rich-text` のブロックに Markdown を入れる。見出し・箇条書き・表を使ってよい |
+   | `category` | 読者のカテゴリの `documentId`（下の「カテゴリの決め方」。必ず付ける） |
 
-   **`publishedAt` を渡さない。** `author` `category` `cover` は、プロンプトに指定が無ければ設定しない（メディアは MCP から新規にアップロードできない）
+   **`publishedAt` を渡さない。** `author`・`cover`・`first_published_at` は設定しない（メディアは MCP から新規にアップロードできない。`first_published_at` は公開のときに Strapi が埋める）
+
+   **カテゴリの決め方（2026-12-27 に追加）。`category` を必ず付ける。** 次の順で読者を決め、下の表でカテゴリを選ぶ
+
+   1. 結ばれたキーワードの `audience`
+   2. `audience` が空なら、企画の `outline` と語句が誰に向けて書かれているか（経営者向けの費用・外注・業務の見える化 → `management`、ツールの手順・自社の仕組み → `practice`、介護・福祉の事業者の業務 → `welfare`）。2026-12-27 時点で採用済みのキーワードはすべて `audience` が空
+   3. 迷ったら `management`
+
+   | カテゴリの slug | 名前 | `audience` |
+   |---|---|---|
+   | `management` | 経営と業務改善 | `midsize_owner`・`small_owner` |
+   | `welfare` | 福祉・介護の事業所 | `welfare_partner` |
+   | `practice` | 現場の仕組みとツール | `field_staff` |
+
+   `category` は、決めた slug を `list_category` で引いて `documentId` を渡す。見つからなければ（引けないときも）付けずに作り、`SUMMARY:` に書く（記事の作成は止めない。カテゴリは作らない・直さない）
 4. 作成した記事の `documentId` を、企画の `article` の関連に結ぶ（`update_content-plan`）。**この更新で触ってよいのは `article` の関連だけ。** `plan_state` `title_draft` `outline` `assignee_role` `keyword` を書き換えない。
    結べたかは、`update_content-plan` の応答ではなく、**`get_content-plan` に `status: "draft"` を渡して読み直し**、`article.documentId` が作った記事と一致することで確かめる（応答の関連は、下書きだけの記事を `null` と返すことがある）。一致しなければ、結び直さずに `SUMMARY:` に書いて人間に返す
 5. 作成系は冪等でない。**失敗した作成をやり直さず**、`SUMMARY:` に書いて人間に返す（二重作成を避ける）

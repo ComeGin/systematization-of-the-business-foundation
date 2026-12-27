@@ -540,6 +540,7 @@ export async function prodValues(ctx, main, file) {
 // ---------------------------------------------------------------------------
 
 const DEFAULT_STRAPI_URL = "http://127.0.0.1:1338";
+const DEV_STRAPI_URL = /^https?:\/\/(127\.0\.0\.1|localhost):1337(\/|$)/;
 const DEFAULT_MAUTIC_URL = "https://mkt.comegin.com";
 const CYCLE_IDS = ["cycle", "strapi-tokens", "deploy-values", "openai", "gemini", "video-render", "mautic-reader", "mautic-publish"];
 // キャンペーンの動画（2026-12-25。builtin campaign-video-render）。形は backend/control-plane/src/config.ts の検査と同じ（違うと監視アプリが起動時に例外にする）。
@@ -688,7 +689,7 @@ export function cycleSettings(ctx, stack, stackError = null, required = true) {
   // strapi-tokens: 本番の Strapi。URL と読み取りトークンは必須、書き込みトークンは任意
   const strapiUrl = (c.CONTROL_STRAPI_URL || DEFAULT_STRAPI_URL).replace(/\/+$/, "");
   if (!URL_OK(strapiUrl)) stops["strapi-tokens"].push("CONTROL_STRAPI_URL が http(s) の URL ではない");
-  else if (/^https?:\/\/(127\.0\.0\.1|localhost):1337(\/|$)/.test(strapiUrl)) stops["strapi-tokens"].push("CONTROL_STRAPI_URL が開発の Strapi（:1337）を指している。本番はオンプレの Strapi（http://127.0.0.1:1338）");
+  else if (DEV_STRAPI_URL.test(strapiUrl)) stops["strapi-tokens"].push("CONTROL_STRAPI_URL が開発の Strapi（:1337）を指している。本番はオンプレの Strapi（http://127.0.0.1:1338）");
   const readToken = c.CONTROL_STRAPI_READ_TOKEN;
   const writeToken = c.CONTROL_STRAPI_WRITE_TOKEN;
   if (!readToken) lack("strapi-tokens", "CONTROL_STRAPI_READ_TOKEN（読み取り専用の API トークン）が prod.conf に無い");
@@ -798,6 +799,29 @@ export function cycleSettings(ctx, stack, stackError = null, required = true) {
   return { values, stops, warns, deployUnknown };
 }
 
+/**
+ * 監視アプリの読み取りトークンで、企画（content-plan）とキーワードを読めるか（2026-12-27。夜の published-article-check のビルドが読む）。
+ * values は cycleSettings の戻り値。トークンか URL が無い・URL が誤り（開発の Strapi を含む）ときは呼ばずに null。
+ * 返すのは { level: "ok" | "action" | "unknown", text }。text にトークンの値は入れない
+ */
+async function strapiReadAccess(ctx, values) {
+  const { CONTROL_STRAPI_URL: url, CONTROL_STRAPI_READ_TOKEN: token } = values;
+  if (!token || !URL_OK(url) || DEV_STRAPI_URL.test(url)) return null;
+  for (const type of ["content-plans", "keywords"]) {
+    let status;
+    try {
+      const res = await ctx.http("本番の Strapi", `${url}/api/${type}?pagination[pageSize]=1`, { raw: true, timeoutMs: 8_000, headers: { Authorization: `Bearer ${token}` } });
+      status = res.status;
+      await res.body?.cancel();
+    } catch (e) {
+      return { level: "unknown", text: `本番の Strapi で企画とキーワードの読み取りを確かめられない（${e.message.split("\n")[0]}）` };
+    }
+    if (status === 401 || status === 403) return { level: "action", text: "CONTROL_STRAPI_READ_TOKEN に content-plan と keyword の find が無い（夜の published-article-check のビルドが止まる）" };
+    if (status !== 200) return { level: "unknown", text: `本番の Strapi で企画とキーワードの読み取りを確かめられない（/api/${type} が HTTP ${status}）` };
+  }
+  return { level: "ok", text: "読み取りトークンで content-plan と keyword を読める" };
+}
+
 /** スタックの出力を読む。読めなかったら stack=null と理由（AWS に届かない・スタックが無い）を返し、例外にしない（check を止めない） */
 async function readStackSafe(ctx) {
   try {
@@ -820,7 +844,7 @@ const CYCLE_TITLES = {
 };
 const CYCLE_MANUAL = {
   cycle: "setup/manual-steps.md の 7.10",
-  "strapi-tokens": "setup/manual-steps.md の 7.8（読み取りは article と category の find・findOne〈下書きを含む〉、書き込みはアップロードと article の更新だけで公開は付けない。発行した後、開発の Strapi で書き込みトークンが公開できないことを確かめる）",
+  "strapi-tokens": "setup/manual-steps.md の 7.8（読み取りは article と category の find・findOne〈下書きを含む〉と content-plan・keyword の find、書き込みはアップロードと article の更新だけで公開は付けない。発行した後、開発の Strapi で書き込みトークンが公開できないことを確かめる）",
   "deploy-values": "cloud/README.md の 4.14（バケットは親スタックの出力 AstroBucketName、ディストリビューション ID は DistributionId。プロファイル名は人が SSO で使っているもの。監視アプリはコマンドに埋めるだけで配信しない）",
   openai: "setup/manual-steps.md の 7.7",
   gemini: "setup/manual-steps.md の 7.12（Google AI Studio で Gemini API のキーを作る。Lyria は 1 回ごとに課金される）",
@@ -1090,10 +1114,18 @@ export async function check(ctx) {
   cs.warns["video-render"].push(...videoTools.warns);
   for (const h of videoTools.hints) notes.push(`! 動画の書き出し（参考）: ${h}`); // false のときの docker・イメージと、イメージを作る道具。止めない
   notes.push(...videoTools.notes);
+  // 読み取りトークンの権限。権限が無ければ止まる理由に足し、確かめられない（届かない）ときは unknown にして止めない
+  // ここは cycleRequired を見ない。読み取りのトークンを書いた時点で、権限の欠けは周のジョブがすべて無効でも止める
+  const strapiAccess = await strapiReadAccess(ctx, cs.values);
+  if (strapiAccess?.level === "action") cs.stops["strapi-tokens"].push(strapiAccess.text);
   for (const id of CYCLE_IDS) {
     const stopsOf = cs.stops[id];
     const warnsOf = cs.warns[id];
-    if (stopsOf.length && id === "deploy-values" && cs.deployUnknown) {
+    if (!stopsOf.length && id === "strapi-tokens" && strapiAccess?.level === "unknown") {
+      for (const m of warnsOf) notes.push(`! ${m}`);
+      notes.push(strapiAccess.text);
+      item(id, "unknown", [strapiAccess.text, ...warnsOf].join("／"));
+    } else if (stopsOf.length && id === "deploy-values" && cs.deployUnknown) {
       item(id, "unknown", stopsOf.join("／"));
     } else if (stopsOf.length) {
       for (const m of stopsOf) bad(m);

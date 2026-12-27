@@ -289,7 +289,7 @@ function prodValues(ctx) {
     STRAPI_URL: trimUrl(ctx.value("SITE_STRAPI_URL") || PROD_STRAPI_URL),
     STRAPI_API_TOKEN: req(
       "SITE_STRAPI_API_TOKEN",
-      "本番の Strapi の読み取り専用 API トークン。権限は article・category・author の find / findOne だけ",
+      "本番の Strapi の読み取り専用 API トークン。権限は article・category・author の find / findOne と、content-plan・keyword の find だけ",
     ),
     UPLOAD_S3_BUCKET: req(
       "UPLOAD_S3_BUCKET",
@@ -681,35 +681,62 @@ async function gscVerified(domain) {
   }
 }
 
-/** 本番の Strapi（オンプレの 127.0.0.1:1338）を、ビルドと同じトークンで読めるか。公開記事が 0 件ならビルドは止まる */
-async function prodStrapiNote(ctx, env) {
+/** ビルドが記事のほかに読む型（記事の CTA の検索意図は、企画 → キーワードから取る。2026-12-27） */
+const STRAPI_INTENT_TYPES = ["content-plans", "keywords"];
+
+/**
+ * 本番の Strapi（オンプレの 127.0.0.1:1338）を、ビルドと同じトークンで読めるか。公開記事が 0 件ならビルドは止まる。
+ * 企画とキーワードの find と、記事の first_published_at の項目もあるかを見る（2026-12-27）
+ */
+export async function prodStrapiNote(ctx, env) {
   if (!env.STRAPI_URL || !env.STRAPI_API_TOKEN)
     return { ok: false, text: "STRAPI_URL か STRAPI_API_TOKEN が空" };
-  const r = await status(
-    ctx,
-    "本番の Strapi",
-    `${trimUrl(env.STRAPI_URL)}/api/articles?pagination[pageSize]=1`,
-    {
-      headers: { Authorization: `Bearer ${env.STRAPI_API_TOKEN}` },
-    },
-  );
+  const get = (type) =>
+    status(
+      ctx,
+      "本番の Strapi",
+      `${trimUrl(env.STRAPI_URL)}/api/${type}?pagination[pageSize]=1`,
+      { headers: { Authorization: `Bearer ${env.STRAPI_API_TOKEN}` } },
+    );
+  const unreachable = {
+    ok: false,
+    text: `本番の Strapi（${env.STRAPI_URL}）に届かない（onprem/strapi が動いているか。ビルドは止まる）`,
+  };
+  const r = await get("articles");
   const total = r.body?.meta?.pagination?.total;
-  if (!r.up)
-    return {
-      ok: false,
-      text: `本番の Strapi（${env.STRAPI_URL}）に届かない（onprem/strapi が動いているか。ビルドは止まる）`,
-    };
+  if (!r.up) return unreachable;
   if (!r.ok)
     return {
       ok: false,
       text: `本番の Strapi が HTTP ${r.status}（SITE_STRAPI_API_TOKEN が使えない）`,
     };
-  return total > 0
-    ? { ok: true, text: `本番の Strapi の公開記事 ${total} 件（ビルドできる）` }
-    : {
+  if (!(total > 0))
+    return {
+      ok: false,
+      text: "本番の Strapi の公開記事が 0 件（ビルドは記事 0 件で止まる。DD-05 の 1.2）",
+    };
+  // 権限が無いリレーションは応答から落ちるだけなので、企画とキーワードはそれぞれの一覧で確かめる
+  for (const type of STRAPI_INTENT_TYPES) {
+    const p = await get(type);
+    if (!p.up) return unreachable;
+    if (p.status === 401 || p.status === 403)
+      return {
         ok: false,
-        text: "本番の Strapi の公開記事が 0 件（ビルドは記事 0 件で止まる。DD-05 の 1.2）",
+        text: "SITE_STRAPI_API_TOKEN に content-plan と keyword の find が無い（ビルドは止まる。onprem/README.md）",
       };
+    if (!p.ok)
+      return {
+        ok: false,
+        text: `本番の Strapi の /api/${type} が HTTP ${p.status}（ビルドは止まる）`,
+      };
+  }
+  // 値は null でもよい。キーが無いのは、項目を足す前の版の Strapi
+  if (!Object.hasOwn(r.body?.data?.[0] ?? {}, "first_published_at"))
+    return {
+      ok: false,
+      text: "本番の Strapi が first_published_at を足す前の版（onprem/README.md の手順でビルドし直す）",
+    };
+  return { ok: true, text: `本番の Strapi の公開記事 ${total} 件（ビルドできる）` };
 }
 
 const GSC_SKIPPED_BEFORE_ROUTE53 =
@@ -916,6 +943,8 @@ export async function apply(ctx) {
         "本番の Strapi（オンプレ。127.0.0.1:1338）が動いているかを見る: cd onprem/strapi && docker compose ps、curl -s -o /dev/null -w '%{http_code}\\n' http://127.0.0.1:1338/_health（204 か 200）",
         "止まっていれば onprem/README.md の「2. Strapi」のとおり起動する（cd onprem/strapi && docker compose up -d）",
         "HTTP 401・403 なら、本番の Strapi の管理画面 → Settings → API Tokens でビルド用（Read-only）のトークンを作り直し、~/.config/comegin/setup/prod.conf の SITE_STRAPI_API_TOKEN に書く（エディタで）",
+        "content-plan と keyword の find が無いなら、同じ画面で SITE_STRAPI_API_TOKEN のトークンに Content-plan と Keyword の find を足す（値は変わらない）",
+        "first_published_at を足す前の版なら、onprem/README.md の手順で本番の Strapi をビルドし直して再起動する",
         "公開記事が 0 件なら、本番の Strapi の管理画面で記事を 1 件以上公開する（公開は R2 の判断）",
         "同じコマンドを実行し直す。ビルドするまでに直せばよい（今はビルドしない）と判断したときだけ yes",
       ]);

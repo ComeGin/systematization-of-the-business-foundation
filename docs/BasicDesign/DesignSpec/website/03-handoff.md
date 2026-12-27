@@ -664,7 +664,7 @@ Agent teams（foundation・integrations・builder-sales・builder-site・qa-revi
 | チェックボックスの角 | 2px | Figma で丸く見えるのは角丸の置き換えの副作用。丸いとラジオと見分けられない |
 | 料金 4-6 の「受託開発：バイブコーディングのみ」の契約の行 | `【要記入】`×3 | 仕様書（C12' 未決）が正。**Figma の Desktop（116:13248）だけが未決の値を埋めている**ので、Figma の訂正か C12' の確定が要る |
 | 料金カード 1 の罫線、受託開発の Mobile のプランのカードの区切り線 | 部品のとおり全カードにある | Figma 側のばらつきとして扱った |
-| 関連記事（3-8）のバッジ | 課題を知る／手法を比べる／導入を検討する の 3 種 | Figma の表示は 3 枚とも「課題を知る」だが、§4.3 の 3-8 は「7-4 と同じ中身」で 7-4 は 3 種 |
+| 関連記事（3-8）のバッジ | 経営と業務改善／福祉・介護の事業所／現場の仕組みとツール の 3 種（2026-12-27。ADR-38。旧版は検索意図の 3 分類の名前） | Figma の表示は 3 枚とも同じ語（改める前の検索意図の名前）だが、§4.3 の 3-8 は「7-4 と同じ中身」で 7-4 は 3 種 |
 | リンクを載せる表のセル | 白地 | `role/text-link` を `neutral.50` の地に載せると 4.22:1 で AA 未達（会社概要・特商法）。リンクの色は変えていない（H-15） |
 
 ### 11.4 仕様書に無く、Figma や推定から採ったもの（01-content-spec への反映候補）
@@ -690,9 +690,9 @@ Agent teams（foundation・integrations・builder-sales・builder-site・qa-revi
 14. プライバシーポリシーの目次の見出し「目次」（8-4 と Figma）
 15. プライバシーポリシーの前文に見出し「前文」を出さない（Figma）
 16. ブログ一覧の 2 ページ目以降の SEO: title「ブログ（Nページ目）｜…」、description は 1 ページ目と同じ、canonical はページ自身、index（リード判断）
-17. カテゴリのタブはリンク。URL は `/blog/category/<slug>`（＋`/page/<n>`）、すべての記事の 2 ページ目以降は `/blog/page/<n>`（推定）
-18. カテゴリ別ページの SEO: title「ブログ（課題を知る）｜…」（2 ページ目以降は「（課題を知る・2ページ目）」）、description は一覧と同じ、canonical はページ自身、index（リード判断）
-19. 記事のメタ情報（公開日・更新日・著者）と法務の制定日・最終改定日は「／」でつながず間隔で並べる（「／」が仕様書に無い）
+17. カテゴリのタブはリンク。URL は `/blog/category/<slug>`（＋`/page/<n>`）、すべての記事の 2 ページ目以降は `/blog/page/<n>`（推定）。2026-12-27 から `<slug>` は `management`・`welfare`・`practice` で、記事が 0 本のカテゴリはタブもページも作らない（ADR-38）
+18. カテゴリ別ページの SEO: title「ブログ（経営と業務改善）｜…」（2 ページ目以降は「（経営と業務改善・2ページ目）」）、description は一覧と同じ、canonical はページ自身、index（リード判断）
+19. 記事のメタ情報（公開日・更新日・著者）と法務の制定日・最終改定日は「／」でつながず間隔で並べる（「／」が仕様書に無い）。記事の公開日は 2026-12-27 から初回の公開日（Strapi の `first_published_at`、空なら `publishedAt`。一覧の並びと `datePublished` も同じ。`01-content-spec.md` の 8-3。ADR-38）
 20. 無料相談の「業務棚卸しの内容」のカードを 1 つの部品にした（§0.3 の申し送りどおり）
 21. 404 の「404」の書体は Poppins（仕様書は Inter。P-5 で Inter を使わないため）
 22. 会社概要の「無料相談フォーム」のリンクに `?from=/about`（DD-02 5.3。CTA ではないので `cta_id` なし）
@@ -714,7 +714,7 @@ Agent teams（foundation・integrations・builder-sales・builder-site・qa-revi
 | Cal.com | 無料相談のイベント（説明文・所要時間。C14）を作り `PUBLIC_CALCOM_LINK` に入れる。無料プランで足りるか、データの置き場 |
 | Chatwoot | 本番の Web サイトの受信箱の `website_token`、初回メッセージ（§8.3） |
 | GA4 | 本番のプロパティの測定 ID |
-| Strapi | 読み取り専用の API トークン（本番）、本番のカテゴリ 3 つ（slug は `know-the-issues`・`compare-methods`・`consider-adoption`）、非公開バケットの画像を取得できるかの確認。**開発の検証用の記事 10 件（slug が `verify-*`）は本番に持ち込まない** |
+| Strapi | 読み取り専用の API トークン（本番。2026-12-27 から content-plan・keyword の find も要る）、本番のカテゴリ 3 つ（slug は `management`・`welfare`・`practice`。ADR-38）、非公開バケットの画像を取得できるかの確認。**開発の検証用の記事 10 件（slug が `verify-*`）は本番に持ち込まない** |
 | consent-api | 本番の `consent.comegin.com` のデプロイ。`COOKIE_DOMAIN` と `PUBLIC_CONSENT_COOKIE_DOMAIN`、`CONSENT_POLICY_VERSION` を両方で同じ値に。開発の consent-api は `SITE_URL` が ngrok だけなので、localhost からの記録は 403 になる |
 | **CSP** | サイト全体の CSP の設計がまだ無い。許可が要る配信元: GA4（DD-02 2.5）、PostHog（送信先と assets）、Chatwoot、consent-api、Cal.com（完了画面だけ。予約枠の中から Cal.com 自身の Sentry〈`*.ingest.us.sentry.io`〉と `lh3.googleusercontent.com` にも通信が出る）。**公開サイトにはインラインのスクリプトが 1 つある**（`src/modules/consent/components/ConsentBanner.astro` の同意バナーの表示判定。描画の前に同期で Cookie を読むため外部ファイルにできない）。このスクリプトのハッシュを `script-src` に足す（`'unsafe-inline'` は使わない） |
 | プライバシーポリシー | Cal.com の予約枠が Sentry と Google の画像に通信することを、外部送信の記載で考慮する |

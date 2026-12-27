@@ -47,8 +47,11 @@ async function fetchOnce(url: string, token: string): Promise<Response> {
   }
 }
 
-/** GET /api/<path>。JSON の本文を返す */
-export async function strapiGet<T>(pathAndQuery: string): Promise<T> {
+/**
+ * GET /api/<path>。JSON の本文を返す。
+ * permissionHint は 401・403 の文に出す「必要な権限」（省略時は記事とカテゴリ）。
+ */
+export async function strapiGet<T>(pathAndQuery: string, options?: { permissionHint?: string }): Promise<T> {
   const origin = strapiOrigin();
   const token = apiToken();
   const url = `${origin}/api/${pathAndQuery}`;
@@ -74,7 +77,7 @@ export async function strapiGet<T>(pathAndQuery: string): Promise<T> {
     }
     if (response.status === 401 || response.status === 403) {
       throw new StrapiBuildError(
-        `Strapi が ${response.status} を返しました。STRAPI_API_TOKEN が正しいか、article・category の find / findOne の権限があるかを確かめてください。`,
+        `Strapi が ${response.status} を返しました。STRAPI_API_TOKEN が正しいか、${options?.permissionHint ?? "article・category の find / findOne"} の権限があるかを確かめてください。`,
       );
     }
     if (!response.ok) {

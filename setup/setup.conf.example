@@ -110,7 +110,7 @@ CALCOM_LINK=
 # 本番のビルドを行う承認済みの main のチェックアウト（絶対パス。空なら CONTROL_MAIN_CHECKOUT）。.env.production はここにだけ書く。
 # 作業ツリーと同じ場所は止める（作業ツリーに置くと pnpm lh などの開発のビルドまで本番の値で焼かれる）
 SITE_BUILD_CHECKOUT=
-# 本番の Strapi の読み取り専用 API トークン（必須。権限は article・category・author の find / findOne だけ）と Content API の URL（任意。既定 http://127.0.0.1:1338。
+# 本番の Strapi の読み取り専用 API トークン（必須。権限は article・category・author の find / findOne と content-plan・keyword の find だけ）と Content API の URL（任意。既定 http://127.0.0.1:1338。
 # 本番の Strapi はオンプレの 127.0.0.1 だけに開く〈ADR-21〉。記事はビルド時に読んで dist/ に取り込む）。
 # dev.conf の SITE_STRAPI_URL は開発の Strapi の URL（任意。既定 http://localhost:1337。ngrok なら https://comegin-strapi-dev.ngrok.app）。
 # 配信用のビルドは開発の Strapi（localhost の 1338 以外・comegin-strapi-dev.ngrok.app）を止める（src/modules/blog/integration.ts）
@@ -197,7 +197,7 @@ POSTHOG_PROD_PROJECT_ID=
 CONTROL_WORKTREE=
 # 周（14 日）の起点。JST の月曜の日付 YYYY-MM-DD（必須。例 2026-11-16）
 CONTROL_CYCLE_ANCHOR=
-# 本番の Strapi の API トークン。読み取り（必須。article・category の find・findOne）と書き込み（任意。アップロードと article の更新だけ。公開の権限は付けない）。
+# 本番の Strapi の API トークン。読み取り（必須。article・category の find・findOne と content-plan・keyword の find）と書き込み（任意。アップロードと article の更新だけ。公開の権限は付けない）。
 # URL は空なら http://127.0.0.1:1338（オンプレの本番の Strapi）
 CONTROL_STRAPI_URL=
 CONTROL_STRAPI_READ_TOKEN=

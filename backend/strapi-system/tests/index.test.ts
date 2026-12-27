@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/posthog', () => ({
   capturePostHogEvent: vi.fn(async () => {}),
@@ -28,15 +28,22 @@ type DocumentMiddleware = (
 ) => Promise<unknown>;
 type App = typeof app;
 
-// strapi の偽物。db.lifecycles.subscribe と documents.use に渡されたものを記録するだけ
+type Version = { id: number; documentId: string; first_published_at?: string | null } | null;
+
+// strapi の偽物。db.lifecycles.subscribe と documents.use に渡されたものを記録し、
+// 記事の下書き・公開版の読み取り（documents().findOne）と下書きの行の書き込み（db.query().update）を差し替えられる
 const createFakeStrapi = () => {
   const subscribers: Subscriber[] = [];
   const documentMiddlewares: DocumentMiddleware[] = [];
+  const findOne = vi.fn(async (_args: { documentId?: string; status: string }): Promise<Version> => null);
+  const update = vi.fn(async (_args: unknown): Promise<unknown> => ({}));
+  const documents = vi.fn((_uid: string) => ({ findOne }));
+  const query = vi.fn((_uid: string) => ({ update }));
   const strapi = {
-    db: { lifecycles: { subscribe: vi.fn((s: Subscriber) => subscribers.push(s)) } },
-    documents: { use: vi.fn((m: DocumentMiddleware) => documentMiddlewares.push(m)) },
+    db: { lifecycles: { subscribe: vi.fn((s: Subscriber) => subscribers.push(s)) }, query },
+    documents: Object.assign(documents, { use: vi.fn((m: DocumentMiddleware) => documentMiddlewares.push(m)) }),
   };
-  return { strapi, subscribers, documentMiddlewares };
+  return { strapi, subscribers, documentMiddlewares, findOne, update, query };
 };
 
 const setup = (target: App = app): { subscriber: Subscriber; middleware: DocumentMiddleware } => {
@@ -45,7 +52,8 @@ const setup = (target: App = app): { subscriber: Subscriber; middleware: Documen
   target.register({ strapi: fake.strapi as any });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   target.bootstrap({ strapi: fake.strapi as any });
-  return { subscriber: fake.subscribers[0], middleware: fake.documentMiddlewares[0] };
+  // register は初回の公開日のミドルウェア、PostHog のミドルウェアの順に登録する
+  return { subscriber: fake.subscribers[0], middleware: fake.documentMiddlewares[1] };
 };
 
 const lifecycleEvent = ({
@@ -509,6 +517,354 @@ describe('register: Document Service のミドルウェア', () => {
       await expect(
         middleware({ uid: ARTICLE_UID, action: 'unpublish' }, async () => ({ documentId: 'd', entries: [{}] }))
       ).rejects.toBe(error);
+    });
+  });
+});
+
+describe('first_published_at', () => {
+  const NOW = '2026-12-27T03:00:00.000Z';
+  const FIRST = '2026-10-01T00:00:00.000Z';
+
+  // 下書きと公開版の中身を決めて、初回の公開日のミドルウェアを取り出す
+  const setupFirstPublished = ({ draft, published }: { draft?: Version; published?: Version } = {}) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(NOW));
+    const fake = createFakeStrapi();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    app.register({ strapi: fake.strapi as any });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    app.bootstrap({ strapi: fake.strapi as any });
+    fake.findOne.mockImplementation(async ({ status }) =>
+      status === 'draft'
+        ? draft === undefined
+          ? { id: 10, documentId: 'doc1', first_published_at: null }
+          : draft
+        : (published ?? null)
+    );
+    return { ...fake, middleware: fake.documentMiddlewares[0], subscriber: fake.subscribers[0] };
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const publishContext = () => ({ uid: ARTICLE_UID, action: 'publish', params: { documentId: 'doc1' } });
+  const updateContext = (params: Record<string, unknown>) => ({
+    uid: ARTICLE_UID,
+    action: 'update',
+    params: { documentId: 'doc1', ...params },
+  });
+
+  describe('正常系', () => {
+    it('publish で下書きも公開版も空なら、下書きに今の時刻を書く', async () => {
+      const { middleware, findOne, query, update } = setupFirstPublished();
+      const next = vi.fn(async () => {
+        // 公開（next）の時点で下書きに書き終わっている
+        expect(update).toHaveBeenCalledTimes(1);
+        return 'result';
+      });
+
+      await expect(middleware(publishContext(), next)).resolves.toBe('result');
+
+      expect(findOne.mock.calls.map(([args]) => args)).toEqual([
+        { documentId: 'doc1', status: 'draft', fields: ['first_published_at'] },
+        { documentId: 'doc1', status: 'published', fields: ['first_published_at'] },
+      ]);
+      expect(query).toHaveBeenCalledWith(ARTICLE_UID);
+      expect(update).toHaveBeenCalledWith({ where: { id: 10 }, data: { first_published_at: NOW } });
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it('publish で下書きが空で公開版に値があれば、公開版の値を下書きに写す', async () => {
+      const { middleware, update } = setupFirstPublished({
+        published: { id: 11, documentId: 'doc1', first_published_at: FIRST },
+      });
+      const next = vi.fn(async () => {
+        expect(update).toHaveBeenCalledTimes(1);
+        return null;
+      });
+
+      await middleware(publishContext(), next);
+
+      expect(update).toHaveBeenCalledWith({ where: { id: 10 }, data: { first_published_at: FIRST } });
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it('publish で下書きに値があれば書かない', async () => {
+      const { middleware, update } = setupFirstPublished({
+        draft: { id: 10, documentId: 'doc1', first_published_at: FIRST },
+      });
+
+      await middleware(publishContext(), async () => null);
+
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('下書きへの書き込みで起きる afterUpdate は送らず、その後の更新は article_updated を送る', async () => {
+      const { middleware, subscriber, update } = setupFirstPublished();
+      update.mockImplementationOnce(async () => {
+        // db の更新は DB のライフサイクルに afterUpdate として現れる
+        await subscriber.afterUpdate(
+          lifecycleEvent({ data: { first_published_at: NOW }, result: { documentId: 'doc1' } })
+        );
+        return {};
+      });
+
+      await middleware(publishContext(), async () => null);
+
+      expect(capture).not.toHaveBeenCalled();
+
+      await subscriber.afterUpdate(lifecycleEvent({ data: { title: 'new' }, result: { documentId: 'doc1' } }));
+
+      expect(capture.mock.calls.map(([, name]) => name)).toEqual(['article_updated']);
+    });
+
+    it("update（status: 'published'）で空なら data に入れる", async () => {
+      const { middleware, update } = setupFirstPublished();
+      const context = updateContext({ status: 'published', data: { title: 't' } });
+
+      await middleware(context, async () => null);
+
+      expect(context.params).toMatchObject({ data: { title: 't', first_published_at: NOW } });
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it("update（status: 'published'）で下書きが空で公開版に値があれば、公開版の値を data に入れる", async () => {
+      const { middleware, update } = setupFirstPublished({
+        published: { id: 11, documentId: 'doc1', first_published_at: FIRST },
+      });
+      const context = updateContext({ status: 'published', data: { title: 't' } });
+
+      await middleware(context, async () => null);
+
+      expect(context.params).toMatchObject({ data: { title: 't', first_published_at: FIRST } });
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it("update（status: 'published'）で下書きに値があれば data に足さない", async () => {
+      const { middleware, update } = setupFirstPublished({
+        draft: { id: 10, documentId: 'doc1', first_published_at: FIRST },
+      });
+      const context = updateContext({ status: 'published', data: { title: 't' } });
+
+      await middleware(context, async () => null);
+
+      expect(context.params).not.toHaveProperty('data.first_published_at');
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it("update（status: 'published'）で data に無く下書きに値があれば、公開版が空でも上書きも削除もしない（バックフィルの後の公開）", async () => {
+      // バックフィルは下書きの行にだけ値を入れるので、公開版はまだ空
+      const { middleware, findOne, update } = setupFirstPublished({
+        draft: { id: 10, documentId: 'doc1', first_published_at: FIRST },
+        published: { id: 11, documentId: 'doc1', first_published_at: null },
+      });
+      const context = updateContext({ status: 'published', data: { title: 't' } });
+      const next = vi.fn(async () => null);
+
+      await middleware(context, next);
+
+      expect(context.params).toEqual({ documentId: 'doc1', status: 'published', data: { title: 't' } });
+      expect(findOne.mock.calls.map(([args]) => args.status)).toEqual(['draft']);
+      expect(update).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it("空入力: update（status: 'published'）の data で空にしても、下書きの値を保つ", async () => {
+      const { middleware } = setupFirstPublished({
+        draft: { id: 10, documentId: 'doc1', first_published_at: FIRST },
+      });
+
+      for (const empty of [null, '']) {
+        const context = updateContext({ status: 'published', data: { first_published_at: empty } });
+
+        await middleware(context, async () => null);
+
+        expect(context.params).toMatchObject({ data: { first_published_at: FIRST } });
+      }
+    });
+
+    it("create（status: 'published'）は既存の版を読まずに、data に今の時刻を入れる", async () => {
+      const { middleware, findOne, update } = setupFirstPublished();
+      const context = { uid: ARTICLE_UID, action: 'create', params: { status: 'published', data: { title: 't' } } };
+      const next = vi.fn(async () => 'created');
+
+      await expect(middleware(context, next)).resolves.toBe('created');
+
+      expect(context.params.data).toEqual({ title: 't', first_published_at: NOW });
+      expect(findOne).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it("create（status: 'published'）で data.first_published_at が渡されていれば変えない", async () => {
+      const { middleware } = setupFirstPublished();
+      const context = {
+        uid: ARTICLE_UID,
+        action: 'create',
+        params: { status: 'published', data: { first_published_at: FIRST } },
+      };
+
+      await middleware(context, async () => null);
+
+      expect(context.params.data).toEqual({ first_published_at: FIRST });
+    });
+
+    it('create（下書き）では data に足さない', async () => {
+      const { middleware } = setupFirstPublished();
+      const noStatus = { uid: ARTICLE_UID, action: 'create', params: { data: { title: 't' } } };
+      const draft = { uid: ARTICLE_UID, action: 'create', params: { status: 'draft', data: { title: 't' } } };
+
+      await middleware(noStatus, async () => null);
+      await middleware(draft, async () => null);
+
+      expect(noStatus.params.data).toEqual({ title: 't' });
+      expect(draft.params.data).toEqual({ title: 't' });
+    });
+
+    it('clone は写される値を null にし、渡された他の項目は残す', async () => {
+      const { middleware, findOne } = setupFirstPublished();
+      const submitted = { title: 'copy', first_published_at: FIRST };
+      const context = { uid: ARTICLE_UID, action: 'clone', params: { documentId: 'doc1', data: submitted } };
+      const next = vi.fn(async () => null);
+
+      await middleware(context, next);
+
+      expect(context.params.data).toEqual({ title: 'copy', first_published_at: null });
+      // 呼び出し元のオブジェクトは書き換えない
+      expect(submitted.first_published_at).toBe(FIRST);
+      expect(findOne).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it('空入力: data の無い clone にも first_published_at: null を入れる', async () => {
+      const { middleware } = setupFirstPublished();
+      const context = { uid: ARTICLE_UID, action: 'clone', params: { documentId: 'doc1' } };
+
+      await middleware(context, async () => null);
+
+      expect(context.params).toMatchObject({ data: { first_published_at: null } });
+    });
+
+    it("update（status: 'published'）で data.first_published_at が渡されていれば変えない", async () => {
+      const { middleware, findOne, update } = setupFirstPublished();
+      const context = updateContext({ status: 'published', data: { first_published_at: FIRST } });
+      const next = vi.fn(async () => null);
+
+      await middleware(context, next);
+
+      expect(context.params).toMatchObject({ data: { first_published_at: FIRST } });
+      expect(findOne).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it("空入力: update（status: 'published'）の data.first_published_at が null なら今の時刻を入れる", async () => {
+      const { middleware } = setupFirstPublished();
+      const context = updateContext({ status: 'published', data: { first_published_at: null } });
+
+      await middleware(context, async () => null);
+
+      expect(context.params).toMatchObject({ data: { first_published_at: NOW } });
+    });
+
+    it('discardDraft・update（status 無し）では呼ばない', async () => {
+      const { middleware, findOne, update } = setupFirstPublished();
+      const context = updateContext({ data: { title: 't' } });
+      const next = vi.fn(async () => null);
+
+      await middleware({ uid: ARTICLE_UID, action: 'discardDraft', params: { documentId: 'doc1' } }, next);
+      await middleware(context, next);
+      await middleware(updateContext({ status: 'draft', data: {} }), next);
+
+      expect(findOne).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      expect(context.params).not.toHaveProperty('data.first_published_at');
+      expect(next).toHaveBeenCalledTimes(3);
+    });
+
+    it('記事以外の uid では呼ばない', async () => {
+      const { middleware, findOne, update } = setupFirstPublished();
+      const next = vi.fn(async () => null);
+      const uid = 'api::category.category';
+      const create = { uid, action: 'create', params: { status: 'published', data: { name: 'c' } } };
+      const clone = { uid, action: 'clone', params: { documentId: 'c', data: { name: 'c' } } };
+
+      await middleware({ uid, action: 'publish', params: { documentId: 'c' } }, next);
+      await middleware(create, next);
+      await middleware(clone, next);
+
+      expect(create.params.data).toEqual({ name: 'c' });
+      expect(clone.params.data).toEqual({ name: 'c' });
+      expect(findOne).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  describe('異常系', () => {
+    it('入力: 存在しない documentId の publish は何も書かずに next に渡す', async () => {
+      const { middleware, update } = setupFirstPublished({ draft: null });
+      const next = vi.fn(async () => null);
+
+      await middleware(publishContext(), next);
+
+      expect(update).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it('サーバ: 下書きの読み取りが失敗（DB の例外）したら公開せずに例外を返す', async () => {
+      const { middleware, findOne } = setupFirstPublished();
+      const error = new Error('db failure');
+      findOne.mockRejectedValueOnce(error);
+      const next = vi.fn(async () => null);
+
+      await expect(middleware(publishContext(), next)).rejects.toBe(error);
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('サーバ: 公開版の読み取りが失敗（DB の例外）したら、今の時刻で上書きせずに例外を返す', async () => {
+      const { middleware, findOne, update } = setupFirstPublished();
+      const error = new Error('db failure');
+      findOne.mockImplementation(async ({ status }) => {
+        if (status === 'published') {
+          throw error;
+        }
+        return { id: 10, documentId: 'doc1', first_published_at: null };
+      });
+      const next = vi.fn(async () => null);
+
+      await expect(middleware(publishContext(), next)).rejects.toBe(error);
+      expect(update).not.toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("サーバ: create（status: 'published'）の失敗（DB の例外）はそのまま返す", async () => {
+      const { middleware, findOne, update } = setupFirstPublished();
+      const error = new Error('db failure');
+      const context = { uid: ARTICLE_UID, action: 'create', params: { status: 'published', data: {} } };
+      const next = vi.fn(async () => {
+        // 失敗する作成（next）にも、初回の公開日を入れた data が渡っている
+        expect(context.params.data).toEqual({ first_published_at: NOW });
+        throw error;
+      });
+
+      await expect(middleware(context, next)).rejects.toBe(error);
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(findOne).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('サーバ: 下書きへの書き込みが失敗したら公開せずに例外を返し、印を残さない', async () => {
+      const { middleware, subscriber, update } = setupFirstPublished();
+      const error = new Error('db failure');
+      update.mockRejectedValueOnce(error);
+      const next = vi.fn(async () => null);
+
+      await expect(middleware(publishContext(), next)).rejects.toBe(error);
+      await subscriber.afterUpdate(lifecycleEvent({ result: { documentId: 'doc1' } }));
+
+      expect(next).not.toHaveBeenCalled();
+      expect(capture.mock.calls.map(([, name]) => name)).toEqual(['article_updated']);
     });
   });
 });

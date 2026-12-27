@@ -13,6 +13,7 @@ import { TOP } from "../../src/modules/site-content/top";
 import { about } from "../../src/modules/site-content/about";
 import { contact } from "../../src/modules/site-content/contact";
 import { blogIndex } from "../../src/modules/site-content/blog";
+import { BLOG_CATEGORIES } from "../../src/modules/blog/lib/categories";
 import { notFound } from "../../src/modules/site-content/system";
 import { accessibilityPage } from "../../src/modules/site-content/accessibility";
 import AxeBuilder from "@axe-core/playwright";
@@ -1104,7 +1105,7 @@ test.describe("レイアウト（サービス・料金）", () => {
         expect(plans, `${slug} プラン`).toHaveLength(SERVICE_DETAILS[slug].plans.cards.length);
         for (const c of plans) expectFlatCard(c);
         const related = await measureFlatCards(page, "#detail-related", '[data-blog-card="service"]', null);
-        expect(related, `${slug} 関連する記事`).toHaveLength(SERVICE_DETAILS[slug].related.cardIntents.length);
+        expect(related, `${slug} 関連する記事`).toHaveLength(SERVICE_DETAILS[slug].related.cardCategories.length);
         for (const c of related) expectFlatCard(c, { box: false });
         const placeholders = await page.locator("#detail-related [data-blog-card='service']").evaluateAll((els) =>
           els.map((el) => ({
@@ -1241,7 +1242,7 @@ const SWIPES_STORY: readonly { route: string; swipes: readonly { chapter: string
     route: `/services/${slug}/`,
     swipes: [
       ...(SERVICE_DETAILS[slug].steps.items.length >= 3 ? [{ chapter: "detail-steps", count: SERVICE_DETAILS[slug].steps.items.length, cards: false }] : []),
-      { chapter: "detail-related", count: SERVICE_DETAILS[slug].related.cardIntents.length, cards: true },
+      { chapter: "detail-related", count: SERVICE_DETAILS[slug].related.cardCategories.length, cards: true },
     ],
   })),
   {
@@ -1798,12 +1799,14 @@ test.describe("レイアウト（会社概要・無料相談・ブログ）", ()
     const WORST_TITLE = "問い合わせがメール・電話・Excel に散らばると、何が起きるのか";
     const WORST_SUMMARY =
       "問い合わせがメール・電話・Excel に散らばると、返事の漏れや属人化が起きます。その仕組みと、道具を入れる前に決めたい 3 つのことを整理します。";
+    // バッジはカテゴリの名前のうち最も長いもの（2026-12-27 に読者の 3 分類へ改めた。ADR-38。以前は「課題を知る」）
+    const WORST_BADGE = BLOG_CATEGORIES.map((c) => c.label as string).reduce((a, b) => (b.length > a.length ? b : a));
     test(`${FOLD_ROUTE ?? "（記事なし）"}: 題名・要約が最も長くバッジのある記事でも、初めての訪問の最初の画面で要点の枠がバナーに隠れない（390×844）`, async ({ page }, testInfo) => {
       test.skip(!FOLD_ROUTE, "記事が無い");
       test.skip(testInfo.project.name !== "mobile", "Mobile（390×844）で確かめる。Desktop は右下のカードで重ならない");
       await open(page, FOLD_ROUTE!);
       const cover = await page.evaluate(
-        ({ title, summary }) => {
+        ({ title, summary, badgeText }) => {
           document.querySelector("h1")!.textContent = title;
           const crumb = document.querySelector('nav[aria-label="パンくずリスト"] [aria-current="page"]');
           if (crumb) crumb.textContent = title;
@@ -1813,13 +1816,13 @@ test.describe("レイアウト（会社概要・無料相談・ブログ）", ()
           if (header.firstElementChild?.tagName === "H1") {
             const badge = document.createElement("span");
             badge.className = "inline-flex min-h-6 py-[3px] px-2 text-xs";
-            badge.textContent = "課題を知る";
+            badge.textContent = badgeText;
             header.prepend(badge);
           }
           const rect = (el: Element) => el.getBoundingClientRect();
           return { banner: rect(document.getElementById("cookie-banner")!).top, summary: box ? rect(box).bottom : null, h1: rect(document.querySelector("h1")!).bottom };
         },
-        { title: WORST_TITLE, summary: WORST_SUMMARY },
+        { title: WORST_TITLE, summary: WORST_SUMMARY, badgeText: WORST_BADGE },
       );
       test.skip(cover.summary === null, "要点の枠が無い記事");
       expect(cover.h1, "h1 がバナーに隠れない").toBeLessThanOrEqual(cover.banner);

@@ -189,10 +189,11 @@ src/tools/annotations.ts  READ_ONLY / CREATE / DESTRUCTIVE の 3 種の annotati
 
 ## Strapi の独自差分
 
-スキャフォールドからの差分は PostHog 連携だけ。
+スキャフォールドからの主な差分は PostHog 連携と記事の初回の公開日（ほかに `src/users-permissions-lockdown.ts` が、起動のたびにエンドユーザーの登録と Public ロールの権限を止める）。
 
 - `src/posthog.ts` — クライアントの生成と `capture` / `captureException` / `shutdown` のラッパ。**本番以外では `POSTHOG_PROJECT_TOKEN` / `POSTHOG_HOST` 未設定を例外にする**（イベントが黙って失われるのを防ぐため）。
 - `src/index.ts` — `api::article.article` のライフサイクルを購読し、`article_created` / `article_published` / `article_updated` / `article_deleted` を送る。`$process_person_profile: false` で person を作らない。
+- `src/index.ts` の初回の公開日（2026-12-27。ADR-38） — ドキュメントサービスのミドルウェアが、記事の公開（管理画面の Publish・MCP・REST）のときに `first_published_at` が空なら埋める。渡された値はそのまま使い、公開し直し・非公開化では消さない（複製した記事だけは空にする）。公開サイトは公開日に使う。本番の MCP のトークンがこの項目を渡せるかは `onprem/strapi/check-article-first-published.mjs` で確かめる。
 - `src/middlewares/posthog-error.ts` — `config/middlewares.ts` の `strapi::errors` の直後に `global::posthog-error` として入れる。`ApplicationError` と 4xx の `HttpError` は想定内のクライアント応答として送らない（管理画面の 404 などで誤検知するため）。
 
 ## Git 運用

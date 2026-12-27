@@ -103,7 +103,7 @@ GSAP（`ScrollTrigger` を含む）を使う部品は、章（story の `StoryCh
 - **動き。** 新しい一覧の領域（`data-nav-entering`）を不透明度だけで 1 回浮かべる（`router.css`。`--motion-duration-small`）。View Transitions のルートの重ね合わせはしない（二重の動きにしない）。reduced-motion では浮かべない。
 - **例外（上の「スクリプトの決まり」・AGENTS.md の「移動の後のフォーカスは main h1」と食い違う所。一覧どうしの移動だけ）。**
   - フォーカスは `main h1` ではなく一覧の領域（`[data-nav-focus]`。`role="region"`・`aria-label="記事の一覧"`）へ移す（`preventScroll`）。h1 は残した要素の中で変わらないので、読み上げの位置を替わった一覧の頭にそろえる。
-  - 件数（一覧の頭の「「課題を知る」の記事 4 件」など。`site-content` の `blogIndex.listCount`）を、残した `role="status"` の領域で知らせる。ClientRouter の route announcer（ページ名。60ms 後）の後に読ませるため、150ms 待って文を入れる。最初の表示では空（読ませない）。
+  - 件数（一覧の頭の「「経営と業務改善」の記事 4 件」など。`site-content` の `blogIndex.listCount`）を、残した `role="status"` の領域で知らせる。ClientRouter の route announcer（ページ名。60ms 後）の後に読ませるため、150ms 待って文を入れる。最初の表示では空（読ませない）。
 - **ページビュー。** 例外にしない。手で送らない。Astro が 1 回の移動で `pushState` を 1 回呼ぶので、GA4 の「ブラウザの履歴の変更」・PostHog の `history_change` が 1 回ずつ数える（戻る・進むは `popstate`。普段の移動と同じ）。`e2e/flows/blog.spec.ts` が `pushState` の回数と演出（`list`・溶かさない）を確かめる。
 
 ## 3D の層と移動の演出（Task 4。2026-12-17）

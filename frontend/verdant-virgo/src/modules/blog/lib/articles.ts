@@ -1,5 +1,6 @@
 // 記事の取得と整形（DD-05 の 1.2・1.3）。
 // - 公開済み（publishedAt あり）だけを取る。0 件ならビルドを失敗させる（空のサイトを公開しない）。
+// - 公開日は初回の公開日（first_published_at。無ければ publishedAt）。並びもこの日付の新しい順（2026-12-27）。
 // - 1 回のビルドで 1 度だけ取得し、一覧・カテゴリ・記事のページで使い回す。
 // - 公開サイトに出すメディアが画像でなければビルドを失敗させる（1.5.3）。ただし shared.media の zip・PDF は配布ファイルとして取り込む
 //   （20 MB まで。ビルドで dist/files/ に置く。lib/files.ts）。
@@ -9,6 +10,7 @@ import { strapiGet, StrapiBuildError } from './strapi';
 import { isDistributionMime, MAX_VIDEO_BYTES, toDistributionFile, VIDEO_MIME } from './files';
 import { toAbsoluteMediaUrl } from './media';
 import { BLOG_CATEGORIES, findBlogCategory } from './categories';
+import { fetchIntentByArticle } from './intents';
 import type { Article, ArticleBlock, SearchIntent, StrapiMedia } from './types';
 
 const PAGE_SIZE = 100;
@@ -112,7 +114,7 @@ function normalizeBlock(block: ArticleBlock, slug: string): ArticleBlock {
 }
 
 function normalizeArticle(raw: unknown): Article | null {
-  const item = raw as Partial<Article> & { blocks?: ArticleBlock[] };
+  const item = raw as Partial<Article> & { blocks?: ArticleBlock[]; first_published_at?: string | null };
   if (!item.publishedAt) return null;
   if (!item.slug || !item.title) {
     throw new StrapiBuildError(`タイトルか slug が空の公開記事があります（documentId: ${item.documentId ?? '不明'}）。`);
@@ -122,7 +124,8 @@ function normalizeArticle(raw: unknown): Article | null {
     title: item.title,
     description: item.description ?? '',
     slug: item.slug,
-    publishedAt: item.publishedAt,
+    publishedAt: item.first_published_at ?? item.publishedAt,
+    lastPublishedAt: item.publishedAt,
     updatedAt: item.updatedAt ?? item.publishedAt,
     cover: assertImage(item.cover, `記事「${item.slug}」の cover`),
     category: item.category ? { name: item.category.name, slug: item.category.slug } : null,
@@ -152,11 +155,12 @@ async function fetchAllArticles(): Promise<Article[]> {
   for (const article of articles) {
     if (article.category && !findBlogCategory(article.category.slug)) {
       console.warn(
-        `[blog] 記事「${article.slug}」のカテゴリ「${article.category.slug}」はタブ（${BLOG_CATEGORIES.map((c) => c.slug).join('・')}）にありません。検索意図は「課題を知る」として扱います。`,
+        `[blog] 記事「${article.slug}」のカテゴリ「${article.category.slug}」はタブ（${BLOG_CATEGORIES.map((c) => c.slug).join('・')}）にありません。カテゴリのページには出しません（すべての記事の一覧には出ます）。`,
       );
     }
   }
-  return articles;
+  // Strapi の順（publishedAt の新しい順）を、表示する公開日の新しい順に並べ直す（同じ日時なら Strapi の順のまま）
+  return articles.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
 }
 
 let cache: Promise<Article[]> | null = null;
@@ -173,9 +177,15 @@ export async function getArticlesByCategory(slug: string): Promise<Article[]> {
   return (await getAllArticles()).filter((article) => article.category?.slug === slug);
 }
 
-/** 記事の検索意図。カテゴリが無い・タブに無いときは「課題を知る」（潜在）に倒す（商談の CTA を出さない側） */
-export function getArticleIntent(article: Article): SearchIntent {
-  return findBlogCategory(article.category?.slug)?.intent ?? 'latent';
+/** 公開記事が 1 本以上あるカテゴリ（BLOG_CATEGORIES の並び） */
+export async function getVisibleCategories(): Promise<(typeof BLOG_CATEGORIES)[number][]> {
+  const used = new Set((await getAllArticles()).map((article) => article.category?.slug));
+  return BLOG_CATEGORIES.filter((category) => used.has(category.slug));
+}
+
+/** 記事の検索意図。結ばれた企画・キーワードが無い、intent_code が空なら潜在に倒す（商談の CTA を出さない側） */
+export async function getArticleIntent(article: Article): Promise<SearchIntent> {
+  return (await fetchIntentByArticle()).get(article.documentId) ?? 'latent';
 }
 
 /** 関連する記事（8-9）。同じカテゴリの新しい順、足りなければほかの記事で埋める */

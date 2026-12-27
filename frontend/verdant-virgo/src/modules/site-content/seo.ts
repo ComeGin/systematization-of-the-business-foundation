@@ -65,7 +65,7 @@ export const SEO = {
   contactThanks: page("ご相談を受け付けました | ComeGin", undefined, true),
   blog: page(
     "ブログ｜現場の困りごとと、その直し方 | ComeGin",
-    "ComeGin のブログです。情報セキュリティなど IT の困りごとを相談する先が「特にない」中小企業は、50.8% です（IPA、2025年）。現場の困りごとと、その直し方を、課題の整理、手法の比較、導入の進め方の 3つの段階でお届けします。",
+    "ComeGin のブログです。情報セキュリティなど IT の困りごとを相談する先が「特にない」中小企業は、50.8% です（IPA、2025年）。現場の困りごとと、その直し方を、読み手ごとに分けてお届けします。",
   ),
   notFound: page("ページが見つかりません | ComeGin", undefined, true),
   privacy: page(

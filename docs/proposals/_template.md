@@ -16,6 +16,7 @@ target:
   also_affects: []
 change:
   kind: technical_seo                      # content_rewrite | cta_swap | internal_link | technical_seo | experiment_start | config_change
+  # email_campaign の description は |- （改行を残す書き方）で書き、先頭の行を「読者: midsize_owner」か「読者: welfare_partner」にする。ほかの kind はこの行を書かない
   description: "何を、どう変えるか"
   diff_ref: null                           # 起票時は null。I-13 が PR 番号を書き戻す
 expectation:
