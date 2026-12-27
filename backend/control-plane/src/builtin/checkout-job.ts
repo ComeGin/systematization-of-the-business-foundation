@@ -13,12 +13,46 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
+import type { ControlPlaneConfig } from "../config.js";
 import type { RunResult } from "../context.js";
+import { IntegrationError } from "../integrations/http.js";
+import { StrapiClient } from "../integrations/strapi.js";
 import { logLine } from "../log.js";
 import type { LeaseStore } from "../store/leases.js";
 
 const MAX_RESULT_BYTES = 25 * 1024 * 1024;
 const STDERR_TAIL_CHARS = 400;
+
+/**
+ * 公開記事が 0 件のときの skipReason（lighthouse・a11y・published-article-check で共通。2026-12-27）。
+ * 公開サイトのビルドは、公開記事が 0 件なら意図して止まる（frontend/verdant-virgo の src/modules/blog/lib/articles.ts。DD-05 の 1.2）。
+ * 記事を作り直している間（下書きだけの間）にこれを「失敗」にすると、本当の不具合と見分けが付かないので、ビルドの前に数えて見送る。
+ */
+export const NO_PUBLISHED_ARTICLES = "no published articles";
+export const NO_PUBLISHED_ARTICLES_HINT =
+  "本番の Strapi の公開記事が 0 件で、公開サイトのビルドは記事 0 件で止まる〈DD-05 の 1.2〉。記事を 1 本以上公開すれば次の実行から元に戻る";
+
+/**
+ * 本番の Strapi（CONTROL_STRAPI_URL・CONTROL_STRAPI_READ_TOKEN）の公開記事が 0 件か。
+ * Strapi が設定されていない・届かない・応答がおかしいときは false（数えられないので、これまでどおりビルドに任せる。
+ * この確認が新しい止まり方を増やさないため）。
+ */
+export async function hasNoPublishedArticles(
+  strapi: ControlPlaneConfig["strapi"],
+  signal: AbortSignal,
+  tag: string,
+  runId: string,
+): Promise<boolean> {
+  if (!strapi) return false;
+  try {
+    const published = await new StrapiClient(strapi.baseUrl, strapi.readToken, null).listPublishedArticles(signal);
+    return published.length === 0;
+  } catch (error) {
+    if (!(error instanceof IntegrationError)) throw error;
+    logLine("WARN", tag, `公開記事の件数を数えられなかった（${error.failureClass}）。ビルドに任せる`, runId);
+    return false;
+  }
+}
 
 /**
  * main のチェックアウトで build する builtin（lighthouse・a11y・published-article-check）が共有するリースのキー。

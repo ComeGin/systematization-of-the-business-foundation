@@ -34,6 +34,8 @@ import {
   exists,
   isFreshResultFile,
   logChildFailure,
+  NO_PUBLISHED_ARTICLES,
+  NO_PUBLISHED_ARTICLES_HINT,
   runPnpmScript,
   withCheckoutBuildLease,
   withChildHome,
@@ -272,8 +274,9 @@ function inFlightSkip(item: CycleItem): RunResult {
   return skipped(`人が進めている配信（${sha}。${item.state}）があるため、新しい deploy の項目を作らない。${next}`);
 }
 
-function skipped(reason: string): RunResult {
-  return { outcome: "skipped", summary: `公開された記事の確認を見送った（${reason}）`, targetIds: [], skipReason: reason };
+/** skipReason を省くと reason をそのまま使う（公開記事 0 件だけは、他の builtin と同じ短い skipReason にする） */
+function skipped(reason: string, skipReason: string = reason): RunResult {
+  return { outcome: "skipped", summary: `公開された記事の確認を見送った（${reason}）`, targetIds: [], skipReason };
 }
 
 function countsText(diff: ArticleDiff): string {
@@ -308,6 +311,9 @@ export const publishedArticleCheck: BuiltinHandler = async ({ ctx, runId, signal
     }
     throw error;
   }
+  // 公開記事が 0 件なら配信用のビルドは止まる（DD-05 の 1.2。空のサイトを配信しない）。失敗にせず見送る（2026-12-27）。
+  // 最後に確かめた配信の記録（SNAPSHOT_KEY）は変えないので、記事を公開し直した後の差分は、配信中のサイトとの比較のままになる
+  if (published.length === 0) return skipped(NO_PUBLISHED_ARTICLES_HINT, NO_PUBLISHED_ARTICLES);
 
   // 差分は「最後に確かめた配信」との比較（Ruling 31）。配信を確かめるまで、前の項目の記事も changes に残り続ける
   const diff = diffArticles(parseSnapshot(kv.get(SNAPSHOT_KEY)), published);
