@@ -1,5 +1,7 @@
 // HTTP の呼び出しに、失敗分類（DD-01 の 4.4）と再試行の表（5.2〜5.4）を適用する共通処理。
 // 応答の本文はログにも結果にも残さない（個人情報が混ざりうるため）。成功時の data だけ呼び出し側に返す。
+// 例外: keepErrorBody を指定した呼び出しだけ、失敗の応答の本文を errorData に返す（2026-12-27。Strapi の理由を残すため。
+// 取り出すのは呼び出し側の責任で、本文をそのままログ・summary に出さない）。
 import type { FailureClass } from "../contract.js";
 import { type Upstream, classifyResponse, isSuccessClass } from "../constants/failure.js";
 import {
@@ -25,6 +27,8 @@ export interface FetchJsonOptions {
   countOf?: (data: unknown) => number | undefined;
   /** 再試行の総予算（既定 30 秒） */
   budgetMs?: number;
+  /** 失敗の応答の本文を errorData に返す（既定 false）。中身をそのまま外に出さず、必要な欄だけを取り出す呼び出し側だけが使う */
+  keepErrorBody?: boolean;
 }
 
 export interface FetchJsonResult<T = unknown> {
@@ -32,6 +36,8 @@ export interface FetchJsonResult<T = unknown> {
   attempts: number;
   status: number | null;
   data: T | null;
+  /** keepErrorBody のときだけ、失敗の応答の本文（JSON として読めたもの）。成功のときと、指定が無いときは undefined */
+  errorData?: unknown;
 }
 
 /** 失敗分類つきの例外。 */
@@ -123,6 +129,7 @@ export async function fetchJson<T = unknown>(options: FetchJsonOptions): Promise
       attempts,
       status: result.status,
       data: isSuccessClass(result.failureClass) ? result.data : null,
+      ...(options.keepErrorBody && !isSuccessClass(result.failureClass) ? { errorData: result.data } : {}),
     });
 
     if (isSuccessClass(result.failureClass) || options.signal?.aborted) return done();

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BuiltinInput } from "../../src/context.js";
 import { IntegrationError } from "../../src/integrations/http.js";
+import { StrapiRequestError } from "../../src/integrations/strapi.js";
 import { makeConfig, makeCtx, tempDir } from "../helpers/runner.js";
 import {
   ARTICLE,
@@ -322,9 +323,38 @@ describe("campaignAssetUpload", () => {
       const result = await campaignAssetUpload(built);
       expect(result).toMatchObject({ outcome: "partial", failureClass: "invalid_response", targetIds: [`asset-media:${PRP}:cover:100`] });
       expect(result.summary).toContain("cover.png を記事の cover に結べなかった（invalid_response）。アップロードは済んでいる");
+      // Strapi の理由が無い失敗では、理由の文を足さない
+      expect(result.summary).not.toContain("Strapi の理由");
       expect(kv.get(`${FILE_KEY_PREFIX}${PRP}:cover.png`)).toBe("100");
       expect(kv.get(`${ATTACHED_KEY_PREFIX}${PRP}:cover.png`)).toBeNull();
       expect(kv.get(`${DONE_KEY_PREFIX}${PRP}`)).toBeNull();
+    });
+
+    it("サーバ: 動画のブロックを足せず Strapi が理由を付けたら（400）、summary にその理由を残す", async () => {
+      fullSet();
+      strapi.attachArticleVideo.mockRejectedValueOnce(
+        new StrapiRequestError(
+          "invalid_response",
+          "動画の添付: invalid_response (HTTP 400)。Strapi の理由: ValidationError: Invalid key __component at blocks",
+          "ValidationError: Invalid key __component at blocks",
+        ),
+      );
+      const { built, kv } = input();
+      const result = await campaignAssetUpload(built);
+      expect(result).toMatchObject({ outcome: "partial", failureClass: "invalid_response" });
+      expect(result.summary).toContain(
+        "video.mp4 を記事に結べなかった（invalid_response）。アップロードは済んでいる。Strapi の理由: ValidationError: Invalid key __component at blocks",
+      );
+      expect(kv.get(`${ATTACHED_KEY_PREFIX}${PRP}:video.mp4`)).toBeNull();
+    });
+
+    it("サーバ: アップロードで Strapi が理由を付けたら、summary にその理由を残す", async () => {
+      coverOnly();
+      strapi.uploadFile.mockRejectedValueOnce(
+        new StrapiRequestError("invalid_response", "ファイルのアップロード: invalid_response (HTTP 400)。Strapi の理由: ValidationError: File too large", "ValidationError: File too large"),
+      );
+      const result = await campaignAssetUpload(input().built);
+      expect(result.summary).toContain("cover.png のアップロードに失敗した（invalid_response）。Strapi の理由: ValidationError: File too large");
     });
 
     it("サーバ: 動画のブロックを足せなければ（401）、印を付けず auth_failed", async () => {

@@ -20,9 +20,11 @@
 人が端末で実行する（監視アプリは npm も esbuild も実行しない）。
 
 ```bash
-node ops/scripts/bundle-campaign-plugin.mjs --worktree <作業場の絶対パス> --data-dir <監視アプリのデータディレクトリ> <PRP-YYYY-NNNN>
-# 例: node ops/scripts/bundle-campaign-plugin.mjs --worktree /home/kamegin/ComeGin/agent-worktree --data-dir /home/kamegin/.local/share/comegin-control PRP-2026-0007
+node <CONTROL_MAIN_CHECKOUT>/ops/scripts/bundle-campaign-plugin.mjs --worktree <CONTROL_WORKTREE> --data-dir <監視アプリのデータディレクトリ> <PRP-YYYY-NNNN>
+# 例: node /home/kamegin/ComeGin/main-checkout/ops/scripts/bundle-campaign-plugin.mjs --worktree /home/kamegin/ComeGin/agent-worktree --data-dir /home/kamegin/.local/share/comegin-control PRP-2026-0007
 ```
+
+3 つの値の中身と確かめ方は `onprem/README.md` の「Plugin の MCP サーバの束ね」の表にある（main のチェックアウト・エージェントの作業場・監視アプリのデータディレクトリ。データディレクトリは監視アプリと同じ所にする）。
 
 スクリプトは、原稿（`plugin/server/src/`）の検査（`.ts` だけ・import は相対パスとこの雛形の `dependencies` と許可した `node:` の組み込みだけ・通信の痕跡が無いこと）→ 一時ディレクトリにこの雛形と原稿を写す → `pnpm install --frozen-lockfile --ignore-scripts` → 原稿の構文木の検査（この雛形の `typescript`）→ `tsc --noEmit` → esbuild → metafile の境界の検査と束ねた結果の通信の痕跡の検査、の順に進み、通ったときだけ作業場の `plugin/dist/server.mjs` を書き、その sha256 を作業場の外の `<データディレクトリ>/plugin-bundles/<PRP>.json`（700・600）に記録する。データディレクトリは `--data-dir`、無ければ `CONTROL_DATA_DIR`、無ければ `~/.local/share/comegin-control`（監視アプリと同じ所にする。`campaign-asset-upload` の summary に出るコマンドには監視アプリの値が入っている）。`campaign-asset-upload` は記録と一致しない dist を zip にしない（2026-12-25）。
 束ねた後は、監視アプリの「毎日の運用」から `campaign-asset-upload` を実行し直す。

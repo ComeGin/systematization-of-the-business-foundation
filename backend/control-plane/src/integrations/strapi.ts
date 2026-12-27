@@ -3,7 +3,8 @@
 // - 読み取りは readToken、書き込みは writeToken。writeToken が無いときの書き込みメソッドは IntegrationError（auth_failed）。
 // - 下書きは `status=draft`、公開版は `status=published`（Strapi 5 の指定）。
 // - 応答の形が想定と違えば invalid_response にする（黙って進めない）。トークンと応答の本文はログに出さない。
-import { IntegrationError, fetchJson, requireSuccess } from "./http.js";
+//   ただし失敗の応答の Strapi の理由（error.name と error.message だけ。200 文字まで）は、エラーの文に入れる（2026-12-27。StrapiRequestError）。
+import { type FetchJsonResult, IntegrationError, fetchJson, requireSuccess } from "./http.js";
 
 const READ_TIMEOUT_MS = 20_000;
 const UPLOAD_TIMEOUT_MS = 60_000;
@@ -71,6 +72,48 @@ interface ListResponse {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** Strapi の理由の文の上限（summary に載せるので短く） */
+const STRAPI_REASON_LIMIT = 200;
+
+/**
+ * Strapi が失敗の応答に付けた理由（2026-12-27）。message にも入れ、reason に単独でも持つ（summary に載せる側が使う）。
+ * 理由は Strapi のエラーの本文の `error.name` と `error.message` だけ（details・送った値は載せない）。
+ */
+export class StrapiRequestError extends IntegrationError {
+  constructor(
+    failureClass: IntegrationError["failureClass"],
+    message: string,
+    readonly reason: string,
+  ) {
+    super(failureClass, message);
+    this.name = "StrapiRequestError";
+  }
+}
+
+/** Strapi のエラーの本文（`{ error: { name, message } }`）から理由の一文を取り出す。無ければ null。制御文字と改行を潰し、上限で切る */
+function strapiReasonOf(data: unknown): string | null {
+  if (!isRecord(data) || !isRecord(data.error)) return null;
+  const message = typeof data.error.message === "string" ? data.error.message : "";
+  const name = typeof data.error.name === "string" ? data.error.name : "";
+  // eslint-disable-next-line no-control-regex
+  const text = (name && message ? `${name}: ${message}` : message || name).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  return text.length > STRAPI_REASON_LIMIT ? `${text.slice(0, STRAPI_REASON_LIMIT)}…` : text;
+}
+
+/** requireSuccess と同じ判定。失敗なら、Strapi の理由があれば StrapiRequestError にして投げ直す */
+function requireStrapiSuccess<T>(result: FetchJsonResult<T>, what: string): void {
+  try {
+    requireSuccess(result, what);
+  } catch (error) {
+    const reason = error instanceof IntegrationError ? strapiReasonOf(result.errorData) : null;
+    if (error instanceof IntegrationError && reason) {
+      throw new StrapiRequestError(error.failureClass, `${error.message}。Strapi の理由: ${reason}`, reason);
+    }
+    throw error;
+  }
+}
+
 function invalid(what: string): IntegrationError {
   return new IntegrationError("invalid_response", `Strapi の応答の形が想定と違う: ${what}`);
 }
@@ -86,7 +129,13 @@ function mediaOf(value: unknown): { id: number; url: string } | null {
   return { id: value.id, url: typeof value.url === "string" ? value.url : "" };
 }
 
-/** 展開した記事の blocks を、PUT で書き戻せる形にする。component の id は捨て（作り直し）、メディアはファイルの id にする。 */
+/**
+ * 展開した記事の blocks を、PUT で書き戻せる形にする。component の id は捨て（作り直し）、メディアはファイルの id にする。
+ * `__component` は必ず先頭のキーにする（2026-12-27）。Strapi 5.53 の入力の検査（traverse-entity）は、ブロックのキーを
+ * 順に見ながら、メディアのキーを見たところで「親」をメディアの項目に書き換え、元に戻さない。GET の応答は
+ * `{ file, __component }` の順なので、そのまま返すと `__component` がメディアの子として扱われ、
+ * 「Invalid key __component at blocks」（400）で弾かれる。
+ */
 function blocksForWrite(blocks: Record<string, unknown>[]): Record<string, unknown>[] {
   const asId = (value: unknown): unknown => {
     const media = mediaOf(value);
@@ -94,9 +143,9 @@ function blocksForWrite(blocks: Record<string, unknown>[]): Record<string, unkno
     return value;
   };
   return blocks.map((block) => {
-    const out: Record<string, unknown> = {};
+    const out: Record<string, unknown> = { __component: block.__component };
     for (const [key, value] of Object.entries(block)) {
-      if (key === "id") continue;
+      if (key === "id" || key === "__component") continue;
       out[key] = Array.isArray(value) ? value.map(asId) : asId(value);
     }
     return out;
@@ -138,10 +187,11 @@ export class StrapiClient {
       init: { headers: { Authorization: `Bearer ${this.readToken}` } },
       timeoutMs: READ_TIMEOUT_MS,
       signal,
+      keepErrorBody: true,
     });
     // 404 は「無い」として呼び出し側で扱う（getArticle）。それ以外の失敗は例外
     if (result.status === 404) return { data: null, status: 404 };
-    requireSuccess(result, what);
+    requireStrapiSuccess(result, what);
     return { data: result.data, status: result.status };
   }
 
@@ -266,10 +316,11 @@ export class StrapiClient {
       // 動画（50 MB まで）は Strapi から S3 への送り出しまで待つので、大きさに応じて延ばす（1 MB あたり 4 秒）
       timeoutMs: UPLOAD_TIMEOUT_MS + Math.ceil(file.data.length / (1024 * 1024)) * 4_000,
       signal,
+      keepErrorBody: true,
       // 二重にアップロードしないよう、再試行しない
       budgetMs: 0,
     });
-    requireSuccess(result, "ファイルのアップロード");
+    requireStrapiSuccess(result, "ファイルのアップロード");
     const first = Array.isArray(result.data) ? result.data[0] : null;
     const media = mediaOf(first);
     if (!media) throw invalid("アップロードの結果");
@@ -284,8 +335,9 @@ export class StrapiClient {
       init: { method: "PUT", headers, body: JSON.stringify({ data }) },
       timeoutMs: READ_TIMEOUT_MS,
       signal,
+      keepErrorBody: true,
     });
-    requireSuccess(result, what);
+    requireStrapiSuccess(result, what);
   }
 
   /** 下書きのアイキャッチを設定する。writeToken が要る。 */
