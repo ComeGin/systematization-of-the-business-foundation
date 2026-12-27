@@ -2,6 +2,7 @@
 // 決まり方:
 //   Anthropic（エージェント）: エージェントごとの選択 → 全体の既定 → 定義の model（承認済み main の frontmatter）→ SDK の既定
 //   OpenAI（アイキャッチ画像）: 画面の選択 → 環境変数 CONTROL_OPENAI_IMAGE_MODEL（無ければ既定。config.ts）
+//   Gemini（キャンペーンの動画の BGM。2026-12-27）: 画面の選択 → 環境変数 CONTROL_MUSIC_MODEL（無ければ既定 lyria-4。config.ts）
 //   LiveKit（音声 BI のエージェント。2026-12-10）: 画面の選択 → エージェントの環境変数（GPT_LIVE_MODEL・BACKEND_MODEL・VISION_MODEL）
 //     → エージェントの既定。画面の選択はトークンの dispatch の metadata でセッションごとに渡す（app/api/livekit/token）
 // 画面の選択は承認済み main の定義より優先する（ユーザーの決定。ADR-18 の例外として、誰が・いつ・何から何へを履歴に残す）。
@@ -13,7 +14,7 @@ import { listAgentDefinitions } from "../definitions/agent-catalog.js";
 import { AGENT_NAME_PATTERN } from "../definitions/agent-def.js";
 import { ControlPlaneInputError } from "../errors.js";
 import type { ModelSettingsStore } from "../store/models.js";
-import { listAnthropicModels, listOpenAiImageModels, listOpenAiModels } from "./available.js";
+import { listAnthropicModels, listGeminiMusicModels, listOpenAiImageModels, listOpenAiModels } from "./available.js";
 
 /** Agent SDK（Claude Code）のエイリアス。SDK の版が決める最新のモデルを指す */
 export const ANTHROPIC_ALIASES = ["opus", "sonnet", "haiku"] as const;
@@ -22,6 +23,7 @@ const ACTOR_MAX_LENGTH = 200;
 
 export const DEFAULT_SCOPE: ModelSettingScope = "anthropic:default";
 export const IMAGE_SCOPE: ModelSettingScope = "openai:image";
+export const MUSIC_SCOPE: ModelSettingScope = "gemini:music";
 export const agentScope = (agent: string): ModelSettingScope => `anthropic:agent:${agent}`;
 export const livekitScope = (use: LiveKitModelUse): ModelSettingScope => `livekit:${use}`;
 
@@ -38,6 +40,7 @@ export const LIVEKIT_USES: readonly { use: LiveKitModelUse; list: "live" | "text
 /** 変える対象から scope を決める（ログと保存で同じ形にする） */
 export function scopeOf(target: ModelSettingTarget): ModelSettingScope {
   if (target.provider === "openai") return IMAGE_SCOPE;
+  if (target.provider === "gemini") return MUSIC_SCOPE;
   if (target.provider === "livekit") return livekitScope(target.use);
   return target.agent === null ? DEFAULT_SCOPE : agentScope(target.agent);
 }
@@ -72,6 +75,12 @@ export function resolveImageModel(store: ModelSettingsStore, config: ControlPlan
   return store.get(IMAGE_SCOPE) ?? config.openai.imageModel;
 }
 
+/** キャンペーンの動画の BGM のモデル。Gemini の設定（キー）が無ければ null */
+export function resolveMusicModel(store: ModelSettingsStore, config: ControlPlaneConfig): string | null {
+  if (!config.gemini) return null;
+  return store.get(MUSIC_SCOPE) ?? config.gemini.musicModel;
+}
+
 export class ModelService {
   constructor(
     private readonly config: ControlPlaneConfig,
@@ -80,9 +89,10 @@ export class ModelService {
 
   async getView(): Promise<ModelSettingsView> {
     const openaiKey = this.config.openai?.apiKey ?? null;
-    const [anthropicModels, openaiModels, liveModels, textModels, { definitions }] = await Promise.all([
+    const [anthropicModels, openaiModels, musicModels, liveModels, textModels, { definitions }] = await Promise.all([
       listAnthropicModels(this.config.anthropic?.apiKey ?? null),
       listOpenAiImageModels(openaiKey),
+      listGeminiMusicModels(this.config.gemini?.apiKey ?? null),
       listOpenAiModels(openaiKey, "live"),
       listOpenAiModels(openaiKey, "text"),
       listAgentDefinitions(this.config.mainCheckout),
@@ -92,6 +102,8 @@ export class ModelService {
     );
     const imageOverride = choices.get(IMAGE_SCOPE) ?? null;
     const imageFallback = this.config.openai?.imageModel ?? null;
+    const musicOverride = choices.get(MUSIC_SCOPE) ?? null;
+    const musicFallback = this.config.gemini?.musicModel ?? null;
     return {
       anthropic: {
         configured: this.config.anthropic !== null,
@@ -117,6 +129,16 @@ export class ModelService {
           fallback: imageFallback,
           effective: this.config.openai ? (imageOverride?.model ?? imageFallback) : null,
           source: imageOverride ? "screen" : "fallback",
+        },
+      },
+      gemini: {
+        configured: this.config.gemini !== null,
+        available: musicModels,
+        music: {
+          override: musicOverride,
+          fallback: musicFallback,
+          effective: this.config.gemini ? (musicOverride?.model ?? musicFallback) : null,
+          source: musicOverride ? "screen" : "fallback",
         },
       },
       livekit: {
@@ -170,6 +192,14 @@ export class ModelService {
         if (!available.models.some((m) => m.id === value)) {
           throw new ControlPlaneInputError(`OpenAI の${entry.list === "live" ? " GPT-Live の" : "文章の"}モデルの一覧に無い: ${value}`);
         }
+      }
+    } else if (target.provider === "gemini") {
+      scope = MUSIC_SCOPE;
+      if (value !== null) {
+        if (!this.config.gemini) throw new ControlPlaneInputError("GEMINI_API_KEY が無いので選べない");
+        const available = await listGeminiMusicModels(this.config.gemini.apiKey);
+        if (!available.ok) throw new ControlPlaneInputError(`選べるモデルの一覧を読めないので変えられない（${available.reason}）`);
+        if (!available.models.some((m) => m.id === value)) throw new ControlPlaneInputError(`Gemini の音楽のモデルの一覧に無い: ${value}`);
       }
     } else {
       scope = IMAGE_SCOPE;

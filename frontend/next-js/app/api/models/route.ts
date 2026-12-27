@@ -10,6 +10,8 @@ const MODEL = z.string().min(1).max(128).nullable();
 const SetModelBody = z.discriminatedUnion("provider", [
   z.object({ provider: z.literal("anthropic"), agent: z.string().regex(AGENT_NAME).nullable(), model: MODEL }),
   z.object({ provider: z.literal("openai"), use: z.literal("image"), model: MODEL }),
+  // キャンペーンの動画の BGM（Gemini API の Lyria。2026-12-27）
+  z.object({ provider: z.literal("gemini"), use: z.literal("music"), model: MODEL }),
   // 音声 BI のエージェント（LiveKit。2026-12-10）。live は GPT-Live、backend は裏の Responses、vision は画面・カメラの読み取り
   z.object({ provider: z.literal("livekit"), use: z.enum(["live", "backend", "vision"]), model: MODEL }),
 ]);

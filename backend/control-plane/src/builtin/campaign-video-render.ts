@@ -43,6 +43,7 @@ import type { FailureClass } from "../contract.js";
 import { CAMPAIGN_ASSETS_DIR } from "../constants/paths.js";
 import { IntegrationError } from "../integrations/http.js";
 import { MAX_MUSIC_PROMPT_CHARS, createGeminiClient, generateMusic } from "../integrations/gemini-music.js";
+import { resolveMusicModel } from "../models/service.js";
 import { logLine } from "../log.js";
 import {
   AssetError,
@@ -649,6 +650,9 @@ export const campaignVideoRender: BuiltinHandler = async ({ ctx, runId, signal, 
   let upToDate = 0;
   let failed = 0;
   let waiting = 0;
+  // BGM のモデル: 監視アプリの「実行モデル」の画面の選択 → 環境変数 CONTROL_MUSIC_MODEL（無ければ既定 lyria-4）。2026-12-27。
+  // 1 回の実行の途中で画面の選択が変わっても、同じ回の一式はすべて同じモデルで作る（最初に 1 回だけ決める）
+  const musicModel = config.gemini ? (resolveMusicModel(ctx.models, config) ?? config.gemini.musicModel) : null;
   let musicGenerated = false;
   let firstFailureClass: FailureClass | null = null;
   let dockerChecked: string | null | undefined;
@@ -682,7 +686,7 @@ export const campaignVideoRender: BuiltinHandler = async ({ ctx, runId, signal, 
       continue;
     }
     if (promptKind === "file" && bgmKind === null) {
-      if (!config.gemini) {
+      if (!config.gemini || !musicModel) {
         waiting++;
         notes.push(`${proposalId}: BGM の指示（${BGM_PROMPT_FILE}）があるが GEMINI_API_KEY が無いため、BGM と書き出しを見送った`);
         continue;
@@ -692,12 +696,12 @@ export const campaignVideoRender: BuiltinHandler = async ({ ctx, runId, signal, 
         const prompt = new TextDecoder("utf-8").decode(data);
         const client = createGeminiClient(config.gemini.apiKey);
         musicGenerated = true;
-        const music = await generateMusic(client, prompt, config.gemini.musicModel, signal);
+        const music = await generateMusic(client, prompt, musicModel, signal);
         const assetsKind = await kindOf(bgmDir);
         if (assetsKind === null) await mkdir(bgmDir);
         else if (assetsKind !== "dir") throw new AssetError(`video/${BGM_DIR} がディレクトリでない`);
         await writeIntoWorktree(bgmDir, BGM_FILE, music, runId);
-        notes.push(`${proposalId}: BGM を作った（${config.gemini.musicModel}・${Math.round(music.length / 1024)} KB）`);
+        notes.push(`${proposalId}: BGM を作った（${musicModel}・${Math.round(music.length / 1024)} KB）`);
       } catch (error) {
         fail(proposalId, `BGM を作れなかった（${error instanceof IntegrationError ? error.message : errorText(error)}）`, failureClassOf(error));
         continue;
@@ -911,6 +915,6 @@ export const campaignVideoRender: BuiltinHandler = async ({ ctx, runId, signal, 
     targetIds,
     ...(outcome === "skipped" ? { skipReason: dockerChecked ?? "BGM の設定（GEMINI_API_KEY）が無い" } : {}),
     failureClass: failed > 0 ? firstFailureClass : aborted ? "timeout" : null,
-    model: musicGenerated && config.gemini ? config.gemini.musicModel : null,
+    model: musicGenerated ? musicModel : null,
   };
 };

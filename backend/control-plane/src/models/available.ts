@@ -1,4 +1,4 @@
-// 選べる実行モデルの一覧（2026-11-12）。Anthropic の Models API と OpenAI の models.list から読む。
+// 選べる実行モデルの一覧（2026-11-12）。Anthropic の Models API と OpenAI の models.list、Gemini API の models.list（2026-12-27）から読む。
 // - 画面を開くたびに外へ出ないよう、プロセス内で 10 分だけ覚える（失敗は覚えない。次に開いたときにもう一度読む）
 // - API キーとエラーの本文は画面にもログにも出さない（401 の本文にキーの一部が入りうる）。HTTP ステータスと分類だけ
 // - OpenAI は一覧を 1 回だけ読んで覚え、用途ごとに id の形で絞る（2026-12-10）:
@@ -6,7 +6,10 @@
 //     live  … 音声 BI の GPT-Live の声のモデル（gpt-live）
 //     text  … 音声 BI の裏の Responses と、画面・カメラの読み取り（gpt-・o 系の文章のモデル。音声・画像・埋め込みなどの専用のモデルは除く）
 // 出典: Anthropic「List Models」GET /v1/models（x-api-key・anthropic-version: 2023-06-01。data[].id・display_name・created_at、
-//       has_more と last_id で次のページ。limit は 1〜1000）、OpenAI「List models」GET /v1/models（data[].id・created）
+//       has_more と last_id で次のページ。limit は 1〜1000）、OpenAI「List models」GET /v1/models（data[].id・created）、
+//       Gemini API「Listing models」GET https://generativelanguage.googleapis.com/v1beta/models（models[].name は models/<id>・displayName、
+//       nextPageToken で次のページ。pageSize は 1000 まで）。キーは x-goog-api-key のヘッダーで渡す（URL の ?key= はログに残りうるので使わない）。
+//       Lyria 4（lyria-4）は v1beta だけで使えるので、一覧も v1beta で読む。2026-12-27 に Gemini API のドキュメントで確認
 import OpenAI from "openai";
 import type { AvailableModels } from "../contract.js";
 
@@ -41,7 +44,13 @@ const OPENAI_FILTERS: Record<OpenAiModelUse, { accept: (id: string) => boolean; 
   },
 };
 
-type Provider = "anthropic" | "openai";
+/** 音楽のモデルの id の形（Gemini API の Lyria。2026-12 時点で lyria-4・lyria-3.5・lyria-3-pro-preview・lyria-3-clip-preview） */
+const GEMINI_MUSIC_MODEL = /^lyria-/;
+/** Lyria でも、interactions API の 1 回の生成に使わないもの（リアルタイムの音楽は Live API の別の仕組み） */
+const GEMINI_NOT_MUSIC_MODEL = /realtime/;
+const GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models";
+
+type Provider = "anthropic" | "openai" | "gemini";
 const cache = new Map<Provider, { at: number; value: AvailableModels }>();
 
 function cached(provider: Provider): AvailableModels | null {
@@ -137,6 +146,41 @@ export async function listOpenAiModels(apiKey: string | null, use: OpenAiModelUs
 /** OpenAI の、今の API キーで使える画像のモデル（新しい順） */
 export function listOpenAiImageModels(apiKey: string | null): Promise<AvailableModels> {
   return listOpenAiModels(apiKey, "image");
+}
+
+/**
+ * Gemini API の、今の API キーで使える音楽のモデル（キャンペーンの動画の BGM。2026-12-27）。
+ * 一覧に作成日は無いので、id の新しい版が先に来るように並べる（lyria-4 → lyria-3.5 → lyria-3-…）
+ */
+export async function listGeminiMusicModels(apiKey: string | null): Promise<AvailableModels> {
+  if (!apiKey) return unavailable("GEMINI_API_KEY が無い");
+  const hit = cached("gemini");
+  if (hit) return hit;
+  const models: AvailableModels["models"] = [];
+  let pageToken: string | null = null;
+  try {
+    for (let page = 0; page < 5; page++) {
+      const url = new URL(GEMINI_MODELS_URL);
+      url.searchParams.set("pageSize", "1000");
+      if (pageToken) url.searchParams.set("pageToken", pageToken);
+      const response = await fetch(url, { headers: { "x-goog-api-key": apiKey }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (!response.ok) return unavailable(`Gemini API の models.list が HTTP ${response.status} を返した`);
+      const body = (await response.json()) as { models?: { name?: unknown; displayName?: unknown }[]; nextPageToken?: unknown };
+      for (const entry of body.models ?? []) {
+        if (typeof entry.name !== "string") continue;
+        const id = entry.name.replace(/^models\//, "");
+        if (!GEMINI_MUSIC_MODEL.test(id) || GEMINI_NOT_MUSIC_MODEL.test(id)) continue;
+        models.push({ id, displayName: typeof entry.displayName === "string" && entry.displayName ? entry.displayName : id, createdAt: null });
+      }
+      if (typeof body.nextPageToken !== "string" || body.nextPageToken === "") break;
+      pageToken = body.nextPageToken;
+    }
+  } catch (error) {
+    return unavailable(error instanceof Error && error.name === "TimeoutError" ? "Gemini API の models.list が時間内に応答しなかった" : "Gemini API の models.list に接続できなかった");
+  }
+  if (models.length === 0) return unavailable("Gemini API の models.list に音楽のモデル（lyria-）が無かった（キーのプロジェクトで Lyria が使えるかを確かめる）");
+  models.sort((a, b) => b.id.localeCompare(a.id, "en", { numeric: true }));
+  return remember("gemini", { ok: true, reason: null, models });
 }
 
 /** テスト・キーの入れ替えのあとに、覚えた一覧を捨てる */

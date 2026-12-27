@@ -510,7 +510,7 @@ PostHog の用途は 4 つ（AB テスト・例外の監視・記事のイベン
 キャンペーンの動画を作る builtin `campaign-video-render` が、BGM を Gemini API の Lyria で作るのに使う。**任意**（無ければ BGM が作られず、`campaign-video-render` は `skipped`。ほかの周のジョブは動く）。**1 回ごとに課金される**（失敗しても再試行しない。やり直しは人が手動の実行で行う）ので、上限を決めてから発行する。
 
 1. Google AI Studio（https://aistudio.google.com/apikey）で、このプロジェクト専用の Google Cloud のプロジェクトに API キーを作る（名前は `comegin-control-prod` など）。キーは `AIza` で始まる。Google Cloud のコンソールの「API とサービス → 認証情報」で、キーの制限を **Generative Language API だけ**にし、課金のアカウントに予算のアラートを付ける
-2. `prod.conf` に `GEMINI_API_KEY=AIza…` を書く（エディタで。画面・履歴に出さない。chmod 600）。モデルは既定の `lyria-4` でよい。変えるときだけ `CONTROL_MUSIC_MODEL` を書く（英小文字・数字・ピリオド・ハイフン）
+2. `prod.conf` に `GEMINI_API_KEY=AIza…` を書く（エディタで。画面・履歴に出さない。chmod 600）。モデルは既定の `lyria-4` でよい。**モデルは監視アプリの「実行モデル」（`/models`）の「Gemini（キャンペーンの動画の BGM）」で選ぶ**（Gemini API の一覧から。選んだ値が優先し、すぐ次の実行から効く。2026-12-27）。`CONTROL_MUSIC_MODEL` は画面で選ぶ前の初期値で、変えるときだけ書く（英小文字・数字・ピリオド・ハイフン）
 3. `node setup/setup.mjs --target prod --phase operate --only next-js-prod` でチェックアウトの `.env` に写し、`sudo systemctl restart comegin-control`
 4. キーは監視アプリのプロセスだけが持ち、エージェントにも書き出しのコンテナにも渡らない。BGM の指示は一式の `video/bgm.prompt.md`（英語の 1 段落。instrumental）
 
