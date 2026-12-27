@@ -42,7 +42,7 @@
 
 1. 本番の Strapi の管理画面 → Content Manager → **Keyword** で、`adoption_status` が `candidate` のものを見る（検索ボリューム・検索意図はエージェントが書いている）
 2. 書く価値があるものを `adopted`、書かないものを `skipped` にして保存する
-   - 読み手は、会社の経営者（主な標的は ICP の中規模企業。`audience` は `midsize_owner`・`small_owner`）・現場の担当者（`field_staff`）と、障害福祉・介護・児童系〈放課後等デイサービス・児童発達支援〉を運営している法人・事業所（`welfare_partner`）。どれにも合わないものは `skipped`
+   - 読み手は、会社の経営者（主な標的は ICP の中規模企業。`audience` は `midsize_owner`・`small_owner`）・現場の担当者（`field_staff`）と、障害福祉・介護・児童系〈18歳以下の子どもの福祉・教育。障害児支援・放課後児童クラブ・フリースクール・学習塾など。学校と保育所は除く。2026-12-28〉を運営している法人・団体・事業所（`welfare_partner`）。どれにも合わないものは `skipped`
 3. 採用が週 2 つより少ない週が続くと、企画の在庫が減る。候補が足りなければ、次の月曜を待つ
 
 ## 3. 企画を承認する（R2。水〜翌月）
