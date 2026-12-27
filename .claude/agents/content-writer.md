@@ -98,7 +98,7 @@ ComeGin は、記事で扱う仕組み（Mautic・Chatwoot・Strapi・n8n・Open
    **カテゴリの決め方（2026-12-27 に追加）。`category` を必ず付ける。** 次の順で読者を決め、下の表でカテゴリを選ぶ
 
    1. 結ばれたキーワードの `audience`
-   2. `audience` が空なら、企画の `outline` と語句が誰に向けて書かれているか（経営者向けの費用・外注・業務の見える化 → `management`、ツールの手順・自社の仕組み → `practice`、介護・福祉の事業者の業務 → `welfare`）。2026-12-27 時点で採用済みのキーワードはすべて `audience` が空
+   2. `audience` が空なら、企画の `outline` と語句が誰に向けて書かれているか（経営者向けの費用・外注・業務の見える化 → `management`、ツールの手順・自社の仕組み → `practice`、介護・福祉・児童系〈18歳以下の子どもの福祉・教育〉の事業者の業務 → `welfare`）。2026-12-27 時点で採用済みのキーワードはすべて `audience` が空
    3. 迷ったら `management`
 
    | カテゴリの slug | 名前 | `audience` |
