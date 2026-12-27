@@ -13,6 +13,7 @@
 //     今回のレポートが読めてトップの errors が空なら success にする（違反の判断は quality-checker の項目 6）。
 //     failure にすると、違反があるときに限って weekly-observe-a11y（after）が見送られてしまう。
 //   - 結果は .a11y/ の直下の *.json だけを、作業ツリー側の .a11y/ に写す。quality-checker は作業ツリーの中しか読めない。
+//   - 本番の Strapi の公開記事が 0 件なら、ビルドの前に skipped にする（astro build が記事 0 件で止まるため。2026-12-27）。
 import { readFile, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -23,8 +24,11 @@ import {
   childEnv,
   copyResults,
   exists,
+  hasNoPublishedArticles,
   isFreshResultFile,
   logChildFailure,
+  NO_PUBLISHED_ARTICLES,
+  NO_PUBLISHED_ARTICLES_HINT,
   runPnpmScript,
   withCheckoutBuildLease,
   withChildHome,
@@ -99,6 +103,10 @@ export const a11y: BuiltinHandler = async ({ ctx, runId, signal, timeoutSec }): 
   const browsersPath = join(homedir(), PLAYWRIGHT_BROWSERS_SUBDIR);
   if (!(await hasChromium(browsersPath))) {
     return skipped("chromium not installed", "main のチェックアウトで pnpm exec playwright install chromium が要る");
+  }
+  // 公開記事が 0 件なら a11y:ci の先頭の astro build が止まる（DD-05 の 1.2）ので、失敗にせず見送る（2026-12-27）
+  if (await hasNoPublishedArticles(config.strapi, signal, "a11y", runId)) {
+    return skipped(NO_PUBLISHED_ARTICLES, NO_PUBLISHED_ARTICLES_HINT);
   }
 
   return withCheckoutBuildLease(ctx.leases, runId, timeoutSec, async () => {

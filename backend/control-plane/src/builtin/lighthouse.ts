@@ -4,6 +4,7 @@
 // この builtin に固有のこと:
 //   - 配信されるのも承認済み main なので、計測の対象としても main が正しい（記事の中身は本番の Strapi から読む）。
 //   - env は PATH・HOME・npm_config_ignore_scripts・SITE_URL（設定されていれば）だけ。
+//   - 本番の Strapi の公開記事が 0 件なら、ビルドの前に skipped にする（ビルドが記事 0 件で止まるため。2026-12-27）。
 //   - 結果の JSON を作業ツリー側の .lighthouse/ に写す。seo-auditor は作業ツリーの中しか読めない。
 import { join } from "node:path";
 import type { BuiltinHandler, RunResult } from "../context.js";
@@ -12,7 +13,10 @@ import {
   childEnv,
   copyResults,
   exists,
+  hasNoPublishedArticles,
   logChildFailure,
+  NO_PUBLISHED_ARTICLES,
+  NO_PUBLISHED_ARTICLES_HINT,
   runPnpmScript,
   withCheckoutBuildLease,
   withChildHome,
@@ -42,6 +46,15 @@ export const lighthouse: BuiltinHandler = async ({ ctx, runId, signal, timeoutSe
       summary: "Lighthouse CI を見送った（dependencies not installed。main のチェックアウトで pnpm install が要る）",
       targetIds: [],
       skipReason: "dependencies not installed",
+    };
+  }
+  // 公開記事が 0 件ならビルドが止まる（DD-05 の 1.2）ので、失敗にせず見送る（2026-12-27）
+  if (await hasNoPublishedArticles(config.strapi, signal, "lighthouse", runId)) {
+    return {
+      outcome: "skipped",
+      summary: `Lighthouse CI を見送った（${NO_PUBLISHED_ARTICLES_HINT}）`,
+      targetIds: [],
+      skipReason: NO_PUBLISHED_ARTICLES,
     };
   }
 

@@ -48,7 +48,7 @@ ops/
 | `daily-propose` | agent | 毎日 04:30 | `proposal-writer`。**観測 2 本（seo・ops）を `after` で待つ**（2026-11-25 から。会話と集計は手動なので外した）。起票前チェック 16 項目を通したものだけ起票 |
 | `monthly-analysis` | agent | 毎月 1 日 05:00 | `proposal-writer`。順位・流入・CVR の月次の判断（`after` は `daily-observe-seo` だけ。2026-11-25 から集計は手動なので外した） |
 | `monthly-market-research` | agent | 毎月 15 日 03:30 | `knowledge-scout`。ICP（読者 A）と提携先（読者 D）の語の SERP の競合と、提携先の業界の公的な出典を `E-12`（`source: market`）に残す。**費用が発生する**（見積もり 1,650 クレジット。2026-12-25 に追加） |
-| `weekly-lighthouse` | builtin | 毎週月曜 00:30 | `pnpm lh`（`lighthouse`） |
+| `weekly-lighthouse` | builtin | 毎週月曜 00:30 | `pnpm lh`（`lighthouse`）。**本番の Strapi の公開記事が 0 件なら、ビルドの前に `skipped`（`no published articles`）**（公開サイトのビルドは記事 0 件で止まる〈DD-05 の 1.2〉。記事を作り直している間を失敗にしない。2026-12-27。`CONTROL_STRAPI_*` が無い・届かないときは数えずにビルドに任せる。`weekly-a11y`・`published-article-check` も同じ） |
 | `weekly-observe-lighthouse` | agent | 毎週月曜 01:45 | `seo-auditor`。計測の完了を `after` で待ち、`source: lighthouse` に正規化 |
 | `weekly-a11y` | builtin | 毎週月曜 01:15 | `pnpm a11y:ci`（`a11y`。`astro build` から axe の検査まで。回すのは `summary.json` に結果を書く spec〈`pages`・`states`・`service-hours`〉だけで、振る舞いの検査は回さない〈2026-12-17。全 spec では 30 分の枠を毎週超えた〉。時間切れではプロセスのグループごと止める）。結果の `.a11y/*.json` を作業ツリーに写す。**`after` を持たない**（Lighthouse の揺れで止めない・古い `dist` を測らない）。`weekly-lighthouse`（01:00 までに終わる）とは時刻で重ねない。**UI を変える提案を自動で起票する前提**（下の注記） |
 | `weekly-observe-a11y` | agent | 毎週月曜 02:00 | `quality-checker` の項目 6 だけ。検査の完了を `after` で待ち、`QC-a11y-*` を `source: quality` に正規化。**UI を変える提案を自動で起票する前提**（下の注記） |
