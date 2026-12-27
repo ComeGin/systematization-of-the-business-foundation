@@ -3,7 +3,8 @@
 // 作業場の `campaign-assets/<proposal_id>/video/`（hyperframes のプロジェクト。index.html があるもの）を対象に:
 //   (a) `video/bgm.prompt.md` があり `video/assets/bgm.mp3` が無ければ、Gemini の Lyria で BGM（instrumental）を作って置く（既にあれば作らない）。
 //       GEMINI_API_KEY が無ければ、その一式は BGM も書き出しも見送る（BGM の無い動画を作らない）。
-//   (b) `video/` を一時ディレクトリに写し（シンボリックリンク・公開してはいけない名前・特殊ファイルは拒む。renders/ は写さない）、
+//   (b) `video/` を一時ディレクトリに写し（シンボリックリンク・公開してはいけない名前・特殊ファイルは拒む。renders/ と、
+//       hyperframes のプレビュー・検査が自動で作るキャッシュ〈.hyperframes/ など。TOOL_OWNED_DIRS〉は写さない）、
 //       外部への参照（`http://`・`https://`・`ws(s)://`・引用符や `(`・`=` の直後の `//`）が無いことを確かめてから、
 //       書き出しのイメージ（CONTROL_VIDEO_RENDER_IMAGE。既定 comegin-video-render:<版>＝上流の hyperframes-renderer の上に onprem/video-render/Dockerfile で
 //       root 以外の uid から Chrome を起動できるようにした派生）を `docker run --network none` で動かして `video.mp4` に書き出す。
@@ -64,8 +65,15 @@ const INDEX_FILE = "index.html";
 const BGM_PROMPT_FILE = "bgm.prompt.md";
 const BGM_DIR = "assets";
 const BGM_FILE = "bgm.mp3";
-/** hyperframes の書き出しの既定の置き場。写さない（古い書き出しを中に入れない） */
-const RENDERS_DIR = "renders";
+/**
+ * video/ の直下の、原稿ではないディレクトリ。写さず、検査にも新しさの比較にも入れない（人のコマンドでも消す）。
+ *   - renders: hyperframes の書き出しの既定の置き場（古い書き出しを中に入れない）
+ *   - ほかは hyperframes の preview・check・snapshot・render が自動で作るキャッシュと記録（0.10.59 の APP_OWNED_DIRS と同じ名前）。
+ *     プレビューの HTML（.hyperframes/preview/）は hyperframes のランタイムを埋め込んだもので URL を含み、.hyperframes/video-state.json は
+ *     書き出しの直後に更新されて video.mp4 より新しくなる（2026-12-27。外部参照の誤検知と、要らない作り直しの原因だった）。
+ *     CLI の render は .hyperframes/ の Studio の手動の編集（studio-manual-edits.json など）を読まないので、除いても書き出しは変わらない
+ */
+const TOOL_OWNED_DIRS: readonly string[] = ["renders", ".hyperframes", ".thumbnails", ".transcode-cache", ".waveform-cache"];
 
 const MAX_PROJECT_FILES = 2000;
 const MAX_PROJECT_DEPTH = 8;
@@ -224,7 +232,7 @@ async function stageProject(source: string, dest: string): Promise<StagedProject
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const entry of entries) {
       const childRel = rel === "" ? entry.name : `${rel}/${entry.name}`;
-      if (rel === "" && entry.name === RENDERS_DIR) continue;
+      if (rel === "" && TOOL_OWNED_DIRS.includes(entry.name)) continue;
       // GSAP は書き出しの直前にイメージの版で置き換えるので、作業場のもの（プレビュー用の写し）は写さず検査もしない（新しさの比較にも入れない）
       if (childRel === GSAP_PROJECT_PATH) continue;
       if (isForbiddenPublishName(entry.name)) {
@@ -550,7 +558,7 @@ function humanCommand(input: { image: string; videoDir: string; proposalDir: str
   return [
     'PROJ="$(mktemp -d)"',
     `cp -R ${shellQuote(input.videoDir)}/. "$PROJ"/`,
-    'rm -rf "$PROJ/renders"',
+    `rm -rf ${TOOL_OWNED_DIRS.map((name) => `"$PROJ/${name}"`).join(" ")}`,
     'mkdir -p "$PROJ/assets"',
     `rm -f ${gsapTarget}`,
     `docker run --rm --pull never --network none --user ${HUMAN_USER} --read-only --entrypoint cat ${input.image} ${GSAP_IN_IMAGE} > ${gsapTarget}`,
