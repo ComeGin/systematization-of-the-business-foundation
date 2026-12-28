@@ -561,6 +561,8 @@ PostHog の用途は 4 つ（AB テスト・例外の監視・記事のイベン
 
 **先に決める: プライバシーポリシーの最終改定日。** 取得する情報と利用目的の文が変わるので、公開する日を最終改定日にする。`frontend/verdant-virgo/src/modules/legal/privacy.ts` の `dates` は、公開サイトのビルドに入るコードなので、**1 でマージする PR に含めておく**（含めなければ、3 の前にもう 1 つ PR が要る）。
 
+**先に確かめる: 本番の Strapi に、公開済みの記事が 1 本以上あること。** 0 本だと、4 のビルド（`pnpm lh`・`node cloud/build-site.mjs`）が「公開済みの記事が 0 件です」で意図して止まる。管理画面（`http://127.0.0.1:1338/admin`）の記事の一覧で見る。無ければ、`docs/runbooks/03-manual-improvement-cycle.md` の 4a で下書きを作って公開してから **3 へ進む**（0〜2 は先に進めてよい）。
+
 #### 0. 監視アプリを止め、記録（E-15 の SQLite）の写しを取る
 
 E-15 の版が 4 に上がる。**一度新しい監視アプリを起動すると、前の版の監視アプリではその SQLite を開けない**（「E-15 のスキーマ版がこのコードより新しい」で起動しない）。前の版に戻すときは、この写しに戻す。
@@ -625,9 +627,16 @@ sudo systemctl start comegin-control
 | 書く所 | キー | 反映 |
 |---|---|---|
 | `~/.config/comegin/setup/prod.conf` | `CONSENT_POLICY_VERSION` | 4 の `node setup/frontend.mjs --target prod` |
-| クラウドの親スタックのパラメータ（デプロイの設定ファイルの `parameter_overrides`。無ければ足す） | `ConsentPolicyVersion` | `node cloud/deploy.mjs` |
+| クラウドの親スタックのパラメータ（デプロイの設定ファイルの `parameter_overrides`。無ければ足す） | `ConsentPolicyVersion` | `node cloud/deploy.mjs`。**ここでは実行せず、4 の 4 で配信の直前に実行する** |
 
-版が変わると、前に選んだ訪問者にも同意のバナーがもう一度出る（版が違う同意は「未選択」として扱うため）。公開サイトと consent-api の版が違うあいだは、選んでもバナーが出直すので、**このデプロイと 4 の配信は続けて行う**。
+版が変わると、前に選んだ訪問者にも同意のバナーがもう一度出る（版が違う同意は「未選択」として扱うため）。公開サイトと consent-api の版が違うあいだは、選んでもバナーが出直すので、**デプロイは、4 の検査とビルドが終わってから、配信の直前に行う**（検査だけで 1 時間を超えるため、先にデプロイすると、その間ずっとずれる）。
+
+**4 へ進む前に、次の 2 つがそろっていること。**
+
+- 本番の Strapi に、公開済みの記事が 1 本以上ある
+- main のチェックアウトの `privacy.ts` の `dates` が、これから書く最終改定日になっている（`grep -n "最終改定日" ~/ComeGin/main-checkout/frontend/verdant-virgo/src/modules/legal/privacy.ts`）
+
+**デプロイした後に、すぐ配信できなくなったときは、`ConsentPolicyVersion` を配信中のサイトの版に戻して、もう一度 `node cloud/deploy.mjs` を実行する。** 配信中の版は `curl -s https://comegin.com/ | grep -o 'data-policy-version="[^"]*"'` で見る。ずれている間は、「同意する」を選んだ人も次のページで未選択に戻り、GA4 と PostHog が読み込まれない（2026-12-29 に、公開記事が 0 本のまま 3 を済ませて起きた）。
 
 #### 4. 公開サイトをビルドし、確かめて配信する
 
@@ -636,7 +645,9 @@ sudo systemctl start comegin-control
    - **`--grep-invert` を外さない。** 除くのは `chat.spec.ts` だけで、この検査は同意した後に Chatwoot のウィジェットを本当に読み込む。本番の値のビルドで動かすと、本番の Chatwoot に匿名の訪問者が作られうる。ほかの検査は、Mautic・consent-api への送信を差し替え、PostHog・GA4・Chatwoot の読み込みを止めてから動く（`e2e/support/fixtures.ts`。Cal.com の予約枠だけは、完了画面の検査で本当に読み込む。予約はしない）
    - 除いた分は、開発で確かめる: 開発の値でビルドした作業ツリーで、開発の Chatwoot（と、その ngrok）を動かして `pnpm exec playwright test e2e/a11y/chat.spec.ts`（届かないと skip になるので、skip が 0 であることを見る）
    - `pnpm a11y` はビルドをせず、直前の `pnpm lh` が作った `dist/` を配信して、`e2e/a11y` の検査を回す（1 時間を超える。朝 8 時より前の定期実行と重ねない）。`pnpm a11y:ci` は一部だけで、登録の枠の操作（`forms.spec.ts`）と見出しの構造（`structure.spec.ts`）を見ないので、代わりにならない
-3. `node cloud/build-site.mjs` → 出てきた `node cloud/deploy-site.mjs --dist …`（`setup/00-setup-overview.md` の P12）
+3. `node cloud/build-site.mjs` でビルドする。**最後の「続けて配信するか」には `yes` と答えない**（先に 4 のデプロイをするため）。出てきた `node cloud/deploy-site.mjs --dist …` を控える（`setup/00-setup-overview.md` の P12）
+4. `node cloud/deploy.mjs`（3 で書いた `ConsentPolicyVersion` が consent-api に入る）→ 終わったらすぐ、控えた `node cloud/deploy-site.mjs --dist …` を実行する
+5. 版がそろったことを見る: `curl -s https://comegin.com/ | grep -o 'data-policy-version="[^"]*"'` が、決めた日付になっている。ブラウザで「同意する」を押し、別のページへ移ってもバナーが出直さない
 
 配布ファイルのある公開記事がまだ無ければ、ダウンロードの枠・登録の枠・`/tools/` はどこにも出ない（正しい動き）。そのときは、`pnpm a11y` の枠と `/tools/` の検査も飛ばされる（skip）。最初の記事を配信した後にもう一度回す（5）。
 
