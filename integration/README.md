@@ -18,7 +18,7 @@ pnpm typecheck
 
 | パッケージ | 中身 |
 |---|---|
-| `backend/control-plane/integration/` | `createControlPlane` → エンジン → E-15（一時ディレクトリの SQLite）→ builtin。開発の n8n（読むだけ）・Chatwoot に繋ぐ。`improvement-cycle.test.ts` は改善ループの 1 周（E-12 → E-13 → PR → 作用 → OK → 公開・配信・送信 → 反映 → 周の締め）を通し、開発の Strapi・Mautic に繋ぐ（Agent SDK・OpenAI・AWS・GitHub・公開サイト・astro build と Lighthouse は差し替え。`IT_SERVICES=strapi,mautic pnpm vitest run --config vitest.integration.config.ts integration/improvement-cycle.test.ts` で単独に走らせる） |
+| `backend/control-plane/integration/` | `createControlPlane` → エンジン → E-15（一時ディレクトリの SQLite）→ builtin。開発の n8n（読むだけ）・Chatwoot に繋ぐ。`improvement-cycle.test.ts` は改善ループの 1 周（E-12 → E-13 → PR → 作用 → OK → 公開・配信・送信 → 反映 → 周の締め）と、配布物（`distributable`。Plugin の zip と紹介記事）の新規・改訂と、その記事を紹介するキャンペーンを通し、開発の Strapi・Mautic に繋ぐ（Agent SDK・OpenAI・AWS・GitHub・公開サイト・astro build と Lighthouse は差し替え。`IT_SERVICES=strapi,mautic,mailhog pnpm vitest run --config vitest.integration.config.ts integration/improvement-cycle.test.ts` で単独に走らせる） |
 | `backend/strapi-system/integration/` | `createStrapi().load()` のインプロセス起動（一時ディレクトリの SQLite）と偽の PostHog（I-01・I-02） |
 | `frontend/next-js/integration/` | Route Handler → Better Auth（一時ディレクトリ）→ control-plane。開発の Chatwoot に繋ぐ |
 
@@ -40,4 +40,4 @@ pnpm typecheck
 - n8n の親ワークフロー I-11・I-12 を**テストの間だけ有効にし**、元に戻す
 - 障害の確認のため、`consent-api-valkey-1`・`admin-auth-postgres-1`・`open-seo-main-open-seo-1` を数秒ずつ `docker pause` し、必ず `unpause` する。その間はほかの作業で該当サービスが応答しない
 - `src` のバグや開発スタックの設定の不足で通らないものは `it.todo` にし、直上のコメントに再現条件と直し方を書いてある
-- 改善ループの結合テスト（`backend/control-plane/integration/improvement-cycle.test.ts`）は、開発の Strapi に `it-` の記事とメディア、テストの間だけの Content API のトークン（Upload の upload と Article の update だけ）を、開発の Mautic に `it-` のコンタクト（お知らせ希望。setup が作る `email-optin` のセグメントに手で入れる）・メール・キャンペーンを作り、監視アプリの `campaign-send` に公開させてから消す。開発の Mautic はキャンペーンの cron を回さないので、テストは `it-` のコンタクトにだけキャンペーンを動かし（`mautic:campaigns:rebuild`・`trigger` の `--contact-id`）、MailHog に届いたメールも消す。`email-optin` にいるほかの開発のコンタクトには送らない。`MAUTIC_SEGMENT_ID_EMAIL_OPTIN` が状態に無ければ、`backend/control-plane/integration/global-setup.ts` が止める
+- 改善ループの結合テスト（`backend/control-plane/integration/improvement-cycle.test.ts`）は、開発の Strapi に `it-` の記事とメディア（表紙と、配布物の zip `it-annual-check.zip`）、テストの間だけの Content API のトークン（Upload の upload と Article の update だけ）を、開発の Mautic に `it-` のコンタクト（お知らせ希望。setup が作る `email-optin` のセグメントに手で入れる）・メール・キャンペーンを作り、監視アプリの `campaign-send` に公開させてから消す。開発の Mautic はキャンペーンの cron を回さないので、テストは `it-` のコンタクトにだけキャンペーンを動かし（`mautic:campaigns:rebuild`・`trigger` の `--contact-id`）、MailHog に届いたメールも消す。`email-optin` にいるほかの開発のコンタクトには送らない。`MAUTIC_SEGMENT_ID_EMAIL_OPTIN` が状態に無ければ、`backend/control-plane/integration/global-setup.ts` が止める

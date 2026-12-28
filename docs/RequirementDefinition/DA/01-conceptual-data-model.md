@@ -169,7 +169,7 @@ erDiagram
 | `E-06` | `CTA` | `cta_type` / 表示文言・配置 / `mautic_form_id` | 表示定義は Strapi のコンポーネント、受付定義は Mautic のフォーム | 分割保持 | 未着手 |
 | `E-07` | `Session` | `session_id` / `referrer` / `landing_path` / `started_at`（**エージェントが読めるのはチャネル別・参照元別・ページ別の集計値だけ**。個々のセッションは読まない） | **GA4**（SaaS。Google LLC・米国。本番のプロパティ 1 つ）〔**2026-10-06 ADR-25: Umami から変えた**。旧版は Umami〈PostgreSQL。`middleware/umami-master`〉〕 | クラウド（Google のサーバー） | 未配線 |
 | `E-08` | `Person` | `distinct_id` / `first_seen` / プロパティ | PostHog（SaaS。project 610214） | クラウド | 未配線 |
-| `E-09` | `Contact` | `email` / `points` / `dnc_status` / カスタムフィールド | Mautic | MySQL（`backend/mautic-system`） | 未配線 |
+| `E-09` | `Contact` | `email` / `points` / `dnc_status` / カスタムフィールド（同意の 3 つと、無料相談の任意の 2 つ `employee_range`・`has_it_department`。DD-02 の 5.3） | Mautic | MySQL（`backend/mautic-system`） | 未配線 |
 | `E-10` | `Conversation` | `display_id` / `status` / `inbox_id` / ラベル | Chatwoot | PostgreSQL（`backend/chatwoot-system`） | 未配線 |
 | `E-11` | `Experiment` | `experiment_key` / `variant` / `primary_metric` | PostHog | クラウド | 未着手 |
 | `E-12` | `AuditResult` | `source` / `target_ref` / `metrics` / `measured_at` | Lighthouse CI（`frontend/verdant-virgo/.lighthouse/`）／**OpenSEO**（GSC の実績・順位計測・サイト監査・市場データ）／各ツールの API | JSON ファイル／API | Lighthouse は実装済み、OpenSEO 経由の 4 種は未配線 |

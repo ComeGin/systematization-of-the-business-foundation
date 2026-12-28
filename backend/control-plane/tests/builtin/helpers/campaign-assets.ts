@@ -120,6 +120,7 @@ export function manifestYaml(options: {
   files?: { name: string; format: "zip" | "pdf"; source: string }[];
   cover?: boolean;
   video?: boolean;
+  carryOver?: readonly string[];
 }): string {
   const lines = [`proposal_id: ${options.proposalId ?? PRP}`, `article_document_id: ${ARTICLE}`];
   const files = options.files ?? [];
@@ -130,6 +131,7 @@ export function manifestYaml(options: {
       lines.push(`  - name: ${file.name}`, "    description: 配布物", `    format: ${file.format}`, `    source: ${file.source}`);
     }
   }
+  if (options.carryOver) lines.push(`carry_over: [${options.carryOver.join(", ")}]`);
   if (options.cover) lines.push("cover:", "  source: cover.png", "  alt: 年次の点検の表紙");
   if (options.video) {
     lines.push(

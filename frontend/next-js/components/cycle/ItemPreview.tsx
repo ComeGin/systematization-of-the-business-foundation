@@ -13,6 +13,21 @@ import { formatTime } from "@/components/common/navigation";
 
 const PR_STATE_LABEL = { open: "開いている（承認待ち）", approved: "承認済み", merged: "マージ済み", closed: "閉じられた" } as const;
 
+type DistributablePreview = Extract<CycleItemPreview, { kind: "distributable" }>;
+
+const READER_LABEL: Record<DistributablePreview["reader"], string> = {
+  midsize_owner: "従業員 21〜100 人の会社の経営者",
+  welfare_partner: "障害福祉・介護・児童の事業所の経営・管理側",
+};
+
+export const MEDIA_KIND_LABEL: Record<DistributablePreview["lostKinds"][number], string> = { zip: "zip", pdf: "PDF", video: "動画" };
+
+const BUNDLE_LABEL: Record<NonNullable<DistributablePreview["plugin"]>["bundle"], string> = {
+  none: "MCP サーバは無い",
+  waiting: "MCP サーバの束ねがまだ（束ねのコマンドを人が実行する）",
+  ready: "MCP サーバは束ね済み",
+};
+
 function List({ items, empty }: { items: string[]; empty: string }) {
   if (items.length === 0) return <span>{empty}</span>;
   return (
@@ -26,7 +41,16 @@ function List({ items, empty }: { items: string[]; empty: string }) {
   );
 }
 
-function Cover({ url, pendingFileId }: { url: string | null; pendingFileId: number | null | undefined }) {
+function Cover({
+  url,
+  pendingFileId,
+  bindWhen = "OK の後の手順で結ぶ",
+}: {
+  url: string | null;
+  pendingFileId: number | null | undefined;
+  /** 表紙にいつ結ぶか（配布物は結ぶまで OK できないので OK の前） */
+  bindWhen?: string;
+}) {
   return (
     <SpaceBetween size="xxs">
       {url ? (
@@ -38,7 +62,7 @@ function Cover({ url, pendingFileId }: { url: string | null; pendingFileId: numb
       )}
       {pendingFileId != null ? (
         <Box variant="small" color="text-status-warning">
-          アップロード済みで、まだ記事の表紙に結べていない画像がある（ファイル ID {pendingFileId}）。OK の後の手順で結ぶ
+          アップロード済みで、まだ記事の表紙に結べていない画像がある（ファイル ID {pendingFileId}）。{bindWhen}
         </Box>
       ) : null}
     </SpaceBetween>
@@ -71,14 +95,39 @@ function senderText(name: string | null | undefined, address: string | null | un
 
 type ItemState = Pick<CycleItem, "state" | "stateReason" | "campaignSend">;
 
-/** OK 済みのキャンペーンの「送信の予約中」。理由（campaign-send が書く、そろっていない条件など）があれば出す */
-function Reservation({ stateReason }: { stateReason: string | null }) {
+/**
+ * OK 済みのキャンペーンの「送信の予約中」。理由（campaign-send が書く、そろっていない条件など）があれば出す。
+ * introduces（公開済みの記事を紹介する形）は、記事の公開と配信を待たない
+ */
+function Reservation({ stateReason, introduces }: { stateReason: string | null; introduces: boolean }) {
+  const header = introduces ? "送信の予約中（監視アプリが送る）" : "送信の予約中（記事の公開と配信の後に、監視アプリが送る）";
+  const waiting = introduces
+    ? "まだ送信の条件を確かめていない。campaign-send の実行のとき（毎日 8:00〜23:00）に確かめる。"
+    : "まだ送信の条件を確かめていない。配信を確かめた直後と、campaign-send の実行のとき（毎日 8:00〜23:00）に確かめる。";
   return (
-    <Alert type="warning" header="送信の予約中（記事の公開と配信の後に、監視アプリが送る）">
-      <span style={{ whiteSpace: "pre-wrap" }}>
-        {stateReason ?? "まだ送信の条件を確かめていない。配信を確かめた直後と、campaign-send の実行のとき（毎日 8:00〜23:00）に確かめる。"}
-      </span>
+    <Alert type="warning" header={header}>
+      <span style={{ whiteSpace: "pre-wrap" }}>{stateReason ?? waiting}</span>
     </Alert>
+  );
+}
+
+/** 配布ファイルの一覧（URL が無いものは、記事にまだ結ばれていない） */
+function Assets({ assets }: { assets: DistributablePreview["assets"] }) {
+  return <List items={assets.map((asset) => `${asset.name}（${asset.url ?? "記事にまだ結ばれていない"}）`)} empty="なし" />;
+}
+
+/** 配る Plugin の要約（原稿から読んだもの） */
+function PluginSummary({ plugin }: { plugin: DistributablePreview["plugin"] }) {
+  if (!plugin) return <span>原稿が無いか、読めない</span>;
+  return (
+    <SpaceBetween size="xxs">
+      <span>
+        {plugin.name}（版 {plugin.version}）
+      </span>
+      <span>Skill: {plugin.skills.join("・") || "なし"}</span>
+      <span style={{ overflowWrap: "anywhere" }}>MCP のツール: {plugin.mcpTools.join("・") || "なし"}</span>
+      <span>{BUNDLE_LABEL[plugin.bundle]}</span>
+    </SpaceBetween>
   );
 }
 
@@ -102,6 +151,43 @@ export function ItemPreview({ preview, item }: { preview: CycleItemPreview; item
     case "pending":
       return <StatusIndicator type="loading">作成中（中身はまだ無い）</StatusIndicator>;
 
+    case "distributable":
+      return (
+        <SpaceBetween size="m">
+          {preview.foreignFiles?.length ? (
+            <Alert type="error" header="この版のものでない配布ファイルが下書きにある">
+              {preview.foreignFiles.join("・")}
+              は、この版が上げたものでも、いま公開している記事にあるものでもない（差し戻した版の残りなど）。このまま公開すると一緒に配られるので、Strapi
+              で紹介記事の下書きからそのファイルのブロックを外す。次の cycle-collect で中身が更新されると OK を出せる。
+            </Alert>
+          ) : null}
+          {preview.lostKinds.length > 0 ? (
+            <Alert type="error" header="このまま公開すると、公開サイトから無くなるものがある">
+              いま公開している記事にある{preview.lostKinds.map((kind) => MEDIA_KIND_LABEL[kind]).join("・")}が、下書きに無い。下書きに入るまで OK は出せない。直せないときは差し戻す。
+            </Alert>
+          ) : null}
+          <KeyValuePairs
+            columns={2}
+            items={[
+              { label: "タイトル", value: preview.titleText },
+              { label: "slug", value: <Box variant="code">{preview.slug}</Box> },
+              {
+                label: "テーマと版",
+                value: `${preview.theme}（版 ${preview.version}・Plugin の変更 ${preview.pluginChanged ? "あり" : "なし"}）`,
+              },
+              { label: "読み手", value: READER_LABEL[preview.reader] },
+              { label: `description（${[...preview.description].length} 文字）`, value: preview.description || "なし" },
+              { label: "アイキャッチ画像", value: <Cover url={preview.coverUrl} pendingFileId={preview.coverPendingFileId} bindWhen="OK の前に結ぶ" /> },
+              { label: "配布ファイル", value: <Assets assets={preview.assets} /> },
+              { label: "配る Plugin", value: <PluginSummary plugin={preview.plugin} /> },
+            ]}
+          />
+          <ExpandableSection headerText="紹介記事の本文">
+            <Markdown>{preview.bodyMarkdown}</Markdown>
+          </ExpandableSection>
+        </SpaceBetween>
+      );
+
     case "article":
       return (
         <SpaceBetween size="m">
@@ -123,7 +209,7 @@ export function ItemPreview({ preview, item }: { preview: CycleItemPreview; item
     case "campaign":
       return (
         <SpaceBetween size="m">
-          {item?.state === "approved" ? <Reservation stateReason={item.stateReason} /> : null}
+          {item?.state === "approved" ? <Reservation stateReason={item.stateReason} introduces={preview.introduces === true} /> : null}
           {item?.campaignSend ? <SentRecord sent={item.campaignSend} /> : null}
           <KeyValuePairs
             columns={2}
@@ -132,15 +218,8 @@ export function ItemPreview({ preview, item }: { preview: CycleItemPreview; item
               { label: "送信先のセグメント", value: `${preview.segmentName}（${segmentCountText(preview.segmentCount)}）` },
               { label: "差出人", value: senderText(preview.fromName, preview.fromAddress) },
               { label: "件名", value: preview.emailSubject },
-              {
-                label: "配布ファイル",
-                value: (
-                  <List
-                    items={preview.assets.map((asset) => `${asset.name}（${asset.url ?? "記事にまだ結ばれていない"}）`)}
-                    empty="なし"
-                  />
-                ),
-              },
+              // 公開済みの記事を紹介する形は、配布ファイルを持たない
+              ...(preview.introduces ? [] : [{ label: "配布ファイル", value: <Assets assets={preview.assets} /> }]),
             ]}
           />
           {preview.coverPendingFileId != null ? (

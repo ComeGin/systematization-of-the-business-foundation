@@ -32,7 +32,7 @@ target:
   identifier: "url_path=/"
   also_affects: []
 change:
-  kind: technical_seo          # content_rewrite | cta_swap | internal_link | technical_seo | experiment_start | config_change | accessibility | email_campaign
+  kind: technical_seo          # content_rewrite | cta_swap | internal_link | technical_seo | experiment_start | config_change | accessibility | email_campaign | distributable
   description: "..."
   diff_ref: null               # 起票時は null。I-13 が PR 番号を書き戻す（例 "PR #12"）
 expectation:
@@ -72,9 +72,14 @@ rollback:
 | `internal_link` | 内部リンク | エージェントが差分を作り、配信は人 | する |
 | `technical_seo` | 構造化データ・メタ情報などの技術 SEO | エージェントが差分を作り、配信は人 | する |
 | `accessibility` | a11y の違反を直すコード | エージェントが差分を作り、公開の前に人がスクリーンリーダーで確かめる | する |
-| `email_campaign` | Mautic のメールとキャンペーン（`target.entity` は `mautic_segment`、`target.identifier` は `segment:email-optin#<テーマの slug>`。送り先は `email-optin` だけ。slug は英小文字・数字・ハイフン。同じセグメントへの同じテーマだけが重複になる） | **エージェントが未公開で作る。改善ループの画面で OK した後、記事の公開と配信が済むと監視アプリが送る**（2026-12-24。送信は取り消せない） | する（読み手が ICP〈`midsize_owner`。従業員 21〜100 人の会社の経営者〉か福祉〈`welfare_partner`。障害福祉・介護・児童系〈放課後等デイサービス・児童発達支援〉の事業所を運営する法人の経営・管理側〉の**どちらか 1 つ**の課題で、根拠の `E-12` があるとき。2026-12-25 に児童系〈ADR-37〉、2026-12-27 に ICP〈ADR-38〉を足した）。`change.description` は `|-` で書き、**先頭の行を `読者: midsize_owner` か `読者: welfare_partner`** にする。読者は ICP 2：福祉 1 の順で回す。`change.description` には、テーマ・読み手の課題・主題の語句と、**作るもの**（配布ファイル〈Plugin・1 次資料のまとめの PDF 版〉・動画が要るか）を書く。書かれていないものは `campaign-planner` が作らない |
+| `distributable` | 無料で配る Agent 用の Plugin と、その紹介記事（`target.entity` は `article`、`target.identifier` は `distributable:<テーマの slug>@v<版の番号>`。新規は `@v1`、改訂は同じテーマの最大の番号 + 1〈却下・差し戻しになった番号も数える〉。2026-12-28） | エージェントが記事の下書きと Plugin の原稿を作り、公開は `R2`（人） | する（道具を求める検索か、同じ悩みを繰り返す問い合わせの `E-12` があるとき。改訂は、制度・資料の改定か、直すべき点の観測があるとき）。`change.description` の先頭の 3 行は `読者:`・`版:`・`Plugin の変更:`。配布物の紹介記事は `content_rewrite` で起票せず、この種類の改訂にする |
+| `email_campaign` | **公開済みの記事を紹介する** Mautic のメールとキャンペーン（記事・Plugin・動画は作らない。`target.entity` は `mautic_segment`、`target.identifier` は `segment:email-optin#<テーマの slug>`。配布物の改訂のお知らせは `segment:email-optin#<テーマの slug>@v<版の番号>`。送り先は `email-optin` だけ。同じセグメントへの同じテーマ〈お知らせは同じ版〉だけが重複になる） | **エージェントが未公開で作る。改善ループの画面で OK した後、監視アプリが送る**（送信は取り消せない） | する（紹介する記事が公開済みで、読み手の課題を示す `E-12` があるとき）。`change.description` の先頭の 2 行は `読者:`・`紹介する記事:`。**改訂のお知らせは 3 行目に `配布物の提案:` を足し**、ほかの `email_campaign` より先に起票する（公開サイトの登録の枠での約束） |
 | `config_change` | 安全装置・設定の変更 | 人が手で行う（作用のジョブを作らない。画面では「人が手で行う」項目） | する（安全装置が実際に妨げになった事例があるとき） |
 | `experiment_start` | AB テストの開始 | — | **しない**（AB テストは扱わない。2026-11-09。過去の `E-13` を読めるよう値としてだけ残る） |
+
+`distributable`・`email_campaign` の `change.description` は `|-` で書く。先頭の 2〜3 行は監視アプリと作るエージェントが行の全体の一致で読む（記入例は [`_template.md`](./_template.md) の最後の節）。読者は ICP（`midsize_owner`）2：福祉（`welfare_partner`）1 の順で、2 つの種類を別々に数える。起票の条件・お知らせの順・検査の例外の正本は `.claude/agents/proposal-writer.md` の「配布物とメールの提案」。
+
+`PRP-2026-0007` は、記事・Plugin・メールを 1 つの `email_campaign` にまとめていたころの旧い形の 1 件で、配布物の側は `distributable:welfare-annual-compliance@v1` とみなす（ファイルは書き換えない）。
 
 ## 状態を動かせる主体
 
@@ -83,7 +88,7 @@ rollback:
 | （無）→ `draft` | `agent/proposal-writer` | 可 |
 | `draft` → `review` | `I-13`（監視アプリが PR を作る。1 周目は人間） | 不可 |
 | `review` → `approved` / `rejected` | `R2`（PR のレビュー） | **不可** |
-| `approved` → `applied` | 本番に作用させた主体（MCP の書き込みは Claude Code、配信と n8n の有効化は人間、`email_campaign` の送信は監視アプリ） | 一部のみ |
+| `approved` → `applied` | 本番に作用させた主体（MCP の書き込みは Claude Code、配信・n8n の有効化・`distributable` の公開は人間、`email_campaign` の送信は監視アプリ） | 一部のみ |
 | `applied` → `verification` の判定 | 再計測はエージェント、判定は `R3` | 再計測のみ |
 | `applied` → `rolled_back` | `R1` / `R2` | 不可 |
 
@@ -91,7 +96,7 @@ rollback:
 
 ## 起票前チェック
 
-`agent/proposal-writer` は起票の前に 16 項目をすべて検査する（1〜15 は DD-06 の 1.2。16 は `email_campaign` の歯止めで、2026-12-24 に `.claude/agents/proposal-writer.md` に足した）。1 つでも通らなければ起票せず、最終出力の `SUMMARY:` 行に理由を書く（監視アプリが `E-15` に `skipped` として残す）。
+`agent/proposal-writer` は起票の前に 16 項目をすべて検査する（1〜15 は DD-06 の 1.2。16 は `email_campaign` の歯止めで、2026-12-24 に `.claude/agents/proposal-writer.md` に足した。検査 6 は `distributable` の新規〈`@v1`〉を数えない。2026-12-28）。1 つでも通らなければ起票せず、最終出力の `SUMMARY:` 行に理由を書く（監視アプリが `E-15` に `skipped` として残す）。起票できなかった改訂のお知らせは、起票できるまで毎回 `SUMMARY:` に `改訂のお知らせが未起票: <slug>@v<n>（<理由>）` と書く。
 
 ## 本文
 

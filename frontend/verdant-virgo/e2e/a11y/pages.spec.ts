@@ -4,7 +4,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import { audit, brief, open } from "./axe";
-import { AXE_TAGS, NOT_FOUND_ROUTE, articleRoute, distRoutes, sitemapPaths, tallOpeningArticleRoutes } from "./routes";
+import { AXE_TAGS, NOT_FOUND_ROUTE, TOOLS_ROUTE, articleRoute, distRoutes, fileArticleRoute, footerLinksTools, hasFileBox, sitemapPaths, tallOpeningArticleRoutes } from "./routes";
 import { CASES_PAGE, COMMENT_HEADING, caseCompanyLine, caseSiteLinkName, publishedCases } from "../../src/modules/site-content/cases";
 import { ATELIER } from "../../src/modules/site-content/atelier";
 import { DEVELOPMENT_FULL_PRICE, MAINTENANCE_PRICE, PRICING, PRICING_PAGE, PRICING_ROWS } from "../../src/modules/site-content/pricing";
@@ -110,6 +110,17 @@ test.describe("全ルートの axe 検査", () => {
     test("sitemap の URL はすべて dist のルートにある", () => {
       const missing = sitemapPaths().filter((p) => !routes.includes(p));
       expect(missing).toEqual([]);
+    });
+
+    // 2026-12-28: /tools/ は配布ファイル（zip・PDF）のある公開記事があるときだけ作る。リンクだけが残る（404 へ送る）・ページだけができる（たどれない）を防ぐ
+    test("/tools/ のページ・配布ファイルのある記事・全ページのフッターのリンク・sitemap は、そろって有るか、そろって無い", () => {
+      const exists = routes.includes(TOOLS_ROUTE);
+      expect(routes.some(hasFileBox), "配布ファイルのある記事").toBe(exists);
+      expect(sitemapPaths().includes(TOOLS_ROUTE), "sitemap").toBe(exists);
+      expect(
+        routes.filter((route) => footerLinksTools(route) !== exists),
+        `フッターの /tools/ へのリンクが、ページの有無（${exists ? "有る" : "無い"}）と合わないページ`,
+      ).toEqual([]);
     });
 
     test("sitemap に /accessibility/ と /sitemap/ が載る（計画書の検証 1）", () => {
@@ -1758,7 +1769,7 @@ test.describe("レイアウト（会社概要・無料相談・ブログ）", ()
       });
     }
 
-    test("/about/: Desktop の同意バナー（カード）は左下のまま（右下に置くのは記事だけ）", async ({ page }, testInfo) => {
+    test("/about/: Desktop の同意バナー（カード）は左下のまま（右下に置くのは帯を畳むページ〈記事と /tools/〉だけ）", async ({ page }, testInfo) => {
       test.skip(testInfo.project.name !== "desktop", "カードの位置は Desktop の project で確かめる");
       await page.setViewportSize({ width: 1366, height: 768 });
       await open(page, "/about/");
@@ -1867,6 +1878,52 @@ test.describe("レイアウト（会社概要・無料相談・ブログ）", ()
       await open(page, FOLD_ROUTE!);
       await expect(page.locator("html")).not.toHaveAttribute("data-consent-pending");
       await expect(band, "同意済みの次のページでは帯が出る").toBeVisible();
+    });
+
+    // 2026-12-28: /tools/ も記事と同じく、同意バナーの間は帯を畳む（AtelierPlace の foldWhileConsent と page-transition の foldsWhileConsent）
+    const HAS_TOOLS = routes.includes(TOOLS_ROUTE);
+    test("/tools/: 初めての訪問ではバナーの間は帯を畳み、最初の画面で h1 がバナーに隠れない（1366×768・390×844）。同意済みの次のページでは帯が出る", async ({ page }, testInfo) => {
+      test.skip(!HAS_TOOLS, "/tools/ が無い（配布ファイルのある公開記事が無い）");
+      if (testInfo.project.name === "desktop") await page.setViewportSize({ width: 1366, height: 768 });
+      await open(page, TOOLS_ROUTE);
+      const band = page.locator("main [data-place]");
+      const banner = page.locator("#cookie-banner");
+      await expect(banner).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute("data-consent-pending", "");
+      await expect(band).toBeHidden();
+      const cover = await page.evaluate(() => {
+        const h1 = document.querySelector("h1")!.getBoundingClientRect();
+        const b = document.getElementById("cookie-banner")!.getBoundingClientRect();
+        return {
+          inView: h1.top >= 0 && h1.bottom <= innerHeight,
+          apart: h1.bottom <= b.top || h1.top >= b.bottom || h1.right <= b.left || h1.left >= b.right,
+          bannerRightGap: document.documentElement.clientWidth - b.right,
+        };
+      });
+      expect(cover.inView, "h1 が最初の画面に入る").toBe(true);
+      expect(cover.apart, "h1 がバナーに隠れない").toBe(true);
+      if (testInfo.project.name === "desktop") expect(Math.abs(cover.bannerRightGap - 24), "Desktop のカードは右下").toBeLessThanOrEqual(1);
+      await page.getByRole("button", { name: "同意しない" }).click();
+      await expect(banner).toBeHidden();
+      await expect(band, "選んだ後もそのページでは畳んだまま").toBeHidden();
+      await open(page, TOOLS_ROUTE);
+      await expect(page.locator("html")).not.toHaveAttribute("data-consent-pending");
+      await expect(band, "同意済みの次のページでは帯が出る").toBeVisible();
+    });
+
+    test("/tools/: 未同意のまま /about/ と記事から移っても、行き先の帯は入れ替えの直後から畳まれている。同意済みなら帯が出る", async ({ page }) => {
+      test.skip(!HAS_TOOLS, "/tools/ が無い（配布ファイルのある公開記事が無い）");
+      const article = fileArticleRoute();
+      for (const from of ["/about/", ...(article ? [article] : [])]) {
+        await open(page, from);
+        expect(await navigateByLink(page, TOOLS_ROUTE), `${from} から: 入れ替えの直後の <html> に印がある`).toBe(true);
+        await expect(page.locator("#cookie-banner")).toBeVisible();
+        await expect(page.locator("main [data-place]")).toBeHidden();
+      }
+      await page.getByRole("button", { name: "同意しない" }).click();
+      await open(page, "/about/");
+      expect(await navigateByLink(page, TOOLS_ROUTE), "同意済みなので行き先に印を持ち越さない").toBe(false);
+      await expect(page.locator("main [data-place]")).toBeVisible();
     });
 
     test(`${FOLD_ROUTE ?? "（記事なし）"}: 未同意のまま記事から記事へ移っても、行き先の帯は入れ替えの直後から畳まれている`, async ({ page }) => {

@@ -5,13 +5,14 @@
 //   2. そのうえで、内側にあっても秘匿ファイルと .git を拒否する。
 //   3. 書き込み系ツールは、さらに「実行される・実行条件を決める」場所（package.json・*rc.js・*.config.*・dev/*.sh・
 //      Dockerfile・compose・node_modules・.claude・ops・cloud など）も拒否する（constants/write-denylist.ts）。
-//   4. エージェント固有の守り（inspectAgentSpecific。改善の周の campaign-planner・design-implementer）。
+//   4. エージェント固有の守り（inspectAgentSpecific。改善の周の distributable-builder・campaign-planner・design-implementer）。
 //      定義の tools の許可リストに加えた 2 重目で、公開・送信の手段を入力の中身まで見て塞ぐ。
 // 限界（README にも書く）: Grep が作業ツリーの中を再帰的に読むとき、秘匿ファイルを避けるのは ripgrep が
 // .gitignore を尊重することに頼る。直接のパス指定はここで必ず拒否する。
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import type { HookCallback, HookJSONOutput, PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
+import { CAMPAIGN_ASSETS_DIR } from "../constants/paths.js";
 import {
   WRITE_DENY_BASENAMES,
   WRITE_DENY_PATTERNS,
@@ -37,11 +38,12 @@ export interface GuardPaths {
    */
   campaignSegmentId: number | null;
   /**
-   * campaign-planner の「続きから」（2026-12-25）。起動の時点で作業場に `campaign-assets/<proposal_id>/manifest.yaml` があった
-   * （記事の下書きと原稿は作り済み）。true なら記事の作成とファイルの書き込みをすべて拒み、Mautic のメールとキャンペーンの作成だけを残す。
-   * 判定は engine.ts（起動の直前に lstat）。省略は false
+   * distributable-builder の実行の対象（engine.ts が起動の直前に決める）。省略（対象の E-13 が無い起動）なら記事の作成・更新とファイルの書き込みを拒む。
+   * - proposalId: この起動の E-13。ファイルを書けるのは `campaign-assets/<proposalId>/` の下だけ（前の版の原稿は読むだけ）
+   * - resume: 「続きから」。作業場に `campaign-assets/<proposal_id>/manifest.yaml` があった（記事と原稿は作り済み）。作成・更新・書き込みをすべて拒む
+   * - revisionDocumentId: 改訂する記事の documentId（この記事の更新だけを許す）。新規なら null（作成だけを許す）
    */
-  campaignResume?: boolean;
+  distributable?: { proposalId: string; resume: boolean; revisionDocumentId: string | null };
 }
 
 const ENV_FILE = /^\.env(\..+)?$/;
@@ -68,6 +70,30 @@ function resolveReal(path: string): string {
   return join(real, ...rest);
 }
 
+/** 行き先の無いシンボリックリンクを通るパスを拒む理由（モデルに返す） */
+const UNRESOLVED_LINK_REASON = "this path goes through a symbolic link that cannot be resolved";
+
+/**
+ * 途中か末尾に、行き先の無い（実体へたどれない）シンボリックリンクがあるか。
+ * resolveReal はそのリンクを「まだ無いファイル」とみなすため、行き先が作業ツリーの外でも内側に見える。
+ * 行き先は後から作られうるので拒む。確かめられない（権限が無いなど）ときも、あるとみなす
+ */
+function hasUnresolvedLink(path: string): boolean {
+  let current = resolve(path);
+  while (!existsSync(current)) {
+    try {
+      if (lstatSync(current).isSymbolicLink()) return true;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") return true;
+    }
+    const parent = dirname(current);
+    if (parent === current) return false;
+    current = parent;
+  }
+  return false;
+}
+
 function within(parent: string, child: string): boolean {
   return child === parent || child.startsWith(parent + sep);
 }
@@ -88,6 +114,7 @@ export function checkPathAccess(rawPath: string, paths: GuardPaths): string | nu
   const absolute = isAbsolute(rawPath) ? rawPath : join(paths.worktree, rawPath);
   const lexicalReason = protectedByName(resolve(absolute));
   if (lexicalReason) return lexicalReason;
+  if (hasUnresolvedLink(absolute)) return UNRESOLVED_LINK_REASON;
 
   const real = resolveReal(absolute);
   const realReason = protectedByName(real);
@@ -152,10 +179,18 @@ const MAUTIC_RECORD_WRITE_TOOL = /^mcp__mautic(?:-[a-z0-9-]+)?__mautic_(create|u
 /** Strapi の公開・非公開化・削除・下書きの破棄（定義に無くても念のため） */
 const STRAPI_HUMAN_ONLY_TOOL = /^mcp__strapi(?:-[a-z0-9-]+)?__(publish|unpublish|delete|discard)_/;
 
-/** campaign-planner の書き込み先（作業ツリーの直下からの相対）。配布ファイルの原稿だけ */
-export const CAMPAIGN_PLANNER_WRITE_ROOT = "campaign-assets";
+/** 提案の番号の形（書き込み先のディレクトリの名前になる） */
+const PROPOSAL_ID = /^PRP-\d{4}-\d{4}$/;
+/** distributable-builder が改訂で変えてよくない記事の項目（URL・表紙・初回の公開日。指定そのものを拒む） */
+const ARTICLE_KEYS_NOT_UPDATABLE = ["slug", "cover", "first_published_at"] as const;
+/** distributable-builder が改訂で blocks に書いてよい部品（配布ファイル・動画は監視アプリの処理が結ぶ） */
+const ARTICLE_BLOCKS_ALLOWED: ReadonlySet<string> = new Set(["shared.rich-text", "shared.quote"]);
+/** Strapi の記事の作成・更新のツール（strapi / strapi-prod など、サーバー名によらず） */
+const STRAPI_ARTICLE_WRITE_TOOL = /^mcp__strapi(?:-[a-z0-9-]+)?__(create|update)_article$/;
 /** campaign-planner のメールの本文に必ず入れる、配信停止の文言のトークン（Mautic の設定の「Text for the {unsubscribe_text} token」に置き換わる） */
 export const UNSUBSCRIBE_TEXT_TOKEN = "{unsubscribe_text}";
+/** campaign-planner のメールの template の値（Mautic の「Code Mode」） */
+const EMAIL_TEMPLATE_CODE_MODE = "mautic_code_mode";
 /** design-implementer の書き込み先 */
 export const DESIGN_IMPLEMENTER_WRITE_ROOT = "frontend/verdant-virgo/src";
 
@@ -176,15 +211,20 @@ export function inspectToolCall(toolName: string, toolInput: unknown, paths: Gua
 }
 
 /** 書き込み系のファイルツールが、作業ツリーの直下からの `root` の下だけを指すか。理由か null。 */
-function checkWriteRoot(toolName: string, toolInput: unknown, root: string, paths: GuardPaths): string | null {
+function checkWriteRoot(toolName: string, toolInput: unknown, root: string, paths: GuardPaths, subdir?: string): string | null {
   if (!WRITE_TOOLS.has(toolName)) return null;
   const input = (toolInput ?? {}) as Record<string, unknown>;
-  const allowed = resolveReal(join(paths.worktree, root));
+  // subdir はリンクをたどらずに root の実体の下に置く（subdir が別の場所へのシンボリックリンクなら、書き込み先が外になって拒む）
+  const base = resolveReal(join(paths.worktree, root));
+  const allowed = subdir ? join(base, subdir) : base;
+  const shown = subdir ? `${root}/${subdir}` : root;
   for (const key of PATH_KEYS) {
     const value = input[key];
     if (typeof value !== "string" || !value) continue;
-    const real = resolveReal(isAbsolute(value) ? value : join(paths.worktree, value));
-    if (!within(allowed, real)) return `file writes are limited to ${root}/`;
+    const absolute = isAbsolute(value) ? value : join(paths.worktree, value);
+    if (hasUnresolvedLink(absolute)) return UNRESOLVED_LINK_REASON;
+    const real = resolveReal(absolute);
+    if (!within(allowed, real)) return `file writes are limited to ${shown}/`;
   }
   return null;
 }
@@ -234,7 +274,7 @@ function isSegmentRef(entry: unknown, segmentId: number): boolean {
 /**
  * キャンペーンの送信先（lists）は、お知らせ希望のセグメント（email-optin）の 1 つだけ（設計書 6.2 の 6 番。作成の段階でも、ほかのセグメントを指すものを通さない）。
  * 監視アプリは OK の後にキャンペーンを公開して送るので、ここで送信先を絞る。セグメントの ID が設定に無ければ、キャンペーンを作らせない。
- * 理由はほかの拒否（英語の短文）と違い日本語の短文（tests/runner/hooks.test.ts がこの文で比べる）
+ * 理由はほかの拒否（英語の短文）と違い日本語の短文（メールの template の理由も同じ。tests/runner/hooks.test.ts がこの文で比べる）
  */
 function checkCampaignLists(lists: unknown, segmentId: number | null): string | null {
   if (segmentId === null) return "送信先のセグメントの ID が設定に無い";
@@ -246,6 +286,7 @@ function checkCampaignLists(lists: unknown, segmentId: number | null): string | 
  * メールはキャンペーンから送るテンプレートのメール（emailType が template）で、送信先のセグメント（lists）を持たないものだけ（I5）。
  * emailType が list のメールは、公開するとセグメントへ一斉に送れる（キャンペーンの承認を経ない送信の経路になる）。
  * lists は省略か空の配列だけを許す。
+ * template は mautic_code_mode だけ。空だと、配信停止の後の「再購読」の画面が HTTP 500 になる（Mautic の PublicController::resubscribeAction）。
  * 本文（customHtml）には配信停止の文言のトークン {unsubscribe_text} を必ず入れる（2026-11-25）。Mautic は本文にこのトークン（か {unsubscribe_url}）が
  * 無いと List-Unsubscribe の見出しも付けない（MailHelper::isUnsubscribeHeadersRequired）。文言は本番の Mautic の設定にあり、
  * 0〜8 時は Mautic が止まっていること・メールで配信停止を受け付けることを書いてある（cloud/README.md の 4.11）
@@ -255,6 +296,9 @@ function checkTemplateEmail(data: Record<string, unknown>): string | null {
   if (data.lists !== undefined && !(Array.isArray(data.lists) && data.lists.length === 0)) return "Mautic emails must not have lists";
   if (typeof data.customHtml !== "string" || !data.customHtml.includes(UNSUBSCRIBE_TEXT_TOKEN)) {
     return `Mautic emails must include the ${UNSUBSCRIBE_TEXT_TOKEN} token in customHtml`;
+  }
+  if (data.template !== EMAIL_TEMPLATE_CODE_MODE) {
+    return `メールの template は ${EMAIL_TEMPLATE_CODE_MODE} にする（空だと、配信停止の後の再購読の画面がエラーになる）`;
   }
   return null;
 }
@@ -272,15 +316,79 @@ function checkStrapiDraftOnly(toolInput: unknown): string | null {
   return null;
 }
 
+/** 改訂の blocks が、許す部品だけの配列か */
+function checkArticleBlocks(blocks: unknown): string | null {
+  const allowed =
+    Array.isArray(blocks) &&
+    blocks.every((block: unknown) => {
+      if (block === null || typeof block !== "object" || Array.isArray(block)) return false;
+      const component = (block as Record<string, unknown>).__component;
+      return typeof component === "string" && ARTICLE_BLOCKS_ALLOWED.has(component);
+    });
+  return allowed ? null : `article blocks are limited to: ${[...ARTICLE_BLOCKS_ALLOWED].join(", ")}`;
+}
+
+/**
+ * 改訂の更新に、題・説明文・本文が 3 つともそろっているか。足りない・空の項目があれば理由。
+ * 送らなかった項目は下書きの値のまま残る。差し戻した前の改訂の題や説明文が、今回の本文と一緒に公開されるのを防ぐ
+ */
+function checkRevisionComplete(data: Record<string, unknown>): string | null {
+  const missing = ["title", "description"].filter((key) => {
+    const value = data[key];
+    return typeof value !== "string" || value.trim() === "";
+  });
+  if (!Array.isArray(data.blocks) || data.blocks.length === 0) missing.push("blocks");
+  if (missing.length === 0) return null;
+  return `a revision must send title, description and blocks together (missing or empty: ${missing.join(", ")}): copy unchanged values from the published article, not from the draft`;
+}
+
+/** distributable-builder の記事の作成（新規だけ）と更新（改訂の対象の記事だけ）。どちらも下書きだけ */
+function checkDistributableArticle(operation: string, toolInput: unknown, scope: NonNullable<GuardPaths["distributable"]>): string | null {
+  const input = (toolInput ?? {}) as Record<string, unknown>;
+  const data = parseCreateData(input.data);
+  if (operation === "create") {
+    if (scope.revisionDocumentId !== null) return "a revision run updates the existing article: creating articles is not allowed";
+    if (!data) return "data must be a JSON object";
+    return checkStrapiDraftOnly(toolInput);
+  }
+  if (scope.revisionDocumentId === null || input.documentId !== scope.revisionDocumentId) {
+    return "only the article of the revision target can be updated";
+  }
+  if (!data) return "data must be a JSON object";
+  const key = ARTICLE_KEYS_NOT_UPDATABLE.find((name) => Object.hasOwn(data, name));
+  if (key) return `updating the article ${key} is not allowed`;
+  if (Object.hasOwn(data, "blocks")) {
+    const reason = checkArticleBlocks(data.blocks);
+    if (reason) return reason;
+  }
+  return checkStrapiDraftOnly(toolInput) ?? checkRevisionComplete(data);
+}
+
+function inspectDistributableBuilder(toolName: string, toolInput: unknown, paths: GuardPaths): string | null {
+  if (toolName.startsWith("mcp__mautic")) return "this agent does not use Mautic";
+  if (STRAPI_HUMAN_ONLY_TOOL.test(toolName)) return "publishing or deleting Strapi content is not allowed";
+  const operation = STRAPI_ARTICLE_WRITE_TOOL.exec(toolName)?.[1];
+  if (!operation && !WRITE_TOOLS.has(toolName)) return null;
+  const scope = paths.distributable;
+  if (!scope) return "no distributable proposal was selected for this run: writing is not allowed";
+  // 番号は書き込み先のディレクトリの名前になる。空や「..」が来ると、許す範囲が campaign-assets/ の全体や外に広がる
+  if (!PROPOSAL_ID.test(scope.proposalId)) return "the proposal id of this run is invalid: writing is not allowed";
+  // 続きから: 記事と原稿は作り済み。2 本目の記事と上書きを、定義の分岐に頼らず止める
+  if (scope.resume) {
+    return operation
+      ? "this run resumes an existing distributable (manifest.yaml exists): creating or updating articles is not allowed"
+      : "this run resumes an existing distributable (manifest.yaml exists): file writes are not allowed";
+  }
+  if (operation) return checkDistributableArticle(operation, toolInput, scope);
+  return checkWriteRoot(toolName, toolInput, CAMPAIGN_ASSETS_DIR, paths, scope.proposalId);
+}
+
 function inspectCampaignPlanner(toolName: string, toolInput: unknown, paths: GuardPaths): string | null {
   if (STRAPI_HUMAN_ONLY_TOOL.test(toolName)) return "publishing or deleting Strapi content is not allowed";
-  const createsArticle = /^mcp__strapi(?:-[a-z0-9-]+)?__create_article$/.test(toolName);
-  // 続きから: 記事の下書きと原稿は作り済み。2 本目の記事と原稿の上書きを、定義の分岐に頼らず止める（Mautic の作成は下の守りのまま）
-  if (paths.campaignResume === true) {
-    if (createsArticle) return "this run resumes an existing campaign (manifest.yaml exists): creating articles is not allowed";
-    if (WRITE_TOOLS.has(toolName)) return "this run resumes an existing campaign (manifest.yaml exists): file writes are not allowed";
-  }
-  if (createsArticle) return checkStrapiDraftOnly(toolInput);
+  // 記事と配布ファイルは distributable-builder が作る。メールのエージェントは記事を書かず、ファイルを書かず、Web を読まない
+  if (STRAPI_ARTICLE_WRITE_TOOL.test(toolName)) return "this agent does not create or update Strapi articles";
+  if (WRITE_TOOLS.has(toolName)) return "this agent does not write files";
+  if (toolName === "WebSearch" || toolName === "WebFetch") return "this agent does not use the web";
   if (MAUTIC_RECORD_WRITE_TOOL.test(toolName)) {
     if (!toolName.endsWith("_create_record")) return "only creating Mautic records is allowed";
     const input = (toolInput ?? {}) as Record<string, unknown>;
@@ -294,19 +402,22 @@ function inspectCampaignPlanner(toolName: string, toolInput: unknown, paths: Gua
     if (resource === "campaigns") return checkCampaignLists(data.lists, paths.campaignSegmentId) ?? checkCampaignEvents(data.events);
     return checkTemplateEmail(data);
   }
-  return checkWriteRoot(toolName, toolInput, CAMPAIGN_PLANNER_WRITE_ROOT, paths);
+  return null;
 }
 
 /**
- * エージェント固有の追加の拒否。理由（モデルに返す短文。ほとんどは英語で、キャンペーンの送信先〈checkCampaignLists〉の理由だけは日本語）か null。
+ * エージェント固有の追加の拒否。理由（モデルに返す短文。ほとんどは英語で、キャンペーンの送信先〈checkCampaignLists〉とメールの template の理由だけは日本語）か null。
  * inspectToolCall が通ったあとに呼ぶ。
- * - campaign-planner: Mautic は emails・campaigns の未公開の作成だけ（emails は emailType が template で lists が無く、本文に {unsubscribe_text} があるもの、
+ * - distributable-builder: Mautic は使えない。記事は新規の下書きの作成か、改訂の対象の記事の本文の更新だけ（URL・表紙・初回の公開日は変えない。
+ *   blocks は ARTICLE_BLOCKS_ALLOWED だけ）。ファイルの書き込みはその起動の campaign-assets/<proposal_id>/ の下だけ。「続きから」と対象の E-13 が無い実行では作成・更新・書き込みを拒む
+ * - campaign-planner: Mautic は emails・campaigns の未公開の作成だけ（emails は emailType が template で lists が無く、本文に {unsubscribe_text} があり、template が mautic_code_mode のもの、
  *   campaigns は lists が email-optin のセグメント〈paths.campaignSegmentId〉の 1 つだけで、イベントは CAMPAIGN_EVENT_TYPES_ALLOWED だけ）、
- *   更新・削除は不可。ファイルの書き込みは campaign-assets/ の下だけ。Strapi の公開・削除系は不可。
+ *   更新・削除は不可。ファイルの書き込み・Strapi の記事の作成と更新・WebSearch・WebFetch は不可。Strapi の公開・削除系は不可。
  * - design-implementer: ファイルの書き込みは frontend/verdant-virgo/src/ の下だけ。
  * - それ以外のエージェントは従来どおり（null）。
  */
 export function inspectAgentSpecific(agentName: string | null, toolName: string, toolInput: unknown, paths: GuardPaths): string | null {
+  if (agentName === "distributable-builder") return inspectDistributableBuilder(toolName, toolInput, paths);
   if (agentName === "campaign-planner") return inspectCampaignPlanner(toolName, toolInput, paths);
   if (agentName === "design-implementer") return checkWriteRoot(toolName, toolInput, DESIGN_IMPLEMENTER_WRITE_ROOT, paths);
   return null;

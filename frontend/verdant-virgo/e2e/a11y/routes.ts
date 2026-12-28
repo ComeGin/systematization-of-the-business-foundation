@@ -95,6 +95,48 @@ export function articleRoute(
   );
 }
 
+/** 配布ファイル（zip・PDF）のある記事の一覧。該当の記事が 0 件のビルドでは作られない */
+export const TOOLS_ROUTE = "/tools/";
+
+const readRoute = (route: string) =>
+  fs.readFileSync(path.join(DIST_DIR, route, "index.html"), "utf8");
+
+/** 配布ファイルの枠（ArticleDownloads の #article-file）のあるページか */
+export const hasFileBox = (route: string): boolean =>
+  /\sid="article-file"/.test(readRoute(route));
+
+/** 配布ファイルの枠のある記事の 1 本（名前順。e2e- の記事は除く。無ければ undefined） */
+export function fileArticleRoute(): string | undefined {
+  return distRoutes().find(
+    (route) =>
+      /^\/blog\/(?!category\/|page\/|e2e-)[^/]+\/$/.test(route) &&
+      hasFileBox(route),
+  );
+}
+
+/**
+ * 配布ファイルのある記事に、お知らせの登録の枠（OptinForm の島）があることを確かめる。無ければ理由を付けて落とす。
+ * 枠の検査を飛ばしてよいのは、配布ファイルのある記事が無いときだけ（フォーム ID の渡し忘れを見逃さない）。
+ * spec の読み込みでなく beforeEach で呼ぶ（読み込みで落とすと、ほかの検査まで動かなくなる）
+ */
+export function assertOptinForm(route: string): void {
+  if (
+    !/<astro-island\b[^>]*component-url="[^"]*OptinForm/.test(readRoute(route))
+  )
+    throw new Error(
+      `配布ファイルのある記事 ${route} に、お知らせの登録の枠が無い（MAUTIC_FORM_ID_OPTIN を渡さずにビルドした、または枠を出す所〈blog/[slug].astro・OptinFormBlock.astro〉が壊れた）`,
+    );
+}
+
+/** そのページのフッター（#site-footer）に /tools/ へのリンクがあるか（HTML から読む） */
+export function footerLinksTools(route: string): boolean {
+  const footer = /<footer\b[^>]*id="site-footer"[\s\S]*?<\/footer>/.exec(
+    readRoute(route),
+  );
+  if (!footer) throw new Error(`${route} にフッター（#site-footer）が無い`);
+  return /href="\/tools\/"/.test(footer[0]);
+}
+
 /** 記事の冒頭の高さの見積もりの材料（dist の HTML から読む） */
 export interface ArticleOpening {
   route: string;

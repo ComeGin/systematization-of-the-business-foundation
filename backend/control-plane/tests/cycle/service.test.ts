@@ -16,7 +16,12 @@ vi.mock("../../src/cycle/campaign-send.js", () => ({
 }));
 
 /** 承認の確認項目（main のチェックアウトの ops/approval-checklists.yaml）。campaign は 1 つだけ */
-const CHECKLISTS = ["article", "campaign", "code", "manual"].map((kind) => `${kind}:\n  - id: checked-${kind}\n    label: 確かめた\n`).join("") + "deploy: []\nproposal: []\n";
+const CHECKLISTS =
+  ["article", "campaign", "distributable", "code", "manual"]
+    .map((kind) => `${kind}:\n  - id: checked-${kind}\n    label: 確かめた\n` + (kind === "distributable" ? "  - id: zip-opened\n    label: zip を開いた\n" : ""))
+    .join("") + "deploy: []\nproposal: []\n";
+/** 旧い形の campaign（introduces の無い中身）の確認項目の id */
+const LEGACY_CHECKED = ["checked-campaign", "checked-distributable", "zip-opened"];
 
 let mainCheckout: string;
 let cleanup: () => void;
@@ -52,12 +57,37 @@ function campaignPreview(fingerprint: string | null | undefined): CycleItemPrevi
   return preview;
 }
 
-function setup(preview: CycleItemPreview) {
+function distributableItemPreview(overrides: Partial<Extract<CycleItemPreview, { kind: "distributable" }>> = {}): CycleItemPreview {
+  return {
+    kind: "distributable",
+    documentId: "doc1",
+    slug: "care-plan",
+    titleText: "題",
+    description: "説明",
+    coverUrl: "https://cms.example.com/uploads/cover.png",
+    bodyMarkdown: "本文",
+    theme: "care-plan",
+    version: 1,
+    reader: "welfare_partner",
+    pluginChanged: true,
+    assets: [{ name: "care-plan.zip", url: "https://comegin.example/files/abc/care-plan.zip" }],
+    lostKinds: [],
+    plugin: null,
+    ...overrides,
+  };
+}
+
+/** 公開済みの記事を紹介する新しい形の campaign の中身 */
+function introducingPreview(): CycleItemPreview {
+  return { ...(campaignPreview("a".repeat(64)) as Extract<CycleItemPreview, { kind: "campaign" }>), introduces: true, coverUrl: null };
+}
+
+function setup(preview: CycleItemPreview, kind: "campaign" | "distributable" = "campaign") {
   const ctx = makeCtx(makeConfig({ mainCheckout, cycleAnchor: "2026-12-21" }));
   ctx.cycles.openCycle("C-2026-12-21", "2026-12-21T00:00:00+09:00", "2027-01-04T00:00:00+09:00", false);
   const item = ctx.cycles.upsertItem({
     cycleId: "C-2026-12-21",
-    kind: "campaign",
+    kind,
     stage: "draft",
     sourceRef: "PRP-2026-0003",
     proposalId: "PRP-2026-0003",
@@ -85,9 +115,88 @@ describe("approveCycleItem の指紋（異常系）", () => {
 describe("approveCycleItem の指紋（正常系）", () => {
   it("入力: 指紋があれば OK が通って approved になる", async () => {
     const { ctx, item, service } = setup(campaignPreview("a".repeat(64)));
-    await service.approveCycleItem(item.itemId, ["checked-campaign"], "kamegin", item.updatedAt);
+    await service.approveCycleItem(item.itemId, LEGACY_CHECKED, "kamegin", item.updatedAt);
     expect(ctx.cycles.getItem(item.itemId)?.state).toBe("approved");
-    expect(ctx.cycles.listApprovals(item.itemId)).toEqual([expect.objectContaining({ action: "approve", actor: "kamegin", checked: ["checked-campaign"] })]);
+    expect(ctx.cycles.listApprovals(item.itemId)).toEqual([expect.objectContaining({ action: "approve", actor: "kamegin", checked: LEGACY_CHECKED })]);
+  });
+});
+
+describe("approveCycleItem の distributable（正常系）", () => {
+  it("入力: 表紙があり、配布ファイルがすべて結ばれ、失われた種類が無ければ OK できる", async () => {
+    const { ctx, item, service } = setup(distributableItemPreview(), "distributable");
+    await service.approveCycleItem(item.itemId, ["checked-distributable", "zip-opened"], "kamegin", item.updatedAt);
+    expect(ctx.cycles.getItem(item.itemId)?.state).toBe("approved");
+  });
+});
+
+describe("approveCycleItem の distributable（異常系）", () => {
+  const approve = async (preview: CycleItemPreview, checked = ["checked-distributable", "zip-opened"]) => {
+    const { ctx, item, service } = setup(preview, "distributable");
+    const result = service.approveCycleItem(item.itemId, checked, "kamegin", item.updatedAt);
+    return { result, state: () => ctx.cycles.getItem(item.itemId)?.state };
+  };
+
+  it("入力: lostKinds があれば OK できない", async () => {
+    const { result, state } = await approve(distributableItemPreview({ lostKinds: ["zip", "video"] }));
+    await expect(result).rejects.toThrow("公開中の記事にあるzip・動画が下書きに無い");
+    expect(state()).toBe("awaiting_review");
+  });
+
+  it("入力: 結ばれていない配布ファイルがあれば OK できない", async () => {
+    const { result, state } = await approve(distributableItemPreview({ assets: [{ name: "care-plan.zip", url: null }] }));
+    await expect(result).rejects.toThrow(/care-plan\.zip/);
+    expect(state()).toBe("awaiting_review");
+  });
+
+  it("入力: この版のものでない配布ファイルが下書きにあれば、ファイルと直し方を出して OK できない", async () => {
+    const { result, state } = await approve(distributableItemPreview({ foreignFiles: ["care-plan.zip（id 25）", "video.mp4（id 27）"] }));
+    await expect(result).rejects.toThrow(/care-plan\.zip（id 25）・video\.mp4（id 27）.*下書きから.*外し.*cycle-collect/);
+    expect(state()).toBe("awaiting_review");
+  });
+
+  it("入力: アイキャッチが無ければ OK できない", async () => {
+    const { result, state } = await approve(distributableItemPreview({ coverUrl: null }));
+    await expect(result).rejects.toThrow("アイキャッチ画像がまだ無い");
+    expect(state()).toBe("awaiting_review");
+  });
+
+  it("入力: zip-opened を入れなければ OK できない", async () => {
+    const { result, state } = await approve(distributableItemPreview(), ["checked-distributable"]);
+    await expect(result).rejects.toThrow("確認項目が足りない（残り 1 件）");
+    expect(state()).toBe("awaiting_review");
+  });
+});
+
+describe("approveCycleItem の campaign の確認項目", () => {
+  describe("正常系", () => {
+    it("入力: 新しい形の campaign は zip-opened を求めず、coverUrl が null でも OK できる", async () => {
+      const { ctx, item, service } = setup(introducingPreview());
+      await service.approveCycleItem(item.itemId, ["checked-campaign"], "kamegin", item.updatedAt);
+      expect(ctx.cycles.getItem(item.itemId)?.state).toBe("approved");
+    });
+
+    it("入力: 画面に渡す一覧は、旧い形だけ distributable の確認項目を足す", async () => {
+      const ids = async (preview: CycleItemPreview) => {
+        const { item, service } = setup(preview);
+        const view = await service.getCycle("C-2026-12-21");
+        return view.items.find((candidate) => candidate.itemId === item.itemId)!.checklist.map((entry) => entry.id);
+      };
+      expect(await ids(campaignPreview("a".repeat(64)))).toEqual(LEGACY_CHECKED);
+      expect(await ids(introducingPreview())).toEqual(["checked-campaign"]);
+    });
+  });
+
+  describe("異常系", () => {
+    it("入力: introduces の無い campaign は zip-opened を入れなければ OK できない", async () => {
+      const { ctx, item, service } = setup(campaignPreview("a".repeat(64)));
+      await expect(service.approveCycleItem(item.itemId, ["checked-campaign", "checked-distributable"], "kamegin", item.updatedAt)).rejects.toThrow("確認項目が足りない（残り 1 件）");
+      expect(ctx.cycles.getItem(item.itemId)?.state).toBe("awaiting_review");
+    });
+
+    it("入力: 新しい形の campaign に旧い形の確認項目を入れると、定義に無い項目として拒む", async () => {
+      const { item, service } = setup(introducingPreview());
+      await expect(service.approveCycleItem(item.itemId, ["checked-campaign", "zip-opened"], "kamegin", item.updatedAt)).rejects.toThrow("定義に無い確認項目が含まれている");
+    });
   });
 });
 
@@ -160,18 +269,22 @@ describe("stageJobs（⑤ 公開・送信）", () => {
 
 describe("stageJobs（③ 下書き。動画の書き出し〈2026-12-25〉）", () => {
   describe("正常系", () => {
-    it("入力: campaign-video-render はアイキャッチの後・配布ファイルの直前に並ぶ（定義の時刻の順によらない）", () => {
+    it("入力: ③ は改修案の反映 → 配布物 → アイキャッチ → 動画 → 配布ファイル → キャンペーンの順に並ぶ（定義の時刻の順によらない）", () => {
       const jobs = [
+        { id: "cycle-campaign", cron: "0 1 * * 2", after: [] },
         { id: "campaign-asset-upload", cron: "0 5 * * *", after: [] },
         { id: "campaign-video-render", cron: "0 9 * * *", after: [] },
         { id: "article-cover", cron: "0 6 * * *", after: [] },
-        { id: "cycle-campaign", cron: "0 4 * * 2", after: [] },
+        { id: "cycle-distributable", cron: "0 4 * * 2", after: [] },
+        { id: "cycle-apply-content", cron: "0 8 * * 2", after: [] },
       ];
       expect(stageJobs("draft", jobs).map((job) => job.id)).toEqual([
-        "cycle-campaign",
+        "cycle-apply-content",
+        "cycle-distributable",
         "article-cover",
         "campaign-video-render",
         "campaign-asset-upload",
+        "cycle-campaign",
       ]);
     });
 

@@ -1,8 +1,10 @@
 // E2E（pnpm e2e）の globalSetup。webServer（E2E の dev サーバー）が起動した後に 1 回だけ動く。
 //   1. 開発スタックが動いているかを確かめる（落ちていれば何も作らずに止める）
-//   2. テスト用データを作る: 開発の Strapi に記事 3 本（名前は e2e-<実行の ID>- で始める）
+//   2. テスト用データを作る: 開発の Strapi に記事 4 本（名前は e2e-<実行の ID>- で始める）
 //        - adoption … 顕在（explicit）の公開記事。カテゴリは「現場の仕組みとツール」。記事中と記事末に無料相談の CTA が出る
 //        - issues   … 潜在の公開記事（企画が無いので潜在に倒れる）。カテゴリは「経営と業務改善」。無料相談の CTA は出ず、無料 DL の CTA が出る
+//        - tool     … 配布ファイル（zip）のある公開記事。/tools/ に出る（2026-12-28。dev サーバーは /tools/ と記事のページの有無を
+//                       最初に開いたときに決めて持ち続けるので、テストの途中でなくここで作る）
 //        - draft    … 公開しない下書き。公開サイトに出てはいけない
 //      2026-12-27（ADR-38）: カテゴリは読者の 3 分類になり、CTA の検索意図はカテゴリでなく企画（content-plan）→ キーワードの
 //      intent_code から取る（blog/lib/intents.ts）。adoption には intent_code が explicit のキーワードと、それと記事を結ぶ企画を作る
@@ -18,9 +20,12 @@ import {
   deleteIntentPlan,
   deleteLeftoverE2eArticles,
   deleteLeftoverE2ePlans,
+  deleteLeftoverE2eUploads,
   deletePendingChatwootContacts,
+  deleteUpload,
   publishArticle,
   unreachableServices,
+  uploadZip,
 } from "./support/devstack";
 import { E2E_BASE_URL, RUN_ID, e2eName } from "./support/env";
 
@@ -38,6 +43,8 @@ export interface Seed {
   runId: string;
   adoption: SeedArticle;
   issues: SeedArticle;
+  /** 配布ファイルのある記事。fileName は zip の名前 */
+  tool: SeedArticle & { fileName: string };
   draft: SeedArticle;
 }
 
@@ -76,6 +83,10 @@ export default async function globalSetup(_config: FullConfig) {
   const leftovers = await deleteLeftoverE2eArticles();
   if (leftovers > 0)
     console.log(`前の回が残した E2E の記事を ${leftovers} 件消した`);
+  // 記事に付けた zip（記事を消してもファイルは残る）
+  const leftoverUploads = await deleteLeftoverE2eUploads();
+  if (leftoverUploads > 0)
+    console.log(`前の回が残した E2E の zip を ${leftoverUploads} 件消した`);
 
   // 後片付け（作った順の逆に消す。企画は記事より先）
   const cleanups: (() => Promise<void>)[] = [];
@@ -83,6 +94,7 @@ export default async function globalSetup(_config: FullConfig) {
     spec: Omit<SeedArticle, "documentId">,
     publish: boolean,
     intentCode?: "latent" | "semi_explicit" | "explicit",
+    fileId?: number,
   ): Promise<SeedArticle> => {
     const documentId = await createArticle({
       title: spec.title,
@@ -95,6 +107,7 @@ export default async function globalSetup(_config: FullConfig) {
           __component: "shared.rich-text",
           body: `${spec.paragraph}\n\n## E2E の見出し\n\n見出しの後の段落です。`,
         },
+        ...(fileId ? [{ __component: "shared.media", file: fileId }] : []),
       ],
     });
     cleanups.push(() => deleteArticle(documentId));
@@ -126,8 +139,21 @@ export default async function globalSetup(_config: FullConfig) {
   };
 
   try {
+    const fileName = `${e2eName("tool")}.zip`;
+    const fileId = await uploadZip(fileName);
+    cleanups.push(() => deleteUpload(fileId));
     const seed: Seed = {
       runId: RUN_ID,
+      // 一覧の並び（新しい順）を変えないよう、最初に公開する
+      tool: {
+        ...(await make(
+          article("tool", "practice", "配布ファイルのある記事"),
+          true,
+          undefined,
+          fileId,
+        )),
+        fileName,
+      },
       adoption: await make(
         article("adoption", "practice", "顕在の記事"),
         true,
@@ -159,6 +185,8 @@ async function warmUp(seed: Seed) {
     `/blog/category/${seed.adoption.categorySlug}/`,
     `/blog/${seed.adoption.slug}/`,
     `/blog/${seed.issues.slug}/`,
+    "/tools/",
+    `/blog/${seed.tool.slug}/`,
     "/services/",
     "/services/consulting/",
     "/pricing/",

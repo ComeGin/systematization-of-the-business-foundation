@@ -119,6 +119,20 @@ describe("checkPathAccess（読み書き共通）", () => {
       expect(checkPathAccess(join(wt, "etc-link/new-file"), paths)).toBe("file access is limited to the working tree");
     });
 
+    it("入力: 行き先の無いシンボリックリンクは、まだ無いファイルとはみなさずに拒否する", () => {
+      const reason = "this path goes through a symbolic link that cannot be resolved";
+      writeAt(wt, "docs/file.md", "x");
+      symlinkSync(join(root, "outside-missing.md"), join(wt, "docs/dangling.md"));
+      symlinkSync(join(wt, "docs/loop-b"), join(wt, "docs/loop-a"));
+      symlinkSync(join(wt, "docs/loop-a"), join(wt, "docs/loop-b"));
+      expect(checkPathAccess(join(wt, "docs/dangling.md"), paths)).toBe(reason);
+      expect(checkPathAccess("docs/dangling.md/new/a.md", paths)).toBe(reason);
+      expect(checkPathAccess(join(wt, "docs/loop-a"), paths)).toBe(reason);
+      // リンクでない「まだ無いファイル」は今までどおり許す
+      expect(checkPathAccess(join(wt, "docs/new/a.md"), paths)).toBeNull();
+      expect(checkPathAccess(join(wt, "docs/file.md/a.md"), paths)).toBeNull();
+    });
+
     it("入力: 作業ツリーと名前の前方が同じだけの兄弟ディレクトリは外として扱う", () => {
       mkdirSync(join(root, "wt-other"));
       expect(checkPathAccess(join(root, "wt-other/a.md"), paths)).toBe("file access is limited to the working tree");
@@ -284,9 +298,18 @@ describe("inspectToolCall", () => {
 
 describe("inspectAgentSpecific（campaign-planner のメールの作成）", () => {
   const TOOL = "mcp__mautic-prod__mautic_create_record";
+  const CODE_MODE_ONLY = "メールの template は mautic_code_mode にする（空だと、配信停止の後の再購読の画面がエラーになる）";
   const email = (overrides: Record<string, unknown> = {}) => ({
     resource: "emails",
-    data: { name: "n", subject: "s", customHtml: "<p>本文</p><p>{unsubscribe_text}</p>", emailType: "template", isPublished: false, ...overrides },
+    data: {
+      name: "n",
+      subject: "s",
+      customHtml: "<p>本文</p><p>{unsubscribe_text}</p>",
+      emailType: "template",
+      template: "mautic_code_mode",
+      isPublished: false,
+      ...overrides,
+    },
   });
 
   describe("正常系", () => {
@@ -324,6 +347,18 @@ describe("inspectAgentSpecific（campaign-planner のメールの作成）", () 
       }
     });
 
+    it("空入力: template が無い・空文字のメールは拒否する（配信停止の後の再購読の画面が 500 になる）", () => {
+      for (const template of [undefined, null, ""]) {
+        expect(inspectAgentSpecific("campaign-planner", TOOL, email({ template }), paths)).toBe(CODE_MODE_ONLY);
+      }
+    });
+
+    it("入力: template が mautic_code_mode でないメールは拒否する", () => {
+      for (const template of ["blank", "Mautic_Code_Mode", 1]) {
+        expect(inspectAgentSpecific("campaign-planner", TOOL, email({ template }), paths)).toBe(CODE_MODE_ONLY);
+      }
+    });
+
     it("入力: emailType が template でないときは、トークンより先にその理由で拒否する", () => {
       expect(inspectAgentSpecific("campaign-planner", TOOL, email({ emailType: "list", customHtml: "<p>本文</p>" }), paths)).toBe(
         "Mautic emails must be created with emailType template",
@@ -353,7 +388,7 @@ describe("inspectAgentSpecific（campaign-planner のキャンペーンの送信
     it("入力: メールの作成には送信先の検査をしない（メールは lists を持たない）", () => {
       const email = {
         resource: "emails",
-        data: { name: "n", subject: "s", customHtml: "<p>{unsubscribe_text}</p>", emailType: "template", isPublished: false },
+        data: { name: "n", subject: "s", customHtml: "<p>{unsubscribe_text}</p>", emailType: "template", template: "mautic_code_mode", isPublished: false },
       };
       expect(inspectAgentSpecific("campaign-planner", TOOL, email, { ...paths, campaignSegmentId: null })).toBeNull();
     });
@@ -384,93 +419,330 @@ describe("inspectAgentSpecific（campaign-planner のキャンペーンの送信
   });
 });
 
-describe("inspectAgentSpecific（campaign-planner の続きから。campaignResume）", () => {
-  const CREATE_ARTICLE = "mcp__strapi-prod__create_article";
-  const RESUME_ARTICLE = "this run resumes an existing campaign (manifest.yaml exists): creating articles is not allowed";
-  const RESUME_WRITE = "this run resumes an existing campaign (manifest.yaml exists): file writes are not allowed";
-  const MAUTIC_CREATE = "mcp__mautic-prod__mautic_create_record";
-  const email = (overrides: Record<string, unknown> = {}) => ({
-    resource: "emails",
-    data: { name: "PRP-2026-0007 メール", subject: "s", customHtml: "<p>本文</p><p>{unsubscribe_text}</p>", emailType: "template", isPublished: false, ...overrides },
-  });
-  const campaign = (overrides: Record<string, unknown> = {}) => ({
-    resource: "campaigns",
-    data: { name: "PRP-2026-0007", isPublished: false, lists: [{ id: 3 }], events: [{ id: "new_1", type: "email.send", properties: { email: 12 } }], ...overrides },
-  });
+describe("inspectAgentSpecific（campaign-planner は記事・原稿を書かず Web を読まない。2026-12-28）", () => {
   const assetPath = () => join(wt, "campaign-assets/PRP-2026-0007/email.md");
-  const resume = () => ({ ...paths, campaignResume: true });
 
   describe("正常系", () => {
-    it("空入力: campaignResume が無い（省略）ときは、記事の下書きの作成と campaign-assets/ への書き込みをこれまでどおり許す", () => {
-      expect(paths.campaignResume).toBeUndefined();
-      expect(inspectAgentSpecific("campaign-planner", CREATE_ARTICLE, { data: { title: "t" } }, paths)).toBeNull();
-      expect(inspectAgentSpecific("campaign-planner", "Write", { file_path: assetPath(), content: "x" }, paths)).toBeNull();
-      expect(inspectAgentSpecific("campaign-planner", "Edit", { file_path: assetPath() }, paths)).toBeNull();
+    it("入力: Read・Glob・Grep と Strapi の読み取り（get_article・list_article）は通す", () => {
+      expect(inspectAgentSpecific("campaign-planner", "Read", { file_path: join(wt, "campaign-assets/PRP-2026-0007/manifest.yaml") }, paths)).toBeNull();
+      expect(inspectAgentSpecific("campaign-planner", "Glob", { pattern: "campaign-assets/**" }, paths)).toBeNull();
+      expect(inspectAgentSpecific("campaign-planner", "Grep", { pattern: "x" }, paths)).toBeNull();
+      expect(inspectAgentSpecific("campaign-planner", "mcp__strapi-prod__get_article", { documentId: "o2rl" }, paths)).toBeNull();
+      expect(inspectAgentSpecific("campaign-planner", "mcp__strapi-prod__list_article", {}, paths)).toBeNull();
     });
 
-    it("入力: campaignResume が false のときも、記事の作成と書き込みは許す", () => {
-      const off = { ...paths, campaignResume: false };
-      expect(inspectAgentSpecific("campaign-planner", CREATE_ARTICLE, { data: { title: "t" } }, off)).toBeNull();
-      expect(inspectAgentSpecific("campaign-planner", "Write", { file_path: assetPath(), content: "x" }, off)).toBeNull();
-    });
-
-    it("入力: 続きからでも Read・Glob・Grep と Strapi の読み取り（get_article・list_article）は通す", () => {
-      expect(inspectAgentSpecific("campaign-planner", "Read", { file_path: join(wt, "campaign-assets/PRP-2026-0007/manifest.yaml") }, resume())).toBeNull();
-      expect(inspectAgentSpecific("campaign-planner", "Glob", { pattern: "campaign-assets/**" }, resume())).toBeNull();
-      expect(inspectAgentSpecific("campaign-planner", "Grep", { pattern: "x" }, resume())).toBeNull();
-      expect(inspectAgentSpecific("campaign-planner", "mcp__strapi-prod__get_article", { documentId: "o2rl" }, resume())).toBeNull();
-      expect(inspectAgentSpecific("campaign-planner", "mcp__strapi-prod__list_article", {}, resume())).toBeNull();
-    });
-
-    it("入力: 続きからでも Mautic のメールとキャンペーンの作成（未公開・規則どおり）は通し、Mautic の読み取りも通す", () => {
-      expect(inspectAgentSpecific("campaign-planner", MAUTIC_CREATE, email(), resume())).toBeNull();
-      expect(inspectAgentSpecific("campaign-planner", MAUTIC_CREATE, campaign(), resume())).toBeNull();
-      expect(inspectAgentSpecific("campaign-planner", "mcp__mautic-prod__mautic_list_records", { resource: "emails", search: "PRP-2026-0007" }, resume())).toBeNull();
-    });
-
-    it("入力: ほかのエージェントには campaignResume が true でも効かない", () => {
-      expect(inspectAgentSpecific("content-writer", CREATE_ARTICLE, { data: { title: "t" } }, resume())).toBeNull();
-      expect(inspectAgentSpecific("lead-ops", "Write", { file_path: join(wt, "docs/a.md") }, resume())).toBeNull();
+    it("入力: 未公開のメールの作成と Mautic の読み取りは通す", () => {
+      const email = {
+        resource: "emails",
+        data: {
+          name: "PRP-2026-0007 メール",
+          subject: "s",
+          customHtml: "<p>{unsubscribe_text}</p>",
+          emailType: "template",
+          template: "mautic_code_mode",
+          isPublished: false,
+        },
+      };
+      expect(inspectAgentSpecific("campaign-planner", "mcp__mautic-prod__mautic_create_record", email, paths)).toBeNull();
+      expect(inspectAgentSpecific("campaign-planner", "mcp__mautic-prod__mautic_list_records", { resource: "emails" }, paths)).toBeNull();
     });
   });
 
   describe("異常系", () => {
-    it("入力: 続きからでは Strapi の create_article を拒む（どの strapi の MCP サーバ名でも）", () => {
-      for (const tool of [CREATE_ARTICLE, "mcp__strapi__create_article", "mcp__strapi-dev__create_article"]) {
-        expect(inspectAgentSpecific("campaign-planner", tool, { data: { title: "t" } }, resume()), tool).toBe(RESUME_ARTICLE);
+    it.each([
+      "mcp__strapi-prod__create_article",
+      "mcp__strapi__create_article",
+      "mcp__strapi-mcp__create_article",
+      "mcp__strapi-prod__update_article",
+      "mcp__strapi__update_article",
+    ])("入力: %s は拒否する", (tool) => {
+      expect(inspectAgentSpecific("campaign-planner", tool, { documentId: "d", data: { title: "t" } }, paths)).toBe(
+        "this agent does not create or update Strapi articles",
+      );
+    });
+
+    it.each(["Write", "Edit", "MultiEdit", "NotebookEdit"])("入力: %s は campaign-assets/ の下でも拒否する", (tool) => {
+      expect(inspectAgentSpecific("campaign-planner", tool, { file_path: assetPath(), notebook_path: assetPath() }, paths)).toBe(
+        "this agent does not write files",
+      );
+    });
+
+    it.each(["WebSearch", "WebFetch"])("入力: %s は拒否する", (tool) => {
+      expect(inspectAgentSpecific("campaign-planner", tool, { url: "https://example.com/", query: "x" }, paths)).toBe("this agent does not use the web");
+    });
+
+    it("入力: Mautic の作成の検査はこれまでどおり（公開・{unsubscribe_text} なし・別のセグメント・セグメントの作成は拒む）", () => {
+      const TOOL = "mcp__mautic-prod__mautic_create_record";
+      const data = {
+        name: "n",
+        subject: "s",
+        customHtml: "<p>{unsubscribe_text}</p>",
+        emailType: "template",
+        template: "mautic_code_mode",
+        isPublished: false,
+      };
+      const check = (input: unknown) => inspectAgentSpecific("campaign-planner", TOOL, input, paths);
+      expect(check({ resource: "emails", data: { ...data, isPublished: true } })).toBe("Mautic records must be created with isPublished false");
+      expect(check({ resource: "emails", data: { ...data, customHtml: "<p>本文</p>" } })).toBe(
+        "Mautic emails must include the {unsubscribe_text} token in customHtml",
+      );
+      expect(check({ resource: "campaigns", data: { name: "n", isPublished: false, lists: [{ id: 4 }] } })).toBe(
+        "キャンペーンの送信先は email-optin のセグメントだけ",
+      );
+      expect(check({ resource: "segments", data: { name: "n", isPublished: false } })).not.toBeNull();
+    });
+
+    it.each(["mcp__mautic-prod__mautic_update_record", "mcp__mautic-prod__mautic_delete_record"])("入力: Mautic の %s は拒否する", (tool) => {
+      expect(inspectAgentSpecific("campaign-planner", tool, { resource: "emails", id: 12, data: { isPublished: false } }, paths)).not.toBeNull();
+    });
+
+    it("入力: Strapi の公開・削除はこれまでの理由で拒否する", () => {
+      expect(inspectAgentSpecific("campaign-planner", "mcp__strapi-prod__publish_article", {}, paths)).toBe("publishing or deleting Strapi content is not allowed");
+      expect(inspectAgentSpecific("campaign-planner", "mcp__strapi-prod__delete_article", {}, paths)).toBe("publishing or deleting Strapi content is not allowed");
+    });
+  });
+});
+
+describe("inspectAgentSpecific（distributable-builder）", () => {
+  const BUILDER = "distributable-builder";
+  const CREATE = "mcp__strapi-prod__create_article";
+  const UPDATE = "mcp__strapi-prod__update_article";
+  const PRP = "PRP-2026-0010";
+  const scope = (resume: boolean, revisionDocumentId: string | null) => ({ ...paths, distributable: { proposalId: PRP, resume, revisionDocumentId } });
+  const asNew = () => scope(false, null);
+  const revision = () => scope(false, "doc-v1");
+  const resume = (revisionDocumentId: string | null = null) => scope(true, revisionDocumentId);
+  const assetPath = () => join(wt, "campaign-assets/PRP-2026-0010/manifest.yaml");
+  const body = (extra: Record<string, unknown> = {}) => ({
+    documentId: "doc-v1",
+    data: {
+      title: "題",
+      description: "説明",
+      blocks: [
+        { __component: "shared.rich-text", body: "本文" },
+        { __component: "shared.quote", title: "引用", body: "本文" },
+      ],
+      ...extra,
+    },
+  });
+  const check = (tool: string, input: unknown, guard: GuardPaths) => inspectAgentSpecific(BUILDER, tool, input, guard);
+
+  describe("正常系", () => {
+    it("入力: 新規では下書きの create_article と campaign-assets/<PRP>/ への書き込みを許す", () => {
+      expect(check(CREATE, { data: { title: "t", slug: "care-plan", blocks: [] } }, asNew())).toBeNull();
+      expect(check(CREATE, { data: JSON.stringify({ title: "t" }) }, asNew())).toBeNull();
+      expect(check("Write", { file_path: assetPath(), content: "x" }, asNew())).toBeNull();
+      expect(check("Edit", { file_path: "campaign-assets/PRP-2026-0010/plugin/plugin.json" }, asNew())).toBeNull();
+    });
+
+    it("入力: 改訂では対象の documentId の本文の更新と、campaign-assets/<PRP>/ への書き込みを許す", () => {
+      expect(check(UPDATE, body(), revision())).toBeNull();
+      expect(check(UPDATE, { documentId: "doc-v1", data: JSON.stringify(body().data) }, revision())).toBeNull();
+      expect(check("Write", { file_path: assetPath(), content: "x" }, revision())).toBeNull();
+    });
+
+    it("入力: 読み取り・Web の調査は通す", () => {
+      for (const tool of ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "mcp__strapi-prod__get_article", "mcp__strapi-prod__list_category"]) {
+        expect(check(tool, {}, asNew()), tool).toBeNull();
       }
     });
 
-    it("空入力: 続きからでは引数の無い create_article も拒む（下書きの検査より先に止める）", () => {
-      expect(inspectAgentSpecific("campaign-planner", CREATE_ARTICLE, undefined, resume())).toBe(RESUME_ARTICLE);
+    it("入力: 前の版の campaign-assets/ は読める", () => {
+      const previous = join(wt, "campaign-assets/PRP-2026-0007/manifest.yaml");
+      expect(check("Read", { file_path: previous }, revision())).toBeNull();
+      expect(check("Glob", { pattern: "campaign-assets/PRP-2026-0007/**" }, revision())).toBeNull();
+      expect(check("Grep", { pattern: "x", path: join(wt, "campaign-assets/PRP-2026-0007") }, revision())).toBeNull();
     });
 
-    it.each(["Write", "Edit", "MultiEdit", "NotebookEdit"])("入力: 続きからでは %s を campaign-assets/ の下でも拒む", (tool) => {
-      expect(inspectAgentSpecific("campaign-planner", tool, { file_path: assetPath(), notebook_path: assetPath(), content: "x" }, resume())).toBe(RESUME_WRITE);
+    it("入力: 続きからでも読み取りは通す", () => {
+      expect(check("Read", { file_path: assetPath() }, resume())).toBeNull();
+      expect(check("mcp__strapi-prod__get_article", { documentId: "doc-v1" }, resume("doc-v1"))).toBeNull();
+    });
+  });
+
+  describe("異常系", () => {
+    it.each([
+      "mcp__mautic-prod__mautic_create_record",
+      "mcp__mautic-prod__mautic_list_records",
+      "mcp__mautic-prod-ro__mautic_get_record",
+      "mcp__mautic__mautic_update_record",
+      "mcp__mautic__mautic_delete_record",
+    ])("入力: Mautic の %s は拒否する", (tool) => {
+      const input = { resource: "emails", data: { emailType: "template", customHtml: "{unsubscribe_text}", isPublished: false } };
+      expect(check(tool, input, asNew())).toBe("this agent does not use Mautic");
     });
 
-    it("空入力: 続きからでは置き場の無い書き込み（file_path なし）も拒む", () => {
-      expect(inspectAgentSpecific("campaign-planner", "Write", {}, resume())).toBe(RESUME_WRITE);
+    it.each(["publish_article", "unpublish_article", "delete_article", "discard_article_draft"])("入力: Strapi の %s は拒否する", (operation) => {
+      for (const server of ["strapi", "strapi-prod", "strapi-mcp"]) {
+        expect(check(`mcp__${server}__${operation}`, { documentId: "doc-v1" }, revision())).toBe("publishing or deleting Strapi content is not allowed");
+      }
     });
 
-    it("入力: 続きからでも Strapi の公開・削除はこれまでの理由で拒む（続きからの判定より先）", () => {
-      expect(inspectAgentSpecific("campaign-planner", "mcp__strapi-prod__publish_article", {}, resume())).toBe("publishing or deleting Strapi content is not allowed");
-      expect(inspectAgentSpecific("campaign-planner", "mcp__strapi-prod__delete_article", {}, resume())).toBe("publishing or deleting Strapi content is not allowed");
+    it("入力: 改訂で create_article は拒否する", () => {
+      expect(check(CREATE, { data: { title: "t" } }, revision())).toBe("a revision run updates the existing article: creating articles is not allowed");
+      expect(check("mcp__strapi__create_article", { data: { title: "t" } }, revision())).not.toBeNull();
     });
 
-    it("入力: 続きからでも Mautic の作成の検査はこれまでどおり（公開・{unsubscribe_text} なし・別のセグメント・更新は拒む）", () => {
-      expect(inspectAgentSpecific("campaign-planner", MAUTIC_CREATE, email({ isPublished: true }), resume())).toBe(
-        "Mautic records must be created with isPublished false",
-      );
-      expect(inspectAgentSpecific("campaign-planner", MAUTIC_CREATE, email({ customHtml: "<p>本文</p>" }), resume())).toBe(
-        "Mautic emails must include the {unsubscribe_text} token in customHtml",
-      );
-      expect(inspectAgentSpecific("campaign-planner", MAUTIC_CREATE, campaign({ lists: [{ id: 4 }] }), resume())).toBe(
-        "キャンペーンの送信先は email-optin のセグメントだけ",
-      );
-      expect(inspectAgentSpecific("campaign-planner", "mcp__mautic-prod__mautic_update_record", email(), resume())).toBe(
-        "only creating Mautic records is allowed",
-      );
+    it("入力: 新規で update_article は拒否する", () => {
+      expect(check(UPDATE, body(), asNew())).toBe("only the article of the revision target can be updated");
+    });
+
+    it("入力: 改訂でも別の documentId の更新は拒否する", () => {
+      expect(check(UPDATE, { ...body(), documentId: "doc-other" }, revision())).toBe("only the article of the revision target can be updated");
+      expect(check("mcp__strapi__update_article", { ...body(), documentId: "doc-other" }, revision())).not.toBeNull();
+    });
+
+    it("空入力: documentId が無い・文字列でない更新は拒否する", () => {
+      for (const documentId of [undefined, null, "", 1, ["doc-v1"], { id: "doc-v1" }]) {
+        expect(check(UPDATE, { ...body(), documentId }, revision()), String(documentId)).not.toBeNull();
+      }
+      expect(check(UPDATE, undefined, revision())).not.toBeNull();
+    });
+
+    it("空入力: data の形が読めない作成・更新は拒否する", () => {
+      for (const data of [undefined, null, "", "{", "[1]", [], 1]) {
+        expect(check(UPDATE, { documentId: "doc-v1", data }, revision()), String(data)).toBe("data must be a JSON object");
+        expect(check(CREATE, { data }, asNew()), String(data)).toBe("data must be a JSON object");
+      }
+    });
+
+    it("入力: 公開を含む作成・更新は拒否する", () => {
+      expect(check(CREATE, { data: { title: "t", publishedAt: "2026-12-28T00:00:00Z" } }, asNew())).not.toBeNull();
+      expect(check(CREATE, { status: "published", data: { title: "t" } }, asNew())).not.toBeNull();
+      expect(check(UPDATE, body({ publishedAt: "2026-12-28T00:00:00Z" }), revision())).not.toBeNull();
+      expect(check(UPDATE, { ...body(), status: "Published" }, revision())).not.toBeNull();
+    });
+
+    it.each(["slug", "cover", "first_published_at"])("入力: 更新の data.%s は null でも拒否する", (key) => {
+      const reason = `updating the article ${key} is not allowed`;
+      expect(check(UPDATE, body({ [key]: "x" }), revision())).toBe(reason);
+      expect(check(UPDATE, body({ [key]: null }), revision())).toBe(reason);
+      expect(check(UPDATE, { documentId: "doc-v1", data: JSON.stringify({ [key]: 3 }) }, revision())).toBe(reason);
+    });
+
+    it("入力: 更新の blocks に shared.rich-text・shared.quote 以外があれば拒否する", () => {
+      const reason = "article blocks are limited to: shared.rich-text, shared.quote";
+      for (const block of [
+        { __component: "shared.media", file: 1 },
+        { __component: "shared.video" },
+        { __component: "shared.slider" },
+        { body: "部品の指定が無い" },
+        null,
+        "shared.rich-text",
+        ["shared.rich-text"],
+      ]) {
+        expect(check(UPDATE, body({ blocks: [{ __component: "shared.rich-text", body: "x" }, block] }), revision()), JSON.stringify(block)).toBe(reason);
+      }
+      for (const blocks of [null, "shared.rich-text", { __component: "shared.rich-text" }]) {
+        expect(check(UPDATE, body({ blocks }), revision()), JSON.stringify(blocks)).toBe(reason);
+      }
+    });
+
+    it("空入力: 更新に title・description・blocks のどれかが無い・空なら、足りない項目を理由に書いて拒否する", () => {
+      const reason = (missing: string) =>
+        `a revision must send title, description and blocks together (missing or empty: ${missing}): copy unchanged values from the published article, not from the draft`;
+      for (const key of ["title", "description", "blocks"] as const) {
+        const { [key]: _removed, ...rest } = body().data as Record<string, unknown>;
+        expect(check(UPDATE, { documentId: "doc-v1", data: rest }, revision()), key).toBe(reason(key));
+      }
+      for (const key of ["title", "description"]) {
+        for (const value of ["", " \n", null, 1, ["題"]]) {
+          expect(check(UPDATE, body({ [key]: value }), revision()), `${key}: ${JSON.stringify(value)}`).toBe(reason(key));
+        }
+      }
+      expect(check(UPDATE, body({ blocks: [] }), revision())).toBe(reason("blocks"));
+      expect(check(UPDATE, { documentId: "doc-v1", data: { title: "題だけ" } }, revision())).toBe(reason("description, blocks"));
+      expect(check(UPDATE, { documentId: "doc-v1", data: "{}" }, revision())).toBe(reason("title, description, blocks"));
+    });
+
+    it("入力: 続きからでは作成・更新・書き込みをすべて拒否する", () => {
+      const article = "this run resumes an existing distributable (manifest.yaml exists): creating or updating articles is not allowed";
+      expect(check(CREATE, { data: { title: "t" } }, resume())).toBe(article);
+      // 引数が無くても、下書きの検査より先に止める
+      expect(check(CREATE, undefined, resume())).toBe(article);
+      expect(check(UPDATE, body(), resume("doc-v1"))).toBe(article);
+      for (const tool of ["Write", "Edit", "MultiEdit", "NotebookEdit"]) {
+        expect(check(tool, { file_path: assetPath(), notebook_path: assetPath() }, resume())).toBe(
+          "this run resumes an existing distributable (manifest.yaml exists): file writes are not allowed",
+        );
+      }
+      expect(check("Write", {}, resume())).not.toBeNull();
+    });
+
+    it("空入力: 対象の E-13 が無い実行（distributable が無い）では作成・更新・書き込みを拒否する", () => {
+      const reason = "no distributable proposal was selected for this run: writing is not allowed";
+      expect(check(CREATE, { data: { title: "t" } }, paths)).toBe(reason);
+      expect(check(UPDATE, body(), paths)).toBe(reason);
+      expect(check("Write", { file_path: assetPath(), content: "x" }, paths)).toBe(reason);
+    });
+
+    it("入力: campaign-assets/<PRP>/ の外への書き込みは拒否する（別の E-13・前方一致・直下・..・絶対パス・シンボリックリンクも）", () => {
+      const reason = "file writes are limited to campaign-assets/PRP-2026-0010/";
+      mkdirSync(join(wt, "campaign-assets", PRP), { recursive: true });
+      mkdirSync(join(wt, "campaign-assets", "PRP-2026-0007"), { recursive: true });
+      mkdirSync(join(wt, "docs"), { recursive: true });
+      symlinkSync(join(wt, "docs"), join(wt, "campaign-assets", "docs-link"));
+      symlinkSync(join(wt, "docs"), join(wt, "campaign-assets", PRP, "docs-link"));
+      symlinkSync(join(wt, "campaign-assets", "PRP-2026-0007"), join(wt, "campaign-assets", PRP, "previous-link"));
+      for (const path of [
+        join(wt, "docs/a.md"),
+        "docs/a.md",
+        join(wt, "campaign-assets/../docs/a.md"),
+        "campaign-assets/../../outside.md",
+        join(root, "outside.md"),
+        join(wt, "campaign-assets-other/a.md"),
+        join(wt, "campaign-assets/docs-link/a.md"),
+        join(wt, "campaign-assets/a.md"),
+        "campaign-assets/manifest.yaml",
+        join(wt, "campaign-assets/PRP-2026-0007/manifest.yaml"),
+        join(wt, "campaign-assets/PRP-2026-0009/manifest.yaml"),
+        "campaign-assets/PRP-2026-0010-x/a.md",
+        join(wt, "campaign-assets/PRP-2026-00100/a.md"),
+        "campaign-assets/PRP-2026-0010/../PRP-2026-0007/manifest.yaml",
+        join(wt, "campaign-assets/PRP-2026-0010/docs-link/a.md"),
+        join(wt, "campaign-assets/PRP-2026-0010/previous-link/manifest.yaml"),
+      ]) {
+        expect(check("Write", { file_path: path, content: "x" }, asNew()), path).toBe(reason);
+        expect(check("NotebookEdit", { notebook_path: path }, revision()), path).toBe(reason);
+      }
+    });
+
+    it("入力: 自分の campaign-assets/<PRP> が別の E-13 へのシンボリックリンクなら、書き込みを拒否する", () => {
+      mkdirSync(join(wt, "campaign-assets", "PRP-2026-0007"), { recursive: true });
+      symlinkSync(join(wt, "campaign-assets", "PRP-2026-0007"), join(wt, "campaign-assets", PRP));
+      expect(check("Write", { file_path: assetPath(), content: "x" }, asNew())).toBe("file writes are limited to campaign-assets/PRP-2026-0010/");
+    });
+
+    it("入力: 行き先の無いシンボリックリンクを通る書き込みは、行き先が後から作られうるので拒否する", () => {
+      const reason = "this path goes through a symbolic link that cannot be resolved";
+      mkdirSync(join(wt, "campaign-assets", PRP), { recursive: true });
+      symlinkSync(join(root, "outside-missing.md"), join(wt, "campaign-assets", PRP, "file-link.md"));
+      symlinkSync(join(root, "outside-missing"), join(wt, "campaign-assets", PRP, "dir-link"));
+      for (const path of ["file-link.md", "dir-link/a.md", "dir-link/new/a.md"]) {
+        expect(check("Write", { file_path: join(wt, "campaign-assets", PRP, path), content: "x" }, asNew()), path).toBe(reason);
+        expect(check("Edit", { file_path: `campaign-assets/${PRP}/${path}` }, revision()), path).toBe(reason);
+      }
+    });
+
+    it("入力: 自分の campaign-assets/<PRP> が行き先の無いシンボリックリンクなら、書き込みを拒否する", () => {
+      mkdirSync(join(wt, "campaign-assets"), { recursive: true });
+      symlinkSync(join(wt, "campaign-assets", "PRP-2026-0099"), join(wt, "campaign-assets", PRP));
+      expect(check("Write", { file_path: assetPath(), content: "x" }, asNew())).toBe("this path goes through a symbolic link that cannot be resolved");
+    });
+
+    it("空入力: 提案の番号が空・PRP-YYYY-NNNN の形でない実行では、作成・更新・書き込みを拒否する", () => {
+      const reason = "the proposal id of this run is invalid: writing is not allowed";
+      for (const proposalId of ["", ".", "..", "PRP-2026-0010/..", "../docs", "PRP-2026-10", "PRP-2026-0010-x", "prp-2026-0010", "PRP-2026-0010\n"]) {
+        const broken = (revisionDocumentId: string | null) => ({ ...paths, distributable: { proposalId, resume: false, revisionDocumentId } });
+        expect(check("Write", { file_path: assetPath(), content: "x" }, broken(null)), JSON.stringify(proposalId)).toBe(reason);
+        expect(check(CREATE, { data: { title: "t" } }, broken(null)), JSON.stringify(proposalId)).toBe(reason);
+        expect(check(UPDATE, body(), broken("doc-v1")), JSON.stringify(proposalId)).toBe(reason);
+      }
+    });
+
+    it("入力: ほかのエージェントには distributable の指定が効かない", () => {
+      expect(inspectAgentSpecific("content-writer", CREATE, { data: { title: "t" } }, resume())).toBeNull();
+      expect(inspectAgentSpecific("lead-ops", "Write", { file_path: join(wt, "docs/a.md") }, resume())).toBeNull();
     });
   });
 });
@@ -518,14 +790,17 @@ describe("createPreToolUseGuard", () => {
       expect(onDeny).toHaveBeenCalledWith("Write", "package and build configuration cannot be written");
     });
 
-    it("入力: campaign-planner の続きから（agentName と campaignResume）では、作業場の中の Write もフックで deny にする", async () => {
+    it("入力: distributable-builder の続きから（agentName と distributable.resume）では、campaign-assets/ の中の Write もフックで deny にする", async () => {
       const onDeny = vi.fn();
-      const guard = createPreToolUseGuard({ ...paths, agentName: "campaign-planner", campaignResume: true }, onDeny);
-      const result = await guard(call("Write", { file_path: join(wt, "campaign-assets/PRP-2026-0007/email.md"), content: "x" }), "t", options());
+      const guard = createPreToolUseGuard(
+        { ...paths, agentName: "distributable-builder", distributable: { proposalId: "PRP-2026-0010", resume: true, revisionDocumentId: null } },
+        onDeny,
+      );
+      const result = await guard(call("Write", { file_path: join(wt, "campaign-assets/PRP-2026-0010/plugin/plugin.json"), content: "x" }), "t", options());
       expect(result).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
-      expect(onDeny).toHaveBeenCalledWith("Write", "this run resumes an existing campaign (manifest.yaml exists): file writes are not allowed");
+      expect(onDeny).toHaveBeenCalledWith("Write", "this run resumes an existing distributable (manifest.yaml exists): file writes are not allowed");
       // 読み取りは通る
-      expect(await guard(call("Read", { file_path: join(wt, "campaign-assets/PRP-2026-0007/manifest.yaml") }), "t", options())).toEqual({});
+      expect(await guard(call("Read", { file_path: join(wt, "campaign-assets/PRP-2026-0010/manifest.yaml") }), "t", options())).toEqual({});
     });
 
     it("入力: onDeny が無くても拒否は返す（落ちない）", async () => {

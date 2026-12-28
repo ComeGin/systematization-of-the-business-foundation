@@ -1,5 +1,6 @@
 // 本番の Strapi 5 の REST（Content API）。published-article-check（読み取り）と article-cover・campaign-asset-upload（書き込み）が使う。
 // campaign-asset-upload は配布ファイル（shared.media）・アイキャッチ（cover）・動画（shared.video。2026-12-25）を下書きに結ぶ。
+// 改訂では、公開版の配布ファイル・動画のブロックを下書きに写す（carryOverBlocks。2026-12-28）。
 // - 読み取りは readToken、書き込みは writeToken。writeToken が無いときの書き込みメソッドは IntegrationError（auth_failed）。
 // - 下書きは `status=draft`、公開版は `status=published`（Strapi 5 の指定）。
 // - 応答の形が想定と違えば invalid_response にする（黙って進めない）。トークンと応答の本文はログに出さない。
@@ -63,6 +64,10 @@ export interface ArticleVideoBlock {
   transcript: string;
   durationSeconds: number;
 }
+
+/** 記事の配布の種類（manifest の carry_over に書ける値） */
+export const CARRY_KINDS = ["zip", "pdf", "video"] as const;
+export type CarryKind = (typeof CARRY_KINDS)[number];
 
 interface ListResponse {
   data: Record<string, unknown>[];
@@ -169,6 +174,20 @@ function blockHasFile(block: Record<string, unknown>, component: string, fileId:
   return block.__component === component && mediaOf(block.file)?.id === fileId;
 }
 
+/**
+ * ブロックの配布の種類とファイルの id（zip・PDF は shared.media の mime、動画は file のある shared.video）。
+ * 配布のブロックでない・ファイルが無ければ null。引き継ぎと改善の周の中身（cycle/previews.ts）で同じ数え方を使う
+ */
+export function distributionMediaOf(block: Record<string, unknown>): { kind: CarryKind; component: string; fileId: number } | null {
+  const media = mediaOf(block.file);
+  if (!media) return null;
+  if (block.__component === "shared.video") return { kind: "video", component: "shared.video", fileId: media.id };
+  if (block.__component !== "shared.media" || !isRecord(block.file)) return null;
+  const mime = block.file.mime;
+  const kind = mime === "application/zip" ? "zip" : mime === "application/pdf" ? "pdf" : null;
+  return kind ? { kind, component: "shared.media", fileId: media.id } : null;
+}
+
 export class StrapiClient {
   constructor(
     private readonly baseUrl: string,
@@ -232,14 +251,23 @@ export class StrapiClient {
 
   /** 記事 1 本。無ければ null。draft は下書き、published は公開版 */
   async getArticle(documentId: string, status: "draft" | "published", signal: AbortSignal): Promise<StrapiArticle | null> {
+    return this.readArticle(documentId, status, signal, false);
+  }
+
+  /**
+   * getArticle の本体。strict は、読んだ blocks を書き戻すとき（appendArticleBlock・carryOverBlocks）の読み方。null にするのは 404 だけで、
+   * data の無い 200 と blocks が配列でない応答は invalid_response にする（下書きなら本文を失い、公開版なら理由を取り違える）
+   */
+  private async readArticle(documentId: string, status: "draft" | "published", signal: AbortSignal, strict: boolean): Promise<StrapiArticle | null> {
     const { data, status: http } = await this.get<{ data?: unknown }>(
       `articles/${encodeURIComponent(documentId)}?status=${status}&${ARTICLE_POPULATE}`,
       signal,
       "記事の取得",
     );
-    if (http === 404 || !data) return null;
-    const row = data.data;
+    if (http === 404 || (!data && !strict)) return null;
+    const row = data?.data;
     if (!isRecord(row)) throw invalid("記事 1 本");
+    if (strict && !Array.isArray(row.blocks)) throw invalid("記事 1 本の blocks");
     const id = str(row, "documentId");
     const updatedAt = str(row, "updatedAt");
     if (!id || !updatedAt) throw invalid("記事 1 本の欠けた項目");
@@ -358,12 +386,35 @@ export class StrapiClient {
     what: string,
   ): Promise<boolean> {
     this.writeHeaders();
-    const draft = await this.getArticle(documentId, "draft", signal);
+    const draft = await this.readArticle(documentId, "draft", signal, true);
     if (!draft) throw new IntegrationError("invalid_response", `${what}の先の下書きが見つからない`);
     if (draft.blocks.some((existing) => blockHasFile(existing, block.__component, block.file))) return false;
     const blocks = [...blocksForWrite(draft.blocks), block];
     await this.putDraft(documentId, { blocks }, signal, what);
     return true;
+  }
+
+  /**
+   * 公開版にある kinds の配布のブロックを、下書きの blocks の末尾に写す（公開版の並びのまま）。writeToken が要る。
+   * 同じファイルを持つ同じ種類のブロックが下書きにあれば足さない（やり直しで二重にしない）。
+   * 返すのは公開版に無かった種類（公開版が無い〈404〉なら全部）。公開版を読めないそのほかの失敗は例外にする。
+   */
+  async carryOverBlocks(documentId: string, kinds: readonly CarryKind[], signal: AbortSignal): Promise<CarryKind[]> {
+    if (kinds.length === 0) return [];
+    this.writeHeaders();
+    const published = await this.readArticle(documentId, "published", signal, true);
+    const draft = await this.readArticle(documentId, "draft", signal, true);
+    if (!draft) throw new IntegrationError("invalid_response", "引き継ぎの先の下書きが見つからない");
+    const found = (published?.blocks ?? []).flatMap((block) => {
+      const media = distributionMediaOf(block);
+      return media && kinds.includes(media.kind) ? [{ block, ...media }] : [];
+    });
+    const additions = found.filter(({ component, fileId }) => !draft.blocks.some((existing) => blockHasFile(existing, component, fileId)));
+    if (additions.length > 0) {
+      const blocks = blocksForWrite([...draft.blocks, ...additions.map((addition) => addition.block)]);
+      await this.putDraft(documentId, { blocks }, signal, "配布ファイルの引き継ぎ");
+    }
+    return kinds.filter((kind) => !found.some((entry) => entry.kind === kind));
   }
 
   /** 下書きの blocks の末尾に shared.media（file）を足す。writeToken が要る。同じファイルの shared.media が既にあれば足さない */

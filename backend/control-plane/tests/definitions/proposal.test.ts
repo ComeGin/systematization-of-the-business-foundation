@@ -2,7 +2,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PROPOSALS_DIR } from "../../src/constants/paths.js";
-import { parseProposal, setDiffRef } from "../../src/definitions/proposal.js";
+import {
+  checkRevisionNotice,
+  introducedSlugOf,
+  parseDistributableHeader,
+  parseDistributableIdentifier,
+} from "../../src/cycle/distributable.js";
+import { parseProposal, type Proposal, setDiffRef } from "../../src/definitions/proposal.js";
 import { repositoryRoot } from "../helpers/store.js";
 
 const FRONT = `proposal_id: PRP-2026-0001
@@ -61,7 +67,7 @@ describe("parseProposal", () => {
       expect(parsed.value.change.diff_ref).toBeNull();
     });
 
-    it.each(["content_rewrite", "cta_swap", "internal_link", "technical_seo", "experiment_start", "config_change", "accessibility"])(
+    it.each(["content_rewrite", "cta_swap", "internal_link", "technical_seo", "experiment_start", "config_change", "accessibility", "email_campaign", "distributable"])(
       "change.kind: %s を受け付ける",
       (kind) => {
         const parsed = parseProposal(doc(FRONT.replace("kind: technical_seo", `kind: ${kind}`)));
@@ -178,6 +184,29 @@ describe("実在のテンプレート（docs/proposals/_template.md）", () => {
     it.skipIf(!root)("検証を通る", () => {
       const text = readFileSync(join(root!, PROPOSALS_DIR, "_template.md"), "utf8");
       expect(parseProposal(text)).toMatchObject({ ok: true });
+    });
+
+    it.skipIf(!root)("配布物・ふつうのメール・改訂のお知らせの記入例を、起動の前の読み取りがそのまま受け付ける", () => {
+      const text = readFileSync(join(root!, PROPOSALS_DIR, "_template.md"), "utf8");
+      // 記入例の target と change を、テンプレートの frontmatter の同じ場所に差し込む
+      const examples = [...text.matchAll(/```yaml\n([\s\S]*?)```/g)].map(([, body]) => {
+        const parsed = parseProposal(text.replace(/^target:\n[\s\S]*?(?=^expectation:)/m, () => body!));
+        if (!parsed.ok) throw new Error(parsed.reason);
+        return parsed.value;
+      });
+      expect(examples.map((example) => example.change.kind)).toEqual(["distributable", "email_campaign", "email_campaign"]);
+      const [distributable, email, notice] = examples as [Proposal, Proposal, Proposal];
+
+      const theme = "vendor-estimate-check";
+      expect(parseDistributableIdentifier(distributable.target.identifier)).toEqual({ theme, version: 2 });
+      expect(parseDistributableHeader(distributable.change.description)).toEqual({ reader: "midsize_owner", edition: "revision", pluginChanged: true });
+
+      expect(introducedSlugOf(email.change.description)).toBe(theme);
+      expect(checkRevisionNotice(email, [])).toBeNull();
+
+      expect(introducedSlugOf(notice.change.description)).toBe(theme);
+      const confirmed = { theme, version: 2, proposalId: "PRP-2027-0012", reader: "midsize_owner" as const, documentId: "doc-1", slug: theme, pluginChanged: true, confirmedAt: "2027-01-04T09:00:00+09:00" };
+      expect(checkRevisionNotice(notice, [confirmed])).toBeNull();
     });
   });
 });

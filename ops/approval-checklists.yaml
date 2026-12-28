@@ -18,6 +18,8 @@ article:
   - id: description-fit
     label: description が 80 文字以内で、本文の内容と合っている
 
+# campaign は公開済みの記事を紹介するメールの項目。旧い形（記事と配布ファイルも持つ。中身に introduces が無い）の項目には、
+# 監視アプリが distributable の項目（id が重ならないもの）を足して出す
 campaign:
   - id: anti-spam-law
     label: 特定電子メール法の表示がある（送信者の表示・配信停止のリンク）
@@ -25,12 +27,12 @@ campaign:
     label: 送信先は同意を得たコンタクトだけ（表示したセグメントと件数で確かめた）
   - id: premiums-labeling
     label: 景品表示法に触れる言い切りが無い
-  - id: facts-sourced
-    label: メールと記事の事実と数字に出典がある
+  - id: email-facts-sourced
+    label: メールの事実と数字に出典がある
   - id: link-utm
-    label: メールのリンク先がキャンペーンの記事の URL で、UTM（utm_source=mautic・utm_medium=email・utm_campaign）が付いている
-  - id: article-checks
-    label: キャンペーンの記事は article と同じ観点（出典・引用と著作権・景品表示法・アイキャッチ・description）を満たす
+    label: メールのリンク先が紹介する記事の URL で、UTM（utm_source=mautic・utm_medium=email・utm_campaign）が付いている
+
+distributable:
   - id: primary-sources
     label: 1 次資料のまとめの出典がすべて公的機関・一次資料で、制度の時点（改定の年度）が書かれ、引用が必要な範囲に収まっている
   - id: no-legal-assertion
@@ -39,6 +41,18 @@ campaign:
     label: Plugin が利用者の個人情報（要配慮個人情報）を扱わせず、外部へ送信する処理が無い（ある場合は理由が妥当）
   - id: plugin-license-clean
     label: Plugin に秘密値・他者のコードの写しが無く、ライセンス（既定 MIT）でよい
+  - id: facts-sourced
+    label: 事実と数字に出典がある
+  - id: quotation-copyright
+    label: 引用と著作権に問題が無い（引用は必要な範囲に収まり、出典を表示している）
+  - id: premiums-labeling
+    label: 景品表示法に触れる言い切りが無い（「必ず」「No.1」など根拠の無い表現が無い）
+  - id: cover-ai-safe
+    label: アイキャッチ画像は AI で作ったもので、人物・他社のロゴや商標が写っていない
+  - id: description-fit
+    label: description が 80 文字以内で、本文の内容と合っている
+  - id: zip-opened
+    label: Strapi に上げた zip を開き、server/src と skills/ を読んだ（Plugin を変えない改訂では、前の版から変わっていないことを確かめた）
 
 code:
   - id: measured-seo-a11y

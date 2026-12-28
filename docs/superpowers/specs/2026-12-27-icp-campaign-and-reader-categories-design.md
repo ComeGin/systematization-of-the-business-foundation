@@ -3,6 +3,7 @@
 - 日付: 2026-12-27
 - 状態: 設計（ユーザーの承認待ち）
 - 対象: 改善ループの ③ 下書き（`agent/proposal-writer`〈CAP-14〉・`agent/campaign-planner`・`agent/content-writer`〈CAP-04〉・`agent/quality-checker`〈CAP-06〉、定期実行の `cycle-campaign`）、公開サイトのブログ（`frontend/verdant-virgo/src/modules/blog`）、本番の Strapi のカテゴリ、CloudFront の転送（`cloud/stacks/cdn.yaml`）、仕様書（`docs/BasicDesign/DesignSpec/website/01-content-spec.md`）、setup の確認
+- 〔2026-12-28 の注記: 6.2 の「キャンペーンの中身」のうち、記事・Plugin・カテゴリの付与は `distributable-builder` に移った。読み手の配分〈ICP 2：福祉 1〉は、配布物とメールで別に数え、改訂のお知らせは数えない。[ADR-39](../../RequirementDefinition/AA/05-application-decisions.md)〕
 
 ## 1. 目的と理由
 

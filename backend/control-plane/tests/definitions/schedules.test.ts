@@ -242,5 +242,19 @@ describe("実在の定期実行の定義（ops/schedules）", () => {
         if (job.agent) await expect(loadAgentDefinition(root!, job.agent)).resolves.toMatchObject({ name: job.agent });
       }
     });
+
+    it.skipIf(!root)("入力: cycle-distributable は distributable の E-13 だけを distributable-builder に渡し、人が「毎日の運用」から起動する", async () => {
+      const { jobs } = await loadSchedules(root!);
+      expect(jobs.find((job) => job.id === "cycle-distributable")).toMatchObject({
+        kind: "agent",
+        agent: "distributable-builder",
+        proposalKinds: ["distributable"],
+        enabled: false,
+        dailyManual: true,
+        stage: "create",
+      });
+      // メールの E-13 は今までどおり campaign-planner だけが受け取る
+      expect(jobs.find((job) => job.id === "cycle-campaign")).toMatchObject({ agent: "campaign-planner", proposalKinds: ["email_campaign"] });
+    });
   });
 });

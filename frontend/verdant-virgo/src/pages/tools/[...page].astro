@@ -1,0 +1,53 @@
+---
+// 無料の道具の一覧（/tools/。2026-12-28）。配布ファイル（zip・PDF）のある公開記事を、記事の並び（新しい順）で出す。
+// ファイル名を [...page] にしてあるのは、該当の記事が 0 件のときにページを作らないため（getStaticPaths が空。サイトマップにも入らず、
+// フッターと HTML のサイトマップのリンクも出ない）。ページ送りは無い。
+// Strapi を読めないビルドは、ブログと同じく失敗する（getAllArticles の StrapiBuildError。黙って /tools/ を消さない）。
+// ダウンロードは記事から（カードは記事へのリンク）。構造化データはパンくずだけ（BaseLayout）。読むものなので動きは付けない。
+import type { GetStaticPaths } from 'astro';
+import { AtelierPlace } from '@/modules/atelier';
+import { fileDetail, getToolArticles, toolFiles } from '@/modules/blog';
+import { BaseLayout } from '@/modules/layout';
+import { SEO } from '@/modules/site-content/seo';
+import { toolsPage } from '@/modules/site-content/tools';
+import ArticleCard from '../blog/_ArticleCard.astro';
+
+export const getStaticPaths = (async () =>
+  (await getToolArticles()).length > 0 ? [{ params: { page: undefined } }] : []) satisfies GetStaticPaths;
+
+const seo = SEO.tools;
+const articles = await getToolArticles();
+const { breadcrumbLabel, h1, lead, formats } = toolsPage;
+---
+
+<BaseLayout
+  title={seo.title}
+  description={seo.description}
+  noindex={seo.noindex}
+  breadcrumb={[{ label: breadcrumbLabel }]}
+  breadcrumbTone="surface"
+>
+  {/* 冒頭の帯はブログの場所（page-transition の classifyPath）。記事と同じく、同意バナーの間は畳む（h1 がバナーに隠れないように） */}
+  <AtelierPlace place="blog" size="band" slim foldWhileConsent />
+  {/* 左端はパンくず・ヘッダーとそろえる（site-container） */}
+  <div class="site-container flex flex-col gap-12 pt-12 pb-16 md:pb-24">
+    <div class="flex flex-col gap-3">
+      <h1 class="type-display phrase text-text-heading">{h1}</h1>
+      <p class="type-lead ed-lead" data-lead>{lead}</p>
+    </div>
+
+    {/* md:gap-6 で、1152px の 3 列の幅がカバー画像の sizes（368px。_ArticleCard の card）と同じになる */}
+    <ul class="grid gap-8 md:grid-cols-3 md:gap-6">
+      {
+        articles.map((article) => (
+          <li class="flex flex-col gap-2">
+            <div class="flex flex-1">
+              <ArticleCard article={article} context="無料の道具の一覧のカバー" level="h2" variant="card" />
+            </div>
+            <p class="type-small text-text-muted" data-note>{formats(toolFiles(article).map(fileDetail))}</p>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</BaseLayout>

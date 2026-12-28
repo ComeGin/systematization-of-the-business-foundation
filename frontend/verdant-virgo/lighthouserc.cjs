@@ -11,19 +11,35 @@ const PORT = 4322;
 const fs = require("node:fs");
 const path = require("node:path");
 
-// dist/blog/<slug>/index.html のうち、一覧（page・category）以外の記事を名前順で 1 本返す。
+const dist = path.join(__dirname, "dist");
+
+// dist/blog/<slug>/index.html のある記事（一覧の page・category は除く）の slug を名前順で返す。
 // pnpm lh は build の後に LHCI を起動するので、この設定を読む時点で dist はできている。
-// 記事が無ければ空にして、トップと一覧だけを測る（ビルド自体が記事 0 件で失敗する設計）。
-function firstArticlePath() {
-  const blogDir = path.join(__dirname, "dist", "blog");
+function articleSlugs() {
+  const blogDir = path.join(dist, "blog");
   if (!fs.existsSync(blogDir)) return [];
-  const slug = fs
+  return fs
     .readdirSync(blogDir, { withFileTypes: true })
     .filter((d) => d.isDirectory() && !["page", "category"].includes(d.name))
     .map((d) => d.name)
     .filter((name) => fs.existsSync(path.join(blogDir, name, "index.html")))
-    .sort()[0];
-  return slug ? [`/blog/${slug}/`] : [];
+    .sort();
+}
+
+// 代表の記事を名前順で 1 本。記事が無ければ空にして、トップと一覧だけを測る（ビルド自体が記事 0 件で失敗する設計）。
+function firstArticlePath() {
+  return articleSlugs()
+    .slice(0, 1)
+    .map((slug) => `/blog/${slug}/`);
+}
+
+// 配布物の一覧 /tools/ と、配布ファイルのある記事（ダウンロードの枠 id="article-file" を持つ）を名前順で 1 本（2026-12-28）。
+// どちらも配布ファイルのある公開記事が無ければ出来ないので、dist にあるときだけ測る。先頭の記事と同じなら重ねない。
+function distributablePaths() {
+  const tools = fs.existsSync(path.join(dist, "tools", "index.html")) ? ["/tools/"] : [];
+  const slug = articleSlugs().find((s) => fs.readFileSync(path.join(dist, "blog", s, "index.html"), "utf8").includes('id="article-file"'));
+  const article = slug && !firstArticlePath().includes(`/blog/${slug}/`) ? [`/blog/${slug}/`] : [];
+  return [...tools, ...article];
 }
 
 module.exports = {
@@ -38,11 +54,12 @@ module.exports = {
       // トップ＋ブログ一覧＋代表記事 1 本（DD-05 の 2.6 の案 B）。
       // 記事の slug は Strapi の中身で変わるため固定せず、ビルド済みの dist/blog から 1 本選ぶ。
       // 無料相談（フォームのあるページ）も測る（2026-10-18。JIS X 8341-3 の改修の計画の検証 8）。
+      // 配布物の一覧と、ダウンロードの枠のある記事 1 本は、dist にあるときだけ足す（distributablePaths）。
       url: [
         `http://localhost:${PORT}/`,
         `http://localhost:${PORT}/blog/`,
         `http://localhost:${PORT}/contact/`,
-        ...firstArticlePath().map((p) => `http://localhost:${PORT}${p}`),
+        ...[...firstArticlePath(), ...distributablePaths()].map((p) => `http://localhost:${PORT}${p}`),
       ],
 
       // 単発計測は数値がブレるため 5 回走らせて中央値を採用する。

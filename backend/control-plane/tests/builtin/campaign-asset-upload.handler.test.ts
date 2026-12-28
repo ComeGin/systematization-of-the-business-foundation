@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BuiltinInput } from "../../src/context.js";
 import { IntegrationError } from "../../src/integrations/http.js";
 import { StrapiRequestError } from "../../src/integrations/strapi.js";
-import { makeConfig, makeCtx, tempDir } from "../helpers/runner.js";
+import { makeConfig, makeCtx, seedBundleItem, tempDir } from "../helpers/runner.js";
 import {
   ARTICLE,
   JPEG,
@@ -39,6 +39,7 @@ const strapi = vi.hoisted(() => {
     attachArticleFile: vi.fn(async (_documentId: string, _fileId: number, _signal: AbortSignal) => {}),
     setArticleCover: vi.fn(async (_documentId: string, _fileId: number, _signal: AbortSignal) => {}),
     attachArticleVideo: vi.fn(async (_documentId: string, _video: unknown, _signal: AbortSignal) => {}),
+    carryOverBlocks: vi.fn(async (_documentId: string, _kinds: readonly string[], _signal: AbortSignal): Promise<string[]> => []),
   };
 });
 vi.mock("../../src/integrations/strapi.js", async (importOriginal) => ({
@@ -51,6 +52,7 @@ vi.mock("../../src/integrations/strapi.js", async (importOriginal) => ({
     attachArticleFile = strapi.attachArticleFile;
     setArticleCover = strapi.setArticleCover;
     attachArticleVideo = strapi.attachArticleVideo;
+    carryOverBlocks = strapi.carryOverBlocks;
   },
 }));
 
@@ -72,7 +74,7 @@ beforeEach(() => {
   work = tempDir("cp-asset-handler-");
   strapi.resetIds();
   strapi.constructed.length = 0;
-  for (const fn of [strapi.uploadFile, strapi.attachArticleFile, strapi.setArticleCover, strapi.attachArticleVideo]) fn.mockClear();
+  for (const fn of [strapi.uploadFile, strapi.attachArticleFile, strapi.setArticleCover, strapi.attachArticleVideo, strapi.carryOverBlocks]) fn.mockClear();
   vi.spyOn(console, "error").mockImplementation(() => {});
   writeMainSchemas(mainCheckout());
 });
@@ -81,7 +83,7 @@ afterEach(() => work.cleanup());
 function input(configOverrides: Parameters<typeof makeConfig>[0] = {}, signal = new AbortController().signal) {
   const ctx = makeCtx(makeConfig({ worktree: worktree(), mainCheckout: mainCheckout(), dataDir: dataDir(), strapi: STRAPI, ...configOverrides }));
   const built: BuiltinInput = { ctx, runId: RUN_ID, signal, timeoutSec: 600, job: null };
-  return { built, kv: ctx.kv };
+  return { built, kv: ctx.kv, cycles: ctx.cycles };
 }
 
 /** cover だけの一式 */
@@ -100,6 +102,13 @@ function fullSet() {
   });
   writeFiles(join(proposalDir(), "plugin"), validPluginFiles());
   writeBundleRecord(dataDir(), validPluginFiles());
+}
+
+const CARRY_KEY = (kind: string) => `${ATTACHED_KEY_PREFIX}${PRP}:carry:${kind}`;
+
+/** 改訂の一式（zip と動画は公開版から引き継ぎ、PDF の代わりに cover だけ新しくする） */
+function revisionSet() {
+  writeFiles(proposalDir(), { "manifest.yaml": manifestYaml({ cover: true, carryOver: ["zip", "video"] }), "cover.png": PNG });
 }
 
 const uploadedNames = () => strapi.uploadFile.mock.calls.map(([file]) => file.name);
@@ -248,6 +257,96 @@ describe("campaignAssetUpload", () => {
       expect(result.targetIds).toEqual([`asset:${OTHER}:100`]);
     });
 
+    it("入力: carry_over の一式は公開版から引き継ぎ、種類ごとの印を付けて done", async () => {
+      revisionSet();
+      const { built, kv } = input();
+      const result = await campaignAssetUpload(built);
+      expect(result).toMatchObject({ outcome: "success", failureClass: null });
+      expect(strapi.carryOverBlocks).toHaveBeenCalledWith(ARTICLE, ["zip", "video"], expect.anything());
+      expect(kv.get(CARRY_KEY("zip"))).toBe("1");
+      expect(kv.get(CARRY_KEY("video"))).toBe("1");
+      expect(kv.get(`${DONE_KEY_PREFIX}${PRP}`)).toBe("1");
+      // 引き継いだものは上げ直さない
+      expect(uploadedNames()).toEqual(["prp-2026-0007-cover.png"]);
+      expect(result.targetIds).toEqual([`asset-media:${PRP}:cover:100`]);
+    });
+
+    it("入力: carry_over だけの一式（何も上げない）も done になる", async () => {
+      writeFiles(proposalDir(), { "manifest.yaml": manifestYaml({ carryOver: ["zip"] }) });
+      const { built, kv } = input();
+      expect(await campaignAssetUpload(built)).toMatchObject({ outcome: "success", targetIds: [] });
+      expect(kv.get(`${DONE_KEY_PREFIX}${PRP}`)).toBe("1");
+      expect(strapi.uploadFile).not.toHaveBeenCalled();
+    });
+
+    it("入力: 足す順は、引き継ぎ → 新しい配布ファイル → 動画", async () => {
+      writeFiles(proposalDir(), {
+        "manifest.yaml": manifestYaml({ files: [ZIP_FILE], video: true, carryOver: ["pdf"] }),
+        "video.mp4": MP4,
+        "poster.jpg": JPEG,
+        "transcript.md": "本文",
+      });
+      writeFiles(join(proposalDir(), "plugin"), skillOnlyPluginFiles());
+      expect((await campaignAssetUpload(input().built)).outcome).toBe("success");
+      const order = (fn: { mock: { invocationCallOrder: number[] } }) => fn.mock.invocationCallOrder[0]!;
+      expect(order(strapi.carryOverBlocks)).toBeLessThan(order(strapi.attachArticleFile));
+      expect(order(strapi.attachArticleFile)).toBeLessThan(order(strapi.attachArticleVideo));
+    });
+
+    it("入力: 引き継いだ後に止まったやり直しは、引き継ぎを呼び直さない", async () => {
+      revisionSet();
+      strapi.setArticleCover.mockRejectedValueOnce(new IntegrationError("unreachable", "HTTP 503"));
+      const { built } = input();
+      expect((await campaignAssetUpload(built)).outcome).toBe("partial");
+      expect((await campaignAssetUpload(built)).outcome).toBe("success");
+      expect(strapi.carryOverBlocks).toHaveBeenCalledTimes(1);
+    });
+
+    it("入力: carry_over の無い一式の動きは変わらない（引き継ぎを呼ばず、carry の印も付けない）", async () => {
+      fullSet();
+      const { built, kv } = input();
+      expect((await campaignAssetUpload(built)).outcome).toBe("success");
+      expect(strapi.carryOverBlocks).not.toHaveBeenCalled();
+      for (const kind of ["zip", "pdf", "video"]) expect(kv.get(CARRY_KEY(kind))).toBeNull();
+    });
+
+    it("入力: 差し戻した一式は上げず、ほかの一式だけを進める（外した件数を要約に出す）", async () => {
+      coverOnly(OTHER);
+      coverOnly("PRP-2026-0009");
+      const { built, kv, cycles } = input();
+      seedBundleItem(cycles, "distributable", OTHER, "rejected");
+      seedBundleItem(cycles, "distributable", "PRP-2026-0009", "awaiting_review");
+      const result = await campaignAssetUpload(built);
+      expect(uploadedNames()).toEqual(["prp-2026-0009-cover.png"]);
+      expect(result.outcome).toBe("success");
+      expect(result.summary).toContain("（対象 1 件・差し戻しで外した 1 件）");
+      expect(kv.get(`${DONE_KEY_PREFIX}${OTHER}`)).toBeNull();
+    });
+
+    it("入力: 旧い一式（PRP-2026-0007）は、campaign の項目が差し戻しなら上げない", async () => {
+      coverOnly();
+      const { built, cycles } = input();
+      seedBundleItem(cycles, "campaign", PRP, "rejected");
+      expect(await campaignAssetUpload(built)).toMatchObject({
+        outcome: "success",
+        summary: "アップロードする配布物の原稿は無かった（差し戻しで外した 1 件）",
+        targetIds: [],
+      });
+      expect(strapi.uploadFile).not.toHaveBeenCalled();
+    });
+
+    it("入力: 差し戻した一式の束ねのコマンドは出さない", async () => {
+      writeFiles(proposalDir(OTHER), { "manifest.yaml": manifestYaml({ proposalId: OTHER, files: [ZIP_FILE] }) });
+      const files = validPluginFiles() as Record<string, string | Uint8Array>;
+      delete files["dist/server.mjs"];
+      writeFiles(join(proposalDir(OTHER), "plugin"), files);
+      const { built, cycles } = input();
+      seedBundleItem(cycles, "distributable", OTHER, "rejected");
+      const result = await campaignAssetUpload(built);
+      expect(result.outcome).toBe("success");
+      expect(result.summary).not.toContain("bundle-campaign-plugin");
+    });
+
     it("空入力: 作業場に campaign-assets/ が無ければ success（何もしない）", async () => {
       expect(await campaignAssetUpload(input().built)).toMatchObject({ outcome: "success", summary: "アップロードする配布物の原稿は無かった" });
     });
@@ -364,6 +463,67 @@ describe("campaignAssetUpload", () => {
       const result = await campaignAssetUpload(built);
       expect(result).toMatchObject({ outcome: "partial", failureClass: "auth_failed" });
       expect(kv.get(`${ATTACHED_KEY_PREFIX}${PRP}:video.mp4`)).toBeNull();
+      expect(kv.get(`${DONE_KEY_PREFIX}${PRP}`)).toBeNull();
+    });
+
+    it("サーバ: 公開版に zip が無ければ失敗し、done を残さない", async () => {
+      writeFiles(proposalDir(), { "manifest.yaml": manifestYaml({ carryOver: ["zip"] }) });
+      strapi.carryOverBlocks.mockResolvedValueOnce(["zip"]);
+      const { built, kv } = input();
+      const result = await campaignAssetUpload(built);
+      expect(result).toMatchObject({ outcome: "failure", failureClass: "invalid_response", targetIds: [] });
+      expect(result.summary).toContain(`${PRP}: 引き継ぐ zip が公開版の記事に無い`);
+      expect(kv.get(CARRY_KEY("zip"))).toBeNull();
+      expect(kv.get(`${DONE_KEY_PREFIX}${PRP}`)).toBeNull();
+    });
+
+    it("サーバ: 一部の種類だけ公開版に無ければ、足せた種類には印を付けて失敗し、後の添付はしない", async () => {
+      revisionSet();
+      strapi.carryOverBlocks.mockResolvedValueOnce(["video"]);
+      const { built, kv } = input();
+      const result = await campaignAssetUpload(built);
+      expect(result).toMatchObject({ outcome: "partial", failureClass: "invalid_response" });
+      expect(result.summary).toContain("引き継ぐ video が公開版の記事に無い");
+      expect(kv.get(CARRY_KEY("zip"))).toBe("1");
+      expect(kv.get(CARRY_KEY("video"))).toBeNull();
+      expect(strapi.setArticleCover).not.toHaveBeenCalled();
+      expect(kv.get(`${DONE_KEY_PREFIX}${PRP}`)).toBeNull();
+    });
+
+    it("サーバ: 公開版を読めない（503）ときは「無かった」ではなく失敗にし、次の起動でやり直す", async () => {
+      writeFiles(proposalDir(), { "manifest.yaml": manifestYaml({ carryOver: ["zip"] }) });
+      strapi.carryOverBlocks.mockRejectedValueOnce(new IntegrationError("unreachable", "HTTP 503"));
+      const { built, kv } = input();
+      const result = await campaignAssetUpload(built);
+      expect(result).toMatchObject({ outcome: "failure", failureClass: "unreachable" });
+      expect(result.summary).toContain("公開版の配布ファイル（zip）を下書きに引き継げなかった（unreachable）");
+      expect(result.summary).not.toContain("公開版の記事に無い");
+      expect(kv.get(CARRY_KEY("zip"))).toBeNull();
+      expect((await campaignAssetUpload(built)).outcome).toBe("success");
+    });
+
+    it("サーバ: 引き継ぎが 403（permission_denied）なら残りの一式も止める", async () => {
+      writeFiles(proposalDir(), { "manifest.yaml": manifestYaml({ carryOver: ["zip"] }) });
+      coverOnly(OTHER);
+      strapi.carryOverBlocks.mockRejectedValueOnce(new IntegrationError("permission_denied", "HTTP 403"));
+      const result = await campaignAssetUpload(input().built);
+      expect(result).toMatchObject({ outcome: "failure", failureClass: "permission_denied" });
+      expect(strapi.uploadFile).not.toHaveBeenCalled();
+    });
+
+    it("サーバ: 引き継ぎの直前に停止要求が来たら、引き継がず、印も done も残さない", async () => {
+      revisionSet();
+      const controller = new AbortController();
+      strapi.uploadFile.mockImplementationOnce(async () => {
+        controller.abort();
+        return { id: 5, url: "/u" };
+      });
+      const { built, kv } = input({}, controller.signal);
+      const result = await campaignAssetUpload(built);
+      expect(result.outcome).toBe("partial");
+      expect(result.summary).toContain("停止要求かタイムアウトで残りは次回に回した");
+      expect(strapi.carryOverBlocks).not.toHaveBeenCalled();
+      expect(kv.get(CARRY_KEY("zip"))).toBeNull();
       expect(kv.get(`${DONE_KEY_PREFIX}${PRP}`)).toBeNull();
     });
 

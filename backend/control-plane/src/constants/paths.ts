@@ -24,7 +24,7 @@ export const SCHEDULES_DIR = `${OPS_DIR}/schedules`;
 export const COVER_PROMPT_FILE = `${OPS_DIR}/prompts/article-cover.md`;
 /** キャンペーンの配布物の原稿の置き場（作業ツリー。`campaign-assets/<proposal_id>/`）。builtin campaign-asset-upload が読む */
 export const CAMPAIGN_ASSETS_DIR = "campaign-assets";
-/** 配布物の一式の目録（`campaign-assets/<proposal_id>/manifest.yaml`）。起動の時点でこれがあれば、campaign-planner は「続きから」で記事と原稿を作らない（2026-12-25） */
+/** 配布物の一式の目録（`campaign-assets/<proposal_id>/manifest.yaml`）。起動の時点でこれがあれば、distributable-builder は「続きから」で記事と原稿を作らない（2026-12-25。2026-12-28 に担当を移した） */
 export const CAMPAIGN_MANIFEST_FILE = "manifest.yaml";
 /** Agent Plugins 1.0.0 の plugin.json のスキーマの写し（承認済み main の写しから読む。作業ツリーのものは使わない。ADR-18） */
 export const AGENT_PLUGINS_SCHEMA_FILE = `${OPS_DIR}/schemas/agent-plugins-1.0.0/plugin.schema.json`;

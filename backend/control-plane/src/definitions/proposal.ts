@@ -4,7 +4,7 @@ import * as z from "zod/v4";
 import type { ProposalKind } from "../contract.js";
 import { ULID_PATTERN } from "../ulid.js";
 
-/** E-13 の change.kind の全値。email_campaign は 2026-11-09 に追加（改善ループ）。experiment_start は値として残す */
+/** E-13 の change.kind の全値。email_campaign は 2026-11-09 に追加（改善ループ）。distributable（配布物）は 2026-12-28 に追加。experiment_start は値として残す */
 export const PROPOSAL_KINDS = [
   "content_rewrite",
   "cta_swap",
@@ -14,6 +14,7 @@ export const PROPOSAL_KINDS = [
   "config_change",
   "accessibility", // 2026-10-18 に追加（ADR-27。AA-04 の 2.2）
   "email_campaign",
+  "distributable",
 ] as const satisfies readonly ProposalKind[];
 
 const nullableString = z.string().nullable();

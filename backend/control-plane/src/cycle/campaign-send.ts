@@ -21,6 +21,7 @@ import { MauticPublisher } from "../integrations/mautic-publish.js";
 import type { KvStore } from "../store/kv.js";
 import { toIsoJst } from "../time.js";
 import { buildConfirmDeps, campaignSiteProblem, confirmExecutedItem, defaultHttpStatus } from "./confirm.js";
+import { isLegacyCampaign } from "./distributable.js";
 import { type CampaignSnapshot, FINGERPRINT_CHANGED, campaignFingerprint, snapshotFrom } from "./fingerprint.js";
 import { deployConfirmedUrls, withoutQuery } from "./urls.js";
 
@@ -95,7 +96,7 @@ export interface SendDeps {
   siteUrl: string;
   /** そのセグメントに campaign-send が最後に送った時刻（無ければ null） */
   lastSentAt: (segmentAlias: string) => string | null;
-  /** 確かめ済み（confirmed）の deploy の項目に含まれる記事の URL（urls.ts の deployConfirmedUrls。2 番の条件） */
+  /** 確かめ済み（confirmed）の deploy の項目に含まれる記事の URL（urls.ts の deployConfirmedUrls。旧い形の 2 番の条件） */
   deployedUrls: ReadonlySet<string>;
   signal: AbortSignal;
 }
@@ -247,9 +248,14 @@ export async function evaluateSend(item: CycleItem, deps: SendDeps): Promise<Sen
   if (interval) blockers.push(interval);
   if (blockers.some((blocker) => blocker.no === 1)) return wait(blockers);
 
-  // 2. 記事が確かめ済みの配信に含まれ、記事と配布ファイルが公開サイトで 200
+  // 2. 旧い形: 記事が確かめ済みの配信に含まれ、記事と配布ファイルが公開サイトで 200。
+  //    公開済みの記事を紹介する形（introduces）: 記事の URL が公開サイトで 200 だけ（この項目のための配信は無い）
   const articleUrl = withoutQuery(preview.linkUrl);
-  if (!deps.deployedUrls.has(articleUrl)) {
+  if (!isLegacyCampaign(preview)) {
+    if ((await deps.httpStatus(articleUrl, deps.signal)) !== 200) {
+      blockers.push({ no: 2, text: `紹介する記事（${articleUrl}）が公開サイトで 200 を返さない` });
+    }
+  } else if (!deps.deployedUrls.has(articleUrl)) {
     blockers.push({ no: 2, text: `記事（${articleUrl}）を含む配信がまだ確かめられていない` });
   } else {
     const problem = await campaignSiteProblem(preview, deps.httpStatus, deps.signal);

@@ -10,7 +10,7 @@ import type {
 const mocks = vi.hoisted(() => ({ getImage: vi.fn() }));
 vi.mock("astro:assets", () => ({ getImage: mocks.getImage }));
 
-const { collectDownloads, collectVideos, prepareArticleBody } =
+const { collectVideos, prepareArticleBody } =
   await import("@/modules/blog/lib/body");
 
 const mp4 = (n = 1): DistributionFile => ({
@@ -251,9 +251,9 @@ describe("prepareArticleBody（shared.video）", () => {
   });
 });
 
-describe("collectVideos・collectDownloads", () => {
+describe("collectVideos", () => {
   describe("正常系", () => {
-    it("入力: 配布ファイル（shared.media の download）を出てくる順に集め、動画は入れない", async () => {
+    it("入力: 動画だけを集め、配布ファイル（shared.media の download）は入れない", async () => {
       const body = await prepareArticleBody(
         article([
           { __component: "shared.media", id: 1, file: null, download: zip },
@@ -271,19 +271,14 @@ describe("collectVideos・collectDownloads", () => {
           },
         ]),
       );
-      expect(collectDownloads(body).map((f) => f.href)).toEqual([
-        zip.href,
-        "/files/b/b.pdf",
-      ]);
       expect(collectVideos(body)).toHaveLength(1);
     });
   });
 
   describe("異常系", () => {
-    it("空入力: 本文が空なら、どちらも空", () => {
+    it("空入力: 本文が空なら空", () => {
       const empty = { lead: [], rest: [], toc: [] };
       expect(collectVideos(empty)).toEqual([]);
-      expect(collectDownloads(empty)).toEqual([]);
     });
   });
 });

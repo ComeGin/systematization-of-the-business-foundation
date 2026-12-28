@@ -33,6 +33,15 @@ BA-02 が内製化の対象とした 6 種の外部サービスのうち、**AA 
 
 **起動元は監視アプリに一本化されている**（ADR-17）。管理者の手動の指示に加えて、**観測の日次バッチなどエージェントを使う定期処理も監視アプリが起動する**（TA-07 の 3.5）。ADR-05 は日次のスケジュール起動を n8n に置いていたが、ADR-16 で n8n が AWS に移り、ローカルの Claude Code を起動できなくなったため置き換えた。本番の n8n に残るのは Webhook の受け口と、エージェントを使わない決定論的な定期処理である。
 
+> **（2026-12-28）この一覧の後に足した、キャンペーンと配布物のエージェントが 2 本ある**（定義は `.claude/agents/`。合わせて 14 本。ADR-32・ADR-39）。2 本に分けているのは、**外部の Web を読む道具と、送信につながる Mautic の道具を、同じエージェントに持たせないため**である。
+>
+> | エージェント | 責務 | 入力 | 出力 | 書ける所 | 持たない道具 |
+> |---|---|---|---|---|---|
+> | `agent/distributable-builder`（2026-12-28 に追加） | 無料で配る Agent 用の Plugin の原稿と、その紹介記事の下書きを作る。改訂では公開済みの記事の下書きを直す | 承認済みの `distributable` の `E-13` 1 件・根拠の `E-12`・Web の一次資料 | `E-04` の下書き、`campaign-assets/<proposal_id>/` | `strapi-prod` の記事の下書き（改訂では対象の 1 本だけ）・その実行の `campaign-assets/<proposal_id>/` | Mautic・Chatwoot・公開・Bash |
+> | `agent/campaign-planner`（2026-11-09 に追加。2026-12-28 に役割を狭めた） | 公開済みの記事を紹介するメール 1 通とキャンペーン 1 つを未公開で作る | 承認済みの `email_campaign` の `E-13` 1 件・公開済みの記事 | Mautic の未公開のメールとキャンペーン | `mautic-prod` の `emails`・`campaigns` の新規作成だけ | Web・ファイルの書き込み・記事の作成と更新・公開・セグメントの作成 |
+>
+> どちらも PreToolUse フック（`backend/control-plane/src/runner/hooks.ts`）が、定義の `tools` とは別に同じ境界を守る。下の 2.1・2.2 の本数の数え方（12 本）は、この 2 本を含まない。
+
 > **（2026-11-21）この一覧の外に、OpenSEO を読む常駐のエージェントが 1 つある**（音声 SEO BI。`backend/livekit-agent`。AA-05 の ADR-33）。Claude Code のエージェント定義ではなく、運用者が監視アプリの `/voice` で接続したときだけ動く。出力は `E-12`（`source: voice`。`created_by: agent/voice-seo-bi`）で、`E-13` は起票しない。OpenSEO の許可リストは 2.4.1。
 
 **状態はすべて `未着手`。** `.claude/agents/` はリポジトリに存在せず、エージェントの定義ファイルは 1 つも書かれていない。上表は AA が定義した To-Be であり、現在動いているエージェントは 1 つも無い。
@@ -283,6 +292,8 @@ flowchart LR
 | `agent/knowledge-scout` | `docs/knowledge/` `docs/audits/market/` | `未着手` |
 | `agent/design-implementer` | `frontend/verdant-virgo/src/`（作業ツリー） | `未着手` |
 | `agent/content-writer` | Strapi の `E-04`（`documentId` 単位。**下書きのみ**。ADR-17） | `未配線` |
+| `agent/distributable-builder` | `campaign-assets/<proposal_id>/`（作業場）／ Strapi の `E-04`（配布物の紹介記事の下書きだけ。`content_rewrite` は配布物の紹介記事に起票しないので、`content-writer` と同じ記事を書かない） | 実装済み（2026-12-28。ADR-39） |
+| `agent/campaign-planner` | Mautic の未公開のメールとキャンペーン（新しく作るだけ） | 実装済み（ADR-32・ADR-39） |
 
 衝突回避の規則は 3 つ。
 

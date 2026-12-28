@@ -4,22 +4,20 @@
 // 主 CTA は記事の検索意図（企画のキーワードの intent_code。カテゴリではない）で切り替える（§4.8 の表）:
 //   潜在・準顕在 … 8-6 記事中 CTA ＝ 無料 DL（dl_article_inline → #source-dl）、8-8 ＝ 無料 DL ブロック（dl_article_end・primary）
 //   顕在・指名   … 8-6 ＝ 無料相談（consult_article_inline）、8-8 ＝ CTA バナー（consult_article_end）＋ 無料 DL ブロック（dl_article_end・secondary）
-//   配布ファイルのある記事（本文に shared.media の zip・PDF がある。検索意図によらない。2026-12-25 のユーザーの決定）… 8-6 ＝ 配布ファイルへの案内
-//     （dl_article_file_inline・primary → 本文の最初の配布ファイルの段落 #article-file。ダウンロードは本文のリンク dl_article_file が担う）。
+//   配布ファイルのある記事（本文に shared.media の zip・PDF がある。検索意図によらない。2026-12-28）… 記事の上の方（アイキャッチの前）にダウンロードの枠
+//     （ArticleDownloads。dl_article_file_box・primary。#article-file）を出し、8-6 には何も出さない。本文のリンク（dl_article_file）は残す。
 //     8-8 は顕在なら上と同じ、潜在・準顕在なら無料 DL ブロックを secondary にする（顕在の記事の DL ブロックと同じ形。公開リポジトリの zip は記事末に副で残す）
 //   無料 DL ブロックは 2026-10-20 からトップの 1-9 と同じ CTA（source-dl の SourceDlBlock。zip のダウンロード ＋ 無料相談への遷移）。
-// 並び: 記事ヘッダー → 記事の要点（8-3b。2026-12-10）→ 目次（Mobile は本文の前）→ 本文（8-6 は最初の h2 の直前）→ 著者 → 8-8 → 関連記事。
+// 並び: 記事ヘッダー → 記事の要点（8-3b。2026-12-10）→ 本文（最初の段落の後にダウンロードの枠・アイキャッチ・Mobile の目次。8-6 は最初の h2 の直前）→ 著者 → 8-8 → 関連記事。
 // 動き: 画面の上端の読了バー（ReadingProgress。記事の範囲を読み進めた分だけ伸びる）、目次の「いまここ」（TocTracker ＋ LegalToc の trackCurrent。
 // 見出しに対応する項目へ aria-current="location"）、関連記事のカードが画面に入るとき下から静かに上がる（Reveal）、顕在・指名の記事末の CTA バナーに粒のゆっくりした動き（MotionBlobs）。
 // 本文・見出し・アイキャッチには動きを付けない（読むものを動かさない）。
 import type { GetStaticPaths } from 'astro';
 import {
-  ARTICLE_FILE_ANCHOR_ID,
   ArticleBlocks,
+  ArticleDownloads,
   ArticleSummary,
-  collectDownloads,
   collectVideos,
-  fileDetail,
   formatJstDate,
   getAllArticles,
   getArticleIntent,
@@ -27,9 +25,11 @@ import {
   isoDuration,
   prepareArticleBody,
   StrapiImage,
+  toolFiles,
   type Article,
 } from '@/modules/blog';
 import { AtelierPlace } from '@/modules/atelier';
+import { OptinFormBlock } from '@/modules/forms';
 import { BaseLayout } from '@/modules/layout';
 import { LegalToc } from '@/modules/legal';
 import { CTABanner, CTAButton, IconCard, ImagePlaceholder, Section, SectionHeading } from '@/modules/marketing-ui';
@@ -58,14 +58,9 @@ const from = Astro.url.pathname;
 const explicit = (await getArticleIntent(article)) === 'explicit';
 const body = await prepareArticleBody(article);
 const related = await getRelatedArticles(article, 3);
-// 本文の配布ファイル（zip・PDF）。1 つ以上あれば 8-6 をその案内にし、8-8 の無料 DL ブロックを副にする
-const downloads = collectDownloads(body);
-const articleFileCta =
-  downloads.length > 0
-    ? blogArticle.inlineCta.articleFile.button(
-        downloads.length === 1 ? fileDetail(downloads[0]) : blogArticle.inlineCta.articleFile.count(downloads.length),
-      )
-    : null;
+// 本文の配布ファイル（zip・PDF）。1 つ以上あれば記事の上の方にダウンロードの枠を出し、8-6 には何も出さず、8-8 の無料 DL ブロックを副にする
+const downloads = toolFiles(article);
+const hasDownloads = downloads.length > 0;
 const tocItems = body.toc.map((item) => ({ id: item.id, label: item.text }));
 const { meta, inlineCta, endCta } = blogArticle;
 // パンくず「ホーム / ブログ / 記事タイトル」（ホームは部品が先頭に足す。Mobile は 1 行で省略）
@@ -134,8 +129,12 @@ const jsonLd = blogPostingJsonLd(site, {
       <ArticleSummary summary={article.description} label={blogArticle.summaryLabel} />
       {/* 8-5 本文。8-6 記事中 CTA は最初の h2 の直前（h2 が無い記事では本文の後）に入る。
           アイキャッチとスマホの目次（after-lead）は本文の最初の段落の直後に入る（h2 の有無・リード文の長さによらない。2026-12-20 の修正 1） */}
-      <ArticleBlocks body={body} slug={article.slug} class="typeset--article">
+      {/* 配布ファイルのある記事は 8-6 を出さない（上の方の枠が主 CTA） */}
+      <ArticleBlocks body={body} slug={article.slug} class="typeset--article" inlineCta={!hasDownloads}>
         <Fragment slot="after-lead">
+        {/* 配布ファイルのダウンロードの枠（2026-12-28）。アイキャッチより前に置き、記事の上の方で受け取れるようにする */}
+        {/* 枠の中の登録の枠（改定のお知らせのメール）は、フォーム optin の ID が未設定なら何も出さない */}
+        {hasDownloads && <ArticleDownloads files={downloads} toolsHref="/tools/"><OptinFormBlock /></ArticleDownloads>}
         {/* アイキャッチは最初の画面の外（最初の段落の後）に出るので loading は lazy（既定）。LCP は h1・要点・最初の段落にする（2026-12-20 の修正 1） */}
         <div>
           {
@@ -152,14 +151,7 @@ const jsonLd = blogPostingJsonLd(site, {
         </Fragment>
         <Fragment slot="inline-cta">
           {
-            articleFileCta ? (
-              /* 配布ファイルのある記事。ページの中の # へ移るだけ（file_dl なので source-dl の遷移は付かない。data-astro-reload でブラウザーの # の移動に任せ、飛び先の段落にフォーカスが移る） */
-              <CTABanner type="inline" level="p" title={inlineCta.articleFile.heading} body={inlineCta.articleFile.body}>
-                <CTAButton slot="cta" ctaId="dl_article_file_inline" href={`#${ARTICLE_FILE_ANCHOR_ID}`} fullWidth="mobile">
-                  {articleFileCta}
-                </CTAButton>
-              </CTABanner>
-            ) : explicit ? (
+            explicit ? (
               <CTABanner type="inline" level="p" title={inlineCta.consult.heading}>
                 <CTAButton
                   slot="cta"
@@ -229,7 +221,7 @@ const jsonLd = blogPostingJsonLd(site, {
       ) : (
         <SourceDlBlock
           ctaId="dl_article_end"
-          ctaRole={articleFileCta ? 'secondary' : 'primary'}
+          ctaRole={hasDownloads ? 'secondary' : 'primary'}
           title={endCta.sourceDownload.copy.title}
           body={endCta.sourceDownload.copy.body}
           buttonLabel={endCta.sourceDownload.buttonLabel}

@@ -10,16 +10,8 @@ import { logLine } from "../log.js";
 const PROPOSAL_FILE = /^PRP-\d{4}-\d{4}\.md$/;
 
 /**
- * 承認済み（approval.state が approved）の E-13。proposal_id の昇順。
- * 読み先は承認済み main のチェックアウト（作業ツリーからは読まない。ADR-18）。
- * 読めないファイルは WARN（ファイル名と理由だけ）で飛ばす。
- */
-export async function listApprovedProposals(mainCheckout: string): Promise<Proposal[]> {
-  return (await readProposals(mainCheckout)).filter((proposal) => proposal.approval.state === "approved");
-}
-
-/**
  * チェックアウト（main か作業ツリー）の docs/proposals の E-13 すべて（状態を問わない）。proposal_id の昇順。
+ * 作用のジョブに渡す E-13 は、承認済み main のチェックアウトから読む（作業ツリーからは読まない。ADR-18）。
  * 読めないファイル・ファイル名と proposal_id が違うものは WARN（ファイル名と理由だけ）で飛ばす。
  */
 export async function readProposals(checkout: string): Promise<Proposal[]> {
@@ -55,16 +47,15 @@ export async function readProposals(checkout: string): Promise<Proposal[]> {
 }
 
 /**
- * 次に作用させる E-13。kinds に含まれる種類のうち、項目がまだ無い（taken に無い）最も古い proposal_id。
+ * 次に作用させる E-13 の候補。kinds に含まれる種類の承認済みのうち、項目がまだ無い（taken に無い）もの。proposal_id の昇順。
  * taken は項目の proposalId の集合（どの周のものも含む。前の周で作用させた E-13 を選び直さない）。
  */
-export function pickNextProposal(proposals: Proposal[], kinds: ProposalKind[], taken: Set<string>): Proposal | null {
-  const candidates = proposals
+export function candidateProposals(proposals: Proposal[], kinds: ProposalKind[], taken: Set<string>): Proposal[] {
+  return proposals
     .filter((proposal) => proposal.approval.state === "approved")
     .filter((proposal) => kinds.includes(proposal.change.kind))
     .filter((proposal) => !taken.has(proposal.proposal_id))
     .sort((a, b) => (a.proposal_id < b.proposal_id ? -1 : a.proposal_id > b.proposal_id ? 1 : 0));
-  return candidates[0] ?? null;
 }
 
 /** change.kind から、作る項目の種類と段階を決める。項目を作らない種類（config_change・experiment_start）は null */
@@ -74,6 +65,8 @@ export function itemShapeOf(kind: ProposalKind): { kind: CycleItemKind; stage: C
       return { kind: "article", stage: "draft" };
     case "email_campaign":
       return { kind: "campaign", stage: "draft" };
+    case "distributable":
+      return { kind: "distributable", stage: "draft" };
     case "technical_seo":
     case "accessibility":
     case "cta_swap":

@@ -20,17 +20,39 @@ import { formatTime } from "@/components/common/navigation";
 import { CYCLE_ITEM_KIND_LABEL, CYCLE_ITEM_STATE_LABEL, CYCLE_ITEM_STATE_TYPE } from "@/components/layout/labels";
 import { CommandList } from "./CommandList";
 import { executeItem, rejectItem, approveItem } from "./cycle-api";
-import { ItemPreview, segmentCountText } from "./ItemPreview";
+import { ItemPreview, MEDIA_KIND_LABEL, segmentCountText } from "./ItemPreview";
 
 type Item = CycleView["items"][number];
 
 const ACTION_LABEL = { approve: "OK", reject: "差し戻し", execute: "実行した" } as const;
 const REASON_MAX = 500;
 
-/** article・campaign の記事にアイキャッチ画像が無いか（表紙に結ぶまで OK させない。control-plane の service.ts と同じ条件） */
+/**
+ * article・distributable・旧い形の campaign の記事にアイキャッチ画像が無いか（表紙に結ぶまで OK させない。control-plane の service.ts と同じ条件）。
+ * 公開済みの記事を紹介する campaign は表紙を持たない
+ */
 function coverMissing(item: Item): boolean {
   const preview = item.preview;
-  return (preview.kind === "article" || preview.kind === "campaign") && !preview.coverUrl;
+  if (preview.kind === "campaign" && preview.introduces) return false;
+  return (preview.kind === "article" || preview.kind === "distributable" || preview.kind === "campaign") && !preview.coverUrl;
+}
+
+/** 配布物で OK を出せない理由（この版のものでない配布ファイル・結ばれていない配布ファイル・公開サイトから無くなる種類。control-plane の service.ts と同じ条件）。無ければ null */
+function distributableBlocked(item: Item): string | null {
+  const preview = item.preview;
+  if (preview.kind !== "distributable") return null;
+  if (preview.foreignFiles?.length) {
+    return `この版のものでない配布ファイル（${preview.foreignFiles.join("・")}）が下書きにあるため OK を出せない。Strapi で紹介記事の下書きから外し、次の cycle-collect で中身が更新されると OK を出せる。`;
+  }
+  const unattached = preview.assets.filter((asset) => asset.url === null).map((asset) => asset.name);
+  if (unattached.length > 0) {
+    return `配布ファイル（${unattached.join("・")}）が紹介記事にまだ結ばれていない。配布ファイルのジョブが結び、次の cycle-collect で中身が更新されると OK を出せる。`;
+  }
+  if (preview.lostKinds.length > 0) {
+    const lost = preview.lostKinds.map((kind) => MEDIA_KIND_LABEL[kind]).join("・");
+    return `公開中の記事にある${lost}が下書きに無い。このまま公開すると無くなるため OK を出せない。下書きに入るまで待つか、差し戻す。`;
+  }
+  return null;
 }
 
 /** OK を押せる項目か。proposal は PR の承認で進む・配信できない deploy・中身がまだ無い・アイキャッチの無い項目は押させない */
@@ -38,7 +60,7 @@ function canApprove(item: Item): boolean {
   if (item.state !== "awaiting_review" || item.kind === "proposal") return false;
   if (item.preview.kind === "pending") return false;
   if (item.preview.kind === "deploy" && item.preview.blocked) return false;
-  if (coverMissing(item)) return false;
+  if (coverMissing(item) || distributableBlocked(item) !== null) return false;
   return true;
 }
 
@@ -47,6 +69,8 @@ function notApprovableReason(item: Item): string {
   if (coverMissing(item)) {
     return "アイキャッチ画像がまだ無い。表紙に結ぶまで待つ（結んだ後、次の cycle-collect で中身が更新されると OK を出せる）。";
   }
+  const blocked = distributableBlocked(item);
+  if (blocked !== null) return blocked;
   return "この項目には OK を出せない（中身がまだ無いか、配信の条件を満たしていない）。";
 }
 
@@ -54,6 +78,7 @@ function notApprovableReason(item: Item): string {
 const PREPARING_JOB: Partial<Record<Item["kind"], string>> = {
   article: "cycle-apply-content",
   campaign: "cycle-campaign",
+  distributable: "cycle-distributable",
   code: "cycle-apply-code",
 };
 
@@ -70,6 +95,8 @@ function preparingNote(item: Item, collectBlocked: boolean): string {
 
 /** campaign の OK の確認の文（設計書 7.5。文言は固定） */
 const CAMPAIGN_APPROVE_NOTICE = "OK を押すと、記事の公開と配信の後に、監視アプリがこの内容を送ります（毎日 8:00〜23:00）。送信は取り消せません";
+/** 公開済みの記事を紹介する campaign の OK の確認の文（記事の公開と配信を待たない） */
+const INTRODUCING_APPROVE_NOTICE = "OK を押すと、監視アプリがこの内容を送ります（毎日 8:00〜23:00）。送信は取り消せません";
 
 /** 手順を出す状態（OK の後）。それ以前は、OK の前に行う手順（アイキャッチを表紙に結ぶ）があるときだけ出す */
 const STEP_STATES: ReadonlySet<Item["state"]> = new Set(["approved", "executed", "failed_check", "confirmed"]);
@@ -342,7 +369,9 @@ export function CycleItemPanel({ item, collectBlocked = false }: { item: Item; c
       >
         <SpaceBetween size="s">
           {error && approveConfirmOpen ? <Alert type="error">{error}</Alert> : null}
-          <Box variant="p">{CAMPAIGN_APPROVE_NOTICE}</Box>
+          <Box variant="p">
+            {item.preview.kind === "campaign" && item.preview.introduces ? INTRODUCING_APPROVE_NOTICE : CAMPAIGN_APPROVE_NOTICE}
+          </Box>
           {item.preview.kind === "campaign" ? (
             <KeyValuePairs
               columns={1}

@@ -2,6 +2,9 @@
 // 記事本文の描画（01-content-spec.md §4.8 の 8-5。dynamic zone の rich-text・quote・media・slider）。
 // 記事中 CTA（8-6）は slot "inline-cta" で受け取り、最初の h2 の直前（リード文のすぐ後）に置く。
 // slot は not-typeset の枠で包み、本文の見た目を受けないかわりに上下 32px の余白をここで取る。
+// 8-6 に何も出さない記事（配布ファイルのある記事。2026-12-28）は inlineCta={false} を渡し、枠（余白の div）ごと出さない。
+// 空かどうかを Astro.slots.render で調べない（frontmatter で部品のある slot を描くと、まだ出していない <head> の中身〈style・script〉が
+// その文字列に入り、本文の中へ移る。Astro 7.3.2 の dev で確かめた）。
 // h2 が無い記事では本文の後に置く。
 // slot "after-lead"（2026-12-20 の Task 13）: 本文の最初の段落のすぐ後に置く（アイキャッチ・スマホの目次）。
 // 最初の画面に h1 と本文の最初の段落を入れるため、アイキャッチを本文の前から後ろへ移した（2026-12-21 に最初の画面の要件は「h1 と要点の枠」に改めたが、
@@ -9,14 +12,12 @@
 // リード文が長い記事や h2 が無い記事でも本文の最後へ回らないよう、最初の段落で分ける（修正 1。lib/opening.ts の splitOpening）。
 // slider は JS を使わず、画像を縦に並べる（計画書 P-4）。
 // media が zip・PDF のときは、ビルドで dist/files/ に取り込んだファイルへのダウンロードのリンクにする（DD-05 の 1.5.3。src/pages/files/）。
-// 最初の配布ファイルの段落には id（ARTICLE_FILE_ANCHOR_ID）と tabindex="-1" を付ける（2026-12-25）。配布ファイルのある記事の 8-6（dl_article_file_inline）の飛び先で、
-// ブラウザーの # の移動がここへフォーカスを移し（tabindex="-1" なので移せる）、次の Tab が中のダウンロードのリンクに進む（2.4.3）。
-// 段落は操作する部品ではないので枠は出さない（global.css の #main・main h1[tabindex="-1"] と同じ扱い）。
+// 配布ファイルのある記事には、記事の上の方にもダウンロードの枠（ArticleDownloads。#article-file）がある（2026-12-28）。本文のリンクはそのまま残す。
 // video（shared.video。2026-12-25。ADR-37）は dist/files/ の mp4 を <video controls preload="none"> で出し、書き起こしを <details> で添える（ArticleVideo）。
 import ArticleVideo from './ArticleVideo.astro';
 import StrapiImage from './StrapiImage.astro';
 import { ctaDataAttributes } from '@/modules/site-content/cta';
-import { ARTICLE_FILE_ANCHOR_ID, fileDetail } from '../lib/files';
+import { fileDetail } from '../lib/files';
 import { splitOpening } from '../lib/opening';
 import type { PreparedBlock, PreparedBody } from '../lib/body';
 
@@ -25,16 +26,16 @@ interface Props {
   /** alt の記録に使う */
   slug: string;
   class?: string;
+  /** false なら 8-6（slot "inline-cta"）を出さない */
+  inlineCta?: boolean;
 }
 
-const { body, slug, class: className } = Astro.props;
+const { body, slug, class: className, inlineCta = true } = Astro.props;
 const segments = splitOpening(body);
 // 配布ファイルのリンクの計測（cta_clicked。cta_type は file_dl で、source-dl の遷移を足さない。2026-12-25）。data-astro-reload もここに入る
 const fileCta = ctaDataAttributes('dl_article_file');
 // 0: 最初の段落 → after-lead → 1: リード文の残り → inline-cta → 2: 最初の h2 から後
 const groups: PreparedBlock[][] = [segments.opening, segments.lead, segments.rest];
-// 8-6 の飛び先にする、文書の順で最初の配布ファイル（同じファイルを 2 回置いても id は 1 つ）
-const firstDownload = groups.flat().find((block) => block.kind === 'download');
 ---
 
 <div class:list={['typeset', className]}>
@@ -42,7 +43,7 @@ const firstDownload = groups.flat().find((block) => block.kind === 'download');
     groups.map((blocks, index) => (
       <>
         {index === 1 && Astro.slots.has("after-lead") && <div class="not-typeset my-8 flex flex-col gap-8"><slot name="after-lead" /></div>}
-        {index === 2 && Astro.slots.has("inline-cta") && <div class="not-typeset my-8"><slot name="inline-cta" /></div>}
+        {index === 2 && inlineCta && Astro.slots.has("inline-cta") && <div class="not-typeset my-8"><slot name="inline-cta" /></div>}
         {blocks.map((block) =>
           block.kind === 'html' ? (
             <Fragment set:html={block.html} />
@@ -52,11 +53,7 @@ const firstDownload = groups.flat().find((block) => block.kind === 'download');
               {block.title && <footer>{block.title}</footer>}
             </blockquote>
           ) : block.kind === 'download' ? (
-            <p
-              id={block === firstDownload ? ARTICLE_FILE_ANCHOR_ID : undefined}
-              tabindex={block === firstDownload ? -1 : undefined}
-              class={block === firstDownload ? 'focus-visible:outline-none' : undefined}
-            >
+            <p>
               {/* data-astro-reload（fileCta に含む）: ページ移動の Router（ClientRouter）に扱わせない（download 属性でも扱わないが、/files/ はページではないことを明示する）。
                   data-cta-*: 押すと analytics が cta_clicked（cta_id は dl_article_file、destination はファイルのパス）を送る（同意があるときだけ） */}
               <a href={block.file.href} download={block.file.name} {...fileCta}>

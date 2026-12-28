@@ -12,6 +12,12 @@ export {
   formatJstDate,
 } from "./lib/articles";
 export {
+  getToolArticles,
+  hasToolArticles,
+  toolArticles,
+  toolFiles,
+} from "./lib/tools";
+export {
   BLOG_CATEGORIES,
   ALL_CATEGORIES_LABEL,
   findBlogCategory,
@@ -31,7 +37,6 @@ export {
   MAX_VIDEO_BYTES,
 } from "./lib/files";
 export {
-  collectDownloads,
   collectVideos,
   prepareArticleBody,
   type PreparedBody,
@@ -49,3 +54,4 @@ export type {
 export { default as ArticleBlocks } from "./components/ArticleBlocks.astro";
 export { default as StrapiImage } from "./components/StrapiImage.astro";
 export { default as ArticleSummary } from "./components/ArticleSummary.astro";
+export { default as ArticleDownloads } from "./components/ArticleDownloads.astro";

@@ -33,7 +33,7 @@ async function http<T>(
   } = {},
 ): Promise<HttpResult<T>> {
   const { method = "GET", body, headers = {} } = init;
-  const isForm = body instanceof URLSearchParams;
+  const isForm = body instanceof URLSearchParams || body instanceof FormData;
   const res = await fetch(url, {
     method,
     headers: {
@@ -102,13 +102,12 @@ async function strapiAdminJwt(): Promise<string> {
   return strapiJwt;
 }
 
-async function contentManager<T>(
-  uid: string,
-  suffix: string,
+async function strapiAdmin<T>(
+  pathname: string,
   init: { method?: string; body?: unknown } = {},
 ) {
   const send = async () =>
-    http<T>(`${DEV.strapi}/content-manager/collection-types/${uid}${suffix}`, {
+    http<T>(`${DEV.strapi}${pathname}`, {
       ...init,
       headers: { authorization: `Bearer ${await strapiAdminJwt()}` },
     });
@@ -120,6 +119,13 @@ async function contentManager<T>(
   strapiJwt = undefined;
   return send();
 }
+
+const contentManager = <T>(
+  uid: string,
+  suffix: string,
+  init: { method?: string; body?: unknown } = {},
+) =>
+  strapiAdmin<T>(`/content-manager/collection-types/${uid}${suffix}`, init);
 
 /** 公開サイトのビルドと同じ読み取り専用トークンで Content API を読む */
 export async function strapiContent<T>(
@@ -208,6 +214,48 @@ async function deleteEntry(
     throw new Error(
       `Strapi の${what} ${documentId} を消せない（HTTP ${res.status}）`,
     );
+}
+
+/** 中身の無い zip（終端のレコードだけ）をメディアライブラリに上げる。ファイル id を返す */
+export async function uploadZip(name: string): Promise<number> {
+  const zip = new Uint8Array(22);
+  zip.set([0x50, 0x4b, 0x05, 0x06]);
+  const form = new FormData();
+  form.append("files", new Blob([zip], { type: "application/zip" }), name);
+  const res = await strapiAdmin<{ id?: number }[]>("/upload", {
+    method: "POST",
+    body: form,
+  });
+  const id = res.json?.[0]?.id;
+  if (![200, 201].includes(res.status) || !id)
+    throw new Error(`Strapi に zip を上げられない（HTTP ${res.status}）`);
+  return id;
+}
+
+/** メディアライブラリのファイルを消す（後片付け。既に無ければ何もしない） */
+export async function deleteUpload(id: number): Promise<void> {
+  const res = await strapiAdmin(`/upload/files/${id}`, { method: "DELETE" });
+  if (![200, 204, 404].includes(res.status))
+    throw new Error(`Strapi のファイル ${id} を消せない（HTTP ${res.status}）`);
+}
+
+/** E2E が上げる zip の名前（global-setup の種 tool。support/env.ts の RUN_ID の形 ＋ -tool.zip）。ほかのファイルを巻き込まないよう、全体が一致するものだけ */
+const E2E_ZIP_NAME = /^e2e-[0-9a-z]+-tool\.zip$/;
+
+/** 前の回が途中で止まって残した E2E の zip を消す。名前が E2E_ZIP_NAME に一致するものだけ。消した件数を返す */
+export async function deleteLeftoverE2eUploads(): Promise<number> {
+  const res = await strapiAdmin<{ results?: { id: number; name: string }[] }>(
+    "/upload/files?page=1&pageSize=100&filters[$and][0][name][$startsWith]=e2e-",
+  );
+  if (res.status !== 200 || !Array.isArray(res.json?.results))
+    throw new Error(
+      `Strapi の E2E のファイルの一覧を読めない（HTTP ${res.status}）`,
+    );
+  const leftovers = res.json.results.filter(({ name }) =>
+    E2E_ZIP_NAME.test(name),
+  );
+  for (const { id } of leftovers) await deleteUpload(id);
+  return leftovers.length;
 }
 
 /** 管理者で 1 件作る（下書きと公開の無い型: keyword・content-plan）。documentId を返す */

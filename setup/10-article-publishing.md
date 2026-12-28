@@ -31,9 +31,9 @@
 | 方法 | 動くもの | 向いているとき |
 |---|---|---|
 | **ジョブを 1 本ずつ**（おすすめ）: 監視アプリ → ジョブ → `weekly-content-draft` →「手動で起動」。終わったら `article-cover` も同じく「手動で起動」 | その 2 本だけ | 下書きを 1 本足したいだけのとき |
-| **段階をまとめて**: 改善の周 → ③ 下書き →「この段階を今すぐ実行」 | ③ のジョブ 6 本を順に: `weekly-content-plan` → `weekly-content-draft` → `cycle-apply-content` → `cycle-campaign` → `article-cover` → `campaign-asset-upload` | 企画の起案から画像まで一度に進めたいとき |
+| **段階をまとめて**: 改善の周 → ③ 下書き →「この段階を今すぐ実行」 | ③ のジョブ 8 本を順に: `weekly-content-plan` → `weekly-content-draft` → `cycle-apply-content` → `cycle-distributable` → `article-cover` → `campaign-video-render` → `campaign-asset-upload` → `cycle-campaign` | 企画の起案から画像まで一度に進めたいとき |
 
-- どちらも手動の起動なので、定義の `enabled: false` は見ない。段階をまとめて動かすと、無効にしてある `cycle-apply-content`・`cycle-campaign` も動く（承認済みの E-13 が無ければ何もしない）。`weekly-content-plan` は企画を新しく起案する（R2 の承認の手間が増える）
+- どちらも手動の起動なので、定義の `enabled: false` は見ない。段階をまとめて動かすと、無効にしてある `cycle-apply-content`・`cycle-distributable`・`campaign-video-render`・`campaign-asset-upload`・`cycle-campaign` も動く（承認済みの E-13 や、書き出す・上げる原稿が無ければ何もしない）。`weekly-content-plan` は企画を新しく起案する（R2 の承認の手間が増える）
 - 段階をまとめて動かしたとき、前のジョブが失敗・見送りでも次へ進む（止まるのは、待つ時間を過ぎたときと監視アプリの停止だけ）
 - 1 回の起動で作る下書きは 1 本（`weekly-content-draft` の規則）。2 本目は、1 本目が企画に結ばれた後にもう一度起動する
 - `article-cover` は OpenAI の費用が出る。下書きができたのを確かめてから起動する
@@ -132,6 +132,7 @@ content-planner は、取材が要る見出しに「**R4 の素材が必要**」
 | アイキャッチが付かない | `article-cover` の実行の要約 | `skipped`（OpenAI のキー・Strapi の書き込みトークンが無い）は設定を確かめる（`onprem/README.md` の `next-js-prod:openai`・`strapi-tokens`）。`permission_denied` は Strapi の書き込みトークンの権限（Upload の `upload` と Article の `update`。`setup/manual-steps.md` の 7.8） |
 | 公開した翌朝に配信の項目が出ない（`published-article-check` が `skipped`） | 実行の要約 | 古い配信の項目（OK 済み・実行済み・`failed_check`）が残っている。その項目を閉じる（5 節の 5） |
 | 配信の項目に手順が出ない | 配信の項目の Lighthouse の値 | SEO が 1.0 未満。記事の `description`・見出しの構造・画像の代替テキストを直して、もう一度公開する（翌日の 00:00 に作り直される） |
+| 配布物（Plugin）の記事で、原稿を直しても zip が変わらない・配布ファイルが記事に結ばれない・作り直したい | `campaign-asset-upload` と `cycle-distributable` の実行の要約 | **Strapi の画面で配布ファイルを結び直さない。** 印や項目の行を消してやり直す手順は [`docs/runbooks/03-manual-improvement-cycle.md`](../docs/runbooks/03-manual-improvement-cycle.md) の 5 |
 
 ## 7. 関係する定義
 

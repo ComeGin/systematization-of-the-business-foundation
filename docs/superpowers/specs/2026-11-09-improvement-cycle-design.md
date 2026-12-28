@@ -3,6 +3,7 @@
 - 作成: 2026-11-09
 - 対象: `backend/control-plane`・`frontend/next-js`（監視アプリ）・`ops/`・`.claude/agents/`・`frontend/verdant-virgo`（最小限）・`setup/`・`onprem/`・`cloud/`
 - 関連する正本: AA-04（再帰的自己改善ループ）、TA-07（監視アプリ）、DD-05（ビルドと配信）、DD-06（提案と承認）、`ops/README.md`
+- 〔2026-12-28 の注記: `campaign-planner`・`cycle-campaign` が記事・配布ファイル・メールをまとめて作る、と書いた所（2 の 11・5.3・5.8 など）は、作ったときの形。今は、記事と配布ファイル（Plugin）は `distributable-builder`・`cycle-distributable` が作り、`campaign-planner` は公開済みの記事を紹介するメールとキャンペーンだけを作る。[ADR-39](../../RequirementDefinition/AA/05-application-decisions.md) と [配布物の設計](2026-12-28-distributable-plugins-design.md)〕
 
 ## 1. 意図（なぜ作るか）
 

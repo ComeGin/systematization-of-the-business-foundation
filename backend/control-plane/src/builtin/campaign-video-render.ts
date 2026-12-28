@@ -42,6 +42,7 @@ import { extname, join } from "node:path";
 import type { BuiltinHandler, RunResult } from "../context.js";
 import type { FailureClass } from "../contract.js";
 import { CAMPAIGN_ASSETS_DIR } from "../constants/paths.js";
+import { rejectedBundles } from "../cycle/distributable.js";
 import { IntegrationError } from "../integrations/http.js";
 import { MAX_MUSIC_PROMPT_CHARS, createGeminiClient, generateMusic } from "../integrations/gemini-music.js";
 import { resolveMusicModel } from "../models/service.js";
@@ -646,8 +647,15 @@ export const campaignVideoRender: BuiltinHandler = async ({ ctx, runId, signal, 
   const started = Date.now();
   const deadline = started + timeoutSec * 1000 - RENDER_MARGIN_MS;
   const root = join(config.worktree, CAMPAIGN_ASSETS_DIR);
-  const projects = await listVideoProjects(root);
-  if (projects.length === 0) return { outcome: "success", summary: "書き出す動画のプロジェクト（campaign-assets/<PRP>/video/index.html）は無かった", targetIds: [] };
+  const found = await listVideoProjects(root);
+  // 差し戻した一式は書き出さない（BGM の生成の費用も出さない）
+  const rejected = rejectedBundles(ctx.cycles);
+  const projects = found.filter((name) => !rejected.has(name));
+  const excluded = found.length - projects.length;
+  if (projects.length === 0) {
+    const note = excluded > 0 ? `（差し戻しで外した ${excluded} 件）` : "";
+    return { outcome: "success", summary: `書き出す動画のプロジェクト（campaign-assets/<PRP>/video/index.html）は無かった${note}`, targetIds: [] };
+  }
 
   const { image, maxBitrate } = config.videoRender;
   const notes: string[] = [];
@@ -899,7 +907,7 @@ export const campaignVideoRender: BuiltinHandler = async ({ ctx, runId, signal, 
 
   const aborted = signal.aborted;
   const summary = [
-    `動画の書き出し: 書き出した ${rendered}・ポスターだけ作り直した ${posterOnly}・最新のまま ${upToDate}・人の作業待ち ${waiting}・失敗 ${failed}（対象 ${projects.length} 件）`,
+    `動画の書き出し: 書き出した ${rendered}・ポスターだけ作り直した ${posterOnly}・最新のまま ${upToDate}・人の作業待ち ${waiting}・失敗 ${failed}（対象 ${projects.length} 件${excluded > 0 ? `・差し戻しで外した ${excluded} 件` : ""}）`,
     ...notes,
     ...commands,
     aborted ? "停止要求かタイムアウトで残りは次回に回した" : null,

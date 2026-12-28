@@ -15,21 +15,24 @@ export function withoutQuery(url: string): string {
   return url.replace(/[?#].*$/, "");
 }
 
-/** 項目が公開サイトに出す記事の URL。article は slug から、campaign はメールのリンク先（UTM を除く）。それ以外・中身が無いときは null */
+/** 項目が公開サイトに出す記事の URL。article・distributable は slug から、campaign はメールのリンク先（UTM を除く）。それ以外・中身が無いときは null */
 export function itemArticleUrl(item: CycleItem, siteUrl: string | null): string | null {
   const preview = item.preview;
-  if (preview.kind === "article") return siteUrl && preview.slug ? articlePublicUrl(siteUrl, preview.slug) : null;
+  if (preview.kind === "article" || preview.kind === "distributable") {
+    return siteUrl && preview.slug ? articlePublicUrl(siteUrl, preview.slug) : null;
+  }
   if (preview.kind === "campaign") return preview.linkUrl ? withoutQuery(preview.linkUrl) : null;
   return null;
 }
 
 /**
- * 記事の公開・配信を数える基準の時刻（Ruling 35）。article は項目を作ったときの下書きの updatedAt（preview の draftUpdatedAt）、
- * それが無い（この欄を足す前に作った項目・article 以外）ときは項目の createdAt。
+ * 記事の公開・配信を数える基準の時刻（Ruling 35）。article・distributable は項目を作ったときの下書きの updatedAt（preview の draftUpdatedAt）、
+ * それが無い（この欄を足す前に作った項目・ほかの種類）ときは項目の createdAt。
  * 公開版の publishedAt と、反映に数える deploy の createdAt がこれ以後なら、確認した下書きの公開・配信とみなす。
  */
 export function articleBaseTime(item: CycleItem): string {
-  return item.preview.kind === "article" && item.preview.draftUpdatedAt ? item.preview.draftUpdatedAt : item.createdAt;
+  const preview = item.preview;
+  return (preview.kind === "article" || preview.kind === "distributable") && preview.draftUpdatedAt ? preview.draftUpdatedAt : item.createdAt;
 }
 
 /**

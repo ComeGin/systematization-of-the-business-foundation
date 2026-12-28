@@ -91,6 +91,16 @@ describe("readManifest", () => {
       writeFiles(proposalDir(), { "manifest.yaml": manifestYaml({ video: true }) });
       expect((await readManifest(proposalDir())).video).toMatchObject({ source: "video.mp4", poster: "poster.jpg", duration_seconds: 90 });
     });
+
+    it("入力: carry_over だけの manifest を受け付ける", async () => {
+      writeFiles(proposalDir(), { "manifest.yaml": manifestYaml({ carryOver: ["zip", "pdf", "video"] }) });
+      expect(await readManifest(proposalDir())).toMatchObject({ files: [], carry_over: ["zip", "pdf", "video"] });
+    });
+
+    it("空入力: carry_over の無い manifest は carry_over が空", async () => {
+      writeFiles(proposalDir(), { "manifest.yaml": manifestYaml({ cover: true }) });
+      expect((await readManifest(proposalDir())).carry_over).toEqual([]);
+    });
   });
 
   describe("異常系", () => {
@@ -128,6 +138,30 @@ describe("readManifest", () => {
     it("入力: cover の source が cover.png でなければ形の違い", async () => {
       writeFiles(proposalDir(), { "manifest.yaml": manifestYaml({ cover: true }).replace("source: cover.png", "source: ../x.png") });
       await expect(readManifest(proposalDir())).rejects.toThrow(/cover の source は cover\.png だけ/);
+    });
+
+    it("空入力: carry_over が空で、ほかにも何も無ければ AssetError", async () => {
+      writeFiles(proposalDir(), { "manifest.yaml": manifestYaml({ carryOver: [] }) });
+      await expect(readManifest(proposalDir())).rejects.toThrow(/どれか 1 つは要る/);
+    });
+
+    it.each([
+      ["files の zip と carry_over の zip", manifestYaml({ files: [ZIP_FILE], carryOver: ["zip"] }), /zip は files と同時に書けない/],
+      ["files の pdf と carry_over の pdf", manifestYaml({ files: [PDF_FILE], carryOver: ["pdf"] }), /pdf は files と同時に書けない/],
+      ["video と carry_over の video", manifestYaml({ video: true, carryOver: ["video"] }), /video は video と同時に書けない/],
+    ])("入力: %s が両方あれば拒む", async (_label, yaml, message) => {
+      writeFiles(proposalDir(), { "manifest.yaml": yaml });
+      await expect(readManifest(proposalDir())).rejects.toThrow(message);
+    });
+
+    it("入力: 知らない種類は拒む", async () => {
+      writeFiles(proposalDir(), { "manifest.yaml": manifestYaml({ carryOver: ["docx"] }) });
+      await expect(readManifest(proposalDir())).rejects.toThrow(/形が違う/);
+    });
+
+    it("入力: carry_over の重複は拒む", async () => {
+      writeFiles(proposalDir(), { "manifest.yaml": manifestYaml({ carryOver: ["zip", "zip"] }) });
+      await expect(readManifest(proposalDir())).rejects.toThrow(/zip が重複している/);
     });
   });
 });

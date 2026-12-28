@@ -15,8 +15,8 @@ target:
   identifier: "url_path=/"                 # documentId / url_path / cta_id など
   also_affects: []
 change:
-  kind: technical_seo                      # content_rewrite | cta_swap | internal_link | technical_seo | experiment_start | config_change
-  # email_campaign の description は |- （改行を残す書き方）で書き、先頭の行を「読者: midsize_owner」か「読者: welfare_partner」にする。ほかの kind はこの行を書かない
+  kind: technical_seo                      # content_rewrite | cta_swap | internal_link | technical_seo | config_change | accessibility | email_campaign | distributable（experiment_start は起票しない）
+  # distributable・email_campaign の description は |- （改行を残す書き方）で書き、先頭の 2〜3 行を決まった形にする（記入例はこのファイルの最後の節）。ほかの kind はこの行を書かない
   description: "何を、どう変えるか"
   diff_ref: null                           # 起票時は null。I-13 が PR 番号を書き戻す
 expectation:
@@ -59,3 +59,68 @@ rollback:
 ## 期待する効果と判定
 
 ## リスクとロールバック
+
+## （記入例。起票するファイルには写さない）`distributable`・`email_campaign` の `target` と `change`
+
+先頭の 2〜3 行は、行の全体の一致で読まれる。順・空白・コロンを変えず、後ろに説明やコメントを足さない。決まりの正本は `.claude/agents/proposal-writer.md` の「配布物とメールの提案」。中身は架空の例。
+
+配布物（`distributable`）。改訂では 2 行目を `版: 改訂` にし、`改める理由:` と `改める範囲:` を足す。記事の本文だけを直す改訂は、3 行目を `Plugin の変更: なし` にする。
+
+```yaml
+target:
+  entity: article
+  identifier: "distributable:vendor-estimate-check@v2"
+  also_affects: []
+change:
+  kind: distributable
+  description: |-
+    読者: midsize_owner
+    版: 改訂
+    Plugin の変更: あり
+    テーマ: 外注の見積もりを比べる点検表
+    読み手の課題: 見積もりの項目が会社ごとに違い、比べられない
+    主題の語句: システム開発 見積もり 比較
+    KD: 未確認
+    Plugin でできること: 見積もりの項目を観点の表に当てはめ、抜けと確かめる質問を出す。Skill 1 本。MCP サーバは要らない
+    動画: 今のものを残す
+    PDF 版: 作り直す
+    改める理由: 出典の指針の 2027 年度版で、契約の章の項目が変わった（AUD-YYYY-MMDD-market-NNNN）
+    改める範囲: 記事の「契約の前に確かめること」の節と出典、Plugin の Skill の観点の表
+  diff_ref: null
+```
+
+ふつうのメール（`email_campaign`）。紹介する記事は公開済みのもの。
+
+```yaml
+target:
+  entity: mautic_segment
+  identifier: "segment:email-optin#vendor-estimate"
+  also_affects: []
+change:
+  kind: email_campaign
+  description: |-
+    読者: midsize_owner
+    紹介する記事: /blog/vendor-estimate-check/
+    テーマ: 外注の見積もりの比べ方
+    読み手の課題: 見積もりの項目が会社ごとに違い、比べられない
+    主題の語句: システム開発 見積もり 比較
+    伝える要点: 比べる前にそろえる項目と、業者に確かめる質問
+  diff_ref: null
+```
+
+改訂のお知らせ（`email_campaign`）。1〜3 行目の値と識別子は、どれかがその版と違うと起動されないので、`DIST:` の行の `reader`・`article_path`・`proposal_id`・`theme`・`version` から写す。
+
+```yaml
+target:
+  entity: mautic_segment
+  identifier: "segment:email-optin#vendor-estimate-check@v2"
+  also_affects: []
+change:
+  kind: email_campaign
+  description: |-
+    読者: midsize_owner
+    紹介する記事: /blog/vendor-estimate-check/
+    配布物の提案: PRP-2027-0012
+    変わったこと: 出典の指針の 2027 年度版に合わせ、契約の章の観点を改めた
+  diff_ref: null
+```

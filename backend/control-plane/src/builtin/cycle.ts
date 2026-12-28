@@ -93,7 +93,7 @@ export async function closeCycleAndNotify(ctx: EngineContext, cycle: CycleRow, s
 }
 
 /**
- * 確かめ済みの配信に含まれた article・code の反映を記録する（cycle-collect の markReflections と同じ）。
+ * 確かめ済みの配信に含まれた article・distributable・code の反映を記録する（cycle-collect の markReflections と同じ）。
  * 外部（GitHub）の失敗は WARN にして続ける（記録できなかった反映は、次の cycle-collect が記録する）
  */
 async function markReflectionsBeforeClose(ctx: EngineContext, signal: AbortSignal, runId: string): Promise<void> {

@@ -151,7 +151,7 @@ const KIND_LABEL: Record<DistributionFile["mime"], string> = {
   "video/mp4": "MP4",
 };
 
-/** 配布ファイル（zip・PDF・mp4）の形式と大きさの表示（例: ZIP・2.3 MB）。本文のリンクと 8-6 の案内のボタンが同じ書き方を使う */
+/** 配布ファイル（zip・PDF・mp4）の形式と大きさの表示（例: ZIP・2.3 MB）。本文のリンク・記事の上の方の枠・/tools/ が同じ書き方を使う */
 export function fileDetail(file: DistributionFile): string {
   const kind = KIND_LABEL[file.mime];
   const size = formatFileSize(file.sizeKb);
@@ -159,8 +159,8 @@ export function fileDetail(file: DistributionFile): string {
 }
 
 /**
- * 本文の最初の配布ファイル（zip・PDF）のリンクの段落の id（2026-12-25）。配布ファイルのある記事の 8-6（dl_article_file_inline）がここへ移る。
- * ArticleBlocks が最初の 1 つだけに付ける（h2 の id は section-N なので重ならない）
+ * 記事の配布ファイルへのページの中の飛び先の id。2026-12-28 から記事の上の方のダウンロードの枠（ArticleDownloads）に付ける
+ * （#article-file の URL で枠に移れる。h2 の id は section-N なので重ならない）
  */
 export const ARTICLE_FILE_ANCHOR_ID = "article-file";
 

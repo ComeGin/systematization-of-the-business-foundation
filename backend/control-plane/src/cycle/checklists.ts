@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import * as z from "zod/v4";
 import { APPROVAL_CHECKLISTS_FILE } from "../constants/paths.js";
-import type { CycleItemKind } from "../contract.js";
+import type { CycleItem, CycleItemKind } from "../contract.js";
+import { isLegacyCampaign } from "./distributable.js";
 
 export interface ChecklistEntry {
   id: string;
@@ -44,13 +45,25 @@ const ListSchema = z
 const ChecklistsSchema = z.strictObject({
   article: ListSchema,
   campaign: ListSchema,
+  distributable: ListSchema,
   code: ListSchema,
   deploy: ListSchema,
   proposal: ListSchema,
   manual: ListSchema,
 });
 
-const MUST_NOT_BE_EMPTY: readonly CycleItemKind[] = ["article", "campaign", "code", "manual"];
+const MUST_NOT_BE_EMPTY: readonly CycleItemKind[] = ["article", "campaign", "distributable", "code", "manual"];
+
+/**
+ * 項目に出し、OK で確かめる確認項目（画面に渡す一覧と OK の検査の両方がこれを使う）。
+ * 旧い形の campaign は記事と Plugin も同じ項目で OK するので、distributable の確認項目（id が重ならないもの）を足す
+ */
+export function checklistFor(item: Pick<CycleItem, "kind" | "preview">, checklists: Checklists): ChecklistEntry[] {
+  const own = checklists[item.kind];
+  if (item.kind !== "campaign" || !isLegacyCampaign(item.preview)) return own;
+  const ids = new Set(own.map((entry) => entry.id));
+  return [...own, ...checklists.distributable.filter((entry) => !ids.has(entry.id))];
+}
 
 export async function loadChecklists(mainCheckout: string): Promise<Checklists> {
   let text: string;

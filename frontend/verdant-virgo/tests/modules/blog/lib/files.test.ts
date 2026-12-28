@@ -375,7 +375,7 @@ describe("formatFileSize・fileDetail", () => {
       );
     });
 
-    it("入力: 8-6 が移る先の id は article-file", () => {
+    it("入力: ダウンロードの枠の id は article-file", () => {
       expect(ARTICLE_FILE_ANCHOR_ID).toBe("article-file");
     });
   });

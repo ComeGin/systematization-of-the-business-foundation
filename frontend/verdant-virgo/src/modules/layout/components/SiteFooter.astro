@@ -5,10 +5,12 @@
  * Mobile: 縦積み（Accordion にしない）。リンクは 1 行 48px。
  * 列の見出しは h2（見た目は UI/Label のまま）。各列の nav は aria-labelledby でその見出しを名前にする。
  * 地は role/surface（白）なのでロゴはフルカラー版（GL §4.5）。リンクは role/text-link ＋ 下線。
+ * 「無料の道具」（needsTools）は、配布ファイルのある公開記事が無ければ出さない（/tools/ を作らないため。2026-12-28。記事の取得はビルドで 1 回だけ）。
  * 「Cookie 設定」はページ遷移しない <button data-consent-open>（consent モジュールが拾ってバナーを再表示する）。
  * id="site-footer" は以前 page-transition の rel=expect の目印だった（2026-12-16 の ClientRouter への移行で使わなくなった。id は残す）。
  */
 import { NewTabNotice } from '@/modules/a11y';
+import { hasToolArticles } from '@/modules/blog';
 import { Separator } from '@/components/ui/separator';
 import { Logo } from '@/modules/brand';
 import { NEW_TAB_NOTICE } from '@/modules/site-content/a11y';
@@ -22,6 +24,11 @@ interface Props {
 
 const { sourceDlOnPage } = Astro.props;
 const path = Astro.url.pathname;
+const hasTools = await hasToolArticles();
+const columns = footerColumns.map((column) => ({
+  ...column,
+  items: column.items.filter((item) => hasTools || item.kind !== 'link' || !item.needsTools),
+}));
 
 const linkHref = (item: Extract<FooterItem, { kind: 'link' }>): string => {
   if (item.ctaId === 'consult_global_footer') return contactHref({ cta: item.ctaId, from: path });
@@ -45,7 +52,7 @@ const itemClass = 'type-ui-text text-text-link underline hover:text-text-link-ho
       </div>
 
       {
-        footerColumns.map((column, i) => (
+        columns.map((column, i) => (
           <nav aria-labelledby={`footer-column-${i}`} class="flex flex-col gap-1 md:flex-1 md:gap-3">
             <h2 id={`footer-column-${i}`} class="type-label text-text-body">
               {column.heading}

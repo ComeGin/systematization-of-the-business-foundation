@@ -318,7 +318,7 @@ export const STEPS = [
         overviewText: "管理者でログインし、右上の歯車 → Configuration で設定する", probe: mod("mautic-prod", "apps"), docs: cloud("4.10", "4.9.5", "7.4"), stopId: "mautic-prod:settings" },
       { id: "P8.setup-client", title: "初期設定用の API 認証情報を作り、MAUTIC_PROD_SETTINGS_DONE=yes", who: "人・画面", kind: "申告",
         overviewText: "初期設定用の API 認証情報を作る", probe: NONE, docs: cloud("7.4"), stopId: "mautic-prod:settings" },
-      { id: "P8.apply", title: "mautic-prod を実行する（カスタム項目・フォーム consult・自動返信・社内通知・セグメント mql）", who: "人・端末", kind: "検査",
+      { id: "P8.apply", title: "mautic-prod を実行する（カスタム項目・フォーム consult と optin・自動返信・確認のメール・社内通知・セグメント mql と email-optin）", who: "人・端末", kind: "検査",
         overviewText: "`node setup/setup.mjs --target prod --only mautic-prod`", probe: mod("mautic-prod", "apps"), docs: [] },
       { id: "P8.cron-count", title: "MauticCronDesiredCount を 1 にして node cloud/deploy.mjs", who: "人・端末", kind: "検査",
         overviewText: "`MauticCronDesiredCount=1`", probe: mod("mautic-prod", "apps"), docs: cloud("4.11"), stopId: "mautic-prod:ecs-cron" },
@@ -332,6 +332,8 @@ export const STEPS = [
         overviewText: "`ses-feedback` の API 認証情報を作り、Secret に入れる", probe: mod("mautic-prod", "apps"), docs: cloud("4.9.9"), stopId: "mautic-prod:ses-feedback" },
       { id: "P8.publish-client", title: "送信の API 認証情報を作り、CONTROL_MAUTIC_PUBLISH_CLIENT_* に書く", who: "人・画面", kind: "申告",
         overviewText: "送信の API 認証情報 `control-plane-publish` を作る", probe: NONE, docs: onprem(ON_PUBLISH_CLIENT), stopId: "mautic-prod:publish-client" },
+      { id: "P8.resubscribe-message", title: "配信の再開の後に出る文を日本語にし、MAUTIC_PROD_RESUBSCRIBE_MESSAGE_DONE=yes", who: "人・画面", kind: "申告",
+        overviewText: "配信の再開の後に出る文を日本語にする", probe: NONE, docs: cloud("7.4"), stopId: "mautic-prod:resubscribe-message" },
     ],
   },
   {

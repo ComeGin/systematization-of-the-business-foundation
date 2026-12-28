@@ -419,6 +419,65 @@ describe("evaluateSend（異常系）", () => {
   });
 });
 
+describe("evaluateSend の公開済みの記事を紹介する形（introduces。正常系）", () => {
+  it("入力: 新しい形は deployedUrls が空でも記事が 200 なら send", async () => {
+    const httpStatus = vi.fn(async () => 200);
+    const verdict = await evaluateSend(itemOf(preview({ introduces: true, assets: [] })), deps({ deployedUrls: new Set(), httpStatus }));
+    expect(verdict.kind).toBe("send");
+    // 見るのはメールのリンク先（クエリを除く）だけ
+    expect(httpStatus.mock.calls.map((call) => (call as unknown[])[0])).toEqual([ARTICLE]);
+  });
+
+  it("入力: 新しい形は配信の項目が無くても送り、confirmed・反映済みにする", async () => {
+    const { ctx, item } = setup({ deployed: false, items: [{ sourceRef: "PRP-2026-0003", preview: preview({ introduces: true, assets: [] }) }] });
+    const result = await runCampaignSend(ctx, new AbortController().signal, { clock: () => IN_HOURS });
+    expect(result.outcomes.map((o) => o.result)).toEqual(["sent"]);
+    const after = ctx.cycles.getItem(item.itemId)!;
+    expect(after.state).toBe("confirmed");
+    expect(after.reflectedAt).not.toBeNull();
+  });
+});
+
+describe("evaluateSend の公開済みの記事を紹介する形（introduces。異常系）", () => {
+  const introducing = (overrides: Parameters<typeof preview>[0] = {}) => itemOf(preview({ introduces: true, assets: [], ...overrides }));
+  const blockerNos = (verdict: Awaited<ReturnType<typeof evaluateSend>>) => verdict.kind === "wait" && verdict.blockers.map((b) => b.no);
+
+  it.each([404, 500])("入力: 新しい形で記事が %i なら待つ（2 番）", async (status) => {
+    siteStatus = () => status;
+    const verdict = await evaluateSend(introducing(), deps());
+    expect(blockerNos(verdict)).toEqual([2]);
+    expect(verdict.kind === "wait" && verdict.blockers[0]!.text).toContain(ARTICLE);
+  });
+
+  it("入力: 旧い形は deployedUrls に無ければ、記事が 200 でも待つ（2 番）", async () => {
+    const httpStatus = vi.fn(async () => 200);
+    const verdict = await evaluateSend(itemOf(), deps({ deployedUrls: new Set(), httpStatus }));
+    expect(blockerNos(verdict)).toEqual([2]);
+    expect(httpStatus).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, () => Parameters<typeof deps>[0], number]>([
+    ["時間帯の外", () => ({ now: new Date("2026-12-25T23:30:00+09:00") }), 1],
+    ["14 日以内に送った", () => ({ lastSentAt: () => new Date(IN_HOURS.getTime() - 13 * DAY_MS).toISOString() }), 8],
+    ["件数 0", () => ((mocks.mautic.count = 0), {}), 7],
+  ])("入力: 新しい形でも %s なら待つ", async (_label, arrange, no) => {
+    expect(blockerNos(await evaluateSend(introducing(), deps({ deployedUrls: new Set(), ...arrange() })))).toEqual([no]);
+  });
+
+  it.each<[string, () => void]>([
+    ["本文が変わった", () => (mocks.mautic.store.emails.get(12)!.customHtml = "<p>変えた本文</p>")],
+    ["送信先が別", () => (mocks.mautic.store.campaigns.get(5)!.lists = [{ id: 4 }])],
+  ])("入力: 新しい形でも %s なら fail", async (_label, arrange) => {
+    arrange();
+    expect((await evaluateSend(introducing(), deps({ deployedUrls: new Set() }))).kind).toBe("fail");
+  });
+
+  it("入力: 新しい形でもキャンペーンが公開済みなら already_published（公開しない）", async () => {
+    mocks.mautic.store.campaigns.get(5)!.isPublished = true;
+    expect(await evaluateSend(introducing(), deps({ deployedUrls: new Set() }))).toEqual({ kind: "already_published" });
+  });
+});
+
 // ---------------------------------------------------------------------------
 // runCampaignSend（取る → 判定 → 公開 → executed → 確認）
 // ---------------------------------------------------------------------------
