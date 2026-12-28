@@ -8,18 +8,14 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import {
   CONSULT_TEXT,
-  OPTIN_TEXT,
   closedConsultForm,
   consultForm,
   emailField,
   fillConsult,
-  optinForm,
-  uniqueEmail,
 } from "../support/forms";
 import { liveRegionTexts } from "../support/dom";
 import { jstToday } from "../support/service-hours";
 import { audit, brief, open } from "./axe";
-import { assertOptinForm, fileArticleRoute } from "./routes";
 import { CHAT_CLOSED_NOTICE } from "../../src/modules/chat/lib/messages";
 
 const escapeRegExp = (text: string) =>
@@ -170,68 +166,6 @@ test.describe("受付時間外（0〜8 時）", () => {
         name: CONSULT_TEXT.closedTitle,
       });
       await expect(notice).toBeFocused();
-      expect(net.to("/form/submit")).toHaveLength(0);
-    });
-  });
-});
-
-// 2026-12-28: 配布ファイルのある記事の、お知らせの登録の枠（OptinForm）。無料相談のフォームと同じ決まり
-const OPTIN_ROUTE = fileArticleRoute();
-
-test.describe("受付時間外（0〜8 時）のお知らせの登録の枠", () => {
-  test.beforeEach(() => {
-    test.skip(!OPTIN_ROUTE, "配布ファイルのある記事が dist に無い");
-    assertOptinForm(OPTIN_ROUTE!);
-  });
-
-  test.describe("正常系", () => {
-    test("02:00 は受付時間外の案内を出してボタンを押せなくし、違反が無い。ダウンロードのリンクは使えるまま", async ({
-      page,
-      net,
-    }, testInfo) => {
-      const { result } = await audit(
-        page,
-        testInfo,
-        OPTIN_ROUTE!,
-        "optin-closed",
-        async () => {
-          await page.clock.setSystemTime(jstToday("02:00"));
-          const response = await open(page, OPTIN_ROUTE!);
-          await optinForm(page, { closed: true });
-          return response;
-        },
-      );
-      expect(brief(result.violation_items)).toEqual([]);
-      const root = await optinForm(page, { closed: true });
-      const submit = root.getByRole("button", { name: OPTIN_TEXT.button });
-      await expect(submit).toBeDisabled();
-      await expect(submit).toHaveAccessibleDescription(
-        new RegExp(`^${escapeRegExp(OPTIN_TEXT.closedBody)}`),
-      );
-      await expect
-        .poll(() => liveRegionTexts(page))
-        .toContainEqual(expect.stringContaining(OPTIN_TEXT.closedBody));
-      await expect(
-        page.locator("#article-file a[download]").first(),
-      ).toBeVisible();
-      expect(net.to("/form/submit")).toHaveLength(0);
-    });
-  });
-
-  test.describe("異常系", () => {
-    test("入力: 23:59 に開いて 0 時を過ぎてから登録しても送らず、受付時間外の案内にフォーカスを移す", async ({
-      page,
-      net,
-    }) => {
-      await page.clock.install({ time: jstToday("23:59:50") });
-      await open(page, OPTIN_ROUTE!);
-      const root = await optinForm(page);
-      await emailField(root).fill(uniqueEmail());
-      await page.clock.setSystemTime(jstToday("23:59:50").getTime() + 20_000);
-      await root.getByRole("button", { name: OPTIN_TEXT.button }).click();
-      await expect(
-        root.getByRole("group", { name: OPTIN_TEXT.closedBody }),
-      ).toBeFocused();
       expect(net.to("/form/submit")).toHaveLength(0);
     });
   });

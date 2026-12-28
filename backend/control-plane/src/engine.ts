@@ -16,7 +16,6 @@ import type { BuiltinJob, ManualRunAccepted, ProposalKind, RunTrigger } from "./
 import { shellQuote } from "./cycle/commands.js";
 import { distributableLines, rejectedDistributableLines } from "./cycle/dist-lines.js";
 import {
-  checkRevisionNotice,
   inProgressReason,
   parseDistributableIdentifier,
   type DistributableTarget,
@@ -44,7 +43,7 @@ import { ulid } from "./ulid.js";
 const LEASE_GRACE_MS = 60_000;
 /** 項目の題・要約に使う、E-13 の change.description の先頭の文字数 */
 const ITEM_TITLE_MAX = 100;
-/** 確かめ済みの配布物の版（DIST: の行）を渡すエージェント。改訂・お知らせの起票と、配布物ごとの観測に使う */
+/** 確かめ済みの配布物の版（DIST: の行）を渡すエージェント。配布物の起票と、配布物ごとの観測に使う */
 const DIST_LINE_AGENTS: readonly string[] = ["proposal-writer", "analytics-reporter"];
 /** 起動した実行の要約に足す、飛ばした E-13 の理由の長さの上限 */
 const SKIPPED_NOTE_MAX = 200;
@@ -330,8 +329,6 @@ export class Engine {
     if (proposal.change.kind !== "email_campaign" || proposal.proposal_id === LEGACY_BUNDLE.proposalId) return { target: null };
     const slug = introducedSlugToCheck(proposal);
     if (slug === null) return { skip: "change.description の 2 行目に紹介する記事の行（紹介する記事: /blog/<slug>/）が無い" };
-    const notice = checkRevisionNotice(proposal, publishedVersions(this.ctx.cycles));
-    if (notice !== null) return { skip: notice };
     if (published === null) return { skip: "紹介する記事が公開済みかを確かめられない（Strapi の設定が無いか、読めない）" };
     const count = published.filter((article) => article.slug === slug).length;
     if (count === 0) return { skip: `紹介する記事（/blog/${slug}/）が公開されていない` };

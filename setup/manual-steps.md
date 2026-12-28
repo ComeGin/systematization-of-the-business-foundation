@@ -61,7 +61,7 @@
 | `mautic-prod:ses-mail-type`（`--target prod`） | SES のメールの種類が `MARKETING` でない | SES のコンソールのアカウントの詳細で Marketing に改める | [cloud 4.9.2](../cloud/README.md#492-本番アクセスを申請するサンドボックスの解除) |
 | `mautic-prod:ses-feedback`（`--target prod`） | `ses-feedback` のスタックの出力が無い・Secret `comegin/prod/ses-feedback/*` に値が無い | デプロイし、専用の API 認証情報を作って Secret に入れる | [cloud 4.9.9](../cloud/README.md#499-バウンスと苦情を-mautic-の配信停止に返すses-feedbackadr-30) |
 | `mautic-prod:publish-client`（`--target prod`） | 送信の API 認証情報が `prod.conf` に無い・ほかの用途の認証情報と同じ値 | `control-plane-publish` を作り、`CONTROL_MAUTIC_PUBLISH_CLIENT_ID`・`CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET` に書く | [onprem「監視アプリの送信の資格情報」](../onprem/README.md#監視アプリの送信の資格情報) |
-| `mautic-prod:resubscribe-message`（`--target prod`） | 配信の再開の後に出る文を日本語にしたと申告していない（`MAUTIC_PROD_RESUBSCRIBE_MESSAGE_DONE=yes`）。最後に止まり、キャンペーンの送信の前提ではない | 画面で「Resubscribed confirmation message」を置き換えて、申告を書く | [cloud 7.4](../cloud/README.md#74-本番の-mauticmautic-prod) |
+| `mautic-prod:unsubscribe-message`・`resubscribe-message`（`--target prod`） | 配信の停止の後・再開の後に出る文を日本語にしたと申告していない（`MAUTIC_PROD_UNSUBSCRIBE_MESSAGE_DONE=yes`・`MAUTIC_PROD_RESUBSCRIBE_MESSAGE_DONE=yes`）。最後に止まり、キャンペーンの送信の前提ではない | 画面で「Unsubscribed confirmation message」・「Resubscribed confirmation message」を置き換えて、申告を書く | [cloud 7.4](../cloud/README.md#74-本番の-mauticmautic-prod) |
 | `mcp-prod:prod-values`／`mcp-prod:finish`（`--target prod`） | 本番の MCP のトークン・API 認証情報が `prod.conf` に無い／オンプレの Strapi・n8n に届かない・main のチェックアウトに dist が無い | 本番の各管理画面でエージェント専用のアカウントに発行して書く／dist は main のチェックアウトでパッケージごとにビルドする | [onprem「本番の MCP」](../onprem/README.md#本番の-mcpmcp-prod)・[「MCP サーバの dist」](../onprem/README.md#mcp-サーバの-dist-をビルドするmcp-prodfinish) |
 | `next-js-prod:checkout`／`build`／`principal`／`status-principal`／`status-github`／`agent-worktree`／`cycle`／`strapi-tokens`／`deploy-values`／`openai`／`gemini`／`video-render`／`mautic-reader`／`mautic-publish`／`prod-values`／`systemd`／`systemd-dir`／`restart`／`start`／`voice-attachments`（`--target prod`。段階 `operate`。`voice-attachments`〈音声 BI のチャット欄の添付の置き場＝本番スタックの出力 `VoiceAttachmentBucketName` が無い。`node cloud/deploy.mjs` で作る〉は「!」で、手順を見て `yes` で進む） | 監視アプリ（改善ループ）を本番の値で常駐させる前提が足りない（チェックアウト・ビルド・IAM の主体とキー・設定の状況の読み取り専用の主体〈`status-principal`〉と GitHub の参照専用のトークン〈`status-github`〉・**改善の周の設定**。**`agent-worktree`・`cycle`・`strapi-tokens`・`deploy-values` の「無い」は、周のジョブ〈`ops/schedules` の `cycle-*`・`article-cover`・`campaign-asset-upload`・`campaign-send`〈2026-12-24〉〉を 1 本でも `enabled: true` にした後に止まる**〈すべて無効なら警告だけ〉。形の誤り・片方だけ・同じ値は常に止まる: `agent-worktree`＝エージェント専用の作業場が無い・開発のリポジトリや main のチェックアウトと同じ場所／`cycle`＝`CONTROL_CYCLE_ANCHOR` が無い・月曜でない／`strapi-tokens`＝本番の Strapi の読み取りトークンが無い・書き込みトークンが読み取りと同じ／`deploy-values`＝配信の SSO のプロファイル名などが無い／`openai`＝OpenAI の上限・サイズが違う〈キーの無い・形が違うは警告〉／`gemini`＝`CONTROL_MUSIC_MODEL` の形が違う〈`GEMINI_API_KEY` の無い・形が違うは警告〉／`video-render`＝`CONTROL_VIDEO_RENDER_*`・`CONTROL_VIDEO_MAX_BITRATE` の形が違う〈ホストの道具〈hyperframes・Chrome・ffmpeg・docker とイメージ〉が欠けるのは警告〉／`mautic-reader`＝Mautic の参照用の認証情報が片方だけ・ほかの用途と同じ値〈無いだけなら警告〉／`mautic-publish`＝Mautic の送信の認証情報が片方だけ・参照用の組が無く URL が空・ほかの用途と同じ ID〈無い・送信の前提がそろわないだけなら警告〉〉・`prod.conf` の値・systemd のユニット） | 表示のとおり。どれも人が自分の端末で行う（`agent-worktree` は [6.2](#62-エージェント専用の作業場agent-worktree)、`cycle` は [7.10](#710-改善の周の起点control_cycle_anchor)、`strapi-tokens` は [7.8](#78-本番の-strapi-の-api-トークン2-つ)、`deploy-values` は [cloud 4.14](../cloud/README.md#414-astro-の配信)、`openai` は [7.7](#77-openai-の-api-キーアイキャッチ画像)、`gemini` は [7.12](#712-gemini-api-のキーキャンペーンの動画の-bgm2026-12-25)、`video-render` は [7.13](#713-動画の書き出しの道具hyperframeschromeffmpegdocker2026-12-25)、`mautic-reader` は [7.9](#79-mautic-の参照専用の-api-認証情報control-plane-用)、`mautic-publish` は [onprem「監視アプリの送信の資格情報」](../onprem/README.md#監視アプリの送信の資格情報)、`status-principal` は [cloud 4.5.3](../cloud/README.md#453-設定の状況の主体statusreaderpolicyarnを作りキーを発行する1-回だけ)、`status-github` は onprem「設定の状況を有効にする」） | [onprem「監視アプリ（改善ループ）を本番で動かす」](../onprem/README.md#監視アプリ改善ループを本番で動かす)・[「設定の状況を有効にする」](../onprem/README.md#設定の状況を有効にするsetup-status) |
 | `livekit-agent:checkout`／`checkout-stale`／`checkout-unverified`／`sfu-stack`／`ssm`／`openai-key`／`openai-shared`／`uv`／`prod-format`／`prod-values`／`unit`／`restart`／`sfu-stale`／`first-call`／`attachments`（`--target prod`。段階 `operate`。P16 の 0〜8 の順に止まる。`attachments`〈チャット欄の添付の置き場＝スタックの出力 `VoiceAttachmentBucketName` が無い・`prod.conf` に `DOCLING_MCP_COMMAND` が無いか絶対パスでない・ffmpeg か ffprobe が無い〉も「!」。`checkout-unverified`〈origin/main と比べられない〉・`openai-shared`〈OpenAI のキーをアイキャッチと共用〉・`restart`・`sfu-stale`〈SFU が起動テンプレートの古い版。作り直すと証明書を取り直す〈Let's Encrypt は同じ名前の組で 7 日間に 5 枚まで〉。手順は 00-setup-overview の P16 の「SFU の作り直しと証明書」〉・`first-call` は「!」で、手順を見て `yes` で進む〈`yes` は覚えない。`first-call` だけは状態ファイルに残す〉。開発は `uv` と、OpenAI のキーが空のときの `env`〈`yes` で進む〉） | 音声 SEO BI エージェント（任意。ADR-33）の前提が足りない: `checkout`＝`CONTROL_MAIN_CHECKOUT` が無い／`checkout-stale`＝チェックアウトに `backend/livekit-agent` が無いか、origin/main から音声のエージェントの変更が遅れている／`sfu-stack`＝本番スタックに SFU が無い（`LivekitSfuEnabled=false`）／`ssm`＝SSM の SecureString が無いか、今の鍵の組を入れたと申告されていない（`prod.conf` の `LIVEKIT_SSM_STORED` が今の指紋と違う）／`openai-key`＝音声専用の OpenAI のキー（`VOICE_OPENAI_API_KEY`）も共用の `OPENAI_API_KEY` も無い／`uv`＝uv が無い／`prod-format`＝`LIVEKIT_URL` が `wss://<ホスト名>` でない・API キーやシークレットの文字と長さが違う／`prod-values`＝スタックの出力 `LivekitUrl` と `LIVEKIT_URL` が違う・E-12 の書き先が無い・環境変数ファイルが `prod.conf`・状態ファイルと違う／`unit`＝systemd のユニット `comegin-livekit-agent` が無い・止まっている・今の雛形とパスで作ったものと違う／`restart`＝コード・依存・環境変数ファイルが、動いているエージェントの起動より新しい（`yes` で進む）／`first-call`＝まだ一度も `/voice` でつないでいない（`yes` で進み、状態ファイルに残す） | 表示のとおり（コマンドが出る）。**音声を使わない環境では `--skip livekit-agent` を付ける**。鍵の組は `prod.conf` に無ければ設定スクリプトが作り、SSM へは `--show` の出力を `aws ssm put-parameter … --value file:///dev/stdin` に渡して人が入れる（コマンドは案内に出る）（値は画面に出ない）。ユニットは値を入れたものが `~/.config/comegin/setup/comegin-livekit-agent.service` にでき、`/etc` に置くのは人。SFU のスタックのデプロイ・SFU の起動と停止（`node cloud/livekit-sfu.mjs start`・`stop`）も人 | [00-setup-overview の P16](00-setup-overview.md#p16-段階-operate-音声-seo-bi任意adr-33)・[onprem「常駐させる（音声 SEO BI エージェント）」](../onprem/README.md#常駐させる音声-seo-bi-エージェント)・[cloud 4.20](../cloud/README.md#420-livekit-の-sfu音声-seo-biec2adr-33) |
@@ -555,9 +555,11 @@ PostHog の用途は 4 つ（AB テスト・例外の監視・記事のイベン
 | 6.1 MCP サーバの dist をビルドする | [`onprem/README.md` の「MCP サーバの dist をビルドする」](../onprem/README.md#mcp-サーバの-dist-をビルドするmcp-prodfinish) |
 | （新設）監視アプリの本番（`next-js-prod`。段階 `operate`） | [`onprem/README.md` の「監視アプリ（改善ループ）を本番で動かす」](../onprem/README.md#監視アプリ改善ループを本番で動かす) |
 
-### 8.1 配布物の独立（ADR-39。2026-12-28）を本番に入れる
+### 8.1 配布物の独立（ADR-39）とお知らせのメールの一本化（ADR-40）を本番に入れる
 
-（上の表の「以前の 8.1」は本番の admin-auth で、これとは別。）配布物（Agent 用の Plugin）をメールのキャンペーンから切り離す変更を、本番に入れる順番。**すべて人が行い、この順を守る。** 日中（8 時〜23 時。Mautic が動いている時間）に始める。決めたことと理由は `docs/RequirementDefinition/AA/05-application-decisions.md` の ADR-39。
+（上の表の「以前の 8.1」は本番の admin-auth で、これとは別。）配布物（Agent 用の Plugin）をメールのキャンペーンから切り離す変更を、本番に入れる順番。**すべて人が行い、この順を守る。** 日中（8 時〜23 時。Mautic が動いている時間）に始める。決めたことと理由は `docs/RequirementDefinition/AA/05-application-decisions.md` の ADR-39・ADR-40。
+
+**ADR-39 の分だけを先に入れた環境（2026-12-29 の本番。0〜3 が済み、4 の配信の前）は、ADR-40 の PR をマージしてから 1・2・4・5 を行う。** 0 は飛ばしてよい（E-15 の版は変わらない）。3 は、`CONSENT_POLICY_VERSION` と `ConsentPolicyVersion` の値だけを見直す。
 
 **先に決める: プライバシーポリシーの最終改定日。** 取得する情報と利用目的の文が変わるので、公開する日を最終改定日にする。`frontend/verdant-virgo/src/modules/legal/privacy.ts` の `dates` は、公開サイトのビルドに入るコードなので、**1 でマージする PR に含めておく**（含めなければ、3 の前にもう 1 つ PR が要る）。
 
@@ -587,7 +589,7 @@ sqlite3 "$D/e15.sqlite.before-v4" "PRAGMA integrity_check; PRAGMA user_version;"
 
 | チェックアウト | ここから動かすもの | 古いままだと |
 |---|---|---|
-| 開発のリポジトリ（クラウドのデプロイ設定ファイルがある作業ツリー。`~/ComeGin/systematization-of-the-business-foundation`） | `setup/setup.mjs`・`setup/frontend.mjs`・`cloud/deploy.mjs`・`cloud/build-site.mjs`・`cloud/deploy-site.mjs` | フォーム `optin` を知らない定義で Mautic の設定が終わる・古いコードがデプロイされる |
+| 開発のリポジトリ（クラウドのデプロイ設定ファイルがある作業ツリー。`~/ComeGin/systematization-of-the-business-foundation`） | `setup/setup.mjs`・`setup/frontend.mjs`・`cloud/deploy.mjs`・`cloud/build-site.mjs`・`cloud/deploy-site.mjs` | 古い定義で Mautic の設定が終わる（登録のフォーム `optin` が残り、自動返信に再開のリンクが入らない）・古いコードがデプロイされる |
 | main のチェックアウト（`~/ComeGin/main-checkout`） | 監視アプリのビルド、公開サイトのビルド | 下の「間を空けない」のとおり |
 
 開発のリポジトリに作業中の変更があれば、先にコミットするか `git stash -u` で退ける（`-u` が無いと、新しく作ったファイルが残る）。ローカルの `main` は大きく遅れていることがあるので、切り替える前に `origin/main` に進める（先に切り替えると、追跡しているファイルのほとんどが一度消えて書き戻される）。
@@ -607,18 +609,16 @@ sudo systemctl start comegin-control
 
 確かめる: `/jobs` に `cycle-distributable` が「毎日の運用」として出る。`/cycle` が開く。
 
-#### 2. 本番の Mautic にフォームと確認のメールを作る
+#### 2. 本番の Mautic に、フォーム・自動返信・停止と再開の文を反映する
 
 2〜4 の `node setup/…`・`node cloud/…` は、1 で新しくした開発のリポジトリのルートで実行する。
 
 1. 初期設定用の API 認証情報を作り直して `prod.conf` に書く（[`cloud/README.md` の 7.4](../cloud/README.md#74-本番の-mauticmautic-prod)）
-2. `node setup/setup.mjs --target prod --only mautic-prod` を実行する。登録のフォーム `optin`・確認のメール `optin_confirm` が作られ、**無料相談のフォーム `consult` の設定（キオスクモード）も同時に直る**。`consult` には、これまで捨てられていた任意の 2 項目（従業員数・社内の IT の担当部署）の受け口も足される（画面に「フォーム consult に項目を足した: employee_range・has_it_department」と出る。過去の送信には入らない）
-3. `mautic-prod:resubscribe-message` で止まったら、案内のとおり画面で文を入れ、`MAUTIC_PROD_RESUBSCRIBE_MESSAGE_DONE=yes` を書いて、もう一度実行する。**最後まで通す**（途中で止めると、キャンペーンの送信の前提の記録が欠けたまま残ることがある）
+2. `node setup/setup.mjs --target prod --only mautic-prod` を実行する。次の 3 つが行われる: 無料相談の自動返信に「配信を再開する」のリンクが入る／作り済みの登録のフォーム `optin` と確認のメール `optin_confirm` が非公開になる（消さない。無ければ何もしない）／**無料相談のフォーム `consult` の設定（キオスクモード）が直る**（まだのとき）。`consult` には、これまで捨てられていた任意の 2 項目（従業員数・社内の IT の担当部署）の受け口も足される（画面に「フォーム consult に項目を足した: employee_range・has_it_department」と出る。過去の送信には入らない）
+3. `mautic-prod:unsubscribe-message`・`mautic-prod:resubscribe-message` で止まったら、案内のとおり画面で文を入れ、`MAUTIC_PROD_UNSUBSCRIBE_MESSAGE_DONE=yes`・`MAUTIC_PROD_RESUBSCRIBE_MESSAGE_DONE=yes` を書いて、もう一度実行する。**最後まで通す**（途中で止めると、キャンペーンの送信の前提の記録が欠けたまま残ることがある）
 4. 終わったら、初期設定用の API 認証情報を `prod.conf` と Mautic の画面から消す
 
 **反映するまで、無料相談では、配信を停止した人の停止が、同じアドレスの送信だけで解ける**（今の本番の状態）。後回しにしない。
-
-承認待ちの `PRP-2026-0007` は、**OK の前に**、Mautic の画面でそのメールのテーマを「Code Mode」にして保存する（空のままだと、配信停止の後の再開の画面が 500 になる）。本文が残っていることを見てから保存する。OK の後に変えると、OK のときの中身と違うとみなされて送信が止まる。
 
 #### 3. 同意の版をそろえる
 
@@ -626,7 +626,7 @@ sudo systemctl start comegin-control
 
 | 書く所 | キー | 反映 |
 |---|---|---|
-| `~/.config/comegin/setup/prod.conf` | `CONSENT_POLICY_VERSION` | 4 の `node setup/frontend.mjs --target prod` |
+| `~/.config/comegin/setup/prod.conf` | `CONSENT_POLICY_VERSION` | 4 の `node setup/frontend.mjs --target prod --phase google` |
 | クラウドの親スタックのパラメータ（デプロイの設定ファイルの `parameter_overrides`。無ければ足す） | `ConsentPolicyVersion` | `node cloud/deploy.mjs`。**ここでは実行せず、4 の 4 で配信の直前に実行する** |
 
 版が変わると、前に選んだ訪問者にも同意のバナーがもう一度出る（版が違う同意は「未選択」として扱うため）。公開サイトと consent-api の版が違うあいだは、選んでもバナーが出直すので、**デプロイは、4 の検査とビルドが終わってから、配信の直前に行う**（検査だけで 1 時間を超えるため、先にデプロイすると、その間ずっとずれる）。
@@ -640,33 +640,30 @@ sudo systemctl start comegin-control
 
 #### 4. 公開サイトをビルドし、確かめて配信する
 
-1. `node setup/frontend.mjs --target prod`（`MAUTIC_FORM_ID_OPTIN` が書かれる。無いと、登録の枠が出ないまま警告だけでビルドが通る）
+1. `node setup/frontend.mjs --target prod --phase google`
+   - **`--phase google` を省かない。** 省くと段階 apps（最初の配信の前）の値になり、GA4 の測定 ID が空で書かれる。3 のビルドの後の確かめが「2-5 `_astro/` に GA4 の測定 ID が無い」で止まる（2026-12-29 に起きた）。止まったら、このコマンドを実行してから 3 をやり直す
 2. main のチェックアウトの `frontend/verdant-virgo` で、`pnpm lh`（SEO が 1.0）→ `pnpm a11y --grep-invert "チャットのウィジェット"`（失敗が 0）の順に実行する。
    - **`--grep-invert` を外さない。** 除くのは `chat.spec.ts` だけで、この検査は同意した後に Chatwoot のウィジェットを本当に読み込む。本番の値のビルドで動かすと、本番の Chatwoot に匿名の訪問者が作られうる。ほかの検査は、Mautic・consent-api への送信を差し替え、PostHog・GA4・Chatwoot の読み込みを止めてから動く（`e2e/support/fixtures.ts`。Cal.com の予約枠だけは、完了画面の検査で本当に読み込む。予約はしない）
    - 除いた分は、開発で確かめる: 開発の値でビルドした作業ツリーで、開発の Chatwoot（と、その ngrok）を動かして `pnpm exec playwright test e2e/a11y/chat.spec.ts`（届かないと skip になるので、skip が 0 であることを見る）
-   - `pnpm a11y` はビルドをせず、直前の `pnpm lh` が作った `dist/` を配信して、`e2e/a11y` の検査を回す（1 時間を超える。朝 8 時より前の定期実行と重ねない）。`pnpm a11y:ci` は一部だけで、登録の枠の操作（`forms.spec.ts`）と見出しの構造（`structure.spec.ts`）を見ないので、代わりにならない
+   - `pnpm a11y` はビルドをせず、直前の `pnpm lh` が作った `dist/` を配信して、`e2e/a11y` の検査を回す（1 時間を超える。朝 8 時より前の定期実行と重ねない）。`pnpm a11y:ci` は一部だけで、フォームの操作（`forms.spec.ts`）と見出しの構造（`structure.spec.ts`）を見ないので、代わりにならない
 3. `node cloud/build-site.mjs` でビルドする。**最後の「続けて配信するか」には `yes` と答えない**（先に 4 のデプロイをするため）。出てきた `node cloud/deploy-site.mjs --dist …` を控える（`setup/00-setup-overview.md` の P12）
 4. `node cloud/deploy.mjs`（3 で書いた `ConsentPolicyVersion` が consent-api に入る）→ 終わったらすぐ、控えた `node cloud/deploy-site.mjs --dist …` を実行する
 5. 版がそろったことを見る: `curl -s https://comegin.com/ | grep -o 'data-policy-version="[^"]*"'` が、決めた日付になっている。ブラウザで「同意する」を押し、別のページへ移ってもバナーが出直さない
 
-配布ファイルのある公開記事がまだ無ければ、ダウンロードの枠・登録の枠・`/tools/` はどこにも出ない（正しい動き）。そのときは、`pnpm a11y` の枠と `/tools/` の検査も飛ばされる（skip）。最初の記事を配信した後にもう一度回す（5）。
+配布ファイルのある公開記事がまだ無ければ、ダウンロードの枠・`/tools/` はどこにも出ない（正しい動き）。そのときは、`pnpm a11y` の枠と `/tools/` の検査も飛ばされる（skip）。最初の配布ファイルのある記事を配信した後に、もう一度 2 を回す。
 
-#### 5. 本番で、登録と再開を 1 回通す
+#### 5. 本番で、希望・停止・再開を 1 回通す
 
-配布ファイルのある記事を 1 本公開して配信した後に行う。
+自分のアドレスで行う。
 
-**先に、4 の 2 をもう一度実行する**（最初の配布物のときの 1 回）。4 で飛ばされた枠と `/tools/` の検査が、ここで初めて動く。配布ファイルのある記事があるのに登録の枠が出ていなければ失敗になる。そのときは、`MAUTIC_FORM_ID_OPTIN` が空のままビルドしていないか（4 の 1）を見る。
+1. 公開サイトの無料相談のフォームで「ComeGin からのお知らせメールを受け取る」にチェックして送る → 受付の自動返信が届き、「配信を再開する」のリンクがある → Mautic のセグメント `email-optin` の件数が 1 増える（`mautic-cron` が次にセグメントを更新するまで待つ）
+2. 最初のお知らせのメールが届いたら（改善ループの OK の後）、末尾の停止のリンクを開く → 日本語の「配信を停止しました」の画面が出て、件数が 1 減る
+3. もう一度、無料相談のフォームをチェックを入れて送る → 自動返信は届くが、件数は増えない（入力だけでは停止は解けない）
+4. お知らせのメールか、3 の自動返信の「配信を再開する」を開く → 日本語の「配信を再開しました」の画面が出て、件数が戻る
 
-次に、自分のアドレスで通す。
+3 で件数が増えたら、2 のフォームの設定（キオスクモード）が反映されていない。英語の画面が出たら、2 の 3 の文が入っていない。4 の画面がエラー（500）なら、そのメールのテーマが「Code Mode」になっていない。
 
-1. 記事の枠から登録する → 確認のメールが届く → Mautic のセグメント `email-optin` の件数が 1 増える（`mautic-cron` が次にセグメントを更新するまで待つ）
-2. 確認のメールの停止のリンクを開く → 件数が 1 減る
-3. もう一度登録する → 確認のメールは届くが、件数は増えない（登録だけでは停止は解けない）
-4. そのメールの再開のリンクを開く → 日本語の「配信を再開しました」の画面が出て、件数が戻る
-
-3 で件数が増えたら、2 のフォームの設定が反映されていない。英語の画面が出たら、2 の 3 の文が入っていない。
-
-**入れた後の運用**（毎回の順番・お知らせの起票・やり直し方）は `docs/runbooks/03-manual-improvement-cycle.md`。
+**入れた後の運用**（毎回の順番・お知らせのメール・やり直し方）は `docs/runbooks/03-manual-improvement-cycle.md`。
 
 ## 9. ログイン先の一覧
 

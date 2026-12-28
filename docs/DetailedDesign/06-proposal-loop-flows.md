@@ -50,7 +50,7 @@ AA-04 の安全装置と暴走条件の歯止めは、この 1 表に集約さ�
 
 **検査 16 は `change.kind: email_campaign` の提案だけに当てる**（2026-12-24 に追加。ADR-36）。「設計書」は `docs/superpowers/specs/2026-12-24-campaign-auto-send-design.md`。`EMAIL-*` の `E-12` は `source: analytics`・`target_ref: "mautic_email:<id>"` で、セグメントは本文の `segment:` の行で見る。しきい値の根拠と、止めが解ける時期（送信から約 44 日）は DA-02 の 4.2。読み方の細部の正本は `.claude/agents/proposal-writer.md` の「検査 16 の読み方」。**`distributable` には当てない。改訂のお知らせの `email_campaign` には当てる**（止まっている間は SUMMARY に未起票と理由を書き続ける。2026-12-28。ADR-39）。
 
-**配布物（`distributable`）と改訂のお知らせの起票の条件**（識別子・版の番号・根拠・順番）は、`.claude/agents/proposal-writer.md` が正本。検査 4・7 は変えていない。版の番号を `target.identifier` に入れてあるので、同じ版の二重の起票だけが止まる。
+**配布物（`distributable`）と、記事を紹介するメール（`email_campaign`）の起票の条件**（識別子・版の番号・根拠・順番。改訂のお知らせは 2026-12-29 にやめた。ADR-40）は、`.claude/agents/proposal-writer.md` が正本。検査 4・7 は変えていない。版の番号を `target.identifier` に入れてあるので、同じ版の二重の起票だけが止まる。メールの `target.identifier` には紹介する記事の slug が入り、同じ記事の 2 通目が止まる。
 
 **検査 15 の前半は、a11y の定期実行を有効にすることを、UI を変える提案の自動の起票の前提にする**（2026-10-18 にリードが決定）。`weekly-a11y` と `weekly-observe-a11y` が有効になって `ok` の `E-12` ができるまでは、`technical_seo`・`cta_swap`・`experiment_start` は起票されず、UI を変える提案は `accessibility` だけになる（DD-09 の 7 節）。止めたときの記録は「`QC-a11y-serious` が 0 でない」と「確認できない」を分けて書く（`.claude/agents/proposal-writer.md`）。 一方 1・9・10・12・14 は「起票しない」であり、**提案の内容が変わらない限り通らない**。この違いを実装で区別する（前者は翌日また試す、後者は諦める）。
 

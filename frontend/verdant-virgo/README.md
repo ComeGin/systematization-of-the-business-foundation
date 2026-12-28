@@ -42,7 +42,7 @@ src/
 │   ├── consent/           Cookie 同意バナー（静的 HTML＋インラインの表示判定）と consent-api への記録
 │   ├── analytics/         GA4（Consent Mode v2 basic）・PostHog・cta_viewed / cta_clicked・form_*
 │   ├── chat/              Chatwoot（同意の後だけ読み込む）
-│   ├── forms/             無料相談のフォーム・配布ファイルのある記事の登録の枠、Mautic への送信、入力の検証
+│   ├── forms/             無料相談のフォーム、Mautic への送信、入力の検証
 │   ├── booking/           完了画面の Cal.com の埋め込み
 │   ├── blog/              Strapi の記事の取得（ビルド時だけ）・本文の描画・ビルドの失敗条件（integration.ts）
 │   ├── legal/             法務 2 ページの本文と表・目次の部品
@@ -97,7 +97,6 @@ a11y の検査（`pnpm a11y`。ビルド済みの `dist` を、送信を差し�
 | `PUBLIC_POSTHOG_PROJECT_TOKEN` / `PUBLIC_POSTHOG_HOST`                            | PostHog                                                                                            | 開発のプロジェクト                                  | 本番のプロジェクト                                                                                                                                                               |
 | `PUBLIC_CHATWOOT_BASE` / `PUBLIC_CHATWOOT_WEBSITE_TOKEN`                          | Chatwoot                                                                                           | `http://localhost:3100`／開発の受信箱               | `https://chat.comegin.com`／本番の受信箱                                                                                                                                         |
 | `PUBLIC_MAUTIC_BASE` / `MAUTIC_FORM_ID_CONSULT`                                   | フォームの送信先                                                                                   | `http://localhost:8000`／空でも可（送信は失敗表示） | `https://mkt.comegin.com`／採番した ID                                                                                                                                           |
-| `MAUTIC_FORM_ID_OPTIN`                                                            | 配布ファイルのある記事の登録の枠（任意）                                                                       | 空でも可（枠を出さない）                          | 採番した ID。空でもビルドは止まらず、枠だけ出ない                                                                                                                                                  |
 | `PUBLIC_CALCOM_BASE` / `PUBLIC_CALCOM_LINK`                                       | 完了画面の予約枠                                                                                   | `https://app.cal.com`／空でも可（代わりの案内）     | 無料相談のイベント（`CALCOM_LINK`。**必須**。空なら `setup/frontend.mjs` が止まる。空で配信すると予約枠が毎回「予約枠を表示できませんでした」になる）                                                                                                                                                               |
 | `PUBLIC_CONSENT_BASE` / `PUBLIC_CONSENT_COOKIE_DOMAIN` / `CONSENT_POLICY_VERSION` | 同意の記録と Cookie                                                                                | `http://localhost:3104`／空／consent-api と同じ版   | `https://consent.comegin.com`／`.comegin.com`／同じ版                                                                                                                            |
 

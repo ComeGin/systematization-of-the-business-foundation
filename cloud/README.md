@@ -987,8 +987,8 @@ aws sesv2 get-account --region ap-northeast-1 \
 **バウンスと苦情の扱い**（申請の Acknowledgement の前提。今あるものと無いもの）:
 
 - **アカウント単位の抑制リスト**: 2019-11-25 より後に SES を使い始めたアカウントは、バウンスと苦情の両方で既定で有効（公式）。ハードバウンスと苦情のアドレスには、以後 SES が送らない。上の `get-account` の `Suppression` が `["BOUNCE","COMPLAINT"]` であることを確かめる。無効なら `aws sesv2 put-account-suppression-attributes --region ap-northeast-1 --suppressed-reasons BOUNCE COMPLAINT`。
-  - **配信の停止（Mautic の DNC）とは別のもの。** 自分で配信を停止した人は抑制リストに入らないので、登録の確認のメール（2026-12-28。ADR-39）が届き、再開のリンクで戻れる。**バウンス・苦情で外れた人は抑制リストに残っているので、もう一度登録しても確認のメールは届かない。** Mautic の再開のリンクは停止の理由を見ずに解くが、抑制リストに残るかぎり、次の送信で SES が「恒久的なバウンス」を返し、`ses-feedback` がまた停止を付ける
-  - 本人から「届かないので戻してほしい」と連絡があったときだけ、人が次の順で戻す: 本人の意思とアドレスを確かめる → 抑制リストから外す → 本人に登録し直してもらい、確認のメールの再開のリンクを開いてもらう
+  - **配信の停止（Mautic の DNC）とは別のもの。** 自分で配信を停止した人は抑制リストに入らないので、前に届いたお知らせのメールか、無料相談の自動返信の再開のリンクで戻れる（2026-12-29。ADR-40）。**バウンス・苦情で外れた人は抑制リストに残っているので、もう一度申し込んでも自動返信は届かない。** Mautic の再開のリンクは停止の理由を見ずに解くが、抑制リストに残るかぎり、次の送信で SES が「恒久的なバウンス」を返し、`ses-feedback` がまた停止を付ける
+  - 本人から「届かないので戻してほしい」と連絡があったときだけ、人が次の順で戻す: 本人の意思とアドレスを確かめる → 抑制リストから外す → 本人に、前に届いたお知らせのメールの再開のリンクを開いてもらう（手元に無ければ、無料相談のフォームをもう一度送ってもらい、自動返信のリンクを開いてもらう）
 
     ```bash
     aws sesv2 get-suppressed-destination --region ap-northeast-1 --email-address <アドレス>      # 入っているか・理由
@@ -1338,7 +1338,7 @@ dig +short stats.comegin.com
 
 **ビルドの前提（どれかが欠けると、壊れたサイトか開発のサイトが公開される）**
 
-- **ビルドは承認済みの `main` のチェックアウト（`SITE_BUILD_CHECKOUT`。空なら `CONTROL_MAIN_CHECKOUT`）で行う。作業ツリーでビルドしない。** 本番の値の `.env.production` は `node setup/frontend.mjs --target prod` がそのチェックアウトにだけ書く。作業ツリーでビルドすると、開発の `.env` の値（`SITE_URL`・Mautic・Chatwoot が開発の ngrok、記事が開発の Strapi の試験記事）がそのまま焼き込まれる。開発の `.env` には `BUILD_TARGET=production` が無いため、「本番のビルドが開発の Strapi を読んだら止める」検査（`src/modules/blog/integration.ts`）も働かず、ビルドは成功してしまう（2026-11-02 に、この経路で開発の値のサイトが本番に配信された。フォームの送信とチャットが失敗し、sitemap と canonical が開発の ngrok を指していた）。
+- **ビルドは承認済みの `main` のチェックアウト（`SITE_BUILD_CHECKOUT`。空なら `CONTROL_MAIN_CHECKOUT`）で行う。作業ツリーでビルドしない。** 本番の値の `.env.production` は `node setup/frontend.mjs --target prod` がそのチェックアウトにだけ書く（**公開サイトを Route 53 から配信した後は、いつも `--phase google` を付ける。** 省くと GA4 の測定 ID が空になる）。作業ツリーでビルドすると、開発の `.env` の値（`SITE_URL`・Mautic・Chatwoot が開発の ngrok、記事が開発の Strapi の試験記事）がそのまま焼き込まれる。開発の `.env` には `BUILD_TARGET=production` が無いため、「本番のビルドが開発の Strapi を読んだら止める」検査（`src/modules/blog/integration.ts`）も働かず、ビルドは成功してしまう（2026-11-02 に、この経路で開発の値のサイトが本番に配信された。フォームの送信とチャットが失敗し、sitemap と canonical が開発の ngrok を指していた）。
 - **チェックアウトを `origin/main` に合わせてから、ビルドし直す（PR をマージするたび）。** ビルドがマージより先だと、`dist` には修正が入らない。チェックアウトを後から進めても `dist` は作り直されない。2026-11-02 には、`robots.txt` と同意 Cookie の修正（PR #52）のマージとほぼ同時（06:38）にビルドした `dist` が配信された。そのため `robots.txt` が 404 のままで、同意 Cookie の修正も本番に入っていなかった。合わせてビルドし直し、16:29 に配信し直して解消した。下の手順 2-0 で確かめる。
 - **本番の Strapi に、公開済みの記事が 1 本以上ある。** 0 件ならビルドは意図して止まる（DD-05 の 1.2。「公開済みの記事が 0 件です」）。記事の公開は `R2` が本番の管理画面（`http://127.0.0.1:1338/admin`）で行う（エージェントは下書きまで。ADR-17）。カテゴリは `management`・`welfare`・`practice` の 3 つの slug で作る（読者の 3 分類。2026-12-27。ADR-38。`frontend/verdant-virgo/src/modules/blog/lib/categories.ts`。ほかの slug の記事は警告を出し、カテゴリのページには出さない〈すべての記事の一覧には出る〉）。ビルドの読み取りトークン（`SITE_STRAPI_API_TOKEN`）には、記事の検索意図を引くために content-plan・keyword の `find` も要る（無いとビルドが止まる）。
 - **`prod.conf` の `UPLOAD_S3_BUCKET` は Strapi のメディアのバケット（`comegin-prod-strapi-media-<アカウント ID>`）にする。** 下の手順 1 の `AstroBucketName`（`comegin-prod-astro-…`。同期先）と取り違えない。親スタックの出力にはメディアのバケット名が無い（入れ子の DataStack の出力 `StrapiMediaBucketName`）。ビルドは記事の画像を、Strapi が返す署名付き URL で取り込む。取り込みの許可（`image.remotePatterns`）と `dist` の検査は、このバケット名から作る（`src/modules/blog/integration.ts`）。取り違えると、画像が取り込まれずに署名付き URL のまま HTML に出る。そのためビルドは最後に「dist/ に Strapi・S3 の URL が残っています（… `X-Amz-Signature` …）」で止まる（2026-11-02 に起きた。止まらなければ 1 時間で切れる URL が公開されていた）。直したら `node setup/frontend.mjs --target prod --only verdant-virgo` で `.env.production` を書き直してから、ビルドし直す。形が違えば設定スクリプトが止める。
@@ -1667,7 +1667,7 @@ aws ecs describe-services \
    ```
 
    続けて、案内に出るトークンの指紋（SHA-256 の先頭 8 文字。秘密値ではない）を `prod.conf` に `FAQ_BOT_SECRETS_STORED=<指紋>` と書き、2 の実行のコマンドをもう一度実行する（作り済みのものは飛ばし、`✓ 終わった`〈終了コード `0`〉）。ボットが作り直されてトークンが変わると指紋が合わなくなり、もう一度入れるよう案内される。faq-bot はコールドスタートのたびに Secret を読むので、入れ直しても `sam deploy` は要らない
-4. **人・端末** `node setup/frontend.mjs --target prod`（`.env.production` に `website_token` が入る）→ 公開サイトを `faq.json` 入りでビルドして配信する（4.14。`https://<SiteHost>/faq.json` が JSON を返すこと）
+4. **人・端末** `node setup/frontend.mjs --target prod`（`.env.production` に `website_token` が入る。公開サイトを配信した後なら `--phase google` を付ける。省くと GA4 の測定 ID が空になる）→ 公開サイトを `faq.json` 入りでビルドして配信する（4.14。`https://<SiteHost>/faq.json` が JSON を返すこと）
 5. **人・画面** ほかの担当者（人）を受信箱「Web サイト」のメンバーにし（「設定 → 受信トレイ → Web サイト」の共同作業者〈Collaborators〉のタブ）、**各担当者が自分のプロフィールの通知設定で「新しい会話が作成された時」のメールを有効にする**（本人のトークンでしか変えられないので、スクリプトは管理者の分だけ行う）。受信箱の自動割り当てが有効なら、続けて「会話が自分に割り当てられた時」の通知も来る（両方有効だと引き継ぎごとにメールが 2 通）。メールは Chatwoot の SMTP（本番は SES。4.9）から送られる
 6. 確かめる: `node setup/setup.mjs --target prod --check --only chatwoot-prod` が通る（台数・2 つのトークンの権限・受信箱の設定とメンバー・ボットの接続と送り先・ラベル・マクロ・管理者の通知・Secrets Manager の申告）。ウィジェットで「料金は税込ですか？」と送り、回答・ラベル `faq-answered` を見る。「営業時間は？」で担当者に回る（`open`・`faq-unmatched`）と、担当者にメールが届く。CloudWatch の `comegin-prod-faq-bot-errors` が OK のまま
 
@@ -1888,17 +1888,17 @@ VPC の中の Lambda 2 つ。本体（`comegin-<env>-admin-auth`。ALB のター
 
 ### 7.4 本番の Mautic（`mautic-prod`）
 
-開発の `mautic` と同じ API の手順（カスタム項目・フォーム consult と自動返信・社内通知・フォーム optin と登録の確認のメール〈2026-12-28。ADR-39〉・セグメント mql と email-optin）を、本番（`https://mkt.comegin.com`）に向けて行う。本番の `config/local.php` は EFS にあり、開発のように PHP で書き換えないので、設定は画面で行う（止まったときの案内のとおり）。
+開発の `mautic` と同じ API の手順（カスタム項目・フォーム consult と自動返信・社内通知・作り済みの登録のフォーム optin と確認のメールの非公開化〈2026-12-29。ADR-40〉・セグメント mql と email-optin）を、本番（`https://mkt.comegin.com`）に向けて行う。本番の `config/local.php` は EFS にあり、開発のように PHP で書き換えないので、設定は画面で行う（止まったときの案内のとおり）。
 
 - インストール（`/installer`）、API の有効化、Webhook のキューモード（`command_process`）と私設アドレスの許可（`10.99.0.2` だけ。オンプレのアドレスを変えたら `prod.conf` の `ONPREM_WEBHOOK_HOST`）、CORS（本番の公開サイトのオリジンだけ）、メール（SES の SMTP）
-- 初期設定用の API 認証情報（管理者が作る）を `MAUTIC_SETUP_CLIENT_ID=`・`MAUTIC_SETUP_CLIENT_SECRET=` に書く（エージェント用の `MAUTIC_CLIENT_*`・analytics-reporter 用の `MAUTIC_RO_CLIENT_*` とは別の認証情報にする。どれも上流の権限は管理者〈`onprem/README.md` の「本番の MCP」〉。初期設定が終わったら `prod.conf` と画面から消す〈`setup/00-setup-overview.md` の P15〉。消した後は、フォーム consult と optin・自動返信・確認のメール・社内通知・セグメント mql と email-optin の ID が状態にそろっていれば、`mautic-prod` は初期設定を飛ばして cron の台数だけを確かめる。初期設定をやり直すとき〈画面でフォームを消したなど〉と、初期設定に定義を足したとき〈2026-11-09 の社内通知、2026-12-28 の登録のフォームと確認のメール。`mautic-prod:setup-client` で止まる〉だけ、作り直して書く）
+- 初期設定用の API 認証情報（管理者が作る）を `MAUTIC_SETUP_CLIENT_ID=`・`MAUTIC_SETUP_CLIENT_SECRET=` に書く（エージェント用の `MAUTIC_CLIENT_*`・analytics-reporter 用の `MAUTIC_RO_CLIENT_*` とは別の認証情報にする。どれも上流の権限は管理者〈`onprem/README.md` の「本番の MCP」〉。初期設定が終わったら `prod.conf` と画面から消す〈`setup/00-setup-overview.md` の P15〉。消した後は、フォーム consult・自動返信・社内通知・セグメント mql と email-optin の ID と、登録のフォームをやめた印 `MAUTIC_OPTIN_FORM_RETIRED` が状態にそろっていれば、`mautic-prod` は初期設定を飛ばして cron の台数だけを確かめる。初期設定をやり直すとき〈画面でフォームを消したなど〉と、初期設定の定義を変えたとき〈2026-11-09 の社内通知、2026-12-29 の自動返信の再開のリンクと登録のフォームの廃止。`mautic-prod:setup-client` で止まる〉だけ、作り直して書く）
 - 済んだら `MAUTIC_PROD_SETTINGS_DONE=yes`（設定は EFS の中で、外から確かめられないため申告制）
 - 夜間の停止（2026-11-25）に合わせた配信停止の文言（4.11 の「夜間の停止」）が済んだら `MAUTIC_PROD_NIGHT_EMAIL_DONE=yes`（`mautic-prod:night-email` で止まって案内する）
 - 送信の API 認証情報（2026-12-24。ADR-36）: 歯車 → API Credentials → New で、名前 `control-plane-publish`（ほかの認証情報と共有しない。監視アプリの `campaign-send` だけが使う）。上流の権限は管理者になる（Mautic のロールで絞れない）ので、control-plane の許可リストのクライアントでメールとキャンペーンの公開などに限って使う。Public Key と Secret Key を `prod.conf` の `CONTROL_MAUTIC_PUBLISH_CLIENT_ID=`・`CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET=` に書く（ほかの `*_CLIENT_ID` と同じ値なら `mautic-prod:publish-client` で止まる）。監視アプリへの写しと起動し直しは `onprem/README.md` の「監視アプリの送信の資格情報」
 - 自動配信の送信の前提（2026-12-24。この順に止まって案内する）: クリックの追跡を戻して（Disable trackable urls を No。夜間はメールのリンクが 503 になる）`MAUTIC_PROD_TRACKABLE_URLS_DONE=yes`（`mautic-prod:trackable-urls`）→ SES のメールの種類を `MARKETING` にする（`mautic-prod:ses-mail-type`。4.9.2）→ `ses-feedback` の API 認証情報と Secret（`mautic-prod:ses-feedback`。4.9.9）→ 送信の API 認証情報（`mautic-prod:publish-client`。`onprem/README.md` の「監視アプリの送信の資格情報」）
-- 配信の再開の後に出る文（2026-12-28。ADR-39。最後に `mautic-prod:resubscribe-message` で止まって案内する。送信の前提ではない）: 歯車 → Configuration → Email Settings の Unsubscribe Settings の「Resubscribed confirmation message」を、案内に出る文（`backend/mautic-system/dev/setup/index.mjs` の `RESUBSCRIBE_MESSAGE`）に置き換えて Save し、`MAUTIC_PROD_RESUBSCRIBE_MESSAGE_DONE=yes`。上流の既定は英語で、確認のメールの再開のリンクを開いた人に見える
-- **フォーム consult と optin の「キオスクモード」を画面で外さない。** 外すと、同じアドレスを入力するだけで、配信を停止した人の停止が解ける（理由は ADR-39）。外れていたら、`mautic-prod` をやり直すと戻る（初期設定用の API 認証情報が要る）
-- 登録・相談のたびに、メールアドレスの無い匿名のコンタクトが 1 件残る（キオスクモードの副作用。ADR-39）。害は無いが、一覧の件数には数えられる
+- 配信の停止の後・再開の後に出る文（2026-12-29。ADR-40。最後に `mautic-prod:unsubscribe-message`・`mautic-prod:resubscribe-message` の順に止まって案内する。送信の前提ではない）: 歯車 → Configuration → Email Settings の Unsubscribe Settings の「Unsubscribed confirmation message」・「Resubscribed confirmation message」を、案内に出る文（`backend/mautic-system/dev/setup/index.mjs` の `UNSUBSCRIBE_MESSAGE`・`RESUBSCRIBE_MESSAGE`）に置き換えて Save し、`MAUTIC_PROD_UNSUBSCRIBE_MESSAGE_DONE=yes`・`MAUTIC_PROD_RESUBSCRIBE_MESSAGE_DONE=yes`。上流の既定は英語で、メールの停止・再開のリンクを開いた人に見える
+- **フォーム consult の「キオスクモード」を画面で外さない。** 外すと、同じアドレスを入力するだけで、配信を停止した人の停止が解ける（理由は ADR-39）。外れていたら、`mautic-prod` をやり直すと戻る（初期設定用の API 認証情報が要る）
+- 相談のたびに、メールアドレスの無い匿名のコンタクトが 1 件残る（キオスクモードの副作用。ADR-39）。害は無いが、一覧の件数には数えられる
 
 画面ごとの値・インストーラーの不具合（DB のパスワード欄を空で送ると 1045）の対処・つまずいたときの表は、`setup/00-setup-overview.md` の P8 にある（2026-10-30 に本番で通した手順）。
 API 認証情報は、歯車 → API Credentials → New で Authorization Protocol `OAuth 2`・Redirect URI `https://localhost`（必須の欄だが client_credentials では使わない）。一覧の Public Key がクライアント ID、Secret Key がシークレット。`prod.conf` は `chmod 600` にする。

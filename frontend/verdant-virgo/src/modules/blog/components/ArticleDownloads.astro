@@ -4,7 +4,6 @@
 // 本文の末尾のリンク（dl_article_file）はそのまま残す。リンク名は本文と同じにする（3.2.4）。
 // id（ARTICLE_FILE_ANCHOR_ID）と tabindex="-1" は、#article-file の URL で移ってきたときにフォーカスを枠へ移すため（操作する部品ではないので輪郭は出さない）。
 // 見出しは p にする（後ろに本文のリード文が続くので、h2 にすると本文がこの枠の見出しの下に入る）。
-// slot（既定）は、お知らせの登録の枠を入れる場所。空なら何も出さない（包む要素を置かないので、余白も出ない）。
 // 読むものなので動きは付けない。
 import { Download } from 'lucide-react';
 import Card from '@/components/ui/astro/Card.astro';
@@ -56,5 +55,4 @@ const headingId = 'article-downloads-heading';
     }
   </ul>
   <a href={toolsHref} class="type-ui-text text-text-link underline hover:text-text-link-hover">{downloads.toolsLink}</a>
-  <slot />
 </Card>

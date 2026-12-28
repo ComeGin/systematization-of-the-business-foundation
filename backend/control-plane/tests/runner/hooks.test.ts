@@ -304,7 +304,7 @@ describe("inspectAgentSpecific（campaign-planner のメールの作成）", () 
     data: {
       name: "n",
       subject: "s",
-      customHtml: "<p>本文</p><p>{unsubscribe_text}</p>",
+      customHtml: "<p>本文</p><p>{unsubscribe_text}</p><p><a href=\"{resubscribe_url}\">配信を再開する</a></p>",
       emailType: "template",
       template: "mautic_code_mode",
       isPublished: false,
@@ -313,7 +313,7 @@ describe("inspectAgentSpecific（campaign-planner のメールの作成）", () 
   });
 
   describe("正常系", () => {
-    it("本文に配信停止の文言のトークン {unsubscribe_text} があるテンプレートのメールは許す", () => {
+    it("本文に配信停止の文言 {unsubscribe_text} と、配信を再開するリンク {resubscribe_url} があるテンプレートのメールは許す", () => {
       expect(inspectAgentSpecific("campaign-planner", TOOL, email(), paths)).toBeNull();
     });
 
@@ -327,6 +327,16 @@ describe("inspectAgentSpecific（campaign-planner のメールの作成）", () 
   });
 
   describe("異常系", () => {
+    it.each([
+      ["リンクが無い", "<p>本文</p><p>{unsubscribe_text}</p>"],
+      ["トークンが文字のままで、リンクになっていない", "<p>{unsubscribe_text}</p><p>{resubscribe_url}</p>"],
+      ["リンク先が別の URL", '<p>{unsubscribe_text}</p><p><a href="https://comegin.com/">配信を再開する</a></p>'],
+    ])("入力: 配信を再開するリンクが無いメールは拒否する（%s）", (_label, customHtml) => {
+      expect(inspectAgentSpecific("campaign-planner", TOOL, email({ customHtml }), paths)).toBe(
+        'メールの本文（customHtml）に、配信を再開するリンク（<a href="{resubscribe_url}">）を入れる',
+      );
+    });
+
     it("入力: 本文に {unsubscribe_text} が無いメールは拒否する（Mautic が List-Unsubscribe を付けず、夜間の案内も入らない）", () => {
       expect(inspectAgentSpecific("campaign-planner", TOOL, email({ customHtml: "<p>本文</p>" }), paths)).toBe(
         "Mautic emails must include the {unsubscribe_text} token in customHtml",
@@ -388,7 +398,7 @@ describe("inspectAgentSpecific（campaign-planner のキャンペーンの送信
     it("入力: メールの作成には送信先の検査をしない（メールは lists を持たない）", () => {
       const email = {
         resource: "emails",
-        data: { name: "n", subject: "s", customHtml: "<p>{unsubscribe_text}</p>", emailType: "template", template: "mautic_code_mode", isPublished: false },
+        data: { name: "n", subject: "s", customHtml: "<p>{unsubscribe_text}</p><p><a href=\"{resubscribe_url}\">配信を再開する</a></p>", emailType: "template", template: "mautic_code_mode", isPublished: false },
       };
       expect(inspectAgentSpecific("campaign-planner", TOOL, email, { ...paths, campaignSegmentId: null })).toBeNull();
     });
@@ -437,7 +447,7 @@ describe("inspectAgentSpecific（campaign-planner は記事・原稿を書かず
         data: {
           name: "PRP-2026-0007 メール",
           subject: "s",
-          customHtml: "<p>{unsubscribe_text}</p>",
+          customHtml: "<p>{unsubscribe_text}</p><p><a href=\"{resubscribe_url}\">配信を再開する</a></p>",
           emailType: "template",
           template: "mautic_code_mode",
           isPublished: false,
@@ -476,7 +486,7 @@ describe("inspectAgentSpecific（campaign-planner は記事・原稿を書かず
       const data = {
         name: "n",
         subject: "s",
-        customHtml: "<p>{unsubscribe_text}</p>",
+        customHtml: "<p>{unsubscribe_text}</p><p><a href=\"{resubscribe_url}\">配信を再開する</a></p>",
         emailType: "template",
         template: "mautic_code_mode",
         isPublished: false,

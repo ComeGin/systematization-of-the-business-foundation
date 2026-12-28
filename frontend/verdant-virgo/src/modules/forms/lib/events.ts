@@ -6,9 +6,9 @@ import { track } from '@/modules/analytics/client';
 import type { CtaId, ServiceInterest } from '@/modules/site-content/cta';
 import type { SubmitErrorKind } from './mautic';
 
-// フォームは無料相談（consult）と、配布ファイルのある記事の登録の枠（optin。2026-12-28）。Mautic のフォームの名前と同じ。
-// 無料 DL のフォーム（source_dl）は 2026-10-20 に公開サイトから消した
-export type FormKey = 'consult' | 'optin';
+// フォームは無料相談（consult）だけ。Mautic のフォームの名前と同じ。
+// 無料 DL のフォーム（source_dl）は 2026-10-20 に、配布ファイルのある記事の登録の枠（optin）は 2026-12-29（ADR-40）に公開サイトから消した
+export type FormKey = 'consult';
 
 /**
  * serviceOf: 送るときに相談の種類を返す（ブラウザの中で呼ぶ。サーバーの描画では呼ばない）。無い・null なら service を入れない

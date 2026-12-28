@@ -300,7 +300,7 @@ async function createCampaignRecords(
   const emailData = templateEmailData({
     name: itName(`${input.label}-email`),
     subject: input.subject,
-    html: `<p>記事を公開しました。</p><p><a href="${linkUrl}">記事を読む</a></p><p>{unsubscribe_text}</p>`,
+    html: `<p>記事を公開しました。</p><p><a href="${linkUrl}">記事を読む</a></p><p>{unsubscribe_text}</p><p><a href="{resubscribe_url}">配信を再開する</a></p>`,
   });
   await guard("emails", emailData);
   const email = await createMauticRecord("emails", emailData);

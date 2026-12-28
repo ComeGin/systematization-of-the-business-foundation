@@ -1,6 +1,6 @@
 // 起票（proposal-writer）と観測（analytics-reporter）に渡す、確かめ済みの配布物の版の行（配布物の設計書 6.2。2026-12-28）。
 // - エージェントは周の項目を読めないので、監視アプリがプロンプトの末尾に 1 件 1 行で渡す（組み立ては engine.ts。SENT: の行と同じ）。
-// - 最新の版だけにせず、すべての版を出す（お知らせしていない @v2 の後に本文だけの @v3 が確かめ済みになっても、お知らせが抜けないように）。
+// - 最新の版だけにせず、すべての版を出す（次の版の番号と、前の版の Plugin の変更の有無を、起票の側が行だけで分かるように）。
 // - 行に入れる値は形を確かめたものだけ。合わない項目は飛ばす（例外を投げない。起動を止めない）。
 import type { EngineContext } from "../context.js";
 import { logLine } from "../log.js";
@@ -18,7 +18,7 @@ const isWellFormed = (entry: PublishedVersion): boolean =>
   ARTICLE_SLUG.test(entry.slug) &&
   !Number.isNaN(Date.parse(entry.confirmedAt));
 
-/** 飛ばした版は起票に使われず、お知らせも抜ける。気づけるように件数と提案の ID を残す（ID の形の合わないものは、値をログに出さず件数だけ） */
+/** 飛ばした版は起票にも観測にも使われない。気づけるように件数と提案の ID を残す（ID の形の合わないものは、値をログに出さず件数だけ） */
 function warnSkipped(proposalIds: string[]): void {
   if (proposalIds.length === 0) return;
   const ids = proposalIds.filter((id) => PROPOSAL_ID.test(id));

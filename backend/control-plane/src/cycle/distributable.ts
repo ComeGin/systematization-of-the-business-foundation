@@ -44,8 +44,6 @@ export const LEGACY_BUNDLE = {
 
 const SLUG = "[a-z0-9]+(?:-[a-z0-9]+)*";
 const IDENTIFIER = new RegExp(`^distributable:(${SLUG})@v([1-9][0-9]*)$`);
-const NOTICE_IDENTIFIER = new RegExp(`^segment:[^#]+#(${SLUG})@v([1-9][0-9]*)$`);
-const NOTICE_LINE = /^配布物の提案: (PRP-\d{4}-\d{4})$/;
 const INTRODUCED_LINE = new RegExp(`^紹介する記事: /blog/(${SLUG})/$`);
 const READER_LINE = /^読者: (midsize_owner|welfare_partner)$/;
 const EDITION_LINE = /^版: (新規|改訂)$/;
@@ -239,39 +237,4 @@ export function resolveDistributableTarget(proposal: Proposal, versions: Publish
 /** change.description の 2 行目の `紹介する記事: /blog/<slug>/` の slug。無ければ null（公開サイトの中の記事だけを受け付ける） */
 export function introducedSlugOf(description: string): string | null {
   return INTRODUCED_LINE.exec(linesOf(description)[1] ?? "")?.[1] ?? null;
-}
-
-/** change.description の 3 行目の `配布物の提案: <PRP>` の PRP（改訂のお知らせだけが持つ）。無ければ null */
-export function noticeProposalIdOf(description: string): string | null {
-  return NOTICE_LINE.exec(linesOf(description)[2] ?? "")?.[1] ?? null;
-}
-
-/**
- * 改訂のお知らせ（`segment:<alias>#<テーマの slug>@v<版>` の email_campaign）が、確かめ済みの版を指し、先頭の 3 行がその版と合っているか。
- * 指していなければ起動しない理由。版の付かない識別子（ふつうのメール）と、合っているお知らせは null。
- * 起動してから campaign-planner が止まると、その E-13 は選び直されず、お知らせの約束が抜け落ちるため、起動の前に見る。
- */
-export function checkRevisionNotice(proposal: Proposal, versions: PublishedVersion[]): string | null {
-  const identifier = proposal.target.identifier;
-  // slug に @ は入らないので、# の後ろに @ があれば版を付けるつもりのもの。形が違ってもふつうのメールとみなさない
-  if (!/#.*@/.test(identifier)) return null;
-  const match = NOTICE_IDENTIFIER.exec(identifier);
-  if (!match) return `識別子 ${identifier} が segment:<alias>#<テーマの slug>@v<版> の形でない`;
-  const proposalId = noticeProposalIdOf(proposal.change.description);
-  if (proposalId === null) return `${identifier}: change.description の 3 行目に配布物の提案の行（配布物の提案: PRP-YYYY-NNNN）が無い`;
-  const theme = match[1]!;
-  const version = Number(match[2]);
-  const same = versions.filter((entry) => entry.theme === theme && entry.version === version);
-  if (same.length === 0) return `${identifier}: 配布物の ${theme}@v${version} は確かめ済みでない`;
-  const found = same.find((entry) => entry.proposalId === proposalId);
-  if (!found) {
-    return `${identifier}: 3 行目の ${proposalId} は ${theme}@v${version} の提案でない（${same.map((entry) => entry.proposalId).join("・")}）`;
-  }
-  if (!found.pluginChanged) return `${identifier}: ${proposalId} は Plugin を変えていない版なので、お知らせの対象でない`;
-  const { description } = proposal.change;
-  if (READER_LINE.exec(linesOf(description)[0] ?? "")?.[1] !== found.reader) {
-    return `${identifier}: 1 行目の読者が、${proposalId} の読者（${found.reader}）と違う`;
-  }
-  if (introducedSlugOf(description) !== found.slug) return `${identifier}: 2 行目の紹介する記事が、${proposalId} の紹介記事（/blog/${found.slug}/）と違う`;
-  return null;
 }

@@ -225,7 +225,7 @@ export function inspectDistContent(dist, settings) {
 
   // 2-5. GA4 の測定 ID（段階 google の後だけ。prod.conf が空なら、タグを出さないのが正しい）
   if (settings.ga4) {
-    if (!astro.some((f) => f.text.includes(settings.ga4))) errors.push("2-5 _astro/ に GA4 の測定 ID（GA4_MEASUREMENT_ID）が無い（空のままビルドするとタグのコードごと消える）");
+    if (!astro.some((f) => f.text.includes(settings.ga4))) errors.push("2-5 _astro/ に GA4 の測定 ID（GA4_MEASUREMENT_ID）が無い（空のままビルドするとタグのコードごと消える）。node setup/frontend.mjs --target prod --phase google で書き直してからビルドし直す（--phase google を省くと、測定 ID が空で書かれる）");
   } else {
     notes.push("2-5 prod.conf の GA4_MEASUREMENT_ID が空なので、測定 ID は確かめない（段階 google の前なら、タグを出さないのが正しい）");
   }

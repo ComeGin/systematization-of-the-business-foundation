@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PROPOSALS_DIR } from "../../src/constants/paths.js";
 import {
-  checkRevisionNotice,
   introducedSlugOf,
   parseDistributableHeader,
   parseDistributableIdentifier,
@@ -186,7 +185,7 @@ describe("実在のテンプレート（docs/proposals/_template.md）", () => {
       expect(parseProposal(text)).toMatchObject({ ok: true });
     });
 
-    it.skipIf(!root)("配布物・ふつうのメール・改訂のお知らせの記入例を、起動の前の読み取りがそのまま受け付ける", () => {
+    it.skipIf(!root)("配布物と、記事を紹介するメールの記入例を、起動の前の読み取りがそのまま受け付ける", () => {
       const text = readFileSync(join(root!, PROPOSALS_DIR, "_template.md"), "utf8");
       // 記入例の target と change を、テンプレートの frontmatter の同じ場所に差し込む
       const examples = [...text.matchAll(/```yaml\n([\s\S]*?)```/g)].map(([, body]) => {
@@ -194,19 +193,17 @@ describe("実在のテンプレート（docs/proposals/_template.md）", () => {
         if (!parsed.ok) throw new Error(parsed.reason);
         return parsed.value;
       });
-      expect(examples.map((example) => example.change.kind)).toEqual(["distributable", "email_campaign", "email_campaign"]);
-      const [distributable, email, notice] = examples as [Proposal, Proposal, Proposal];
+      expect(examples.map((example) => example.change.kind)).toEqual(["distributable", "email_campaign"]);
+      const [distributable, email] = examples as [Proposal, Proposal];
 
       const theme = "vendor-estimate-check";
       expect(parseDistributableIdentifier(distributable.target.identifier)).toEqual({ theme, version: 2 });
       expect(parseDistributableHeader(distributable.change.description)).toEqual({ reader: "midsize_owner", edition: "revision", pluginChanged: true });
 
-      expect(introducedSlugOf(email.change.description)).toBe(theme);
-      expect(checkRevisionNotice(email, [])).toBeNull();
-
-      expect(introducedSlugOf(notice.change.description)).toBe(theme);
-      const confirmed = { theme, version: 2, proposalId: "PRP-2027-0012", reader: "midsize_owner" as const, documentId: "doc-1", slug: theme, pluginChanged: true, confirmedAt: "2027-01-04T09:00:00+09:00" };
-      expect(checkRevisionNotice(notice, [confirmed])).toBeNull();
+      const slug = introducedSlugOf(email.change.description);
+      expect(slug).toBe(theme);
+      // 識別子に紹介する記事の slug を付けるので、検査 4 が同じ記事の 2 通目を止める（ADR-40）
+      expect(email.target.identifier).toBe(`segment:email-optin#${slug}`);
     });
   });
 });

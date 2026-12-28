@@ -656,12 +656,6 @@ describe("Engine の起動の前の対象の解決と見送り（2026-12-28）",
     description: `読者: midsize_owner\n紹介する記事: /blog/${slug}/\n本文`,
   });
 
-  /** care-plan@v2 の改訂のお知らせ */
-  const noticeProposal = (distributableId: string) => ({
-    identifier: "segment:email-optin#care-plan@v2",
-    description: `読者: midsize_owner\n紹介する記事: /blog/care-plan/\n配布物の提案: ${distributableId}\n本文`,
-  });
-
   /** Strapi の公開済みの記事の一覧の応答を、fetch の差し替えで返す */
   function stubPublished(slugs: string[]) {
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
@@ -711,14 +705,6 @@ describe("Engine の起動の前の対象の解決と見送り（2026-12-28）",
       const job = setupCampaignJob();
       writeProposal("PRP-2026-0010", "email_campaign", emailProposal("kiroku"));
       stubPublished(["other", "kiroku"]);
-      expect(await startAndPrompt(job)).toBe("作る\n\nPRP: PRP-2026-0010");
-    });
-
-    it("入力: 改訂のお知らせは、3 行目の配布物の提案が同じ版の確かめ済みのものなら起動する", async () => {
-      const job = setupCampaignJob();
-      seedDistributable(ctx, "PRP-2026-0009", 2, "doc-v2");
-      writeProposal("PRP-2026-0010", "email_campaign", noticeProposal("PRP-2026-0009"));
-      stubPublished(["care-plan"]);
       expect(await startAndPrompt(job)).toBe("作る\n\nPRP: PRP-2026-0010");
     });
 
@@ -925,15 +911,6 @@ describe("Engine の起動の前の対象の解決と見送り（2026-12-28）",
       await startAndPrompt(job);
       expect(timeout).toHaveBeenCalledWith(30_000);
       timeout.mockRestore();
-    });
-
-    it("入力: 配布物の提案が確かめ済みの版と合わない改訂のお知らせは、項目を作らず理由を残して見送る", async () => {
-      const job = setupCampaignJob();
-      seedDistributable(ctx, "PRP-2026-0009", 1, "doc-v1");
-      writeProposal("PRP-2026-0010", "email_campaign", noticeProposal("PRP-2026-0009"));
-      stubPublished(["care-plan"]);
-      expect(await startSkipped(job)).toContain("PRP-2026-0010: segment:email-optin#care-plan@v2: 配布物の care-plan@v2 は確かめ済みでない");
-      expect(ctx.cycles.findItem("campaign", "PRP-2026-0010")).toBeNull();
     });
 
     it("入力: 前の版が確かめ済みでない改訂の distributable は、項目を作らず理由を残して見送る", async () => {

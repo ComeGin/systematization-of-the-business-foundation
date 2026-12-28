@@ -158,8 +158,7 @@ describe("check と初期設定の済みの判定", () => {
     MAUTIC_SEGMENT_ID_MQL: "3",
     MAUTIC_EMAIL_ID_CONSULT_AUTO_REPLY: "1",
     MAUTIC_FORM_ACTION_ID_CONSULT_NOTICE: "2",
-    MAUTIC_FORM_ID_OPTIN: "5",
-    MAUTIC_EMAIL_ID_OPTIN_CONFIRM: "9",
+    MAUTIC_OPTIN_FORM_RETIRED: "yes",
   };
   const DONE = { ...DONE_WITHOUT_OPTIN, MAUTIC_SEGMENT_ID_EMAIL_OPTIN: "7" };
   // /s/login は 200（インストール済み）、/api は 401（API が有効）
@@ -179,6 +178,7 @@ describe("check と初期設定の済みの判定", () => {
     MAUTIC_PROD_SETTINGS_DONE: "yes",
     MAUTIC_PROD_NIGHT_EMAIL_DONE: "yes",
     MAUTIC_PROD_TRACKABLE_URLS_DONE: "yes",
+    MAUTIC_PROD_UNSUBSCRIBE_MESSAGE_DONE: "yes",
     MAUTIC_PROD_RESUBSCRIBE_MESSAGE_DONE: "yes",
     CONTROL_MAUTIC_PUBLISH_CLIENT_ID: "publish-id-000000",
     CONTROL_MAUTIC_PUBLISH_CLIENT_SECRET: "publish-secret-000000",
@@ -192,7 +192,7 @@ describe("check と初期設定の済みの判定", () => {
       expect(await dev.check(devCtx(DONE))).toMatchObject({ ok: true });
     });
 
-    it("入力: 本番の check は、認証情報を消した後でも、7 つの ID がそろっていれば ok で、email-optin の ID を根拠に出す", async () => {
+    it("入力: 本番の check は、認証情報を消した後でも、6 つの値がそろっていれば ok で、email-optin の ID を根拠に出す", async () => {
       stubFetch();
       const r = await prod.check(prodCtx({ ...DONE, SES_PROD_MAIL_TYPE_MARKETING: "yes", MAUTIC_PROD_SES_FEEDBACK_DONE: "yes" }));
       expect(r.ok).toBe(true);
@@ -208,11 +208,11 @@ describe("check と初期設定の済みの判定", () => {
       expect(r.notes).toContain("MAUTIC_SEGMENT_ID_EMAIL_OPTIN がまだ状態に無い");
     });
 
-    it("入力: 本番の check は、email-optin の ID が状態に無いと、足した定義がまだだと出して ok:false", async () => {
+    it("入力: 本番の check は、email-optin の ID が状態に無いと、変えた定義がまだだと出して ok:false", async () => {
       stubFetch();
       const r = await prod.check(prodCtx(DONE_WITHOUT_OPTIN));
       expect(r.ok).toBe(false);
-      expect(r.notes).toContain("初期設定に足した定義がまだ（MAUTIC_SEGMENT_ID_EMAIL_OPTIN が状態に無い）。初期設定用の API 認証情報を作り直して prod.conf に書き、apply する");
+      expect(r.notes).toContain("初期設定の変えた定義がまだ（MAUTIC_SEGMENT_ID_EMAIL_OPTIN が状態に無い）。初期設定用の API 認証情報を作り直して prod.conf に書き、apply する");
       expect(r.notes).toContain("MAUTIC_SEGMENT_ID_EMAIL_OPTIN がまだ状態に無い（apply で作る）");
     });
 

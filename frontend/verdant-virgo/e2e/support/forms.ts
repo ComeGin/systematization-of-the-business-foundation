@@ -1,9 +1,9 @@
 // フォームの操作（無料相談）。文言は src の messages から読む（文言を変えてもテストが追従する）。
 // 無料 DL のメールのフォームは 2026-10-20 に公開サイトから消した（どのページも「ソースコードを無料 DL」の CTA）。
 import { expect, type Locator, type Page } from "@playwright/test";
-import { CONSULT_TEXT, OPTIN_TEXT } from "../../src/modules/forms/lib/messages";
+import { CONSULT_TEXT } from "../../src/modules/forms/lib/messages";
 
-export { CONSULT_TEXT, OPTIN_TEXT };
+export { CONSULT_TEXT };
 
 /**
  * 見つけたフォームに印（data-e2e-form）を付け、印で探し直した locator を返す。
@@ -37,27 +37,6 @@ export async function closedConsultForm(page: Page): Promise<Locator> {
     form.getByRole("group", { name: CONSULT_TEXT.closedTitle }),
   ).toBeVisible();
   return pin(form, "consult");
-}
-
-/**
- * 配布ファイルのある記事の、お知らせの登録の枠（OptinForm の根。完了するとフォームが消えるので、form でなく根を返す）。
- * 画面に入ると水和する島（client:visible）なので、画面に入れてから、送信ボタンが押せる（closed のときは受付時間外の案内が出る）まで待つ
- */
-export async function optinForm(
-  page: Page,
-  { closed = false } = {},
-): Promise<Locator> {
-  const root = page.locator("#article-file [data-form-state]");
-  await root.scrollIntoViewIfNeeded();
-  if (closed)
-    await expect(
-      root.getByRole("group", { name: OPTIN_TEXT.closedBody }),
-    ).toBeVisible();
-  else
-    await expect(
-      root.getByRole("button", { name: OPTIN_TEXT.button }),
-    ).toBeEnabled();
-  return root;
 }
 
 /** 同じ日・同じメールの二重送信の判定に掛からないよう、テストごとに違うメールにする */
