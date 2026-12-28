@@ -1,5 +1,12 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Transform: AWS::Serverless-2016-10-31
+# AWS::LanguageExtensions を先に置く（2026-12-29）。SAM は AutoPublishAlias の版を作り直すかを、環境変数の「書いてある文面」で決める。
+# !Ref のままだと、パラメータの値（ConsentPolicyVersion など）だけを変えても文面が同じで、$LATEST だけが変わり、ALB が呼ぶ live は古い版のまま残る
+# （2026-12-29 に起きた。サイトは新しい同意の版、live は古い版になり、「同意する」を選んでもページを移るたびにバナーが出た）。
+# 先に置くと !Ref が値に置き換わってから比べるので、値だけの変更でも新しい版ができて live が進む。
+# 出典: https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-resource-function.html の AutoPublishAlias
+Transform:
+  - AWS::LanguageExtensions
+  - AWS::Serverless-2016-10-31
 Description: >-
   consent-api: Cookie 同意の状態を受け取り、ElastiCache（Valkey）に記録する。ADR-26 により VPC の中の Lambda（ALB のターゲット）。
 # テンプレートの Description は 1024 バイトまで（日本語は 1 文字 3 バイト。超えるとスタックの作成が失敗する）。詳しい説明は以下のコメント。
