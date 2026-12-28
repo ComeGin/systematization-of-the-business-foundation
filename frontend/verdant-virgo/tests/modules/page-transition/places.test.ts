@@ -17,6 +17,7 @@ describe("classifyPath", () => {
       ["/cases/", "cases"],
       ["/cases/keizu/", "cases"],
       ["/sitemap/", "top"],
+      ["/tools/", "blog"],
       ["/contact/thanks/", "contactThanks"],
       ["/accessibility/", "accessibility"],
       ["/no-such-page/", "notFound"],
@@ -78,12 +79,15 @@ describe("listingGroup", () => {
   });
 });
 
-// 同意バナーを出している間に冒頭の帯を畳むページ（2026-12-22）。記事（/blog/<slug>/）だけ。未同意のとき Router はここへ歩かない（帯が見えない）
+// 同意バナーを出している間に冒頭の帯を畳むページ（2026-12-22）。記事（/blog/<slug>/）と配布物の一覧（/tools/。2026-12-28）。
+// 未同意のとき Router はここへ歩かない（帯が見えない）
 describe("foldsWhileConsent", () => {
   describe("正常系", () => {
     it.each([["/blog/some-article/"], ["/blog/some-article"], ["/blog/verify-double-entry/"]])("%s は記事なので true", (path) =>
       expect(foldsWhileConsent(path)).toBe(true),
     );
+
+    it.each([["/tools/"], ["/tools"]])("%s は配布物の一覧なので true", (path) => expect(foldsWhileConsent(path)).toBe(true));
   });
 
   describe("異常系", () => {
@@ -100,7 +104,9 @@ describe("foldsWhileConsent", () => {
       ["/blog/some-article/extra/"],
       ["/cases/keizu/"],
       ["/about/"],
+      ["/tools/2/"],
+      ["/toolsmith/"],
       ["/"],
-    ])("入力: %s は記事ではないので false", (path) => expect(foldsWhileConsent(path)).toBe(false));
+    ])("入力: %s は記事でも配布物の一覧でもないので false", (path) => expect(foldsWhileConsent(path)).toBe(false));
   });
 });

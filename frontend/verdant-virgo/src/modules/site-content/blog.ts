@@ -129,15 +129,13 @@ export const blogArticle = {
       heading: "導入の進め方を、具体的にご相談いただけます",
       button: "無料で相談する",
     },
-    // 配布ファイル（Strapi の shared.media の zip・PDF）のある記事（検索意図によらない。2026-12-25）。§6.3 の #27b dl_article_file_inline → 本文の最初の配布ファイル（#article-file）。
-    // ボタンはページの中を移るだけなので「ダウンロード」ではなく「受け取る」（#27 の「構築の手順書を受け取る」と同じ言い方）。何が・どれだけの大きさかをボタンに入れる（2.4.4）
-    articleFile: {
-      heading: "この記事の配布ファイルを、無料でダウンロードできます",
-      body: "ボタンを押すと、この記事の中のダウンロードのリンクへ移ります。",
-      /** detail は 1 つなら形式と大きさ（例: ZIP・2.3 MB。blog の fileDetail）、複数なら点数 */
-      button: (detail: string) => `配布ファイル（${detail}）を受け取る`,
-      count: (n: number) => `${n} 点`,
-    },
+  },
+
+  // 配布ファイル（Strapi の shared.media の zip・PDF）のある記事の上の方のダウンロードの枠（2026-12-28。§6.3 の dl_article_file_box）。
+  // このある記事では 8-6 に何も出さない。ファイルのリンク名は本文と同じ「<名前>（<形式・大きさ>）をダウンロード」
+  downloads: {
+    heading: "無料でダウンロードできます",
+    toolsLink: "ほかの無料の道具を見る",
   },
 
   // 8-8 記事末 CTA（CONV、主）。§6.3 の #28・#31 dl_article_end（cta_role を検索意図で切り替える）

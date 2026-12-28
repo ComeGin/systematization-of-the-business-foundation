@@ -1,6 +1,7 @@
 // 改善ループ（14 日の周）の結合テストの土台。fixtures.ts の一時ディレクトリに、次を git のリポジトリとして作る。
 //   承認済み main のチェックアウト（CONTROL_MAIN_CHECKOUT）
-//     - ops/approval-checklists.yaml・ops/prompts/article-cover.md: リポジトリの本物を写す（確認項目と画像のプロンプトの雛形の正本）
+//     - ops/approval-checklists.yaml・ops/prompts/article-cover.md・ops/schemas/agent-plugins-1.0.0: リポジトリの本物を写す
+//       （確認項目・画像のプロンプトの雛形・Plugin の検証のスキーマの正本）
 //     - ops/schedules: 周のジョブの定義（id と builtin・agent・proposal_kinds は本物と同じ。手動で起動するので enabled: false）
 //     - .claude/agents: 作用のエージェントの定義（Agent SDK はモックなので、ツールは MCP を持たない最小のもの）
 //     - frontend/verdant-virgo: 偽の `pnpm lh`（astro build ＋ Lighthouse CI の代わり。下の LH_STUB）と node_modules/（中身は空）
@@ -13,6 +14,8 @@ import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CycleView, ProposalKind } from "../../src/contract.js";
+import { AGENT_PLUGINS_MCP_SCHEMA_FILE, AGENT_PLUGINS_SCHEMA_FILE, CAMPAIGN_ASSETS_DIR } from "../../src/constants/paths.js";
+import { PIXEL_PNG } from "./dev-cms.js";
 import { CHATWOOT_REGISTRY, type Fixture, writeAgent, writeAt, writeRegistry, writeSchedule } from "./fixtures.js";
 
 /** リポジトリの直下（integration/helpers から 4 つ上） */
@@ -57,8 +60,9 @@ export const PASSING_SCORES: Scores = { performance: 0.95, accessibility: 1, "be
 /**
  * 偽の `pnpm lh`。published-article-check が承認済み main のチェックアウトで、本番の値（SITE_URL・STRAPI_URL・読み取りトークン・BUILD_COMMIT_SHA）を
  * 渡して起動する。Astro のビルドと同じく Strapi の Content API から公開済みの記事を読み、dist/blog/<slug>/ と dist/_build.json を作り、
- * Lighthouse CI と同じ形の .lighthouse/manifest.json を書く。受け取った環境変数は、値の sha256 だけを .lighthouse/it-env.json に残す
- * （書き込みトークンなどが子プロセスに渡っていないことをテストが確かめるため。値そのものはファイルに書かない）。
+ * Lighthouse CI と同じ形の .lighthouse/manifest.json を書く。記事に結ばれた zip・PDF は、公開サイトのビルド（blog/lib/files.ts）と同じ
+ * /files/<Strapi の URL のパスの sha256 の先頭 16 桁>/<名前> に置く（式は src から取り込まない。監視アプリの式とのずれに気づけるように）。
+ * 受け取った環境変数は、値の sha256 だけを .lighthouse/it-env.json に残す（書き込みトークンなどが子プロセスに渡っていないことをテストが確かめるため。値そのものはファイルに書かない）。
  */
 const LH_STUB = `// 結合テストの偽の pnpm lh（astro build ＋ Lighthouse CI の代わり）
 import { createHash } from "node:crypto";
@@ -69,17 +73,30 @@ const scores = JSON.parse(readFileSync("it-scores.json", "utf8"));
 rmSync("dist", { recursive: true, force: true });
 mkdirSync("dist", { recursive: true });
 const slugs = [];
+const files = [];
+const EXT = { "application/zip": ".zip", "application/pdf": ".pdf" };
 for (let page = 1; ; page++) {
-  const url = env.STRAPI_URL + "/api/articles?status=published&fields[0]=slug&pagination[page]=" + page + "&pagination[pageSize]=100";
+  const url = env.STRAPI_URL + "/api/articles?status=published&fields[0]=slug&populate[blocks][on][shared.media][populate][file]=true&pagination[page]=" + page + "&pagination[pageSize]=100";
   const res = await fetch(url, { headers: { authorization: "Bearer " + env.STRAPI_API_TOKEN } });
   if (!res.ok) { console.error("Strapi の記事を読めない: HTTP " + res.status); process.exit(1); }
   const body = await res.json();
-  for (const article of body.data) if (article.slug) slugs.push(article.slug);
+  for (const article of body.data) {
+    if (article.slug) slugs.push(article.slug);
+    for (const { file } of article.blocks ?? []) if (file && EXT[file.mime]) files.push(file);
+  }
   if (page >= (body.meta?.pagination?.pageCount ?? 1)) break;
 }
 for (const slug of slugs) {
   mkdirSync("dist/blog/" + slug, { recursive: true });
   writeFileSync("dist/blog/" + slug + "/index.html", "<h1>" + slug + "</h1>");
+}
+for (const file of files) {
+  const source = new URL(file.url, env.STRAPI_URL);
+  const res = await fetch(source);
+  if (!res.ok) { console.error("Strapi の配布ファイルを読めない: HTTP " + res.status); process.exit(1); }
+  const dir = "dist/files/" + sha(source.pathname).slice(0, 16);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(dir + "/" + file.name, Buffer.from(await res.arrayBuffer()));
 }
 writeFileSync("dist/index.html", "<h1>top</h1>");
 writeFileSync("dist/_build.json", JSON.stringify({ commit: env.BUILD_COMMIT_SHA, builtAt: new Date().toISOString() }));
@@ -107,7 +124,10 @@ const SCHEDULES: Record<string, string> = {
   "cycle-apply-content":
     'enabled: false\ncron: "30 6 * * *"\nkind: agent\nagent: content-writer\nprompt: "承認済みの E-13 から記事の下書きを作る"\ntimeout_sec: 120\nmax_turns: 10\nproposal_kinds:\n  - content_rewrite\n',
   "cycle-campaign":
-    'enabled: false\ncron: "0 2 * * *"\nkind: agent\nagent: campaign-planner\nprompt: "承認済みの E-13 からキャンペーン一式を未公開で作る"\ntimeout_sec: 120\nmax_turns: 10\nproposal_kinds:\n  - email_campaign\n',
+    'enabled: false\ncron: "0 2 * * *"\nkind: agent\nagent: campaign-planner\nprompt: "承認済みの E-13 からメールとキャンペーンを未公開で作る"\ntimeout_sec: 120\nmax_turns: 10\nproposal_kinds:\n  - email_campaign\n',
+  "cycle-distributable":
+    'enabled: false\ncron: "0 4 * * 2"\nkind: agent\nagent: distributable-builder\nprompt: "承認済みの E-13 から配布物の原稿と紹介記事の下書きを作る"\ntimeout_sec: 120\nmax_turns: 10\nproposal_kinds:\n  - distributable\n',
+  "campaign-asset-upload": 'enabled: false\ncron: "0 5 * * 2"\nkind: builtin\nbuiltin: campaign-asset-upload\ntimeout_sec: 600\n',
   "cycle-apply-code":
     'enabled: false\ncron: "0 5 * * 2-6"\nkind: agent\nagent: design-implementer\nprompt: "承認済みの E-13 から公開サイトの差分を作る"\ntimeout_sec: 120\nmax_turns: 10\nproposal_kinds:\n  - technical_seo\n  - accessibility\n  - cta_swap\n  - internal_link\n',
   "article-cover": 'enabled: false\ncron: "0 3 * * 0,2-6"\nkind: builtin\nbuiltin: article-cover\ntimeout_sec: 300\n',
@@ -115,11 +135,11 @@ const SCHEDULES: Record<string, string> = {
   "campaign-send": 'enabled: false\ncron: "0 10 * * *"\nkind: builtin\nbuiltin: campaign-send\ntimeout_sec: 600\n',
 };
 
-const AGENTS = ["seo-auditor", "conversation-triage", "proposal-writer", "content-writer", "campaign-planner", "design-implementer"];
+const AGENTS = ["seo-auditor", "conversation-triage", "proposal-writer", "content-writer", "campaign-planner", "distributable-builder", "design-implementer"];
 
 /** main と作業場を git のリポジトリとして作る。戻り値は main の最初のコミット */
 export function setupCycleRepos(fx: Fixture, scores: Scores = PASSING_SCORES): string {
-  for (const file of ["ops/approval-checklists.yaml", "ops/prompts/article-cover.md"]) {
+  for (const file of ["ops/approval-checklists.yaml", "ops/prompts/article-cover.md", AGENT_PLUGINS_SCHEMA_FILE, AGENT_PLUGINS_MCP_SCHEMA_FILE]) {
     mkdirSync(dirname(join(fx.main, file)), { recursive: true });
     copyFileSync(join(REPO_ROOT, file), join(fx.main, file));
   }
@@ -162,7 +182,7 @@ export function buildEnvRecord(fx: Fixture): {
   return JSON.parse(readFileSync(join(fx.main, "frontend/verdant-virgo/.lighthouse/it-env.json"), "utf8"));
 }
 
-export const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
+export const sha256 = (value: string | Uint8Array): string => createHash("sha256").update(value).digest("hex");
 
 /** 日本時間の、今日を含む週の月曜（YYYY-MM-DD）。CONTROL_CYCLE_ANCHOR にすると、今日はその周の 0〜6 日目になる */
 export function mondayOfThisWeekJst(now = new Date()): string {
@@ -238,6 +258,54 @@ rollback:
 
 # ${description}
 `;
+}
+
+/** 配布する Plugin の名前（plugin.json の name と zip の名前） */
+export const PLUGIN_NAME = "it-annual-check";
+
+/** Agent Plugins の検証を通る、Skill だけの Plugin の原稿（MCP サーバが無いので、人が束ねる作業は要らない） */
+const PLUGIN_FILES: Record<string, string> = {
+  "plugin/plugin.json": `${JSON.stringify(
+    {
+      $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+      name: PLUGIN_NAME,
+      version: "1.0.0",
+      description: "年次の点検の手順（結合テスト）",
+      license: "MIT",
+    },
+    null,
+    2,
+  )}\n`,
+  "plugin/LICENSE": "MIT License\n",
+  "plugin/README.md": "# 使い方\n",
+  "plugin/skills/annual-check/SKILL.md": "---\nname: annual-check\ndescription: 年次の点検の手順\n---\n\n# 年次の点検\n",
+};
+
+/**
+ * distributable-builder が作業場の campaign-assets/<proposal_id>/ に書く原稿（作業場からの相対パス → 中身）。
+ * zip は「Plugin の変更: あり」の plugin/ と files の行、cover は作り直す表紙、carryOver は公開版から引き継ぐ種類
+ */
+export function distributableDraft(options: {
+  proposalId: string;
+  documentId: string;
+  zip?: boolean;
+  cover?: boolean;
+  carryOver?: string[];
+}): Record<string, string | Uint8Array> {
+  const { proposalId, documentId, zip = false, cover = false, carryOver = [] } = options;
+  const manifest = [
+    `proposal_id: ${proposalId}`,
+    `article_document_id: ${documentId}`,
+    ...(zip ? ["files:", `  - name: ${PLUGIN_NAME}`, "    description: 年次の点検の Plugin", "    format: zip", "    source: plugin/"] : ["files: []"]),
+    ...(cover ? ["cover:", "  source: cover.png", "  alt: 年次の点検の表紙"] : []),
+    ...(carryOver.length > 0 ? [`carry_over: [${carryOver.join(", ")}]`] : []),
+  ];
+  const files: Record<string, string | Uint8Array> = {
+    "manifest.yaml": `${manifest.join("\n")}\n`,
+    ...(zip ? PLUGIN_FILES : {}),
+    ...(cover ? { "cover.png": PIXEL_PNG } : {}),
+  };
+  return Object.fromEntries(Object.entries(files).map(([name, body]) => [`${CAMPAIGN_ASSETS_DIR}/${proposalId}/${name}`, body]));
 }
 
 /** 観測エージェントが書く E-12（docs/audits/<source>/<audit_id>.md）。correlation_id は実行の run_id（プロンプトの先頭行） */

@@ -416,6 +416,11 @@ export type CycleItemPreview =
       assets: { name: string; url: string | null }[];
       /** 公開版にあって下書きに無い配布ファイルの種類（改訂で消えかけているもの） */
       lostKinds: ("zip" | "pdf" | "video")[];
+      /**
+       * 下書きにある配布ファイルのうち、この版が上げたものでも公開版にあるものでもないもの（「<名前>（id <Strapi のファイル id>）」。
+       * 差し戻した版の残りなど）。あれば OK できない。この欄を足す前に作った項目では欠ける
+       */
+      foreignFiles?: string[];
       /** Plugin の原稿の要約。原稿が無い・読めないときは null。bundle は束ねの記録の状態 */
       plugin: { name: string; version: string; skills: string[]; mcpTools: string[]; bundle: "none" | "waiting" | "ready" } | null;
     }

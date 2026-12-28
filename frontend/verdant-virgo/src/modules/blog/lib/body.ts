@@ -267,13 +267,6 @@ export function collectVideos(body: PreparedBody): PreparedVideo[] {
   );
 }
 
-/** 本文に入れた配布ファイル（zip・PDF。出てくる順）。1 つ以上あれば 8-6 をその案内に差し替える（[slug].astro。2026-12-25） */
-export function collectDownloads(body: PreparedBody): DistributionFile[] {
-  return [...body.lead, ...body.rest].flatMap((block) =>
-    block.kind === "download" ? [block.file] : [],
-  );
-}
-
 export async function prepareArticleBody(
   article: Article,
 ): Promise<PreparedBody> {

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ControlPlaneConfig } from "../src/config.js";
 import type { BuiltinInput, RunResult } from "../src/context.js";
 import type { BuiltinJob, CycleItemState, ProposalKind } from "../src/contract.js";
+import { createdOf } from "../src/cycle/previews.js";
 import { Engine } from "../src/engine.js";
 import type { RunLogCopier } from "../src/integrations/runlog.js";
 import type { AgentRunInput } from "../src/runner/agent.js";
@@ -758,6 +759,23 @@ describe("Engine の起動の前の対象の解決と見送り（2026-12-28）",
       expect(await startAndPrompt(job)).toContain("REVISION: document_id=doc-v1 previous_proposal_id=PRP-2026-0008 previous_version=1 ");
     });
 
+    it("入力: 選んだ E-13 を targetIds の先頭に置き、エージェントが先に書いた別の E-13 は後ろに残す（重複させない）", async () => {
+      const job = setupCampaignJob();
+      writeProposal("PRP-2026-0010", "email_campaign", emailProposal("kiroku"));
+      stubPublished(["kiroku"]);
+      mocks.runAgent.mockImplementationOnce(async () => ({ ...ok(), targetIds: ["PRP-2026-0009", "created:email=12", "PRP-2026-0010"] }));
+      const { runId } = await engine.start({ trigger: "schedule", job });
+      expect((await finished(runId)).targetIds).toEqual(["PRP-2026-0010", "PRP-2026-0009", "created:email=12"]);
+    });
+
+    it("空入力: エージェントが TARGET_IDS を書かなくても、選んだ E-13 は targetIds に残る", async () => {
+      const job = setupCampaignJob();
+      writeProposal("PRP-2026-0010", "email_campaign", emailProposal("kiroku"));
+      stubPublished(["kiroku"]);
+      const { runId } = await engine.start({ trigger: "schedule", job });
+      expect((await finished(runId)).targetIds).toEqual(["PRP-2026-0010"]);
+    });
+
     it("入力: 新規のプロンプトには REVISION: の行が入らない", async () => {
       setupCycleEngine();
       writeAgent("distributable-builder");
@@ -784,7 +802,7 @@ describe("Engine の起動の前の対象の解決と見送り（2026-12-28）",
       // 起動した実行の記録にも残す（ログを見なくても、進んでいない E-13 と理由が分かるように）
       const run = ctx.runs.list({ limit: 10 }).find((entry) => entry.agentName === "campaign-planner")!;
       expect(run).toMatchObject({ outcome: "success", skipReason: null });
-      expect(run.summary).toBe("エージェントが完了（見送った E-13: PRP-2026-0010: 紹介する記事（/blog/draft-only/）が公開されていない）");
+      expect(run.summary).toBe("エージェントが完了 （見送った E-13: PRP-2026-0010: 紹介する記事（/blog/draft-only/）が公開されていない）");
     });
 
     it("入力: エージェントの要約が長くても、見送りの理由は切れずに残る", async () => {
@@ -796,7 +814,24 @@ describe("Engine の起動の前の対象の解決と見送り（2026-12-28）",
       const { runId } = await engine.start({ trigger: "schedule", job });
       const { summary } = await finished(runId);
       expect(summary).toHaveLength(500);
-      expect(summary).toMatch(/^あ+（見送った E-13: PRP-2026-0010: .*公開されていない）$/);
+      expect(summary).toMatch(/^あ+ （見送った E-13: PRP-2026-0010: .*公開されていない）$/);
+    });
+
+    it.each([
+      ["短い要約", "作った。CREATED: article=doc-1 CREATED: files=a.zip,b.pdf"],
+      ["詰める要約（値の途中で切れる長さ）", `${"あ".repeat(380)} CREATED: article=doc-1 CREATED: files=a.zip,b.pdf`],
+      ["500 文字を超える要約", `${"あ".repeat(600)} CREATED: article=doc-1 CREATED: files=a.zip,b.pdf`],
+    ])("入力: 要約の末尾の CREATED: は、見送りの理由を足しても正しい値で読める（%s）", async (_label, summary) => {
+      const job = setupCampaignJob();
+      writeProposal("PRP-2026-0010", "email_campaign", emailProposal("draft-only"));
+      writeProposal("PRP-2026-0011", "email_campaign", emailProposal("kiroku"));
+      stubPublished(["kiroku"]);
+      mocks.runAgent.mockImplementationOnce(async () => ok(summary));
+      const { runId } = await engine.start({ trigger: "schedule", job });
+      const run = await finished(runId);
+      expect(run.summary).toContain("（見送った E-13: PRP-2026-0010: ");
+      expect(run.summary!.length).toBeLessThanOrEqual(500);
+      expect(createdOf(run)).toEqual(new Map([["article", ["doc-1"]], ["file", ["a.zip", "b.pdf"]]]));
     });
 
     it("入力: 同じテーマに作業中の配布物があれば、項目を作らず理由を残して見送る", async () => {
@@ -978,6 +1013,14 @@ describe("Engine の観測への SENT: の行（設計書 7.6）", () => {
     it("空入力: SITE_URL の設定が無くても、空行をはさんで SENT: の行を足す", async () => {
       const { prompt, sentAt } = await promptOf("analytics-reporter", undefined);
       expect(prompt).toBe(`観測して\n\n${line("PRP-2026-0008", sentAt)}`);
+    });
+
+    it("入力: ジョブを通さない個別の起動でも SENT: の行が付く", async () => {
+      writeAgent("analytics-reporter");
+      const sentAt = seedSent(ctx, "PRP-2026-0008");
+      const { runId } = await engine.start({ trigger: "manual", adHoc: { agent: "analytics-reporter", prompt: "観測して" } });
+      await finished(runId);
+      expect((mocks.runAgent.mock.calls[0]![0] as AgentRunInput).prompt).toBe(`観測して\n\n${line("PRP-2026-0008", sentAt)}`);
     });
 
     it("空入力: 送ったキャンペーンが無ければ何も足さない", async () => {

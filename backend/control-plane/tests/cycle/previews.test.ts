@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { campaignFingerprint, snapshotFrom } from "../../src/cycle/fingerprint.js";
-import { type PreviewSources, articlePreview, campaignPreview, distributablePreview } from "../../src/cycle/previews.js";
+import { type PreviewSources, articlePreview, campaignPreview, createdOf, distributablePreview } from "../../src/cycle/previews.js";
 import type { Proposal } from "../../src/definitions/proposal.js";
 import { IntegrationError } from "../../src/integrations/http.js";
 import type { MauticReader } from "../../src/integrations/mautic.js";
@@ -89,6 +89,19 @@ const created = () =>
     ["email", ["12"]],
     ["campaign", ["5"]],
   ]);
+
+describe("createdOf", () => {
+  it("入力: targetIds の印と、要約の中の CREATED: を合わせて読む", () => {
+    expect(createdOf({ targetIds: ["created:article=doc-1"], summary: "作った CREATED: email=12。" })).toEqual(new Map([["article", ["doc-1"]], ["email", ["12"]]]));
+  });
+
+  it("入力: 要約の長さの上限で値の途中が切れた CREATED: は読まない（別の ID とみなさない）", () => {
+    const summary = "作った CREATED: article=doc-1 CREATED: files=a.zip,b.p…";
+    expect(createdOf({ targetIds: ["created:article=doc-1", "created:file=a.zip", "created:file=b.pdf"], summary })).toEqual(
+      new Map([["article", ["doc-1"]], ["file", ["a.zip", "b.pdf"]]]),
+    );
+  });
+});
 
 describe("campaignPreview の指紋（正常系）", () => {
   it("入力: lists が 1 つなら fingerprint は 64 文字の 16 進で、Task 9 が同じ応答から作り直す指紋と同じ", async () => {
@@ -564,6 +577,31 @@ describe("distributablePreview（正常系）", () => {
     expect((await distributableOf(draft.src, revision())).lostKinds).toEqual(["video"]);
   });
 
+  it("入力: この版が上げた zip・動画と、公開版にもある PDF だけの下書きなら foreignFiles は空", async () => {
+    writeManifest([...ZIP_ENTRY, ...VIDEO_ENTRY, "carry_over: [pdf]"]);
+    const { src } = distributableSources([pdfBlock(), zipBlock(), movieBlock(41)], [oldZipBlock(), pdfBlock(), movieBlock(31)]);
+    src.kv = uploadedKv({ ...UPLOADED, "file:video.mp4": "41", "attached:carry:pdf": "1" });
+    expect((await distributableOf(src, revision())).foreignFiles).toEqual([]);
+  });
+
+  it("入力: 新規（公開版なし）で、この版が上げたファイルだけなら foreignFiles は空", async () => {
+    const { src } = distributableSources([zipBlock()], null, []);
+    expect((await distributableOf(src)).foreignFiles).toEqual([]);
+  });
+
+  it("入力: 人が下書きの本文・並び・画像を直しても、配布ファイルが同じなら foreignFiles は空", async () => {
+    const image = mediaBlock(77, "photo.png", "image/png");
+    const { src } = distributableSources([zipBlock(), image, { __component: "shared.rich-text", body: "人が直した本文" }, pdfBlock()], [pdfBlock(), oldZipBlock()]);
+    expect((await distributableOf(src, revision())).foreignFiles).toEqual([]);
+  });
+
+  it("入力: 直した zip を上げ直し、前に上げた分を下書きから外したら、前の分は結ばれていないものに並べない", async () => {
+    const { src } = distributableSources([zipBlock()], [oldZipBlock()]);
+    // 20 は、原稿を直す前にこの版が上げた zip（実行の記録に残っている）
+    src.uploadedAssets = new Map([[DISTRIBUTABLE_PRP, new Set([20, 21])]]);
+    expect(await distributableOf(src, revision())).toMatchObject({ assets: [{ name: "plugin.zip" }], foreignFiles: [] });
+  });
+
   it("入力: 「Plugin の変更: なし」の改訂は、zip を carry_over で引き継ぐ原稿を受け付ける", async () => {
     writeManifest(["files: []", "carry_over: [zip]"]);
     const { src } = distributableSources([zipBlock()], [zipBlock()]);
@@ -674,9 +712,31 @@ describe("distributablePreview（異常系）", () => {
     writeManifest([...ZIP_ENTRY, ...VIDEO_ENTRY]);
     const { src } = distributableSources([zipBlock(), movieBlock(), movieBlock(41)], [oldZipBlock(), movieBlock()]);
     src.kv = uploadedKv({ ...UPLOADED, "file:video.mp4": "41" });
-    expect(await noteOf(src, revision())).toBe("前の版の 動画 が下書きに残っている（本文の更新で外す）");
+    expect(await noteOf(src, revision())).toBe("前の版の動画が下書きに残っている（本文の更新で外す）");
     src.kv = uploadedKv({});
-    expect(await noteOf(src, revision())).toBe("前の版の 動画 が下書きに残っている（本文の更新で外す）");
+    expect(await noteOf(src, revision())).toBe("前の版の動画が下書きに残っている（本文の更新で外す）");
+  });
+
+  it("入力: 差し戻した前の版の zip・PDF・動画が下書きにあれば、名前と id を foreignFiles に出す（zip を carry_over で引き継ぐ版でも）", async () => {
+    writeManifest(["files: []", ...COVER_ENTRY, "carry_over: [zip]"]);
+    const { src } = distributableSources([zipBlock(), mediaBlock(25, "care-plan.zip", "application/zip"), mediaBlock(26, "care-plan.pdf", "application/pdf"), movieBlock(27)], [zipBlock()]);
+    src.kv = uploadedKv({ "attached:carry:zip": "1", "attached:cover.png": "1" });
+    const proposal = distributableProposal("distributable:care-plan@v2", "読者: welfare_partner\n版: 改訂\nPlugin の変更: なし");
+    expect((await distributableOf(src, proposal)).foreignFiles).toEqual(["care-plan.zip（id 25）", "care-plan.pdf（id 26）", "video.mp4（id 27）"]);
+  });
+
+  it("入力: 原稿を直す前にこの版が上げた zip が下書きに残っていれば、foreignFiles に出す（新旧が並ぶ）", async () => {
+    writeManifest();
+    const { src } = distributableSources([mediaBlock(20, "care-plan.zip", "application/zip"), zipBlock()], null, []);
+    src.uploadedAssets = new Map([[DISTRIBUTABLE_PRP, new Set([20, 21])]]);
+    expect((await distributableOf(src)).foreignFiles).toEqual(["care-plan.zip（id 20）"]);
+  });
+
+  it("入力: 原稿から動画を外した後に、前に上げた動画が下書きに残っていれば、foreignFiles に出す", async () => {
+    writeManifest(ZIP_ENTRY);
+    const { src } = distributableSources([zipBlock(), movieBlock(41)], null, []);
+    src.kv = uploadedKv({ ...UPLOADED, "file:video.mp4": "41" });
+    expect((await distributableOf(src)).foreignFiles).toEqual(["video.mp4（id 41）"]);
   });
 
   it("サーバ: 公開版を読めない（404 でない誤り）ときは、失われたものは無いと扱わず例外にする", async () => {

@@ -5,12 +5,12 @@
 //   - 1 回の移動で pushState は 1 回だけ（GA4 の「ブラウザの履歴の変更」・PostHog の history_change がページビューを数える元）
 //   - 何度移っても、スキップリンクで #main へ移れる
 // 移動の前後で文書は同じなので、数はページの window に置く（addInitScript は最初の読み込みで 1 回だけ入る）。
-import { gunzipSync } from "node:zlib";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import { audit, brief, open } from "./axe";
 import { NOT_FOUND_ROUTE } from "./routes";
 import { orbitState, scrollToOrbit, settleTip, tipState } from "../support/loop-orbit";
+import { capturePosthog, looksHuman } from "../support/posthog";
 import { TOP } from "../../src/modules/site-content/top";
 
 type RouterLog = {
@@ -84,66 +84,6 @@ async function go(page: Page, href: string) {
     { timeout: 15_000 },
   );
   await expect(page).toHaveURL(new RegExp(`${href.replace(/[?]/g, "\\?")}$`));
-}
-
-/** PostHog に送ったイベント（名前と page_path だけ） */
-type Captured = { event: string; cta_id?: string; page_path?: string };
-
-/**
- * PostHog への送信を捕まえて数える（外へは出さない）。posthog-js は gzip か、
- * base64 の data= か、素の JSON で送るので、どれでも読めるようにする。fixture の「解析のホストは止める」より先に効く（page の route）。
- */
-async function capturePosthog(page: Page): Promise<Captured[]> {
-  const events: Captured[] = [];
-  await page.route(
-    (url) => /(^|\.)posthog\.com$/.test(url.hostname),
-    async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      const body = request.postDataBuffer();
-      if (body && /^\/(i\/v0\/)?(e|batch)\/?$/.test(url.pathname)) {
-        let text: string;
-        // gzip は先頭の 2 バイト（1f 8b）で見分ける（posthog-js 1.438 は compression の印を URL に付けずに gzip で送る）
-        if (body[0] === 0x1f && body[1] === 0x8b)
-          text = gunzipSync(body).toString("utf8");
-        else {
-          text = body.toString("utf8");
-          if (text.startsWith("data="))
-            text = Buffer.from(
-              decodeURIComponent(text.slice(5)),
-              "base64",
-            ).toString("utf8");
-        }
-        try {
-          const parsed = JSON.parse(text) as
-            | { event: string; properties?: Record<string, string> }
-            | { event: string; properties?: Record<string, string> }[]
-            | {
-                batch: { event: string; properties?: Record<string, string> }[];
-              };
-          const list = Array.isArray(parsed)
-            ? parsed
-            : "batch" in parsed
-              ? parsed.batch
-              : [parsed];
-          for (const item of list)
-            events.push({
-              event: item.event,
-              cta_id: item.properties?.cta_id,
-              page_path: item.properties?.page_path,
-            });
-        } catch {
-          // 読めない送信（flags など）は数えない
-        }
-      }
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: "{}",
-      });
-    },
-  );
-  return events;
 }
 
 /** 検査で比べる head の中身 */
@@ -424,20 +364,7 @@ test.describe("ページ移動（ClientRouter）", () => {
         net,
       }) => {
         void net; // 同意の記録（/v1/consent）を外へ出さない
-        // posthog-js は自動のブラウザ（HeadlessChrome・webdriver）をボットと判定してイベントを捨てるので、普通の Chrome に見せる
-        // （e2e/flows/support/fixtures.ts の looksHuman と同じ。送信先は capturePosthog の偽物）
-        await page.addInitScript(() => {
-          const ua = navigator.userAgent.replace("HeadlessChrome", "Chrome");
-          Object.defineProperty(Navigator.prototype, "userAgent", {
-            get: () => ua,
-          });
-          Object.defineProperty(Navigator.prototype, "userAgentData", {
-            get: () => undefined,
-          });
-          Object.defineProperty(Navigator.prototype, "webdriver", {
-            get: () => false,
-          });
-        });
+        await looksHuman(page);
         const events = await capturePosthog(page);
         // 同意して、同意の Cookie がある状態で開き直す（計測の起動は手が空くのを待つので、最初のページの page-load より後になる）
         await open(page, "/pricing/");

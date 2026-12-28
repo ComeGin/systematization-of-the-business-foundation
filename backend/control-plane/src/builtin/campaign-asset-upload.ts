@@ -4,6 +4,7 @@
 // （`manifest.yaml` ＋ `plugin/`・`summary.md`。旧い形の PRP-2026-0007 の原稿も扱う）を、
 // 配布物（Plugin の zip・1 次資料のまとめの PDF）にまとめて本番の Strapi のメディアライブラリへ上げ、配布物の紹介記事の下書きに結ぶ。
 //   - 対象は `manifest.yaml` があり、kv の `campaign-asset-upload:done:<proposal_id>` が無い proposal。全ファイルを上げて結べたら done を残す。
+//     周の項目が差し戻しの proposal は外す（cycle/distributable.ts の rejectedBundles。項目が無いものは外さない）。
 //   - zip にする前に、`plugin/plugin.json` を Agent Plugins 1.0.0 のスキーマ（承認済み main の写し。ADR-18。ネットワークから取らない）で検証する。
 //     違反があれば、その proposal は 1 つもアップロードしない（失敗として項目の理由に出す）。
 //   - PDF は playwright-core の Chromium（実ホームの ~/.cache/ms-playwright）で、summary.md を最小の HTML にして印刷する。
@@ -62,6 +63,7 @@ import {
   PLAYWRIGHT_BROWSERS_SUBDIR,
   PLUGIN_BUNDLE_RECORDS_SUBDIR,
 } from "../constants/paths.js";
+import { rejectedBundles } from "../cycle/distributable.js";
 import { IntegrationError } from "../integrations/http.js";
 import { CARRY_KINDS, StrapiClient, StrapiRequestError } from "../integrations/strapi.js";
 import { logLine } from "../log.js";
@@ -1248,9 +1250,12 @@ export const campaignAssetUpload: BuiltinHandler = async ({ ctx, runId, signal }
   if (!config.strapi.writeToken) return skipped("CONTROL_STRAPI_WRITE_TOKEN が無い（アップロードできない）");
 
   const root = join(config.worktree, CAMPAIGN_ASSETS_DIR);
-  const dirs = (await listProposalDirs(root)).filter((name) => !kv.get(`${DONE_KEY_PREFIX}${name}`));
+  const pending = (await listProposalDirs(root)).filter((name) => !kv.get(`${DONE_KEY_PREFIX}${name}`));
+  const rejected = rejectedBundles(ctx.cycles);
+  const dirs = pending.filter((name) => !rejected.has(name));
+  const excluded = pending.length - dirs.length;
   if (dirs.length === 0) {
-    return { outcome: "success", summary: "アップロードする配布物の原稿は無かった", targetIds: [] };
+    return { outcome: "success", summary: `アップロードする配布物の原稿は無かった${excluded > 0 ? `（差し戻しで外した ${excluded} 件）` : ""}`, targetIds: [] };
   }
 
   // スキーマ（plugin.json 用・mcp.json 用）は承認済み main の写しから読む。作業ツリーのものは使わない。
@@ -1535,7 +1540,7 @@ export const campaignAssetUpload: BuiltinHandler = async ({ ctx, runId, signal }
 
   const aborted = signal.aborted && !fatalClass;
   const summary = [
-    `配布物のアップロード: 完了 ${done}・失敗 ${failed}・PDF を見送った ${pdfSkipped}・動画の書き出し待ち ${videoWaiting}・束ね待ち ${bundleWaiting}（対象 ${dirs.length} 件）`,
+    `配布物のアップロード: 完了 ${done}・失敗 ${failed}・PDF を見送った ${pdfSkipped}・動画の書き出し待ち ${videoWaiting}・束ね待ち ${bundleWaiting}（対象 ${dirs.length} 件${excluded > 0 ? `・差し戻しで外した ${excluded} 件` : ""}）`,
     ...notes,
     ...commands,
     aborted ? "停止要求かタイムアウトで残りは次回に回した" : null,

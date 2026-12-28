@@ -5,9 +5,11 @@
 // 2026-12-25 に 5 値目の file_dl（記事の配布ファイル〈zip・PDF〉のダウンロードのリンク。ADR-32・ADR-37）を足した。
 // source_dl と分けるのは、source-dl の lib/redirect.ts が source_dl の <a> をすべて拾い、公開リポジトリの zip を開いて無料相談へ移すため
 // （記事のファイルはそのままダウンロードさせ、遷移を足さない）。DA-01 の E-06・01-content-spec.md §6 への反映は設計書の側で行う。
-// 同じ日に、配布ファイルのある記事の 8-6（dl_article_file_inline。§6.3 の 27b）も file_dl で足した（ページの中の #article-file へ移るだけで、遷移を足さない）。
+// 2026-12-28: 配布ファイルのある記事の上の方にダウンロードの枠（dl_article_file_box）を足し、8-6 の案内（dl_article_file_inline。§6.3 の 27b）はやめた。
+// 2026-12-28: 6 値目の optin（配布ファイルのある記事の登録の枠。お知らせメールの受信の希望）を足した。
 
-export type CtaType = "consult" | "source_dl" | "chat" | "booking" | "file_dl";
+export type CtaType =
+  "consult" | "source_dl" | "chat" | "booking" | "file_dl" | "optin";
 export type CtaRole = "primary" | "secondary" | "assist";
 
 export interface CtaDefinition {
@@ -111,14 +113,22 @@ export const CTAS = {
     trackView: false,
     screen: "ブログ記事",
   },
-  // 配布ファイルのある記事の 8-6 記事中 CTA（2026-12-25。ユーザーの決定。検索意図によらない）。本文の最初の配布ファイルの段落（#article-file）へ移る（ダウンロードはしない）。
-  // cta_viewed は送る: 8-6 の主 CTA（dl_article_inline・consult_article_inline。どちらも送る）を差し替えるもので、1 回の表示で 8-6 が 1 回見える数は変わらない
-  // （ADR-35 の CTA-views-7d の母数を増やさない。dl_article_file が送らないのは本文の中のリンクで、8-6 の数に足されるため）。
-  // cta_type は file_dl なので source-dl の lib/redirect.ts（source_dl だけを拾う）は遷移を足さない。data-astro-reload でブラウザーの # の移動に任せる（飛び先にフォーカスが移る）
-  dl_article_file_inline: {
+  // 配布ファイルのある記事の上の方のダウンロードの枠（blog の ArticleDownloads。2026-12-28）のファイルごとのリンク。押すとそのファイルをダウンロードする。
+  // cta_viewed は送る: 配布ファイルのある記事では 8-6 の主 CTA を出さず、その代わりがこの枠なので、主 CTA の表示を数える数は変わらない
+  // （ADR-35 の CTA-views-7d の母数を増やさない。同じ cta_id のリンクが複数あっても、表示は 1 回の閲覧で 1 回）。
+  // cta_type は file_dl なので source-dl の lib/redirect.ts（source_dl だけを拾う）は遷移を足さない
+  dl_article_file_box: {
     ctaType: "file_dl",
     ctaRole: "primary",
     trackView: true,
+    screen: "ブログ記事",
+  },
+  // ダウンロードの枠の中の登録の枠（forms の OptinForm。Mautic のフォーム optin。2026-12-28）。フォームの cta_id として送る。
+  // 無料相談のフォームと同じく cta_viewed を送らない（form_* を送る）
+  optin_article_file: {
+    ctaType: "optin",
+    ctaRole: "secondary",
+    trackView: false,
     screen: "ブログ記事",
   },
 } as const satisfies Record<string, CtaDefinition>;

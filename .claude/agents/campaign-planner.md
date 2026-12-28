@@ -55,13 +55,14 @@ model: sonnet
 
 ## 1. メール（Mautic の `emails` に 1 通。未公開）
 
-`mautic_create_record`（`resource: emails`）で作る。`data` はオブジェクトで渡し、書くのは次の 5 つだけ:
+`mautic_create_record`（`resource: emails`）で作る。`data` はオブジェクトで渡し、書くのは次の 6 つだけ:
 
 | 欄 | 値 |
 |---|---|
 | `name` | `<proposal_id>` で始め、続けて記事のテーマを短く書く（例: `PRP-2026-0012 外注の見積もりの比べ方`） |
 | `subject` | 記事で分かることを書いた件名 |
 | `emailType` | `"template"` |
+| `template` | `"mautic_code_mode"`（空だと、配信停止の後の「再購読」の画面がエラーになる。フックが拒む） |
 | `isPublished` | `false`（省略もフックが拒む） |
 | `customHtml` | 本文の HTML（下の「本文の組み立て」） |
 

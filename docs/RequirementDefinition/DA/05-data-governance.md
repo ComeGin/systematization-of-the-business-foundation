@@ -17,7 +17,7 @@
 | `E-06` | `CTA` | 含まない | — | Strapi ／ Mautic（どちらも本番は AWS。開発: 自ホスト。Strapi は ADR-16） | 無し | 未着手 |
 | `E-07` | `Session` | **Cookie の識別子付きの閲覧の記録**（2026-10-06。ADR-25。旧版は「含まない」） | Cookie の識別子（`_ga`・`_ga_<ID>`）・閲覧ページ・参照元。**この基盤が読むのはチャネル別・ページ別の集計値だけ**で、識別子は読まず他のシステムにも渡さない（DA-03 の 2.3） | **GA4**（SaaS。Google LLC。本番のプロパティだけ。開発環境には置かない）〔**ADR-25 で Umami〈本番: AWS の RDS for PostgreSQL。開発: 自ホスト〉から変えた**〕 | **有り（米国）**（旧版は「無し」） | 未配線 |
 | `E-08` | `Person` | 識別子付きの行動履歴 | `distinct_id`、閲覧履歴、IP 由来の地域、セッションリプレイの画面内容 | **PostHog（SaaS。project 610214）**。**開発と本番でプロジェクトを分ける**（ADR-16。`E-08` の正本は本番用のプロジェクト） | **有り（米国リージョン）** | 未配線 |
-| `E-09` | `Contact` | **含む** | email、氏名、会社名、電話番号、リードスコア、行動履歴 | Mautic（本番: AWS の RDS for MySQL ＋ EFS。開発: 自ホスト） | 無し（`ap-northeast-1`） | 未配線 |
+| `E-09` | `Contact` | **含む** | email、氏名、会社名、電話番号、従業員数の区分と社内の IT の担当部署の有無（無料相談の任意の項目）、リードスコア、行動履歴 | Mautic（本番: AWS の RDS for MySQL ＋ EFS。開発: 自ホスト） | 無し（`ap-northeast-1`） | 未配線 |
 | `E-10` | `Conversation` | **含む** | 会話本文、email、内容によっては要配慮情報 | Chatwoot（本番: AWS の RDS for PostgreSQL ＋ 添付ファイルは S3。開発: 自ホスト） | 無し（`ap-northeast-1`） | 未配線 |
 | `E-11` | `Experiment` | 割付は `E-08` に紐づく | `distinct_id` 単位の割付 | PostHog（SaaS） | **有り** | 未着手 |
 | `E-12` | `AuditResult` | 原則含まない | 会話由来の観測は本文を含みうる | `.lighthouse/` のファイル／各ツール | 元データに準じる | 一部実装済み |

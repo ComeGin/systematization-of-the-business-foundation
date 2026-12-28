@@ -155,7 +155,10 @@ async function ensureWebhookConfig(ctx) {
   // 4. Webhook をキューに積み、dev/serve.sh の定期実行（mautic:webhooks:process）で送る。要求の中で n8n を待たない（dev/queue-webhooks.php）
   const queuedNow = await writeConfig(ctx, "dev/queue-webhooks.php");
   ctx.log(queuedNow ? "Webhook をキューに積んで後から送るようにした（queue_mode = command_process）" : "Webhook はキューに積んで後から送る（設定済み）");
-  if (!allowedNow && !keptNow && !corsNow && !queuedNow) return;
+  // 5. 確認のメールの再開のリンク（{resubscribe_url}）を開いた後の画面の文。未設定だと上流の既定の英語が出る（dev/set-resubscribe-message.php）
+  const messageNow = await writeConfig(ctx, "dev/set-resubscribe-message.php", { MAUTIC_RESUBSCRIBE_MESSAGE: RESUBSCRIBE_MESSAGE });
+  ctx.log(messageNow ? "配信の再開の後の文を日本語にした（resubscribe_message）" : "配信の再開の後の文は日本語（設定済み）");
+  if (!allowedNow && !keptNow && !corsNow && !queuedNow && !messageNow) return;
 
   // パラメーターは Symfony のコンテナのキャッシュに焼き込まれるので、捨てて次の要求で作り直させる（ensureInstalled と同じ）
   for (const dir of ["var/cache/prod", "var/cache/dev"]) rmSync(join(root(ctx), dir), { recursive: true, force: true });
@@ -216,11 +219,21 @@ const list = (body, key) => Object.values(body?.[key] ?? {});
 // 定義（設計: 02-public-path-flows.md の 5.3、01-content-spec.md の 5.1）
 // ---------------------------------------------------------------------------
 
-// コンタクトのカスタム項目 3 つ（フォームの同意の記録に使う）
+const options = (pairs) => ({ list: pairs.map(([value, label]) => ({ label, value })) });
+
+// コンタクトのカスタム項目 5 つ（フォームの同意の記録 3 つと、無料相談の任意の 2 項目）。
+// 選択肢の値は、公開サイトが送る値（frontend/verdant-virgo/src/modules/forms/lib/messages.ts の employeeOptions・itDepartmentOptions）と同じにする
 export const CONTACT_FIELDS = [
   { alias: "privacy_consent_at", label: "プライバシーポリシーへの同意日時", type: "datetime" },
   { alias: "privacy_consent_version", label: "同意したプライバシーポリシーの版（最終改定日）", type: "text" },
   { alias: "email_optin", label: "お知らせメールの受信の希望", type: "boolean", properties: { no: "いいえ", yes: "はい" } },
+  {
+    alias: "employee_range",
+    label: "従業員数",
+    type: "select",
+    properties: options([["1-5", "1〜5人"], ["6-20", "6〜20人"], ["21-50", "21〜50人"], ["51-100", "51〜100人"], ["101+", "101人以上"]]),
+  },
+  { alias: "has_it_department", label: "社内の IT の担当部署", type: "select", properties: options([["yes", "ある"], ["no", "ない"], ["unknown", "わからない"]]) },
 ];
 
 const mapped = (field) => ({ mappedObject: "contact", mappedField: field });
@@ -241,16 +254,25 @@ const TRACKING_FIELDS = [
   hidden("distinct_id", "PostHog の distinct_id"),
 ];
 
-// フォームの名前と alias は設計の正本（consult）に合わせる。alias は Mautic のフォームの結果の表の名前に入るため、英数字と _ だけにする。
+// フォームの名前と alias は設計の正本（consult・optin）に合わせる。alias は Mautic のフォームの結果の表の名前に入るため、英数字と _ だけにする。
 // 無料 DL のフォーム（source_dl）は 2026-10-20 に公開サイトから消したので作らない（どのページも「ソースコードを無料 DL」の CTA で、メールを受け取らない）。
 // 以前の版で作ったフォームは Mautic に残る。消すかは画面（フォーム一覧）で決める（送信の結果も一緒に消える）
+// どのフォームもキオスクモード（inKioskMode）にする: 付けないと、Mautic は送信のたびに匿名のコンタクトを作り、同じ住所の既存の人をそちらへ
+// 統合して消す。停止の記録（DNC）は統合で引き継がれないため、他人でも住所を入れるだけで停止が解けてしまう（FormBundle の
+// SubmissionModel::createLeadFromSubmit と LeadBundle の ContactMerger。2026-12-28 に両方のフォームで確かめた）。付けると、既存の人を
+// そのまま使って値だけを書く。代わりに、送信のたびに匿名のコンタクトが 1 件残る（saveSubmission がフォームの設定を見ずに作り、統合されない。
+// メール・氏名は入らない。画面の一覧にも Webhook にも出ない）
 export const FORMS = [
   {
     stateKey: "MAUTIC_FORM_ID_CONSULT",
     name: "consult",
+    inKioskMode: true,
     description: "無料相談（旧デモ予約）。会社名・氏名・メール・相談内容と同意の記録",
     fields: [
       text("company", "会社名", { isRequired: true, ...mapped("company") }),
+      // 任意の 2 項目（2026-12-28 に受け口を作った）。選ばずに送ると届かず、Mautic は空の値で既存のコンタクトの値を上書きしない
+      text("employee_range", "従業員数", mapped("employee_range")),
+      text("has_it_department", "社内の IT の担当部署", mapped("has_it_department")),
       text("lastname", "姓", { isRequired: true, ...mapped("lastname") }),
       text("firstname", "名", { isRequired: true, ...mapped("firstname") }),
       { type: "email", alias: "email", label: "メールアドレス", isRequired: true, ...mapped("email") },
@@ -260,6 +282,17 @@ export const FORMS = [
       ...CONSENT_FIELDS,
       button,
     ],
+  },
+  // 配布ファイルのある記事の登録の枠（2026-12-28。公開サイトの forms の OptinForm）。入力はメールアドレスだけ。
+  // 会社名・氏名の項目を置かない: Mautic はフォームにある項目だけを既存のコンタクトに書くので、無料相談の人が登録しても値が変わらない。
+  // lead.remove_do_not_contact のアクションは付けない: 住所の入力だけで停止を解くと、他人のアドレスで配信を再開できてしまう
+  // （再開は、確認のメール〈OPTIN_CONFIRM〉のリンクを本人が開いたときだけ）。
+  {
+    stateKey: "MAUTIC_FORM_ID_OPTIN",
+    name: "optin",
+    inKioskMode: true,
+    description: "配布ファイルのある記事の登録の枠（改定のお知らせと ComeGin からのお知らせのメール）。メールアドレスと同意の記録",
+    fields: [{ type: "email", alias: "email", label: "メールアドレス", isRequired: true, ...mapped("email") }, ...TRACKING_FIELDS, ...CONSENT_FIELDS, button],
   },
 ];
 
@@ -297,12 +330,15 @@ export const SEGMENTS = [SEGMENT_MQL, SEGMENT_EMAIL_OPTIN];
 export const CONSULT_AUTO_REPLY = {
   stateKey: "MAUTIC_EMAIL_ID_CONSULT_AUTO_REPLY",
   formStateKey: "MAUTIC_FORM_ID_CONSULT",
+  formName: "consult",
+  actionName: "自動返信（受付確認）",
   name: "consult_auto_reply",
   subject: "【ComeGin】無料相談のお申し込みを受け付けました",
   // 差出人のアドレスは環境ごとのメールの設定（mailer_from_email）のまま。名前だけ固定する（既定は "Mautic"）
   fromName: "ComeGin",
   replyToAddress: "kamegin4@comegin.com",
-  // 段落ごと。plainText は空行でつなぎ、customHtml は段落を <p> にする（固定の文なのでエスケープは要らない）
+  // 段落ごと。plainText は空行でつなぎ、customHtml は段落を <p> にする（固定の文なのでエスケープは要らない）。
+  // 行は文字列か、リンクの { link, href }（HTML では <a>、テキストでは名前の次の行に URL）
   paragraphs: [
     ["ComeGin の無料相談にお申し込みいただき、ありがとうございます。", "お申し込みを受け付けました。"],
     ["担当者から 3営業日以内に、このメールアドレスへご連絡します。", "オンライン面談の日時は、お申し込みの後に表示された画面からお選びいただけます。"],
@@ -310,6 +346,34 @@ export const CONSULT_AUTO_REPLY = {
     ["ComeGin"],
   ],
 };
+// 登録の枠（フォーム optin）の確認のメール（2026-12-28。docs/superpowers/plans/2026-12-28-distributable-plugins.md の「この計画で決めたこと」）。
+// 配信を停止した人にも届く（フォームのアクション email.send.lead は ignoreDNC。EmailBundle/EventListener/FormSubscriber.php）。
+// {resubscribe_url} を開くと Mautic が停止を外す（PublicController::resubscribeAction）。リンクは宛先の受信箱にしか届かないので、
+// 他人が住所を入れても再開しない。無料相談と同じく、入力の値は差し込まない
+export const OPTIN_CONFIRM = {
+  stateKey: "MAUTIC_EMAIL_ID_OPTIN_CONFIRM",
+  formStateKey: "MAUTIC_FORM_ID_OPTIN",
+  formName: "optin",
+  actionName: "確認のメール（登録の受付）",
+  name: "optin_confirm",
+  // HTML を直に書くメールの印。空のままだと、再開のリンクの画面がテーマを決められず HTTP 500 になる（PublicController::resubscribeAction）
+  template: "mautic_code_mode",
+  subject: "【ComeGin】お知らせメールの登録を受け付けました",
+  fromName: CONSULT_AUTO_REPLY.fromName,
+  replyToAddress: CONSULT_AUTO_REPLY.replyToAddress,
+  paragraphs: [
+    ["お知らせメールにご登録いただき、ありがとうございます。", "新しい版が出たときと、ComeGin からのお知らせをお送りします。"],
+    ["以前に配信を停止された方は、次のリンクを開くと配信を再開します。", { link: "配信を再開する", href: "{resubscribe_url}" }, "0時〜8時は開けません。8時以降にお試しください。"],
+    ["配信は、いつでも次のリンクから停止できます。お心当たりがない場合も、こちらから停止してください。", { link: "配信を停止する", href: "{unsubscribe_url}" }],
+    ["ご不明な点は kamegin4@comegin.com までご連絡ください。"],
+    ["ComeGin"],
+  ],
+};
+const AUTO_REPLIES = [CONSULT_AUTO_REPLY, OPTIN_CONFIRM];
+
+// 再開のリンクを開いた後の画面の文（設定 > メール設定 の「Resubscribed confirmation message」。設定のキー resubscribe_message）。
+// |EMAIL| と |URL|（配信停止の URL）は Mautic が置き換える。開発は dev/set-resubscribe-message.php が書き、本番は画面で入れる（prod/index.mjs）
+export const RESUBSCRIBE_MESSAGE = "|EMAIL| への配信を再開しました。お間違いの場合は、<a href='|URL|'>こちらから停止</a>できます。";
 // 無料相談の受付を社内（R3）へ知らせるメール。フォーム consult のアクション「フォームの結果を送る」（form.email）で、Mautic から SES で直接送る
 // （2026-11-09 のユーザーの決定。I-21〈SNS comegin-lead-alert〉はオンプレの n8n が止まっていると届かないので、その間の受け漏れを防ぐ。両方動いていれば 1 件で 2 通届く）。
 // 載せる範囲は I-21 と同じ DA-05 の 1.3 に従い、氏名・メールアドレス・相談内容を載せない。会社名（1.3 では載せてよい）も載せない:
@@ -330,9 +394,11 @@ const staffNoticeHtml = (site, formId) =>
     `<p>Mautic のコンタクト ID: {contactfield=id}<br>コンタクトの画面: ${site}/s/contacts/view/{contactfield=id}<br>フォームの送信の一覧: ${site}/s/forms/results/${formId}</p>`,
     "<p>氏名・メールアドレス・相談内容・会社名は、このメールに載せていません（docs/RequirementDefinition/DA/05-data-governance.md の 1.3）。上の画面で確かめてください。</p>",
   ].join("");
-const autoReplyPlainText = (def) => def.paragraphs.map((p) => p.join("\n")).join("\n\n");
+const lineText = (line) => (typeof line === "string" ? line : `${line.link}\n${line.href}`);
+const lineHtml = (line) => (typeof line === "string" ? line : `<a href="${line.href}">${line.link}</a>`);
+const autoReplyPlainText = (def) => def.paragraphs.map((p) => p.map(lineText).join("\n")).join("\n\n");
 const autoReplyHtml = (def) =>
-  `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>${def.subject}</title></head><body style="font-family: sans-serif; line-height: 1.75; color: #1a2b3c;">${def.paragraphs.map((p) => `<p>${p.join("<br>")}</p>`).join("")}</body></html>`;
+  `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>${def.subject}</title></head><body style="font-family: sans-serif; line-height: 1.75; color: #1a2b3c;">${def.paragraphs.map((p) => `<p>${p.map(lineHtml).join("<br>")}</p>`).join("")}</body></html>`;
 
 export async function ensureContactFields(ctx, token) {
   const existing = list(await api(ctx, token, "Mautic 項目一覧", "/fields/contact?limit=1000"), "fields").map((f) => f.alias);
@@ -351,23 +417,39 @@ export async function ensureForms(ctx, token) {
     if (!form) {
       const body = await api(ctx, token, `Mautic フォーム作成（${def.name}）`, "/forms/new", {
         method: "POST",
-        json: { name: def.name, alias, description: def.description, formType: "standalone", isPublished: true, postAction: "message", postActionProperty: "送信しました", fields: def.fields },
+        json: { name: def.name, alias, description: def.description, formType: "standalone", isPublished: true, postAction: "message", postActionProperty: "送信しました", ...(def.inKioskMode ? { inKioskMode: true } : {}), fields: def.fields },
       });
       form = body.form;
       ctx.log(`フォームを作った: ${def.name}（ID ${form.id}、alias ${form.alias}）`);
+    } else {
+      // 作成済みのフォームは、定義に足りないものだけを PATCH で直す（FormApiController は PUT のときだけ、要求に無い既存の項目を消す。
+      // id の無い項目は新しく作られるので、フォームに既にある項目は載せない）
+      const missing = def.fields.filter((field) => !Object.values(form.fields ?? {}).some((f) => f.alias === field.alias));
+      const kiosk = def.inKioskMode && form.inKioskMode !== true;
+      if (kiosk || missing.length) {
+        await api(ctx, token, `Mautic フォーム更新（${def.name}）`, `/forms/${form.id}/edit`, {
+          method: "PATCH",
+          json: { ...(kiosk ? { inKioskMode: true } : {}), ...(missing.length ? { fields: missing } : {}) },
+        });
+      }
+      if (kiosk) ctx.log(`フォーム ${def.name} をキオスクモードにした（住所の入力だけで配信の停止が解けないように）`);
+      if (missing.length) ctx.log(`フォーム ${def.name} に項目を足した: ${missing.map((field) => field.alias).join("・")}`);
     }
     ctx.state.set(def.stateKey, String(form.id));
   }
 }
 
-// 自動返信のメールを作り、フォーム consult の送信の後に送るアクション（email.send.lead）を付ける。
+// 自動返信のメール（無料相談の受付・登録の確認）を作り、それぞれのフォームの送信の後に送るアクション（email.send.lead）を付ける。
 // アクションの追加は PATCH（FormApiController は PUT のときだけ、要求に無い既存のアクションを消す）
 export async function ensureAutoReply(ctx, token) {
-  const def = CONSULT_AUTO_REPLY;
+  for (const def of AUTO_REPLIES) await ensureOneAutoReply(ctx, token, def);
+}
+
+async function ensureOneAutoReply(ctx, token, def) {
   const emails = list(await api(ctx, token, "Mautic メール一覧", `/emails?search=${encodeURIComponent(def.name)}&limit=100`), "emails");
   let email = emails.find((e) => e.name === def.name);
   // 文面の正本は仕様書なので、作成済みでも中身が違えば合わせる（画面で直した分は上書きされる）
-  const content = { subject: def.subject, fromName: def.fromName, replyToAddress: def.replyToAddress, customHtml: autoReplyHtml(def), plainText: autoReplyPlainText(def) };
+  const content = { subject: def.subject, fromName: def.fromName, replyToAddress: def.replyToAddress, customHtml: autoReplyHtml(def), plainText: autoReplyPlainText(def), ...(def.template ? { template: def.template } : {}) };
   if (!email) {
     const body = await api(ctx, token, `Mautic メール作成（${def.name}）`, "/emails/new", {
       method: "POST",
@@ -382,17 +464,17 @@ export async function ensureAutoReply(ctx, token) {
   ctx.state.set(def.stateKey, String(email.id));
 
   const formId = ctx.state.get(def.formStateKey);
-  const { form } = await api(ctx, token, "Mautic フォーム取得（consult）", `/forms/${formId}`);
+  const { form } = await api(ctx, token, `Mautic フォーム取得（${def.formName}）`, `/forms/${formId}`);
   const attached = (form.actions ?? []).some((a) => a.type === "email.send.lead" && Number(a.properties?.email) === Number(email.id));
   if (attached) {
-    ctx.log("フォーム consult の送信の後に自動返信を送る（設定済み）");
+    ctx.log(`フォーム ${def.formName} の送信の後に自動返信を送る（設定済み）`);
     return;
   }
-  await api(ctx, token, "Mautic フォームのアクション追加（consult）", `/forms/${formId}/edit`, {
+  await api(ctx, token, `Mautic フォームのアクション追加（${def.formName}）`, `/forms/${formId}/edit`, {
     method: "PATCH",
-    json: { actions: [{ name: "自動返信（受付確認）", type: "email.send.lead", order: 1, properties: { email: email.id } }] },
+    json: { actions: [{ name: def.actionName, type: "email.send.lead", order: 1, properties: { email: email.id } }] },
   });
-  ctx.log(`フォーム consult の送信の後に自動返信（メール ID ${email.id}）を送るようにした`);
+  ctx.log(`フォーム ${def.formName} の送信の後に自動返信（メール ID ${email.id}）を送るようにした`);
 }
 
 // フォーム consult に、社内通知のアクション（form.email）を付ける。名前で探し、宛先・件名・本文などが定義と違えば id を付けた PATCH で直す（画面で直した分は上書きされる）
@@ -503,7 +585,7 @@ export async function check(ctx) {
       if (!token) ok = false;
     }
   }
-  for (const key of ["MAUTIC_FORM_ID_CONSULT", ...SEGMENTS.map((s) => s.stateKey)]) {
+  for (const key of [...FORMS.map((f) => f.stateKey), ...SEGMENTS.map((s) => s.stateKey)]) {
     if (!ctx.state.has(key)) {
       notes.push(`${key} がまだ状態に無い`);
       ok = false;

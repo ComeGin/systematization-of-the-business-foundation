@@ -25,7 +25,7 @@ function isUnder(p: string, base: string): boolean {
  * パスの分類。上から先に当たったものを採る。
  * - 空文字は入口（top）。
  * - /legal/ 配下は静か。
- * - /blog/ 配下（記事・カテゴリ・ページ送り）はブログの場所、/cases/ 配下は実績の場所。
+ * - /blog/ 配下（記事・カテゴリ・ページ送り）と /tools/（配布ファイルのある記事の一覧）はブログの場所、/cases/ 配下は実績の場所。
  * - /sitemap/ は入口（top）の場所。
  * - ほかは atelier の pageKeyForPath に任せ、null（知らないパス）は notFound。
  */
@@ -33,18 +33,21 @@ export function classifyPath(pathname: string): PathKind {
   if (!pathname) return place("top");
   const p = normalize(pathname);
   if (isUnder(p, "/legal")) return { kind: "quiet" };
-  if (isUnder(p, "/blog")) return place("blog");
+  if (isUnder(p, "/blog") || isUnder(p, "/tools")) return place("blog");
   if (isUnder(p, "/cases")) return place("cases");
   if (p === "/sitemap") return place("top");
   return place(pageKeyForPath(p) ?? "notFound");
 }
 
 /**
- * 同意バナーを出している間、冒頭の帯（3D の場所）を畳むページか（2026-12-22。記事 /blog/<slug>/ だけ。src/pages/blog/[slug].astro の foldWhileConsent）。
+ * 同意バナーを出している間、冒頭の帯（3D の場所）を畳むページか（帯に foldWhileConsent を付けたページ。記事 /blog/<slug>/〈2026-12-22〉と、
+ * 配布物の一覧 /tools/〈2026-12-28。帯があると 1366×768 で h1 が左下のバナーに隠れる〉）。
  * 未同意のまま移るとき、Router はここへ歩かない（歩き着いた場所が畳まれて見えない。quiet で移る）。一覧（page・category）は畳まない。
  */
 export function foldsWhileConsent(pathname: string): boolean {
-  const m = /^\/blog\/([^/]+)$/.exec(normalize(pathname));
+  const p = normalize(pathname);
+  if (p === "/tools") return true;
+  const m = /^\/blog\/([^/]+)$/.exec(p);
   return m !== null && m[1] !== "page" && m[1] !== "category";
 }
 

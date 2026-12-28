@@ -135,11 +135,11 @@ expect(introducedSlugOf("読者: midsize_owner\n本文\n紹介する記事: /blo
   - `GuardPaths` に `distributable?: { resume: boolean; revisionDocumentId: string | null }`（`campaignResume` は消す）
 
 **決まっていること:**
-- 解決の規則: 識別子か先頭の行が読めない → `skip`。`版: 新規` は `version === 1` で、同じテーマの確かめ済みの版が無いときだけ `new`。`版: 改訂` は `version >= 2` で、**同じテーマの確かめ済みの最大の版が `version - 1`** のときだけ `revision`。ほかは `skip`（理由に識別子と、確かめ済みの最大の版を書く）。
+- 解決の規則: 識別子か先頭の行が読めない → `skip`。`版: 新規` は `version === 1` で、同じテーマの確かめ済みの版が無いときだけ `new`。`版: 改訂` は `version >= 2` で、**同じテーマの確かめ済みの最大の版より大きい番号**のときだけ `revision`（`previousVersion` は、その確かめ済みの最大の版）。同じテーマに、確かめ済みでも差し戻しでもない項目があるあいだも `skip`。ほかは `skip`（理由に識別子と、確かめ済みの最大の版を書く）。〔2026-12-28 の実装で変更: はじめは「確かめ済みの最大の版が `version - 1`」としていた。改訂を一度却下・差し戻すと、使い切った番号の次がこの条件に当たらず、そのテーマの改訂が永久に進まないため。番号は `proposal-writer` が、同じテーマの E-13〈却下を含む〉と `DIST:`・`DIST-REJECTED:` の行の最大 + 1 で付ける。ADR-39〕
 - `email_campaign` は、`LEGACY_BUNDLE` を除き、`introducedSlugOf` が読め、その slug の記事が `StrapiClient.listPublishedArticles` に**ちょうど 1 件**あるときだけ起動する。
 - Strapi の設定が無い・読めないときは、その `email_campaign` を見送る（理由「紹介する記事が公開済みかを確かめられない」）。公開済みとみなして進めない。
 - 見送る E-13 は項目を作らない（`preparing` を作ると選び直されなくなるため）。同じ種類の次の E-13 を試し、1 件も無ければ `skip` の理由をつなげて返す。
-- プロンプトに足す行（`PRP:` の後）: 改訂のときだけ `REVISION: document_id=<id> previous_proposal_id=<PRP> previous_version=<n>`。
+- プロンプトに足す行（`PRP:` の後）: 改訂のときだけ `REVISION: document_id=<id> previous_proposal_id=<PRP> previous_version=<n> plugin_proposal_id=<PRP>`（`previous_version` は「この版の番号 - 1」とは限らない。`plugin_proposal_id` は、確かめ済みの版のうち Plugin を変えた最も新しいもの。2026-12-28 の実装で足した。差し戻した版の原稿を元にしないため）。
 - `distributable-builder` のフック: `mcp__mautic*` はすべて拒否。`create_article` は `revisionDocumentId === null` かつ続きからでないとき、下書きだけ（`checkStrapiDraftOnly`）。`update_article` は `revisionDocumentId` と同じ `documentId` だけで、下書きだけ。`data.slug`・`data.cover`・`data.first_published_at` があれば拒否し、`data.blocks` に `shared.rich-text`・`shared.quote` 以外があれば拒否。ファイルは `campaign-assets/` の下だけで、続きからのときは `update_article` もファイルの書き込みも拒否。公開・削除系は拒否。
 - `campaign-planner` のフック: 今の Mautic の守りはそのまま。`create_article`・`update_article`・`Write`・`Edit`・`WebSearch`・`WebFetch` を拒否。
 - `cycle-distributable` を ③ のジョブ（`STAGE_JOB`・`STAGE_ORDER` は `cycle-apply-content` の後、`article-cover` の前）と `ITEM_MAKING_JOBS` に足し、`ITEM_SOURCE.draft` の説明にも書く。順は `…cycle-apply-content → cycle-distributable → article-cover → campaign-video-render → campaign-asset-upload → cycle-campaign`。

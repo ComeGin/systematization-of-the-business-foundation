@@ -161,6 +161,24 @@ export function rejectedVersions(
 }
 
 /**
+ * 差し戻した一式（作業場の campaign-assets/<PRP>/）の E-13。動画の書き出しとアップロードの対象から外す
+ * （処理すると、却下したファイルが、同じ記事を直す次の版の下書きに混ざる）。
+ * 項目の種類は distributable（旧い一式の LEGACY_BUNDLE だけ campaign）。項目が複数あれば最も新しいもので決める。
+ * 項目が無い E-13 は入れない（やり直しでは人が項目の行を消すため）
+ */
+export function rejectedBundles(cycles: Pick<CycleStore, "listItemsByKind">): Set<string> {
+  const latest = new Map<string, CycleItem["state"]>();
+  // 一覧は作成順なので、後のもので上書きする
+  for (const kind of ["distributable", "campaign"] as const) {
+    for (const item of cycles.listItemsByKind(kind)) {
+      const proposalId = item.proposalId ?? item.sourceRef;
+      if ((proposalId === LEGACY_BUNDLE.proposalId) === (kind === "campaign")) latest.set(proposalId, item.state);
+    }
+  }
+  return new Set([...latest].filter(([, state]) => state === "rejected").map(([proposalId]) => proposalId));
+}
+
+/**
  * 同じテーマに、確かめ済みでも差し戻しでもない配布物の項目（proposalId 自身のものは除く）があれば、起動しない理由。無ければ null。
  * 改訂はどれも同じ記事の下書きを直すので、2 つを同時に進めると、人が確かめていない直しまで公開されうる。
  * テーマを読めない項目があるときも、同じテーマでないと言えないので起動しない

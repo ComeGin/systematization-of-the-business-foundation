@@ -298,9 +298,18 @@ describe("inspectToolCall", () => {
 
 describe("inspectAgentSpecific（campaign-planner のメールの作成）", () => {
   const TOOL = "mcp__mautic-prod__mautic_create_record";
+  const CODE_MODE_ONLY = "メールの template は mautic_code_mode にする（空だと、配信停止の後の再購読の画面がエラーになる）";
   const email = (overrides: Record<string, unknown> = {}) => ({
     resource: "emails",
-    data: { name: "n", subject: "s", customHtml: "<p>本文</p><p>{unsubscribe_text}</p>", emailType: "template", isPublished: false, ...overrides },
+    data: {
+      name: "n",
+      subject: "s",
+      customHtml: "<p>本文</p><p>{unsubscribe_text}</p>",
+      emailType: "template",
+      template: "mautic_code_mode",
+      isPublished: false,
+      ...overrides,
+    },
   });
 
   describe("正常系", () => {
@@ -338,6 +347,18 @@ describe("inspectAgentSpecific（campaign-planner のメールの作成）", () 
       }
     });
 
+    it("空入力: template が無い・空文字のメールは拒否する（配信停止の後の再購読の画面が 500 になる）", () => {
+      for (const template of [undefined, null, ""]) {
+        expect(inspectAgentSpecific("campaign-planner", TOOL, email({ template }), paths)).toBe(CODE_MODE_ONLY);
+      }
+    });
+
+    it("入力: template が mautic_code_mode でないメールは拒否する", () => {
+      for (const template of ["blank", "Mautic_Code_Mode", 1]) {
+        expect(inspectAgentSpecific("campaign-planner", TOOL, email({ template }), paths)).toBe(CODE_MODE_ONLY);
+      }
+    });
+
     it("入力: emailType が template でないときは、トークンより先にその理由で拒否する", () => {
       expect(inspectAgentSpecific("campaign-planner", TOOL, email({ emailType: "list", customHtml: "<p>本文</p>" }), paths)).toBe(
         "Mautic emails must be created with emailType template",
@@ -367,7 +388,7 @@ describe("inspectAgentSpecific（campaign-planner のキャンペーンの送信
     it("入力: メールの作成には送信先の検査をしない（メールは lists を持たない）", () => {
       const email = {
         resource: "emails",
-        data: { name: "n", subject: "s", customHtml: "<p>{unsubscribe_text}</p>", emailType: "template", isPublished: false },
+        data: { name: "n", subject: "s", customHtml: "<p>{unsubscribe_text}</p>", emailType: "template", template: "mautic_code_mode", isPublished: false },
       };
       expect(inspectAgentSpecific("campaign-planner", TOOL, email, { ...paths, campaignSegmentId: null })).toBeNull();
     });
@@ -413,7 +434,14 @@ describe("inspectAgentSpecific（campaign-planner は記事・原稿を書かず
     it("入力: 未公開のメールの作成と Mautic の読み取りは通す", () => {
       const email = {
         resource: "emails",
-        data: { name: "PRP-2026-0007 メール", subject: "s", customHtml: "<p>{unsubscribe_text}</p>", emailType: "template", isPublished: false },
+        data: {
+          name: "PRP-2026-0007 メール",
+          subject: "s",
+          customHtml: "<p>{unsubscribe_text}</p>",
+          emailType: "template",
+          template: "mautic_code_mode",
+          isPublished: false,
+        },
       };
       expect(inspectAgentSpecific("campaign-planner", "mcp__mautic-prod__mautic_create_record", email, paths)).toBeNull();
       expect(inspectAgentSpecific("campaign-planner", "mcp__mautic-prod__mautic_list_records", { resource: "emails" }, paths)).toBeNull();
@@ -445,7 +473,14 @@ describe("inspectAgentSpecific（campaign-planner は記事・原稿を書かず
 
     it("入力: Mautic の作成の検査はこれまでどおり（公開・{unsubscribe_text} なし・別のセグメント・セグメントの作成は拒む）", () => {
       const TOOL = "mcp__mautic-prod__mautic_create_record";
-      const data = { name: "n", subject: "s", customHtml: "<p>{unsubscribe_text}</p>", emailType: "template", isPublished: false };
+      const data = {
+        name: "n",
+        subject: "s",
+        customHtml: "<p>{unsubscribe_text}</p>",
+        emailType: "template",
+        template: "mautic_code_mode",
+        isPublished: false,
+      };
       const check = (input: unknown) => inspectAgentSpecific("campaign-planner", TOOL, input, paths);
       expect(check({ resource: "emails", data: { ...data, isPublished: true } })).toBe("Mautic records must be created with isPublished false");
       expect(check({ resource: "emails", data: { ...data, customHtml: "<p>本文</p>" } })).toBe(

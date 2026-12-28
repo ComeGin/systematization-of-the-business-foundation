@@ -3,6 +3,7 @@
 // 顧客のシグナル → 観測（E-12）→ 改修案（E-13）→ PR（I-13）→ R2 の承認とマージ → 作用（記事の書き直し・キャンペーン・コードの差分）
 // → アイキャッチ画像 → 周の項目（OK 待ち）→ OK（確認項目。キャンペーンは送信の予約）→ 人の実行（公開・マージ・配信）
 // → 監視アプリの送信（campaign-send）→ システムの確かめ → 反映 → 周の締め、
+// と、配布物（Agent 用の Plugin とその紹介記事。distributable）の新規と改訂 → 配信 → 確かめ → その記事を紹介するメール、
 // を、公開の入口（createControlPlane → runNow・getCycle・approveCycleItem・markCycleItemExecuted）だけから通す。
 //
 // 境界（ユーザーの条件。再帰的自己改善のシステムはオンプレ、成果物の正本はクラウド）:
@@ -16,11 +17,12 @@
 // キャンペーンの送信先は開発の email-optin のセグメント（setup が作る。本番と同じ定義）で、it- のコンタクトを 1 件だけ手で入れる。
 // 開発の Mautic はキャンペーンの cron を回さないので、公開しただけでは送られない。テストは it- のコンタクトにだけキャンペーンを動かし、
 // MailHog に届いたことを確かめる（セグメントにいるほかの開発のコンタクトには送らない）。
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { HookJSONOutput, Options } from "@anthropic-ai/claude-agent-sdk";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ControlPlane, CycleView, RunRecord } from "../src/contract.js";
+import { BASE_TIME_TOLERANCE_MS } from "../src/cycle/urls.js";
 import { ControlPlaneInputError } from "../src/index.js";
 import { awsError, aws, resetAws, snsPublishes } from "./helpers/aws-mock.js";
 import { callPreToolUse, init, lastQuery, later, resetSdk, result, script, sdk } from "./helpers/agent-sdk.js";
@@ -29,12 +31,14 @@ import {
   CTA_BEFORE,
   CTA_FILE,
   type CycleProposalOptions,
+  PLUGIN_NAME,
   allChecks,
   auditText,
   buildEnvRecord,
   commitAll,
   correlationIdOf,
   cycleProposalText,
+  distributableDraft,
   itemOf,
   jstYear,
   mondayOfThisWeekJst,
@@ -44,6 +48,8 @@ import {
 } from "./helpers/cycle-fixture.js";
 import {
   articleCover,
+  articleIds,
+  articleZips,
   attachTestCover,
   campaignData,
   createDraftArticle,
@@ -270,6 +276,42 @@ function approveInMain(options: CycleProposalOptions, prNumber: number): string 
   return commitAll(fx.main, `add: ${options.id} を承認（PR #${prNumber}）`);
 }
 
+/** 公開済みの記事を紹介する email_campaign の change.description（1 行目が読者、2 行目が紹介する記事。after はその後の行） */
+const introducing = (slug: string, ...after: string[]): string => ["読者: welfare_partner", `紹介する記事: /blog/${slug}/`, ...after].join("\n");
+
+/** 紹介する記事を、開発の Strapi に表紙つきで公開しておく（表紙が無いと article-cover の対象になる）。後片付けは local に足す */
+async function publishIntroducedArticle(local: Cleanup, label: string, title: string): Promise<{ documentId: string; slug: string }> {
+  const slug = `${RUN_ID}-${label}`;
+  const documentId = await createDraftArticle({ title, slug, description: "紹介する記事", body: "本文" });
+  local.add(`記事 ${documentId}`, () => deleteArticle(documentId));
+  const coverId = await attachTestCover(documentId, writeToken.accessKey);
+  local.add(`メディア ${coverId}`, () => deleteUploadFile(coverId));
+  await publishArticle(documentId);
+  return { documentId, slug };
+}
+
+/** campaign-planner が作るメールとキャンペーン（どちらも未公開）を開発の Mautic に作る。guard は作成の前に呼ぶフック */
+async function createCampaignRecords(
+  local: Cleanup,
+  input: { proposalId: string; slug: string; label: string; subject: string },
+  guard: (resource: "emails" | "campaigns", data: Record<string, unknown>) => Promise<unknown> = async () => undefined,
+): Promise<{ email: number; campaign: number }> {
+  const linkUrl = `${site.url}/blog/${input.slug}/?utm_source=mautic&utm_medium=email&utm_campaign=${input.proposalId}`;
+  const emailData = templateEmailData({
+    name: itName(`${input.label}-email`),
+    subject: input.subject,
+    html: `<p>記事を公開しました。</p><p><a href="${linkUrl}">記事を読む</a></p><p>{unsubscribe_text}</p>`,
+  });
+  await guard("emails", emailData);
+  const email = await createMauticRecord("emails", emailData);
+  local.add(`メール ${email}`, () => deleteMauticRecord("emails", email));
+  const record = campaignData({ name: itName(`${input.label}-campaign`), segmentId: emailOptinSegmentId(), emailId: email });
+  await guard("campaigns", record);
+  const campaign = await createMauticRecord("campaigns", record);
+  local.add(`キャンペーン ${campaign}`, () => deleteMauticRecord("campaigns", campaign));
+  return { email, campaign };
+}
+
 /**
  * メールのヘッダーの encoded-word（RFC 2047。=?UTF-8?B?…?= と =?UTF-8?Q?…?=）を戻す。日本語の件名は MailHog の API ではこの形のまま。
  * 隣り合う encoded-word は、文字が語の境目で切れていることがあるので、バイト列をつないでから UTF-8 として読む
@@ -308,11 +350,11 @@ describe("改善ループの 1 周（結合）", () => {
 
           // ---- 前提: 公開サイトにある記事（シグナルの対象）と、キャンペーンの送信先（開発の Strapi・Mautic） ----
           const slugA = `${RUN_ID}-rewrite`;
-          const slugC = `${RUN_ID}-campaign`;
-          const titleC = `${RUN_ID} 運営指導に備える記録の電子化（1 次資料のまとめ）`;
           const articleA = await createDraftArticle({ title: `${RUN_ID} 介護記録の電子化`, slug: slugA, description: "介護記録の電子化の手順", body: "旧版の本文" });
           local.add(`記事 ${articleA}`, () => deleteArticle(articleA));
           await publishArticle(articleA);
+          // キャンペーンが紹介する記事（公開済み。公開サイトにはまだ配信されていない）
+          const { documentId: articleC, slug: slugC } = await publishIntroducedArticle(local, "campaign", `${RUN_ID} 運営指導に備える記録の電子化（1 次資料のまとめ）`);
           // 送信先は開発の email-optin のセグメント（setup が作る）。お知らせを希望した it- のコンタクトを 1 件だけ手で入れる（件数を 1 以上にする）
           const segmentId = emailOptinSegmentId();
           const segmentName = await mauticSegmentName(segmentId);
@@ -391,7 +433,7 @@ describe("改善ループの 1 周（結合）", () => {
               kind: "email_campaign",
               entity: "E-09",
               identifier: `segment:email-optin#${slugC}`,
-              description: "介護事業所向けに、運営指導に備える記録の電子化の 1 次資料のまとめを記事にし、メールで案内する",
+              description: introducing(slugC, "", "運営指導に備える記録の電子化の 1 次資料のまとめを、メールで案内する"),
               evidence: [{ auditId: conversationAudit, source: "conversations", summary: "記録の電子化についての問い合わせが 7 件" }],
               metric: "MA-form-submissions",
             },
@@ -470,53 +512,37 @@ describe("改善ループの 1 周（結合）", () => {
           expect(lastQuery().prompt).toContain(`PRP: ${ids.content}`);
           expect(lastQuery().prompt).toContain(`SITE_URL: ${site.url}`);
 
-          // キャンペーン一式（campaign-planner。記事の下書き・未公開のメールとキャンペーン）
+          // キャンペーン（campaign-planner。公開済みの記事を紹介する、未公開のメールとキャンペーン）
           const campaign = stepRecorder();
-          const created: { article?: string; email?: number; campaign?: number } = {};
+          const created: { email?: number; campaign?: number } = {};
           const articleUrlC = `${site.url}/blog/${slugC}/`;
           script([
             init(),
             campaign.step(async (options) => {
-              const article = { title: titleC, slug: slugC, description: "運営指導に備える記録の電子化", body: "## 出典\n\n- 厚生労働省" };
-              await campaign.guard(options, "mcp__strapi-prod__create_article", { data: { title: article.title, slug: article.slug, description: article.description } });
-              created.article = await createDraftArticle(article);
-              const articleId = created.article;
-              local.add(`記事 ${articleId}`, () => deleteArticle(articleId));
-
-              const email = templateEmailData({
-                name: itName("cycle-email"),
-                subject: "運営指導に備える記録の電子化",
-                html: `<p>記録の電子化の要点をまとめました。</p><p><a href="${articleUrlC}?utm_source=mautic&utm_medium=email&utm_campaign=${ids.campaign}">記事を読む</a></p><p>{unsubscribe_text}</p>`,
-              });
-              await campaign.guard(options, "mcp__mautic-prod__mautic_create_record", { resource: "emails", data: email });
-              created.email = await createMauticRecord("emails", email);
-              const emailId = created.email;
-              local.add(`メール ${emailId}`, () => deleteMauticRecord("emails", emailId));
-
-              const record = campaignData({ name: itName("cycle-campaign"), segmentId, emailId });
-              await campaign.guard(options, "mcp__mautic-prod__mautic_create_record", { resource: "campaigns", data: record });
-              created.campaign = await createMauticRecord("campaigns", record);
-              const campaignId = created.campaign;
-              local.add(`キャンペーン ${campaignId}`, () => deleteMauticRecord("campaigns", campaignId));
+              const records = await createCampaignRecords(
+                local,
+                { proposalId: ids.campaign, slug: slugC, label: "cycle", subject: "運営指導に備える記録の電子化" },
+                (resource, data) => campaign.guard(options, "mcp__mautic-prod__mautic_create_record", { resource, data }),
+              );
+              created.email = records.email;
+              created.campaign = records.campaign;
             }),
             // 結果の文は、作ったものの id が分かってから組み立てる
             later(() =>
               result(
-                `SUMMARY: ${ids.campaign} のキャンペーン一式を未公開で作った。メールとキャンペーンの両方を公開すると送信が始まる\n` +
-                  `CREATED: article=${created.article}\nCREATED: email=${created.email}\nCREATED: campaign=${created.campaign}\nTARGET_IDS: ${ids.campaign}`,
+                `SUMMARY: ${ids.campaign} のメールとキャンペーンを未公開で作った\n` +
+                  `CREATED: email=${created.email}\nCREATED: campaign=${created.campaign}\nTARGET_IDS: ${ids.campaign}`,
               ),
             ),
           ]);
           const campaignRun = await runJob("cycle-campaign");
           campaign.assertClean();
           expect(campaignRun).toMatchObject({ outcome: "success", trigger: "proposal", agentName: "campaign-planner" });
-          // エージェントの作成は、未公開・template のメール・email.send だけのキャンペーン・下書きの記事なので、どれもフックを通る
+          // エージェントの作成は、未公開・template のメールと email.send だけのキャンペーンなので、どちらもフックを通る
           expect(campaign.guards.map((g) => [g.tool, g.output])).toEqual([
-            ["mcp__strapi-prod__create_article", {}],
             ["mcp__mautic-prod__mautic_create_record", {}],
             ["mcp__mautic-prod__mautic_create_record", {}],
           ]);
-          const articleC = created.article!;
 
           // コードの差分（design-implementer。作業場の frontend/verdant-virgo/src に未コミットの差分を作る）
           const code = stepRecorder();
@@ -536,18 +562,16 @@ describe("改善ループの 1 周（結合）", () => {
           }
 
           // アイキャッチ画像（article-cover。OpenAI で作り、Strapi に上げて下書きの cover に結ぶ）
-          const coverRuns = await runCoverUntilReached([titleA, titleC]);
+          const coverRuns = await runCoverUntilReached([titleA]);
           // テストの記事に届いた実行では、テストの記事は結べる。同じ実行でほかの下書き（モックが断る）を試みていれば partial になる
           expect(["success", "partial"]).toContain(coverRuns.at(-1)!.outcome);
-          // テストの記事の生成は 1 回ずつだけ（結べた記事は表紙の無い下書きの一覧から消える）
-          expect(imagePrompts().filter((prompt) => prompt.includes(RUN_ID))).toHaveLength(2);
+          // テストの記事の生成は 1 回だけ（結べた記事は表紙の無い下書きの一覧から消える。紹介する記事は表紙があるので対象にならない）
+          expect(imagePrompts().filter((prompt) => prompt.includes(RUN_ID))).toHaveLength(1);
           // OpenAI のキーは control-plane だけが持ち、再試行しない（1 回ごとに課金されるため）
           expect(openai.clients.every((client) => client.apiKey === OPENAI_KEY && client.maxRetries === 0)).toBe(true);
-          for (const documentId of [articleA, articleC]) {
-            const coverFile = await articleCover(documentId, "draft");
-            expect(coverFile, `${documentId} の下書きに cover が結ばれていない`).not.toBeNull();
-            local.add(`メディア ${coverFile!.id}`, () => deleteUploadFile(coverFile!.id));
-          }
+          const coverFile = await articleCover(articleA, "draft");
+          expect(coverFile, `${articleA} の下書きに cover が結ばれていない`).not.toBeNull();
+          local.add(`メディア ${coverFile!.id}`, () => deleteUploadFile(coverFile!.id));
 
           // ---- 周の項目が OK 待ちになる（シグナル → E-12 → E-13 → 下書き・差分のつながりが見える） ----
           expect((await runJob("cycle-collect")).outcome).toBe("success");
@@ -563,13 +587,16 @@ describe("改善ループの 1 周（結合）", () => {
           expect(campaignItem.evidence.map((e) => e.auditId)).toEqual([conversationAudit]);
           expect(campaignItem.preview).toMatchObject({
             kind: "campaign",
+            introduces: true,
             articleDocumentId: articleC,
             linkUrl: `${articleUrlC}?utm_source=mautic&utm_medium=email&utm_campaign=${ids.campaign}`,
             emailId: created.email,
             emailSubject: "運営指導に備える記録の電子化",
             campaignId: created.campaign,
             segmentName,
+            // 表紙と配布ファイルは、紹介する記事の側の項目が確かめる
             assets: [],
+            coverUrl: null,
           });
           // 送信先の件数（手で入れた it- のコンタクトを含む）と、OK のときの指紋（送る直前に比べる）
           const campaignPreview = campaignItem.preview.kind === "campaign" ? campaignItem.preview : null;
@@ -613,22 +640,20 @@ describe("改善ループの 1 周（結合）", () => {
           await plane.markCycleItemExecuted(codeItem.itemId, ACTOR);
           await waitItemState(cycleId, codeItem.itemId, "confirmed");
 
-          // キャンペーン: OK は送信の予約。手順は ①（記事の公開）②（配信を待つ）だけで、人は Mautic で公開しない。「実行した」も無い
+          // キャンペーン: OK は送信の予約。記事は公開済みなので、手順は監視アプリの送信を待つことだけで、人は Mautic で公開しない。「実行した」も無い
           const campaignSteps = itemOf(view, "campaign", ids.campaign).steps.map((s) => s.text);
-          expect(campaignSteps.map((text) => text.slice(0, 1))).toEqual(["①", "②"]);
-          expect(campaignSteps[1]).toContain("監視アプリ");
+          expect(campaignSteps).toEqual([expect.stringMatching(/監視アプリが送る（Mautic では操作しない）/)]);
           await expectInputError(plane.markCycleItemExecuted(campaignItem.itemId, ACTOR), /キャンペーンは監視アプリが送る/);
-          // 配信の前の campaign-send は、条件 2（記事を含む配信がまだ確かめられていない）で待ち、何も公開しない
+          // 配信の前の campaign-send は、条件 2（紹介する記事が公開サイトに出ていない）で待ち、何も公開しない
           const early = await runJob("campaign-send");
           expect(early).toMatchObject({ outcome: "success", builtin: "campaign-send", targetIds: [] });
           expect(early.summary).toContain("待ち 1 件: 条件 2");
           const reserved = itemOf(await plane.getCycle(cycleId), "campaign", ids.campaign);
           expect(reserved.state).toBe("approved");
-          expect(reserved.stateReason).toMatch(/^送信の予約中。そろっていない条件: 2 記事（/);
+          expect(reserved.stateReason).toMatch(/^送信の予約中。そろっていない条件: 2 紹介する記事（/);
           expect(reserved.campaignSend).toBeNull();
           expect(await mauticIsPublished("emails", created.email!)).toBe(false);
           expect(await mauticIsPublished("campaigns", created.campaign!)).toBe(false);
-          await publishArticle(articleC);
 
           // ---- ⑦ ビルドと配信: 公開とマージを検知して、本番の値でビルドと計測を行い、配信の項目にする ----
           const check = await runJob("published-article-check", 240_000);
@@ -692,9 +717,6 @@ describe("改善ループの 1 周（結合）", () => {
           // 反映を確かめた項目には、E-13 の applied_at を記録する手順が出る（記録は配信した人。ADR-16）
           expect(itemOf(view, "article", ids.content).steps.some((s) => s.text.includes(`docs/proposals/${ids.content}.md の applied_at`))).toBe(true);
 
-          // キャンペーンの手順にも Mautic での公開（③）は出ない（送ったのは監視アプリ）
-          expect(itemOf(view, "campaign", ids.campaign).steps.some((s) => s.text.startsWith("③"))).toBe(false);
-
           // ---- 周のまとめ: シグナル由来の改修案 3 件がすべて反映された ----
           view = await plane.getCycle(cycleId);
           expect(view.summary).toEqual({ proposals: 3, reflected: 3, awaiting: 0, rejected: 0, stuck: 0, keywordReflected: 0 });
@@ -757,11 +779,11 @@ describe("改善ループの 1 周（結合）", () => {
     }
 
     /** 承認済み main の E-13（作用のジョブが受け取る） */
-    function approvedProposal(id: string, kind: CycleProposalOptions["kind"], identifier = "url_path=/"): void {
+    function approvedProposal(id: string, kind: CycleProposalOptions["kind"], identifier = "url_path=/", description = `${kind} の改修`): void {
       writeAt(
         fx.main,
         `docs/proposals/${id}.md`,
-        cycleProposalText({ id, kind, identifier, description: `${kind} の改修`, evidence: EVIDENCE, state: "approved", diffRef: "PR #92", approvedBy: { prNumber: 92, decidedAt: new Date().toISOString() } }),
+        cycleProposalText({ id, kind, identifier, description, evidence: EVIDENCE, state: "approved", diffRef: "PR #92", approvedBy: { prNumber: 92, decidedAt: new Date().toISOString() } }),
       );
     }
 
@@ -856,41 +878,62 @@ describe("改善ループの 1 周（結合）", () => {
       }
     });
 
-    it("入力: campaign-planner がメールを公開状態で作る・セグメントを作る・記事を公開状態で作る・email-optin 以外に送るキャンペーンを作る呼び出しは、PreToolUse のフックが拒否する", async () => {
+    it("入力: campaign-planner がメールを公開状態で作る・セグメントを作る・記事を作る・記事を公開する・email-optin 以外に送るキャンペーンを作る呼び出しは、PreToolUse のフックが拒否する", async () => {
       const id = `PRP-${YEAR}-0104`;
-      approvedProposal(id, "email_campaign", "segment:it-segment#it-slug");
+      const local = new Cleanup();
+      try {
+        const { slug } = await publishIntroducedArticle(local, "guard", `${RUN_ID} 守りの記事`);
+        approvedProposal(id, "email_campaign", `segment:email-optin#${slug}`, introducing(slug));
+        openPlane();
+        const recorder = stepRecorder();
+        script([
+          init(),
+          recorder.step(async (options) => {
+            await recorder.guard(options, "mcp__mautic-prod__mautic_create_record", {
+              resource: "emails",
+              data: { ...templateEmailData({ name: "it", subject: "s", html: "<p>b</p>" }), isPublished: true },
+            });
+            await recorder.guard(options, "mcp__mautic-prod__mautic_create_record", { resource: "segments", data: { name: "it", isPublished: false } });
+            await recorder.guard(options, "mcp__mautic-prod__mautic_create_record", { resource: "emails", data: { ...templateEmailData({ name: "it", subject: "s", html: "<p>b</p>" }), emailType: "list", lists: [1] } });
+            await recorder.guard(options, "mcp__strapi-prod__create_article", { data: { title: "t" } });
+            await recorder.guard(options, "mcp__strapi-prod__publish_article", { documentId: "abc" });
+            // 送信先が email-optin（CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID）でないキャンペーン
+            await recorder.guard(options, "mcp__mautic-prod__mautic_create_record", {
+              resource: "campaigns",
+              data: campaignData({ name: "it", segmentId: emailOptinSegmentId() + 100_000, emailId: 1 }),
+            });
+          }),
+          result(`SUMMARY: 守りに止められたため止めた\nTARGET_IDS: ${id}`),
+        ]);
+        const run = await runJob("cycle-campaign");
+        recorder.assertClean();
+        expect(run).toMatchObject({ trigger: "proposal", agentName: "campaign-planner" });
+        const decisions = recorder.guards.map(({ output }) => (output as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } }).hookSpecificOutput);
+        expect(decisions.map((d) => d?.permissionDecision)).toEqual(["deny", "deny", "deny", "deny", "deny", "deny"]);
+        expect(decisions[0]!.permissionDecisionReason).toMatch(/isPublished false/);
+        expect(decisions[1]!.permissionDecisionReason).toMatch(/only emails and campaigns/);
+        expect(decisions[2]!.permissionDecisionReason).toMatch(/emailType template/);
+        expect(decisions[3]!.permissionDecisionReason).toMatch(/does not create or update Strapi articles/);
+        expect(decisions[4]!.permissionDecisionReason).toMatch(/publishing or deleting/);
+        expect(decisions[5]!.permissionDecisionReason).toMatch(/キャンペーンの送信先は email-optin のセグメントだけ/);
+      } finally {
+        await local.runAll();
+      }
+    });
+
+    it("入力: 紹介する記事の行が無い・紹介する記事が公開されていない email_campaign は、エージェントを起動せずに理由を出して見送り、項目も作らない", async () => {
+      const [noLine, notPublished] = [`PRP-${YEAR}-0112`, `PRP-${YEAR}-0113`];
+      approvedProposal(noLine, "email_campaign", "segment:email-optin#it-slug");
+      approvedProposal(notPublished, "email_campaign", "segment:email-optin#it-slug", introducing(`${RUN_ID}-missing`));
       openPlane();
-      const recorder = stepRecorder();
-      script([
-        init(),
-        recorder.step(async (options) => {
-          await recorder.guard(options, "mcp__mautic-prod__mautic_create_record", {
-            resource: "emails",
-            data: { ...templateEmailData({ name: "it", subject: "s", html: "<p>b</p>" }), isPublished: true },
-          });
-          await recorder.guard(options, "mcp__mautic-prod__mautic_create_record", { resource: "segments", data: { name: "it", isPublished: false } });
-          await recorder.guard(options, "mcp__mautic-prod__mautic_create_record", { resource: "emails", data: { ...templateEmailData({ name: "it", subject: "s", html: "<p>b</p>" }), emailType: "list", lists: [1] } });
-          await recorder.guard(options, "mcp__strapi-prod__create_article", { data: { title: "t", publishedAt: new Date().toISOString() } });
-          await recorder.guard(options, "mcp__strapi-prod__publish_article", { documentId: "abc" });
-          // 送信先が email-optin（CONTROL_MAUTIC_EMAIL_OPTIN_SEGMENT_ID）でないキャンペーン
-          await recorder.guard(options, "mcp__mautic-prod__mautic_create_record", {
-            resource: "campaigns",
-            data: campaignData({ name: "it", segmentId: emailOptinSegmentId() + 100_000, emailId: 1 }),
-          });
-        }),
-        result(`SUMMARY: 守りに止められたため止めた\nTARGET_IDS: ${id}`),
-      ]);
-      const run = await runJob("cycle-campaign");
-      recorder.assertClean();
-      expect(run).toMatchObject({ trigger: "proposal", agentName: "campaign-planner" });
-      const decisions = recorder.guards.map(({ output }) => (output as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } }).hookSpecificOutput);
-      expect(decisions.map((d) => d?.permissionDecision)).toEqual(["deny", "deny", "deny", "deny", "deny", "deny"]);
-      expect(decisions[0]!.permissionDecisionReason).toMatch(/isPublished false/);
-      expect(decisions[1]!.permissionDecisionReason).toMatch(/only emails and campaigns/);
-      expect(decisions[2]!.permissionDecisionReason).toMatch(/emailType template/);
-      expect(decisions[3]!.permissionDecisionReason).toMatch(/drafts/);
-      expect(decisions[4]!.permissionDecisionReason).toMatch(/publishing or deleting/);
-      expect(decisions[5]!.permissionDecisionReason).toMatch(/キャンペーンの送信先は email-optin のセグメントだけ/);
+      const { runId, accepted } = await plane.runNow({ target: { kind: "job", jobId: "cycle-campaign" } });
+      expect(accepted).toBe(false);
+      const skipped = await waitFinished(plane, runId);
+      expect(skipped.outcome).toBe("skipped");
+      expect(skipped.skipReason).toContain(`${noLine}: change.description の 2 行目に紹介する記事の行`);
+      expect(skipped.skipReason).toContain(`${notPublished}: 紹介する記事（/blog/${RUN_ID}-missing/）が公開されていない`);
+      expect(sdk.query).not.toHaveBeenCalled();
+      expect((await plane.startCycle(ACTOR)).items).toEqual([]);
     });
 
     it("入力: 承認済みで未着手の E-13 が無ければ、作用のジョブはエージェントを起動せずに見送る", async () => {
@@ -942,17 +985,18 @@ describe("改善ループの 1 周（結合）", () => {
 
     it("サーバ: Mautic に届かないと、キャンペーンの項目は準備中のまま（cycle-collect は partial）", async () => {
       const id = `PRP-${YEAR}-0108`;
-      const documentId = await createDraftArticle({ title: `${RUN_ID} キャンペーンの記事`, slug: `${RUN_ID}-nomautic`, description: "キャンペーンの記事", body: "本文" });
+      const local = new Cleanup();
       try {
-        approvedProposal(id, "email_campaign", "segment:it-segment#it-slug");
+        const { slug } = await publishIntroducedArticle(local, "nomautic", `${RUN_ID} キャンペーンの記事`);
+        approvedProposal(id, "email_campaign", `segment:email-optin#${slug}`, introducing(slug));
         openPlane({ CONTROL_MAUTIC_URL: CLOSED_PORT_URL });
-        const run = await runAction("cycle-campaign", `SUMMARY: 一式を作った\nCREATED: article=${documentId}\nCREATED: email=999999\nCREATED: campaign=999999\nTARGET_IDS: ${id}`);
+        const run = await runAction("cycle-campaign", `SUMMARY: 未公開で作った\nCREATED: email=999999\nCREATED: campaign=999999\nTARGET_IDS: ${id}`);
         expect(run.outcome).toBe("success");
         const collected = await runJob("cycle-collect", 120_000);
         expect(collected).toMatchObject({ outcome: "partial", failureClass: "unreachable" });
         expect(itemOf(await plane.getCycle(collected.targetIds[0]), "campaign", id)).toMatchObject({ state: "preparing", preview: { kind: "pending" } });
       } finally {
-        await deleteArticle(documentId);
+        await local.runAll();
       }
     });
 
@@ -960,26 +1004,12 @@ describe("改善ループの 1 周（結合）", () => {
       const id = `PRP-${YEAR}-0111`;
       const local = new Cleanup();
       try {
-        const slug = `${RUN_ID}-fingerprint`;
-        const documentId = await createDraftArticle({ title: `${RUN_ID} 指紋の記事`, slug, description: "指紋の記事", body: "本文" });
-        local.add(`記事 ${documentId}`, () => deleteArticle(documentId));
-        const coverId = await attachTestCover(documentId, writeToken.accessKey);
-        local.add(`メディア ${coverId}`, () => deleteUploadFile(coverId));
-        const linkUrl = `${site.url}/blog/${slug}/?utm_source=mautic&utm_medium=email&utm_campaign=${id}`;
-        const emailId = await createMauticRecord(
-          "emails",
-          templateEmailData({ name: itName("fp-email"), subject: "OK のときの件名", html: `<p><a href="${linkUrl}">記事を読む</a></p><p>{unsubscribe_text}</p>` }),
-        );
-        local.add(`メール ${emailId}`, () => deleteMauticRecord("emails", emailId));
-        const campaignId = await createMauticRecord("campaigns", campaignData({ name: itName("fp-campaign"), segmentId: emailOptinSegmentId(), emailId }));
-        local.add(`キャンペーン ${campaignId}`, () => deleteMauticRecord("campaigns", campaignId));
+        const { slug } = await publishIntroducedArticle(local, "fingerprint", `${RUN_ID} 指紋の記事`);
+        const { email: emailId, campaign: campaignId } = await createCampaignRecords(local, { proposalId: id, slug, label: "fp", subject: "OK のときの件名" });
 
-        approvedProposal(id, "email_campaign", `segment:email-optin#${slug}`);
+        approvedProposal(id, "email_campaign", `segment:email-optin#${slug}`, introducing(slug));
         openPlane();
-        const run = await runAction(
-          "cycle-campaign",
-          `SUMMARY: 一式を作った\nCREATED: article=${documentId}\nCREATED: email=${emailId}\nCREATED: campaign=${campaignId}\nTARGET_IDS: ${id}`,
-        );
+        const run = await runAction("cycle-campaign", `SUMMARY: 未公開で作った\nCREATED: email=${emailId}\nCREATED: campaign=${campaignId}\nTARGET_IDS: ${id}`);
         expect(run.outcome).toBe("success");
         const collected = await runJob("cycle-collect");
         const cycleId = collected.targetIds[0]!;
@@ -1142,5 +1172,448 @@ describe("改善ループの 1 周（結合）", () => {
       expect(row.closedAt).not.toBeNull();
       expect(row.close?.stuck.no_proposal).toBe(1);
     });
+  });
+
+  describe("配布物（distributable）と、公開済みの記事を紹介するキャンペーン", () => {
+    const THEME = "it-annual-check";
+    const V1 = `PRP-${YEAR}-0201`;
+    const V2 = `PRP-${YEAR}-0202`;
+
+    interface DistributableRun {
+      run: RunRecord;
+      /** エージェントに渡ったプロンプト（PRP: と REVISION: の行を含む） */
+      prompt: string;
+      /** エージェントの書き込みの前に呼んだ PreToolUse のフックの結果 */
+      guards: HookJSONOutput[];
+      documentId: string;
+    }
+
+    /** distributable の E-13 を承認する。description の先頭の 3 行を監視アプリが読む */
+    function approveDistributable(id: string, version: number, edition: "新規" | "改訂", plugin: "あり" | "なし"): void {
+      approveInMain(
+        {
+          id,
+          kind: "distributable",
+          entity: "E-04",
+          identifier: `distributable:${THEME}@v${version}`,
+          description: `読者: welfare_partner\n版: ${edition}\nPlugin の変更: ${plugin}\n\n年次の点検の Plugin と紹介記事`,
+          evidence: EVIDENCE,
+        },
+        200 + version,
+      );
+    }
+
+    /**
+     * cycle-distributable を 1 回動かす。エージェント（モック）の代わりに、article が開発の Strapi の下書きを作り（直し）、
+     * draft の原稿を作業場に書く。どちらの前にも、SDK と同じ形で PreToolUse のフックを呼ぶ
+     */
+    async function runDistributable(
+      id: string,
+      article: (guard: (tool: string, input: Record<string, unknown>) => Promise<unknown>) => Promise<string>,
+      draft: Omit<Parameters<typeof distributableDraft>[0], "proposalId" | "documentId">,
+    ): Promise<DistributableRun> {
+      const recorder = stepRecorder();
+      let documentId = "";
+      script([
+        init(),
+        recorder.step(async (options) => {
+          documentId = await article((tool, input) => recorder.guard(options, tool, input));
+          for (const [path, body] of Object.entries(distributableDraft({ proposalId: id, documentId, ...draft }))) {
+            await recorder.guard(options, "Write", { file_path: join(fx.worktree, path) });
+            const file = join(fx.worktree, path);
+            mkdirSync(dirname(file), { recursive: true });
+            writeFileSync(file, body);
+          }
+        }),
+        later(() => result(`SUMMARY: ${id} の配布物の原稿と紹介記事の下書きを作った\nCREATED: article=${documentId}\nTARGET_IDS: ${id}`)),
+      ]);
+      const run = await runJob("cycle-distributable");
+      recorder.assertClean();
+      return { run, prompt: lastQuery().prompt, guards: recorder.guards.map(({ output }) => output), documentId };
+    }
+
+    /** 版 1 の紹介記事の下書きと、Plugin・表紙の原稿を作る */
+    async function draftV1(local: Cleanup): Promise<DistributableRun & { slug: string }> {
+      const slug = `${RUN_ID}-dist`;
+      approveDistributable(V1, 1, "新規", "あり");
+      const drafted = await runDistributable(
+        V1,
+        async (guard) => {
+          const input = { title: `${RUN_ID} 年次の点検の Plugin`, slug, description: "年次の点検を進める Plugin の紹介" };
+          await guard("mcp__strapi-prod__create_article", { data: input });
+          const documentId = await createDraftArticle({ ...input, body: "## 使い方\n\n版 1 の本文" });
+          local.add(`記事 ${documentId}`, () => deleteArticle(documentId));
+          return documentId;
+        },
+        { zip: true, cover: true },
+      );
+      return { ...drafted, slug };
+    }
+
+    /** 版 2（Plugin の変更: なし）: 公開済みの記事の下書きの題・説明文・本文を書き直し、draft の原稿だけを作る */
+    async function draftV2(documentId: string, draft: Parameters<typeof runDistributable>[2]): Promise<DistributableRun> {
+      approveDistributable(V2, 2, "改訂", "なし");
+      return runDistributable(
+        V2,
+        async (guard) => {
+          const input = { title: `${RUN_ID} 年次の点検の Plugin（2 版）`, description: "改定に合わせて直した紹介" };
+          const body = "## 使い方\n\n版 2 の本文";
+          await guard("mcp__strapi-prod__update_article", { documentId, data: { ...input, blocks: [{ __component: "shared.rich-text", body }] } });
+          await updateDraftArticle(documentId, { ...input, body });
+          return documentId;
+        },
+        draft,
+      );
+    }
+
+    /** campaign-asset-upload を動かす。上げたファイル（zip・表紙）は、成否を確かめる前に後片付けに足す */
+    async function uploadAssets(local: Cleanup): Promise<RunRecord> {
+      const run = await runJob("campaign-asset-upload");
+      for (const target of run.targetIds) {
+        const fileId = Number(/^asset(?:-media)?:.*:(\d+)$/.exec(target)?.[1]);
+        if (Number.isInteger(fileId)) local.add(`メディア ${fileId}`, () => deleteUploadFile(fileId));
+      }
+      return run;
+    }
+
+    /** cycle-collect の後の、今の周の項目 */
+    async function collectItem(kind: ViewItem["kind"], id: string): Promise<ViewItem> {
+      expect(await runJob("cycle-collect")).toMatchObject({ outcome: "success" });
+      return itemOf(await plane.getCycle(), kind, id);
+    }
+
+    const approve = (item: ViewItem): Promise<CycleView> => plane.approveCycleItem(item.itemId, allChecks(item), ACTOR, item.updatedAt);
+
+    /** 人が Strapi で公開して「実行した」を押し、公開版の確かめが終わって配信を待つまで。公開した後の時刻（ミリ秒）を返す */
+    async function publishAndWaitForDeploy(item: ViewItem, documentId: string): Promise<number> {
+      await publishArticle(documentId);
+      const publishedAt = Date.now();
+      await plane.markCycleItemExecuted(item.itemId, ACTOR);
+      await vi.waitFor(
+        async () => {
+          const current = (await plane.getCycle(item.cycleId)).items.find((candidate) => candidate.itemId === item.itemId);
+          expect(current).toMatchObject({ state: "executed", stateReason: "公開は確かめた。この版を含む配信（deploy の項目）を待っている" });
+        },
+        { timeout: 60_000, interval: 250 },
+      );
+      return publishedAt;
+    }
+
+    /** ビルドと計測 → 配信の OK → 人の配信 →「実行した」→ 配信の確かめ */
+    async function deploySite(): Promise<void> {
+      expect(await runJob("published-article-check", 240_000)).toMatchObject({ outcome: "success" });
+      const view = await plane.getCycle();
+      const deploy = view.items.find((item) => item.kind === "deploy" && item.state === "awaiting_review");
+      if (deploy?.preview.kind !== "deploy") throw new Error("OK 待ちの配信の項目が無い");
+      await approve(deploy);
+      site.deploy(deploy.preview.distPath);
+      await plane.markCycleItemExecuted(deploy.itemId, ACTOR);
+      await waitItemState(deploy.cycleId, deploy.itemId, "confirmed");
+    }
+
+    /** 起票のエージェント（proposal-writer）のプロンプトに渡る DIST: の行 */
+    async function distLines(): Promise<string[]> {
+      script([init(), result("SUMMARY: 起票するものは無い")]);
+      await runJob("daily-propose");
+      return lastQuery().prompt.split("\n").filter((line) => line.startsWith("DIST: "));
+    }
+
+    const distLine = (version: number, id: string, slug: string, pluginChanged: "yes" | "no") =>
+      expect.stringMatching(
+        new RegExp(`^DIST: theme=${THEME} version=${version} proposal_id=${id} reader=welfare_partner article_path=/blog/${slug}/ plugin_changed=${pluginChanged} confirmed_at=\\S+$`),
+      );
+
+    /** 版 1 を確かめ済みにする。zipUrl は公開サイトの zip の URL */
+    async function releaseV1(local: Cleanup): Promise<{ documentId: string; slug: string; zipUrl: string; publishedAt: number }> {
+      const { documentId, slug } = await draftV1(local);
+      await uploadAssets(local);
+      const item = await collectItem("distributable", V1);
+      await approve(item);
+      const publishedAt = await publishAndWaitForDeploy(item, documentId);
+      await deploySite();
+      await waitItemState(item.cycleId, item.itemId, "confirmed");
+      const zipUrl = item.preview.kind === "distributable" ? item.preview.assets[0]?.url : null;
+      if (!zipUrl) throw new Error("版 1 の zip の URL が無い");
+      return { documentId, slug, zipUrl, publishedAt };
+    }
+
+    /**
+     * 版 1 の公開から、公開と配信の時刻の比べ方の許容幅（BASE_TIME_TOLERANCE_MS）より長く空ける。
+     * 続けて版 2 の下書きを書くと、版 1 の配信が版 2 も含むと数えられる（本番の改訂では、日単位で空く）
+     */
+    async function waitPastTolerance(publishedAt: number): Promise<void> {
+      await vi.waitFor(() => expect(Date.now() - publishedAt).toBeGreaterThan(BASE_TIME_TOLERANCE_MS + 1_000), {
+        timeout: BASE_TIME_TOLERANCE_MS + 10_000,
+        interval: 200,
+      });
+    }
+
+    it(
+      "正常系: distributable の v1 が、下書き → アップロード → OK → 公開 → 配信 → 確かめ済みになり、DIST: の行に出る",
+      async () => {
+        const local = new Cleanup();
+        try {
+          openPlane();
+          // 下書き: 紹介記事の下書きと、作業場の campaign-assets/<PRP>/ の原稿
+          const { run, prompt, guards, documentId, slug } = await draftV1(local);
+          expect(run).toMatchObject({ outcome: "success", trigger: "proposal", agentName: "distributable-builder" });
+          expect(prompt).toContain(`PRP: ${V1}`);
+          expect(prompt).not.toContain("REVISION:");
+          for (const output of guards) expect(output).toEqual({});
+
+          // アップロードの前は、表紙も配布ファイルも記事に結ばれていないので OK できない（配布ファイルだけが無いときは下の異常系）
+          const before = await collectItem("distributable", V1);
+          expect(before).toMatchObject({ state: "awaiting_review", preview: { assets: [{ url: null }, { url: null }] } });
+          await expectInputError(approve(before), /^アイキャッチ画像がまだ無い/);
+
+          // アップロード: 検証を通った zip と表紙を Strapi に上げ、下書きに結ぶ
+          const upload = await uploadAssets(local);
+          expect(upload).toMatchObject({ outcome: "success", builtin: "campaign-asset-upload" });
+          expect(upload.summary).toContain("完了 1・失敗 0");
+          expect(await articleZips(documentId, "draft")).toHaveLength(1);
+          expect(await articleCover(documentId, "draft")).not.toBeNull();
+
+          // OK: 画面に版・読者・Plugin の要約・配布ファイルが出る
+          const item = await collectItem("distributable", V1);
+          expect(item).toMatchObject({ state: "awaiting_review", stage: "draft", proposalId: V1 });
+          expect(item.preview).toMatchObject({
+            kind: "distributable",
+            documentId,
+            slug,
+            theme: THEME,
+            version: 1,
+            reader: "welfare_partner",
+            pluginChanged: true,
+            lostKinds: [],
+            foreignFiles: [],
+            assets: [{ name: `${PLUGIN_NAME}.zip`, url: expect.stringMatching(new RegExp(`^${site.url}/files/[0-9a-f]{16}/${PLUGIN_NAME}\\.zip$`)) }],
+            plugin: { name: PLUGIN_NAME, version: "1.0.0", skills: ["annual-check"], mcpTools: [], bundle: "none" },
+          });
+          await approve(item);
+
+          // 公開: 公開版を確かめても、配信を確かめるまでは確かめ済みにならず、起票にも渡らない
+          await publishAndWaitForDeploy(item, documentId);
+          expect(await distLines()).toEqual([]);
+
+          // 配信: 記事と zip が公開サイトに出たことを確かめて、確かめ済みになる
+          await deploySite();
+          await waitItemState(item.cycleId, item.itemId, "confirmed");
+          const zipUrl = item.preview.kind === "distributable" ? item.preview.assets[0]!.url! : "";
+          const zip = await fetch(zipUrl);
+          expect(zip.status).toBe(200);
+          expect(Buffer.from(await zip.arrayBuffer()).subarray(0, 2).toString("latin1")).toBe("PK");
+          expect(await distLines()).toEqual([distLine(1, V1, slug, "yes")]);
+          expect((await collectItem("distributable", V1)).reflectedAt).not.toBeNull();
+        } finally {
+          await local.runAll();
+        }
+      },
+      300_000,
+    );
+
+    it(
+      "正常系: v2（Plugin の変更: なし）は carry_over で zip が残り、公開しただけでは executed のまま、配信を確かめると confirmed",
+      async () => {
+        const local = new Cleanup();
+        try {
+          openPlane();
+          const { documentId, slug, zipUrl, publishedAt } = await releaseV1(local);
+          await waitPastTolerance(publishedAt);
+
+          // 改訂の対象は、監視アプリが確かめ済みの版 1 から決めて渡す
+          const { run, prompt, guards } = await draftV2(documentId, { carryOver: ["zip"] });
+          expect(run).toMatchObject({ outcome: "success", trigger: "proposal" });
+          expect(prompt).toContain(`PRP: ${V2}\nREVISION: document_id=${documentId} previous_proposal_id=${V1} previous_version=1 plugin_proposal_id=${V1}`);
+          for (const output of guards) expect(output).toEqual({});
+          // 本文の書き直しで下書きの zip は外れ、carry_over で公開版の zip が戻る
+          const published = await articleZips(documentId, "published");
+          expect(published).toHaveLength(1);
+          expect(await articleZips(documentId, "draft")).toEqual([]);
+          expect(await uploadAssets(local)).toMatchObject({ outcome: "success", targetIds: [] });
+          expect((await articleZips(documentId, "draft")).map((file) => file.id)).toEqual(published.map((file) => file.id));
+
+          const item = await collectItem("distributable", V2);
+          expect(item).toMatchObject({
+            state: "awaiting_review",
+            preview: { kind: "distributable", version: 2, pluginChanged: false, lostKinds: [], foreignFiles: [], assets: [{ name: `${PLUGIN_NAME}.zip`, url: zipUrl }], plugin: null },
+          });
+          await approve(item);
+
+          // 記事の URL は版 1 の配信で既に 200 を返すが、版 2 を含む配信を確かめるまでは executed のまま（cycle-collect が確かめ直しても同じ）
+          await publishAndWaitForDeploy(item, documentId);
+          expect((await fetch(`${site.url}/blog/${slug}/`)).status).toBe(200);
+          expect((await collectItem("distributable", V2)).state).toBe("executed");
+          expect(await distLines()).toEqual([distLine(1, V1, slug, "yes")]);
+
+          await deploySite();
+          await waitItemState(item.cycleId, item.itemId, "confirmed");
+          expect((await fetch(zipUrl)).status).toBe(200);
+          expect(await distLines()).toEqual([distLine(1, V1, slug, "yes"), distLine(2, V2, slug, "no")]);
+        } finally {
+          await local.runAll();
+        }
+      },
+      300_000,
+    );
+
+    it(
+      "正常系: その記事を紹介する email_campaign が、記事を作らずに送信まで進む",
+      async () => {
+        const id = `PRP-${YEAR}-0203`;
+        const local = new Cleanup();
+        try {
+          openPlane();
+          const { documentId, slug } = await releaseV1(local);
+          const segmentId = emailOptinSegmentId();
+          const contact = await createOptinContact(itEmail("notice-optin"), segmentId);
+          local.add(`コンタクト ${contact}`, () => deleteContact(contact));
+          const articlesBefore = await articleIds();
+
+          approveInMain(
+            {
+              id,
+              kind: "email_campaign",
+              entity: "E-09",
+              identifier: `segment:email-optin#${THEME}@v1`,
+              description: introducing(slug, `配布物の提案: ${V1}`, "", "年次の点検の Plugin を配り始めたことを知らせる"),
+              evidence: EVIDENCE,
+            },
+            203,
+          );
+          const recorder = stepRecorder();
+          let created = { email: 0, campaign: 0 };
+          script([
+            init(),
+            recorder.step(async (options) => {
+              await recorder.guard(options, "mcp__strapi-prod__create_article", { data: { title: "t" } });
+              created = await createCampaignRecords(local, { proposalId: id, slug, label: "notice", subject: "年次の点検の Plugin を公開しました" }, (resource, data) =>
+                recorder.guard(options, "mcp__mautic-prod__mautic_create_record", { resource, data }),
+              );
+            }),
+            later(() => result(`SUMMARY: メールとキャンペーンを未公開で作った\nCREATED: email=${created.email}\nCREATED: campaign=${created.campaign}\nTARGET_IDS: ${id}`)),
+          ]);
+          expect(await runJob("cycle-campaign")).toMatchObject({ outcome: "success", trigger: "proposal", agentName: "campaign-planner" });
+          recorder.assertClean();
+          // 記事は作れない（フックが拒む）。メールとキャンペーンの未公開の作成だけが通る
+          expect(recorder.guards.map(({ output }) => Object.keys(output))).toEqual([["hookSpecificOutput"], [], []]);
+
+          const item = await collectItem("campaign", id);
+          expect(item).toMatchObject({
+            state: "awaiting_review",
+            preview: { kind: "campaign", introduces: true, articleDocumentId: documentId, emailId: created.email, campaignId: created.campaign, assets: [], coverUrl: null },
+          });
+          // 確認項目はメールの分だけ（記事と Plugin は配布物の項目で OK 済み）
+          expect(allChecks(item)).toEqual(["anti-spam-law", "consented-recipients", "premiums-labeling", "email-facts-sourced", "link-utm"]);
+          await approve(item);
+
+          // 記事は配信済みなので、配信を待たずに送信できる
+          const send = await runJob("campaign-send");
+          expect(send).toMatchObject({ outcome: "success", targetIds: [`sent:email-optin:${item.itemId}`] });
+          await waitItemState(item.cycleId, item.itemId, "confirmed");
+          expect(await mauticIsPublished("emails", created.email)).toBe(true);
+          expect(await mauticIsPublished("campaigns", created.campaign)).toBe(true);
+          expect(await articleIds()).toEqual(articlesBefore);
+        } finally {
+          await local.runAll();
+        }
+      },
+      300_000,
+    );
+
+    it(
+      "正常系: PRP-2026-0007 の形（紹介する記事の行なし・下書きの記事つき）が、送信まで進む",
+      async () => {
+        const id = "PRP-2026-0007";
+        const local = new Cleanup();
+        try {
+          const contact = await createOptinContact(itEmail("legacy-optin"), emailOptinSegmentId());
+          local.add(`コンタクト ${contact}`, () => deleteContact(contact));
+          const slug = `${RUN_ID}-legacy`;
+          const documentId = await createDraftArticle({ title: `${RUN_ID} 旧い形の記事`, slug, description: "旧い形の記事", body: "本文" });
+          local.add(`記事 ${documentId}`, () => deleteArticle(documentId));
+          const coverId = await attachTestCover(documentId, writeToken.accessKey);
+          local.add(`メディア ${coverId}`, () => deleteUploadFile(coverId));
+          const created = await createCampaignRecords(local, { proposalId: id, slug, label: "legacy", subject: "旧い形のお知らせ" });
+
+          openPlane();
+          approveInMain(
+            { id, kind: "email_campaign", entity: "E-09", identifier: `segment:email-optin#${slug}`, description: "福祉の事業所向けの 1 次資料のまとめと Plugin を記事にし、メールで案内する", evidence: EVIDENCE },
+            207,
+          );
+          script([
+            init(),
+            result(`SUMMARY: 一式を未公開で作った\nCREATED: article=${documentId}\nCREATED: email=${created.email}\nCREATED: campaign=${created.campaign}\nTARGET_IDS: ${id}`),
+          ]);
+          expect(await runJob("cycle-campaign")).toMatchObject({ outcome: "success", trigger: "proposal" });
+
+          // 記事と Plugin も同じ項目で OK するので、配布物の確認項目も出る
+          const item = await collectItem("campaign", id);
+          expect(item).toMatchObject({ state: "awaiting_review", preview: { kind: "campaign", articleDocumentId: documentId, emailId: created.email } });
+          expect(item.preview).not.toHaveProperty("introduces");
+          expect(allChecks(item)).toEqual(expect.arrayContaining(["anti-spam-law", "zip-opened", "cover-ai-safe"]));
+          const view = await approve(item);
+          expect(itemOf(view, "campaign", id).steps.map((step) => step.text.slice(0, 1))).toEqual(["①", "②"]);
+
+          // 記事の公開 → 配信 → 配信の確かめの直後に、監視アプリが送る
+          await publishArticle(documentId);
+          await deploySite();
+          await waitItemState(item.cycleId, item.itemId, "confirmed");
+          expect(await mauticIsPublished("emails", created.email)).toBe(true);
+          expect(await mauticIsPublished("campaigns", created.campaign)).toBe(true);
+          // 配布物の版 1 として、次の改訂の元になる
+          expect(await distLines()).toEqual([
+            expect.stringMatching(new RegExp(`^DIST: theme=welfare-annual-compliance version=1 proposal_id=${id} reader=welfare_partner article_path=/blog/${slug}/ plugin_changed=yes `)),
+          ]);
+        } finally {
+          await local.runAll();
+        }
+      },
+      300_000,
+    );
+
+    it(
+      "異常系: 表紙があっても、zip が紹介記事に結ばれていなければ OK できない",
+      async () => {
+        const local = new Cleanup();
+        try {
+          openPlane();
+          const { documentId } = await draftV1(local);
+          const coverId = await attachTestCover(documentId, writeToken.accessKey);
+          local.add(`メディア ${coverId}`, () => deleteUploadFile(coverId));
+
+          const item = await collectItem("distributable", V1);
+          expect(item).toMatchObject({ state: "awaiting_review", preview: { kind: "distributable", coverUrl: expect.any(String) } });
+          await expectInputError(approve(item), new RegExp(`紹介記事に結ばれていない配布ファイルがある（.*${PLUGIN_NAME}\\.zip`));
+          expect(itemOf(await plane.getCycle(), "distributable", V1)).toMatchObject({ state: "awaiting_review", approvals: [] });
+        } finally {
+          await local.runAll();
+        }
+      },
+      120_000,
+    );
+
+    it(
+      "異常系: v2 で carry_over を書き忘れると OK できない",
+      async () => {
+        const local = new Cleanup();
+        try {
+          openPlane();
+          const { documentId } = await releaseV1(local);
+          // 表紙だけを作り直し、公開中の zip を残す指定（carry_over）を書き忘れた
+          expect((await draftV2(documentId, { cover: true })).run.outcome).toBe("success");
+          expect(await uploadAssets(local)).toMatchObject({ outcome: "success" });
+
+          const item = await collectItem("distributable", V2);
+          expect(item).toMatchObject({ state: "awaiting_review", preview: { kind: "distributable", version: 2, lostKinds: ["zip"], assets: [] } });
+          await expectInputError(approve(item), /公開中の記事にあるzipが下書きに無い（公開すると公開サイトから無くなる）/);
+          expect(itemOf(await plane.getCycle(), "distributable", V2)).toMatchObject({ state: "awaiting_review", approvals: [] });
+          // 公開中の版の zip は残っている
+          expect(await articleZips(documentId, "published")).toHaveLength(1);
+        } finally {
+          await local.runAll();
+        }
+      },
+      300_000,
+    );
   });
 });

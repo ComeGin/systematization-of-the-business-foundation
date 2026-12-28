@@ -1,0 +1,60 @@
+---
+// 配布ファイル（zip・PDF）のある記事の上の方のダウンロードの枠（2026-12-28。01-content-spec.md §6.3 の dl_article_file_box）。
+// 記事の最初の画面（h1 と要点の枠）の下、アイキャッチの前に置く（[slug].astro の after-lead の先頭）。
+// 本文の末尾のリンク（dl_article_file）はそのまま残す。リンク名は本文と同じにする（3.2.4）。
+// id（ARTICLE_FILE_ANCHOR_ID）と tabindex="-1" は、#article-file の URL で移ってきたときにフォーカスを枠へ移すため（操作する部品ではないので輪郭は出さない）。
+// 見出しは p にする（後ろに本文のリード文が続くので、h2 にすると本文がこの枠の見出しの下に入る）。
+// slot（既定）は、お知らせの登録の枠を入れる場所。空なら何も出さない（包む要素を置かないので、余白も出ない）。
+// 読むものなので動きは付けない。
+import { Download } from 'lucide-react';
+import Card from '@/components/ui/astro/Card.astro';
+import { buttonVariants } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { blogArticle } from '@/modules/site-content/blog';
+import { ctaDataAttributes } from '@/modules/site-content/cta';
+import { ARTICLE_FILE_ANCHOR_ID, fileDetail } from '../lib/files';
+import type { DistributionFile } from '../lib/types';
+
+interface Props {
+  /** 1 つ以上（同じファイルは 1 つにしたもの。toolFiles） */
+  files: DistributionFile[];
+  /** 配布ファイルのある記事の一覧 */
+  toolsHref: '/tools/';
+}
+
+const { files, toolsHref } = Astro.props;
+const { downloads } = blogArticle;
+// data-astro-reload も入る（/files/ はページではないので ClientRouter に扱わせない）
+const cta = ctaDataAttributes('dl_article_file_box');
+const headingId = 'article-downloads-heading';
+---
+
+<Card
+  as="aside"
+  id={ARTICLE_FILE_ANCHOR_ID}
+  tabindex="-1"
+  aria-labelledby={headingId}
+  class="not-typeset items-start gap-4 overflow-visible rounded-md p-6 text-base focus-visible:outline-none"
+>
+  <p id={headingId} class="type-h4 text-text-heading">{downloads.heading}</p>
+  <ul class="flex w-full flex-col items-start gap-3">
+    {
+      files.map((file) => (
+        <li class="max-w-full max-md:w-full">
+          {/* 長いファイル名は折り返す（buttonVariants の whitespace-nowrap と固定の高さを外す） */}
+          <a
+            href={file.href}
+            download={file.name}
+            {...cta}
+            class={cn(buttonVariants(), 'h-auto min-h-11 w-full py-2 text-left [overflow-wrap:anywhere] whitespace-normal')}
+          >
+            <Download aria-hidden="true" data-icon="inline-start" />
+            <span class="min-w-0">{`${file.name}（${fileDetail(file)}）をダウンロード`}</span>
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+  <a href={toolsHref} class="type-ui-text text-text-link underline hover:text-text-link-hover">{downloads.toolsLink}</a>
+  <slot />
+</Card>

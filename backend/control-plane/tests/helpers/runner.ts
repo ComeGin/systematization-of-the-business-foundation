@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { vi } from "vitest";
 import type { ControlPlaneConfig } from "../../src/config.js";
 import type { EngineContext } from "../../src/context.js";
+import type { CycleItemState } from "../../src/contract.js";
 import type { LoadedSchedules, ScheduleDefinition } from "../../src/definitions/schedules.js";
 import { CycleStore } from "../../src/store/cycles.js";
 import { snapshotDatabase } from "../../src/store/db.js";
@@ -110,6 +111,23 @@ export function makeJob(overrides: Partial<ScheduleDefinition> = {}): ScheduleDe
     dailyManual: false,
     ...overrides,
   };
+}
+
+/** 一式（campaign-assets/<PRP>/）の周の項目を、指定の状態で置く */
+export function seedBundleItem(cycles: CycleStore, kind: "distributable" | "campaign", proposalId: string, state: CycleItemState, sourceRef = proposalId): void {
+  cycles.openCycle("C-2026-12-21", "2026-12-21T00:00:00+09:00", "2027-01-04T00:00:00+09:00", false);
+  const item = cycles.upsertItem({
+    cycleId: "C-2026-12-21",
+    kind,
+    stage: "draft",
+    sourceRef,
+    proposalId,
+    title: "一式",
+    summary: "一式",
+    evidence: [],
+    preview: { kind: "pending" },
+  });
+  if (state !== "preparing" && !cycles.transition(item.itemId, ["preparing"], state, null)) throw new Error("項目の状態を変えられない");
 }
 
 export interface ProposalOptions {

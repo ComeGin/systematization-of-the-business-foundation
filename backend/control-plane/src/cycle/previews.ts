@@ -76,7 +76,10 @@ export function createdOf(run: Pick<RunRecord, "targetIds" | "summary">): Map<st
   }
   for (const match of (run.summary ?? "").matchAll(/CREATED:\s*([a-z]+)=([^\s。、]+)/g)) {
     const kind = match[1]!;
-    for (const value of kind === "files" ? match[2]!.split(",") : [match[2]!]) add(kind === "files" ? "file" : kind, value.trim());
+    for (const value of kind === "files" ? match[2]!.split(",") : [match[2]!]) {
+      // 要約の長さの上限で値の途中が切れたもの（末尾が「…」）は、別の ID として読まない
+      if (!value.endsWith("…")) add(kind === "files" ? "file" : kind, value.trim());
+    }
   }
   return out;
 }
@@ -204,8 +207,11 @@ function campaignAssets(proposalId: string, article: StrapiArticle, src: Preview
     assets.push({ name, url: null });
     if (Number.isInteger(fileId) && fileId > 0) listed.add(fileId);
   }
-  for (const fileId of src.uploadedAssets.get(proposalId) ?? []) {
-    if (!listed.has(fileId)) assets.push({ name: `ファイル id ${fileId}`, url: null });
+  // 原稿があれば上の印で足りる。実行の記録には、原稿を直して上げ直す前の古いファイルも残っている
+  if (manifest === null) {
+    for (const fileId of src.uploadedAssets.get(proposalId) ?? []) {
+      if (!listed.has(fileId)) assets.push({ name: `ファイル id ${fileId}`, url: null });
+    }
   }
   return assets;
 }
@@ -242,6 +248,27 @@ function lostKindsOf(published: StrapiArticle | null, draft: StrapiArticle): Med
   return MEDIA_KINDS.filter((kind) => before.has(kind) && !after.has(kind));
 }
 
+/** campaign-asset-upload がこの E-13 のいまの原稿から上げた配布ファイルの id（印が無いものは 0。Strapi の id は 1 から）。動画は原稿に video があるときだけ */
+function uploadedFileIds(proposalId: string, src: PreviewSources, manifest: Manifest): Set<number> {
+  const names = [...manifest.files.map(assetFileName), ...(manifest.video ? [VIDEO_SOURCE] : [])];
+  return new Set(names.map((name) => Number(src.kv.get(`${FILE_KEY_PREFIX}${proposalId}:${name}`))));
+}
+
+/**
+ * 下書きの配布ファイルのうち、この E-13 が上げたものでも、公開版にあるもの（引き継いだもの・もとからあるもの）でもないもの。
+ * 差し戻した版のファイルが同じ記事の下書きに残ると、公開版に無いので staleKindsOf では見つからない。
+ * 引き継ぎは印（attached:<pid>:carry:<種類>）ではなく公開版の id で見る（印は種類までなので、同じ種類の別のファイルを見分けられない）
+ */
+function foreignFilesOf(proposalId: string, published: StrapiArticle | null, draft: StrapiArticle, src: PreviewSources, manifest: Manifest): string[] {
+  const known = new Set([...uploadedFileIds(proposalId, src, manifest), ...(published ? distributionsOf(published).map((media) => media.fileId) : [])]);
+  return draft.blocks.flatMap((block) => {
+    const media = distributionMediaOf(block);
+    if (!media || known.has(media.fileId)) return [];
+    const name = isRecord(block.file) ? str(block.file.name) : null;
+    return [redactPii(`${name ?? MEDIA_KIND_LABEL[media.kind]}（id ${media.fileId}）`).text];
+  });
+}
+
 /**
  * 原稿で作り直す種類（files の形式と video）のうち、公開版と同じファイルが下書きに残っているもの（公開すると新旧が並ぶ）。
  * このジョブが上げたファイルは数えない（公開した後の読み直しでは、下書きと公開版が同じ新しいファイルになる）。
@@ -249,9 +276,7 @@ function lostKindsOf(published: StrapiArticle | null, draft: StrapiArticle): Med
  */
 function staleKindsOf(proposalId: string, published: StrapiArticle, draft: StrapiArticle, src: PreviewSources, manifest: Manifest): MediaKind[] {
   const renewed = new Set<MediaKind>([...manifest.files.map((file) => file.format), ...(manifest.video ? (["video"] as const) : [])]);
-  const uploaded = new Set(
-    [...manifest.files.map(assetFileName), VIDEO_SOURCE].map((name) => Number(src.kv.get(`${FILE_KEY_PREFIX}${proposalId}:${name}`))),
-  );
+  const uploaded = uploadedFileIds(proposalId, src, manifest);
   const before = new Set(distributionsOf(published).map((media) => media.fileId));
   const stale = distributionsOf(draft).filter((media) => before.has(media.fileId) && !uploaded.has(media.fileId));
   return MEDIA_KINDS.filter((kind) => renewed.has(kind) && stale.some((media) => media.kind === kind));
@@ -346,7 +371,9 @@ export async function distributablePreview(proposal: Proposal, documentId: strin
   if (header.edition === "revision" && !published) return { note: "改訂なのに、公開中の記事が無い" };
   if (header.edition === "revision") {
     const stale = staleKindsOf(proposalId, published!, article.article!, src, manifest);
-    if (stale.length > 0) return { note: `前の版の ${stale.map((kind) => MEDIA_KIND_LABEL[kind]).join("・")} が下書きに残っている（本文の更新で外す）` };
+    // 空白は、英字の名前（zip・PDF）と日本語の間にだけ入れる
+    const names = stale.map((kind) => MEDIA_KIND_LABEL[kind]).join("・").replace(/^(?=[A-Za-z])/, " ").replace(/(?<=[A-Za-z])$/, " ");
+    if (stale.length > 0) return { note: `前の版の${names}が下書きに残っている（本文の更新で外す）` };
   }
   const assets = campaignAssets(proposalId, article.article!, src, manifest);
   if (manifest.video && !hasUploadedVideo(proposalId, article.article!, src)) assets.push({ name: VIDEO_SOURCE, url: null });
@@ -362,6 +389,7 @@ export async function distributablePreview(proposal: Proposal, documentId: strin
       pluginChanged: header.pluginChanged,
       assets,
       lostKinds: lostKindsOf(published, article.article!),
+      foreignFiles: foreignFilesOf(proposalId, published, article.article!, src, manifest),
       plugin: await pluginSummaryOf(proposalId, src),
     },
   };

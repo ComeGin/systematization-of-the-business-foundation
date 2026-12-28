@@ -8,7 +8,7 @@ import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BuiltinInput } from "../../src/context.js";
 import { IntegrationError } from "../../src/integrations/http.js";
-import { makeConfig, makeCtx, tempDir, writeAt } from "../helpers/runner.js";
+import { makeConfig, makeCtx, seedBundleItem, tempDir, writeAt } from "../helpers/runner.js";
 
 // ---------- 差し替え ----------
 
@@ -520,6 +520,28 @@ describe("campaignVideoRender", () => {
       expect(result).toMatchObject({ outcome: "success", model: "lyria-4" });
       expect(result.summary).toContain("BGM を作った（lyria-4");
       expect(result.summary + logged()).not.toContain(GEMINI.apiKey);
+    });
+
+    it("入力: 差し戻した一式は BGM も動画も作らず、ほかの一式だけを書き出す（外した件数を要約に出す）", async () => {
+      project("PRP-2026-0008", { "bgm.prompt.md": "calm" });
+      project("PRP-2026-0009");
+      const built = input({ gemini: GEMINI });
+      seedBundleItem(built.ctx.cycles, "distributable", "PRP-2026-0008", "rejected");
+      const result = await campaignVideoRender(built);
+      expect(music.generateMusic).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ outcome: "success", targetIds: ["campaign-video:PRP-2026-0009"] });
+      expect(result.summary).toContain("対象 1 件・差し戻しで外した 1 件");
+      expect(existsSync(join(proposalDir("PRP-2026-0008"), "video.mp4"))).toBe(false);
+    });
+
+    it("入力: 旧い一式（PRP-2026-0007）は、campaign の項目が差し戻しなら書き出さない（docker も呼ばない）", async () => {
+      project(PRP, { "bgm.prompt.md": "calm" });
+      const built = input({ gemini: GEMINI });
+      seedBundleItem(built.ctx.cycles, "campaign", PRP, "rejected");
+      const result = await campaignVideoRender(built);
+      expect(result).toMatchObject({ outcome: "success", summary: expect.stringContaining("無かった（差し戻しで外した 1 件）"), targetIds: [] });
+      expect(music.generateMusic).not.toHaveBeenCalled();
+      expect(state.calls).toEqual([]);
     });
 
     it("入力: bgm.mp3 が既にあれば Gemini を呼ばない（model は null）", async () => {

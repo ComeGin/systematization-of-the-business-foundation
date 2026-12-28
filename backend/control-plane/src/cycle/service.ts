@@ -147,17 +147,20 @@ function coverMissing(item: CycleItem): boolean | null {
   return typeof preview.coverPendingFileId === "number";
 }
 
-/** 配布物を公開すると困る状態（結ばれていない配布ファイル・公開版から無くなる種類）の理由。無ければ null */
+/** 配布物を公開すると困る状態（この版のものでない配布ファイル・結ばれていない配布ファイル・公開版から無くなる種類）の理由。無ければ null */
 function distributableBlocked(item: CycleItem): string | null {
   const preview = item.preview;
   if (preview.kind !== "distributable") return null;
+  if (preview.foreignFiles?.length) {
+    return `この版が上げたものでも公開中の記事にあるものでもない配布ファイルが下書きにある（${preview.foreignFiles.join("・")}）。Strapi で紹介記事の下書きからそのファイルのブロックを外し、次の cycle-collect で中身が更新されてから OK を押す`;
+  }
   const unattached = preview.assets.filter((asset) => asset.url === null).map((asset) => asset.name);
   if (unattached.length > 0) {
     return `紹介記事に結ばれていない配布ファイルがある（${unattached.join("・")}）。配布ファイルのジョブが結び、次の cycle-collect で中身が更新されてから OK を押す`;
   }
   if (preview.lostKinds.length > 0) {
     const lost = preview.lostKinds.map((kind) => MEDIA_KIND_LABEL[kind]).join("・");
-    return `公開中の記事にある ${lost} が下書きに無い（公開すると公開サイトから無くなる）。下書きに入れるまで待つ`;
+    return `公開中の記事にある${lost}が下書きに無い（公開すると公開サイトから無くなる）。下書きに入れるまで待つ`;
   }
   return null;
 }

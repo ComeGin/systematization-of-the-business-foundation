@@ -400,6 +400,27 @@ describe("StrapiClient.attachArticleFile", () => {
   });
 });
 
+describe("StrapiClient の blocks への追加（下書きの読み方）", () => {
+  describe("異常系", () => {
+    it.each([
+      ["data が無い", null],
+      ["blocks が無い", { data: { documentId: "doc1", updatedAt: "2026-12-25T00:00:00.000Z" } }],
+      ["blocks が配列でない", { data: { documentId: "doc1", updatedAt: "2026-12-25T00:00:00.000Z", blocks: {} } }],
+    ])("サーバ: 下書きの 200 の応答に%sなら、本文を失わないよう書き込まずに invalid_response", async (_label, body) => {
+      const attach = [
+        () => client().attachArticleFile("doc1", 55, signal()),
+        () => client().attachArticleVideo("doc1", VIDEO, signal()),
+      ];
+      for (const run of attach) {
+        fetchMock.mockReset();
+        fetchMock.mockImplementation(async () => json(body));
+        await expect(run()).rejects.toMatchObject({ failureClass: "invalid_response" });
+        expect(calls().filter(([, init]) => init.method === "PUT")).toEqual([]);
+      }
+    });
+  });
+});
+
 describe("StrapiClient.carryOverBlocks", () => {
   // 本番の GET の応答の形（メディアのキーが __component より先。メディアは url と mime を持つオブジェクト）
   const media = (id: number, mime: string) => ({ id, documentId: `m${id}`, url: `/uploads/${id}`, mime, name: `f${id}` });

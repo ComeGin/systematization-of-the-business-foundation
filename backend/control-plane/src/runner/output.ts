@@ -7,6 +7,8 @@
 const SUMMARY_LINE = /^SUMMARY:\s*(.+)$/;
 const TARGET_IDS_LINE = /^TARGET_IDS:\s*(.*)$/;
 const CREATED_LINE = /^CREATED:\s*([a-z]+)=(.+)$/;
+/** SUMMARY の行の中に書かれた CREATED:（cycle/previews.ts の createdOf と同じ形） */
+const CREATED_IN_LINE = /CREATED:\s*([a-z]+)=([^\s。、]+)/g;
 
 /** ID として許す文字。メールアドレス（@）や空白を含むものは落とす（人は ID で指す規則の最後の砦）。 */
 const ID_PATTERN = /^[A-Za-z0-9:_\-./=#]{1,200}$/;
@@ -22,12 +24,18 @@ export interface AgentOutput {
   targetIds: string[];
 }
 
-/** CREATED: の行を targetIds の印にする。files はカンマで分けて 1 ファイル 1 つ（file=）にする */
+/**
+ * CREATED: の行を targetIds の印にする。files はカンマで分けて 1 ファイル 1 つ（file=）にする。
+ * SUMMARY の行の中に書かれたものも印にする（要約は記録のときに長さの上限で切れるため）。
+ * 読む側は先頭の値を使うことがあるので、正式な行の印を先に置く（要約の中の値には「.」などが付きうる）
+ */
 function createdMarks(lines: string[]): string[] {
   const marks: string[] = [];
-  for (const line of lines) {
-    const match = CREATED_LINE.exec(line);
-    if (!match) continue;
+  const matches = [
+    ...lines.map((line) => CREATED_LINE.exec(line)).filter((match) => match !== null),
+    ...lines.filter((line) => SUMMARY_LINE.test(line)).flatMap((line) => [...line.matchAll(CREATED_IN_LINE)]),
+  ];
+  for (const match of matches) {
     const kind = match[1]!;
     const values = kind === "files" ? match[2]!.split(",") : [match[2]!];
     for (const value of values) {

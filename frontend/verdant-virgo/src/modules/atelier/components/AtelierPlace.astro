@@ -26,7 +26,7 @@ interface Props {
   size?: 'full' | 'band';
   slim?: boolean;
   /**
-   * 同意バナーを出している間だけ畳む（記事の帯。2026-12-22）。<section> に data-fold-while-consent を付け、
+   * 同意バナーを出している間だけ畳む（記事と /tools/ の帯。2026-12-22）。<section> に data-fold-while-consent を付け、
    * global.css が html[data-consent-pending] の間 display: none にする。3D の舞台は畳んだ場所を「場所が無い」として扱う（stage/bind.ts）
    */
   foldWhileConsent?: boolean;

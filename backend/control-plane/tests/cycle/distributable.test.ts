@@ -9,12 +9,13 @@ import {
   parseDistributableHeader,
   parseDistributableIdentifier,
   publishedVersions,
+  rejectedBundles,
   resolveDistributableTarget,
   type PublishedVersion,
 } from "../../src/cycle/distributable.js";
 import { itemShapeOf } from "../../src/cycle/proposals.js";
 import { parseProposal, type Proposal } from "../../src/definitions/proposal.js";
-import { memoryStores, proposalText } from "../helpers/runner.js";
+import { memoryStores, proposalText, seedBundleItem } from "../helpers/runner.js";
 
 describe("parseDistributableIdentifier", () => {
   describe("正常系", () => {
@@ -474,6 +475,40 @@ describe("checkRevisionNotice", () => {
 
     it.each(["@v02", "@2", "@v2 ", "@"])("入力: 版の形が違う識別子（末尾 %j）は、ふつうのメールとみなさず理由を返す", (suffix) => {
       expect(checkRevisionNotice(emailProposal(`segment:email-optin#${THEME}${suffix}`, "配布物の提案: PRP-2026-0011"), VERSIONS)).toContain("の形でない");
+    });
+  });
+});
+
+describe("rejectedBundles", () => {
+  describe("正常系", () => {
+    it("入力: 差し戻した distributable と、旧い一式の差し戻した campaign の E-13 だけを返す", () => {
+      const { cycles } = memoryStores();
+      seedBundleItem(cycles, "distributable", "PRP-2026-0020", "rejected");
+      seedBundleItem(cycles, "distributable", "PRP-2026-0021", "awaiting_review");
+      seedBundleItem(cycles, "campaign", LEGACY_BUNDLE.proposalId, "rejected");
+      expect(rejectedBundles(cycles)).toEqual(new Set(["PRP-2026-0020", LEGACY_BUNDLE.proposalId]));
+    });
+
+    it("入力: 同じ E-13 の項目が複数あれば、最も新しい項目の状態で決める", () => {
+      const { cycles } = memoryStores();
+      seedBundleItem(cycles, "distributable", "PRP-2026-0020", "rejected", "old-a");
+      seedBundleItem(cycles, "distributable", "PRP-2026-0020", "awaiting_review", "new-a");
+      seedBundleItem(cycles, "distributable", "PRP-2026-0021", "approved", "old-b");
+      seedBundleItem(cycles, "distributable", "PRP-2026-0021", "rejected", "new-b");
+      expect(rejectedBundles(cycles)).toEqual(new Set(["PRP-2026-0021"]));
+    });
+
+    it("空入力: 項目が無ければ空", () => {
+      expect(rejectedBundles(memoryStores().cycles)).toEqual(new Set());
+    });
+  });
+
+  describe("異常系", () => {
+    it("入力: 種類の合わない項目（ふつうのメールの campaign・旧い一式の distributable）の差し戻しは数えない", () => {
+      const { cycles } = memoryStores();
+      seedBundleItem(cycles, "campaign", "PRP-2026-0020", "rejected");
+      seedBundleItem(cycles, "distributable", LEGACY_BUNDLE.proposalId, "rejected");
+      expect(rejectedBundles(cycles)).toEqual(new Set());
     });
   });
 });

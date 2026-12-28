@@ -138,13 +138,19 @@ describe("approveCycleItem の distributable（異常系）", () => {
 
   it("入力: lostKinds があれば OK できない", async () => {
     const { result, state } = await approve(distributableItemPreview({ lostKinds: ["zip", "video"] }));
-    await expect(result).rejects.toThrow(/zip・動画/);
+    await expect(result).rejects.toThrow("公開中の記事にあるzip・動画が下書きに無い");
     expect(state()).toBe("awaiting_review");
   });
 
   it("入力: 結ばれていない配布ファイルがあれば OK できない", async () => {
     const { result, state } = await approve(distributableItemPreview({ assets: [{ name: "care-plan.zip", url: null }] }));
     await expect(result).rejects.toThrow(/care-plan\.zip/);
+    expect(state()).toBe("awaiting_review");
+  });
+
+  it("入力: この版のものでない配布ファイルが下書きにあれば、ファイルと直し方を出して OK できない", async () => {
+    const { result, state } = await approve(distributableItemPreview({ foreignFiles: ["care-plan.zip（id 25）", "video.mp4（id 27）"] }));
+    await expect(result).rejects.toThrow(/care-plan\.zip（id 25）・video\.mp4（id 27）.*下書きから.*外し.*cycle-collect/);
     expect(state()).toBe("awaiting_review");
   });
 

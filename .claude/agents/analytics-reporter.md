@@ -250,7 +250,8 @@ WHERE event IN ('cta_clicked', 'form_submitted')
   - `version: …`・`proposal_id: …`・`article_path: …` を 1 行ずつ（どれも使った行の値）
   - 「**同意した訪問者だけの件数**」。件数は記事のページの分で、版ごとには分けられない
 - **まとめて呼ぶ。** SQL は 1 回の応答に最大 10 テーマ分を並べて呼び、`E-12` の Write も 1 回の応答に並べる（連番は、Glob で確かめた最大値の次から続けて振る）。1 テーマずつ往復すると、テーマが増えたときに実行のターン数の上限に届く
-- **1 回の実行で扱うのは 20 テーマまで。** 超えるときは、`plugin_changed=yes` で `version` が 2 以上の行があるテーマ（お知らせの起票に観測が要る）を先に取り、残りを `confirmed_at`（使う行の値）の新しい順に取って 20 件を書き（先の組の中も新しい順）、`SUMMARY:` に「配布物の観測は 20 テーマまで。未観測 n テーマ: <theme>,…」と書く
+- **1 回の実行で扱うのは 20 テーマまで。** 超えるときは、`plugin_changed=yes` で `version` が 2 以上の行があり、**そのお知らせがまだ起票されていない**テーマ（お知らせの起票に観測が要る）を先に取り（この組の中は、**お知らせの対象の版の行**〈そのテーマの `plugin_changed=yes` の行のうち `version` が最も大きいもの。使う行とは限らない〉の `confirmed_at` の**古い順**。`proposal-writer` がお知らせを試す順とそろえるため）、残りを `confirmed_at` の新しい順に取って 20 件を書き、`SUMMARY:` に「配布物の観測は 20 テーマまで。未観測 n テーマ: <theme>,…」と書く
+  - **起票済みかどうかの確かめ方**（20 テーマを超えるときだけ）: `Grep` を 1 回呼ぶ（`path: docs/proposals`、`glob: PRP-*.md`、`output_mode: content`、`pattern: identifier:.*segment:email-optin#[a-z0-9-]+@v[0-9]+`）。テーマの `plugin_changed=yes`・`version` 2 以上の行のうち最も大きい番号を `<n>` とし、`identifier` が `segment:email-optin#<theme>@v<n>` と完全に一致する `E-13` があれば、状態を問わず起票済みである（`proposal-writer` は起票し直さない）。起票済みのテーマは先の組に入れず、残りの組として扱う（残りの枠では観測してよい）
 
 ## 出力の置き場
 

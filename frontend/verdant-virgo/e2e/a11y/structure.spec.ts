@@ -15,7 +15,8 @@ import {
   newTabLinksWithoutNotice,
 } from "../support/dom";
 import { open } from "./axe";
-import { NOT_FOUND_ROUTE, distRoutes } from "./routes";
+import { NOT_FOUND_ROUTE, distRoutes, fileArticleRoute } from "./routes";
+import { blogArticle } from "../../src/modules/site-content/blog";
 
 // 告知の文は site-content/a11y.ts の NEW_TAB_NOTICE（「（新しいタブで開きます）」の案）。言い回しの揺れを許して「新しいタブ」で見る
 const NEW_TAB = /新しいタブ/;
@@ -103,6 +104,38 @@ test.describe("見出しと名前", () => {
         ),
         "外側が支援技術から外れている（モーダル）",
       ).toBe(true);
+    });
+  });
+});
+
+// 2026-12-28: 配布ファイル（zip・PDF）のある記事の、上の方のダウンロードの枠（ArticleDownloads）。配布ファイルのある記事がビルドに無ければ飛ばす
+const FILE_ARTICLE = fileArticleRoute();
+test.describe("配布ファイルの枠（記事）", () => {
+  test.describe("正常系", () => {
+    test(`${FILE_ARTICLE ?? "（配布ファイルのある記事なし）"}: 枠（#article-file）は 1 つで、枠の見出しを名前に持つ。枠の中に見出し（h1〜h6）を置かず、記事の見出しの段が飛ばない`, async ({
+      page,
+    }) => {
+      test.skip(!FILE_ARTICLE, "配布ファイルのある記事が dist に無い");
+      await open(page, FILE_ARTICLE!);
+      const box = page.locator("#article-file");
+      await expect(box).toHaveCount(1);
+      await expect(box).toHaveRole("complementary");
+      await expect(box).toHaveAccessibleName(blogArticle.downloads.heading);
+      // 枠の見出しを h2 にすると、後ろに続く本文がこの枠の見出しの下に入る（ArticleDownloads.astro）
+      await expect(box.locator("h1, h2, h3, h4, h5, h6")).toHaveCount(0);
+      const list = await headings(page, "#cookie-banner");
+      expect(headingSkips(list), "見出しの段の飛び").toEqual([]);
+    });
+
+    test(`${FILE_ARTICLE ?? "（配布ファイルのある記事なし）"}: #article-file の URL で開くとフォーカスの起点が枠に移り、次の Tab が最初のダウンロードのリンクに止まる`, async ({
+      page,
+    }) => {
+      test.skip(!FILE_ARTICLE, "配布ファイルのある記事が dist に無い");
+      await open(page, `${FILE_ARTICLE}#article-file`);
+      await page.keyboard.press("Tab");
+      const link = page.locator("#article-file a[download]").first();
+      await expect(link).toBeFocused();
+      await expect(link).toHaveAccessibleName(/をダウンロード$/);
     });
   });
 });

@@ -255,7 +255,7 @@ export class StrapiClient {
   }
 
   /**
-   * getArticle の本体。strict は、読んだ blocks を書き戻すとき（carryOverBlocks）の読み方。null にするのは 404 だけで、
+   * getArticle の本体。strict は、読んだ blocks を書き戻すとき（appendArticleBlock・carryOverBlocks）の読み方。null にするのは 404 だけで、
    * data の無い 200 と blocks が配列でない応答は invalid_response にする（下書きなら本文を失い、公開版なら理由を取り違える）
    */
   private async readArticle(documentId: string, status: "draft" | "published", signal: AbortSignal, strict: boolean): Promise<StrapiArticle | null> {
@@ -386,7 +386,7 @@ export class StrapiClient {
     what: string,
   ): Promise<boolean> {
     this.writeHeaders();
-    const draft = await this.getArticle(documentId, "draft", signal);
+    const draft = await this.readArticle(documentId, "draft", signal, true);
     if (!draft) throw new IntegrationError("invalid_response", `${what}の先の下書きが見つからない`);
     if (draft.blocks.some((existing) => blockHasFile(existing, block.__component, block.file))) return false;
     const blocks = [...blocksForWrite(draft.blocks), block];

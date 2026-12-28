@@ -14,6 +14,16 @@ describe("parseAgentOutput", () => {
       expect(output.targetIds).toEqual(["b"]);
     });
 
+    it("入力: SUMMARY 行の中に書かれた CREATED: も targetIds の印にする（要約は 500 文字で切れるため）", () => {
+      const output = parseAgentOutput(`SUMMARY: ${"あ".repeat(600)} CREATED: article=doc-1 CREATED: files=a.zip,b.pdf。\nCREATED: article=doc-1\nTARGET_IDS: PRP-2026-0010`);
+      expect(output.targetIds).toEqual(["created:article=doc-1", "created:file=a.zip", "created:file=b.pdf", "PRP-2026-0010"]);
+    });
+
+    it("入力: 正式な CREATED: の行の印を、要約の中の印（半角のピリオドが付いた値など）より先に置く", () => {
+      const output = parseAgentOutput("SUMMARY: 作った CREATED: article=doc-1.\nCREATED: article=doc-1\nTARGET_IDS: PRP-2026-0010");
+      expect(output.targetIds).toEqual(["created:article=doc-1", "created:article=doc-1.", "PRP-2026-0010"]);
+    });
+
     it("CRLF と行頭の空白を許す", () => {
       const output = parseAgentOutput("  SUMMARY: 要約 \r\n  TARGET_IDS: x \r\n");
       expect(output).toEqual({ summary: "要約", targetIds: ["x"] });

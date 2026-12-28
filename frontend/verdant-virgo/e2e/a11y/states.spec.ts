@@ -3,8 +3,17 @@
 // 無料 DL のメールのフォームの状態（送信中・成功・入力エラー・失敗）は、2026-10-20 にフォームを消したので検査しない。
 // Cookie バナーの表示中は、初回訪問の全ルートの検査（pages.spec.ts）で見ている。
 import { expect, test } from "../support/fixtures";
-import { CONSULT_TEXT, consultForm, fillConsult } from "../support/forms";
+import {
+  CONSULT_TEXT,
+  OPTIN_TEXT,
+  consultForm,
+  emailField,
+  fillConsult,
+  optinForm,
+  uniqueEmail,
+} from "../support/forms";
 import { audit, brief, open } from "./axe";
+import { assertOptinForm, fileArticleRoute } from "./routes";
 import { BOOKING_TEXT } from "../../src/modules/booking/lib/messages";
 
 test.describe("状態ごとの axe 検査", () => {
@@ -238,6 +247,113 @@ test.describe("状態ごとの axe 検査", () => {
         },
       );
       expect(brief(result.violation_items)).toEqual([]);
+    });
+  });
+
+  // 2026-12-28: 配布ファイルのある記事の、お知らせの登録の枠（OptinForm）。無料相談と同じ状態を見る。
+  // 登録の枠の振る舞いは forms.spec.ts、受付時間外は service-hours.spec.ts
+  test.describe("お知らせの登録の枠", () => {
+    const OPTIN_ROUTE = fileArticleRoute();
+    test.beforeEach(() => {
+      test.skip(!OPTIN_ROUTE, "配布ファイルのある記事が dist に無い");
+      assertOptinForm(OPTIN_ROUTE!);
+    });
+
+    test.describe("正常系", () => {
+      test("登録の完了の表示に違反が無い", async ({ page }, testInfo) => {
+        const { result } = await audit(
+          page,
+          testInfo,
+          OPTIN_ROUTE!,
+          "optin-done",
+          async () => {
+            const response = await open(page, OPTIN_ROUTE!);
+            const root = await optinForm(page);
+            await emailField(root).fill(uniqueEmail());
+            await root.getByRole("button", { name: OPTIN_TEXT.button }).click();
+            await expect(root.getByText(OPTIN_TEXT.done)).toBeVisible();
+            return response;
+          },
+        );
+        expect(brief(result.violation_items)).toEqual([]);
+      });
+    });
+
+    test.describe("異常系", () => {
+      test("空入力: 登録の枠を空のまま送った入力エラーの表示に違反が無い", async ({
+        page,
+      }, testInfo) => {
+        const { result } = await audit(
+          page,
+          testInfo,
+          OPTIN_ROUTE!,
+          "optin-error",
+          async () => {
+            const response = await open(page, OPTIN_ROUTE!);
+            const root = await optinForm(page);
+            await root.getByRole("button", { name: OPTIN_TEXT.button }).click();
+            await expect(root).toHaveAttribute("data-form-state", "invalid");
+            return response;
+          },
+        );
+        expect(brief(result.violation_items)).toEqual([]);
+      });
+
+      test("サーバ: 登録の送信失敗（500）の表示に違反が無い", async ({
+        page,
+        net,
+      }, testInfo) => {
+        net.mautic = "server-error";
+        const { result } = await audit(
+          page,
+          testInfo,
+          OPTIN_ROUTE!,
+          "optin-failed",
+          async () => {
+            const response = await open(page, OPTIN_ROUTE!);
+            const root = await optinForm(page);
+            await emailField(root).fill(uniqueEmail());
+            await root.getByRole("button", { name: OPTIN_TEXT.button }).click();
+            await expect(root.getByText(OPTIN_TEXT.failedTitle)).toBeVisible();
+            return response;
+          },
+        );
+        expect(brief(result.violation_items)).toEqual([]);
+      });
+
+      test("入力: 登録の二重送信の案内に違反が無い", async ({
+        page,
+      }, testInfo) => {
+        // 登録 → 開き直してもう一度登録、と 2 往復する（無料相談の二重送信と同じ）
+        test.setTimeout(60_000);
+        const { result } = await audit(
+          page,
+          testInfo,
+          OPTIN_ROUTE!,
+          "optin-duplicate",
+          async () => {
+            const email = uniqueEmail();
+            await open(page, OPTIN_ROUTE!);
+            const first = await optinForm(page);
+            await emailField(first).fill(email);
+            await first
+              .getByRole("button", { name: OPTIN_TEXT.button })
+              .click();
+            await expect(first).toHaveAttribute("data-form-state", "done");
+            const response = await open(page, OPTIN_ROUTE!);
+            const second = await optinForm(page);
+            await emailField(second).fill(email);
+            await second
+              .getByRole("button", { name: OPTIN_TEXT.button })
+              .click();
+            await expect(
+              second.getByText(OPTIN_TEXT.duplicateBody),
+            ).toBeVisible();
+            return response;
+          },
+        );
+        expect(brief(result.violation_items)).toEqual([]);
+      });
     });
   });
 });

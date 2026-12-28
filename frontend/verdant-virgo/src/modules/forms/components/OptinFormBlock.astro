@@ -1,0 +1,24 @@
+---
+// 配布ファイルのある記事の登録の枠の差し込み口（blog の ArticleDownloads の slot に入れる。2026-12-28）。
+// フォーム ID と同意の版をビルド時に読み、island に渡す。フォーム ID が未設定なら何も出さない（ビルドは止めない。readOptionalFormId）。
+// 記事の途中にある枠なので client:visible（画面に入るまで JS を読まない）。水和の前は送信ボタンを押せない（無料相談のフォームと同じ）。
+// JavaScript が無効なときの理由の <noscript> は島の外に置く。ClientRouter はページ内の移動で行き先の <noscript> をすべて取り除くので、
+// 島の中にあるとサーバーの HTML と食い違い、React が水和の誤りを出して枠を描き直す
+import OptinForm from './OptinForm';
+import { OPTIN_TEXT } from '../lib/messages';
+import { readOptionalFormId, readPolicyVersion } from '../lib/build-config';
+
+const formId = readOptionalFormId('MAUTIC_FORM_ID_OPTIN');
+const policyVersion = readPolicyVersion();
+---
+
+{
+  formId !== null && (
+    <>
+      <OptinForm client:visible formId={formId} policyVersion={policyVersion} />
+      <noscript>
+        <p class="phrase type-small">{OPTIN_TEXT.noscript}</p>
+      </noscript>
+    </>
+  )
+}

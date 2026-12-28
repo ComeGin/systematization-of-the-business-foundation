@@ -63,7 +63,7 @@ const articleData = (input: Partial<ArticleInput>): Record<string, unknown> => (
   ...(input.body !== undefined ? { blocks: [{ __component: "shared.rich-text", body: input.body }] } : {}),
 });
 
-/** 記事の下書きを作る（content-writer・campaign-planner が strapi-prod の create_article で行うことの代わり）。documentId を返す */
+/** 記事の下書きを作る（content-writer・distributable-builder が strapi-prod の create_article で行うことの代わり）。documentId を返す */
 export async function createDraftArticle(input: ArticleInput): Promise<string> {
   const res = await admin<{ data?: { documentId?: string } }>(`/content-manager/collection-types/${ARTICLE}`, { method: "POST", body: articleData(input) });
   expectStatus(res, [200, 201], "記事の下書きの作成");
@@ -72,7 +72,7 @@ export async function createDraftArticle(input: ArticleInput): Promise<string> {
   return documentId;
 }
 
-/** 記事の下書きを書き直す（content-writer の E-13 モードが strapi-prod の update_article で行うことの代わり） */
+/** 記事の下書きを書き直す（content-writer の E-13 モードと distributable-builder の改訂が strapi-prod の update_article で行うことの代わり） */
 export async function updateDraftArticle(documentId: string, input: Partial<ArticleInput>): Promise<void> {
   const res = await admin(`/content-manager/collection-types/${ARTICLE}/${documentId}`, { method: "PUT", body: articleData(input) });
   expectStatus(res, [200], "記事の下書きの更新");
@@ -101,7 +101,31 @@ export async function articleCover(documentId: string, status: "draft" | "publis
   return res.json?.data?.cover ?? null;
 }
 
-/** メディアライブラリのファイルを消す（後片付け。article-cover が上げた画像）。既に無ければ何もしない */
+/** Content API（読み取り専用トークン）で読んだ記事の blocks に結ばれた zip（ファイル id と Strapi の URL）。記事が無ければ空 */
+export async function articleZips(documentId: string, status: "draft" | "published"): Promise<{ id: number; url: string }[]> {
+  const res = await http<{ data?: { blocks?: { file?: { id: number; url: string; mime: string } | null }[] } }>(
+    `${DEV.strapi}/api/articles/${documentId}?status=${status}&populate[blocks][on][shared.media][populate][file]=true`,
+    { headers: bearer(strapiReadToken()) },
+  );
+  if (res.status === 404) return [];
+  expectStatus(res, [200], "記事の読み取り");
+  return (res.json?.data?.blocks ?? []).flatMap(({ file }) => (file?.mime === "application/zip" ? [{ id: file.id, url: file.url }] : []));
+}
+
+/** 記事（下書きを含む）の documentId の一覧。作られていないことを、前後で比べて確かめる */
+export async function articleIds(): Promise<string[]> {
+  const ids: string[] = [];
+  for (let page = 1; ; page++) {
+    const res = await admin<{ results?: { documentId: string }[]; pagination?: { pageCount: number } }>(
+      `/content-manager/collection-types/${ARTICLE}?page=${page}&pageSize=100`,
+    );
+    expectStatus(res, [200], "記事の一覧の読み取り");
+    ids.push(...(res.json?.results ?? []).map((article) => article.documentId));
+    if (page >= (res.json?.pagination?.pageCount ?? 1)) return ids.sort();
+  }
+}
+
+/** メディアライブラリのファイルを消す（後片付け。article-cover・campaign-asset-upload が上げたもの）。既に無ければ何もしない */
 export async function deleteUploadFile(id: number): Promise<void> {
   const res = await admin(`/upload/files/${id}`, { method: "DELETE" });
   expectStatus(res, [200, 204, 404], "メディアの削除");
@@ -139,12 +163,13 @@ function expectMautic(res: HttpResult, what: string): void {
   if (res.status !== 200 && res.status !== 201) throw new Error(`Mautic: ${what}に失敗（HTTP ${res.status}: ${res.text.slice(0, 200)}）`);
 }
 
-/** campaign-planner の手順 3 のメールの入力（mautic_create_record の resources: emails。未公開・template・lists なし） */
+/** campaign-planner の手順 3 のメールの入力（mautic_create_record の resources: emails。未公開・emailType と template・lists なし） */
 export const templateEmailData = (input: { name: string; subject: string; html: string }): Record<string, unknown> => ({
   name: input.name,
   subject: input.subject,
   customHtml: input.html,
   emailType: "template",
+  template: "mautic_code_mode",
   isPublished: false,
 });
 
@@ -235,7 +260,7 @@ export async function createOptinContact(email: string, segmentId: number): Prom
 }
 
 /** 1x1 の PNG（テストの表紙） */
-const PIXEL_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+export const PIXEL_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 
 /**
  * 記事の下書きに表紙を結ぶ（article-cover の代わり。OpenAI を通さずに OK できる項目を作る）。

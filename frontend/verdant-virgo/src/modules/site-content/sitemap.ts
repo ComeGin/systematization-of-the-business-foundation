@@ -2,6 +2,7 @@
 // リンクの語はフッター（§1.4）・ナビ（§1.3）・各画面の h1 にそろえる（同じ行き先に違う名前を付けない。3.2.4）。
 // そのため、フッターと同じリンクは nav.ts の footerColumns から作り、ここに写さない。
 // ブログのカテゴリは、公開記事があるもの（blog の getVisibleCategories）をページが引数で渡す（記事 0 本のカテゴリは並べない。2026-12-27）。
+// 「無料の道具」（/tools/）も、ページを作るとき（配布ファイルのある公開記事がある。blog の hasToolArticles）だけ並べる（2026-12-28）。
 // ビルド時だけ使う（ブラウザのコードから import しない）。
 import { footerColumns, type FooterColumn, type NavLink } from "./nav";
 
@@ -28,9 +29,10 @@ const linksOf = (heading: string): NavLink[] => {
 // 規約・ポリシーの列から、このページ自身を除く（Cookie 設定はページではないので linksOf が除く）
 const SELF = "/sitemap/";
 
-/** categories: ブログの節に並べるカテゴリ（タブと同じ並び） */
+/** categories: ブログの節に並べるカテゴリ（タブと同じ並び）。hasTools: /tools/ があるか */
 export function sitemapPage(
   categories: readonly { slug: string; label: string }[],
+  { hasTools }: { hasTools: boolean },
 ): {
   breadcrumb: readonly { label: string; href?: string }[];
   h1: string;
@@ -58,6 +60,7 @@ export function sitemapPage(
           { label: "会社概要", href: "/about/" },
           // 2026-12-19（Task 12。CAS-15・MAP-03）: 実績の一覧（詳細 3 本は一覧から辿れる）
           { label: "導入事例", href: "/cases/" },
+          ...(hasTools ? [{ label: "無料の道具", href: "/tools/" }] : []),
           { label: "無料相談", href: "/contact/" },
         ],
       },

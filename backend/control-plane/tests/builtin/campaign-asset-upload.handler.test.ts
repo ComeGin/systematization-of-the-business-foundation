@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BuiltinInput } from "../../src/context.js";
 import { IntegrationError } from "../../src/integrations/http.js";
 import { StrapiRequestError } from "../../src/integrations/strapi.js";
-import { makeConfig, makeCtx, tempDir } from "../helpers/runner.js";
+import { makeConfig, makeCtx, seedBundleItem, tempDir } from "../helpers/runner.js";
 import {
   ARTICLE,
   JPEG,
@@ -83,7 +83,7 @@ afterEach(() => work.cleanup());
 function input(configOverrides: Parameters<typeof makeConfig>[0] = {}, signal = new AbortController().signal) {
   const ctx = makeCtx(makeConfig({ worktree: worktree(), mainCheckout: mainCheckout(), dataDir: dataDir(), strapi: STRAPI, ...configOverrides }));
   const built: BuiltinInput = { ctx, runId: RUN_ID, signal, timeoutSec: 600, job: null };
-  return { built, kv: ctx.kv };
+  return { built, kv: ctx.kv, cycles: ctx.cycles };
 }
 
 /** cover だけの一式 */
@@ -308,6 +308,43 @@ describe("campaignAssetUpload", () => {
       expect((await campaignAssetUpload(built)).outcome).toBe("success");
       expect(strapi.carryOverBlocks).not.toHaveBeenCalled();
       for (const kind of ["zip", "pdf", "video"]) expect(kv.get(CARRY_KEY(kind))).toBeNull();
+    });
+
+    it("入力: 差し戻した一式は上げず、ほかの一式だけを進める（外した件数を要約に出す）", async () => {
+      coverOnly(OTHER);
+      coverOnly("PRP-2026-0009");
+      const { built, kv, cycles } = input();
+      seedBundleItem(cycles, "distributable", OTHER, "rejected");
+      seedBundleItem(cycles, "distributable", "PRP-2026-0009", "awaiting_review");
+      const result = await campaignAssetUpload(built);
+      expect(uploadedNames()).toEqual(["prp-2026-0009-cover.png"]);
+      expect(result.outcome).toBe("success");
+      expect(result.summary).toContain("（対象 1 件・差し戻しで外した 1 件）");
+      expect(kv.get(`${DONE_KEY_PREFIX}${OTHER}`)).toBeNull();
+    });
+
+    it("入力: 旧い一式（PRP-2026-0007）は、campaign の項目が差し戻しなら上げない", async () => {
+      coverOnly();
+      const { built, cycles } = input();
+      seedBundleItem(cycles, "campaign", PRP, "rejected");
+      expect(await campaignAssetUpload(built)).toMatchObject({
+        outcome: "success",
+        summary: "アップロードする配布物の原稿は無かった（差し戻しで外した 1 件）",
+        targetIds: [],
+      });
+      expect(strapi.uploadFile).not.toHaveBeenCalled();
+    });
+
+    it("入力: 差し戻した一式の束ねのコマンドは出さない", async () => {
+      writeFiles(proposalDir(OTHER), { "manifest.yaml": manifestYaml({ proposalId: OTHER, files: [ZIP_FILE] }) });
+      const files = validPluginFiles() as Record<string, string | Uint8Array>;
+      delete files["dist/server.mjs"];
+      writeFiles(join(proposalDir(OTHER), "plugin"), files);
+      const { built, cycles } = input();
+      seedBundleItem(cycles, "distributable", OTHER, "rejected");
+      const result = await campaignAssetUpload(built);
+      expect(result.outcome).toBe("success");
+      expect(result.summary).not.toContain("bundle-campaign-plugin");
     });
 
     it("空入力: 作業場に campaign-assets/ が無ければ success（何もしない）", async () => {

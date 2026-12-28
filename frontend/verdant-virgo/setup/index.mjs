@@ -3,7 +3,7 @@
 //
 // target ごとの違い:
 //   - --target dev: .env を書く。値はバックエンドのモジュールが状態に置いたもの（STRAPI_BUILD_TOKEN・CHATWOOT_WEBSITE_TOKEN・
-//     MAUTIC_FORM_ID_CONSULT）と consent-api の環境変数ファイルから写す。dev サーバーは astro dev --background で起動する
+//     MAUTIC_FORM_ID_CONSULT・MAUTIC_FORM_ID_OPTIN）と consent-api の環境変数ファイルから写す。dev サーバーは astro dev --background で起動する
 //     （端末を抱えない。止めるのは astro dev stop。frontend/verdant-virgo/AGENTS.md）
 //   - --target prod: 承認済みの main のチェックアウト（SITE_BUILD_CHECKOUT。空なら CONTROL_MAIN_CHECKOUT）にだけ .env.production を書く
 //     （DD-05 の 1 節。本番のトークンはここにだけ置く）。値は prod.conf から。作業ツリーには書かない:
@@ -60,6 +60,9 @@ const DEV_ENV_FILES = [
   ".env.development",
   ".env.development.local",
 ]; // Vite が開発で読む順
+// 配布ファイルのある記事の登録の枠（2026-12-28）。無くても止めない（枠が出ないだけで、ダウンロードは登録なしで使える）
+const OPTIN_MISSING = (target) =>
+  `MAUTIC_FORM_ID_OPTIN が無いので、配布ファイルのある記事に登録の枠が出ない（ビルドは止まらない）。出すなら node setup/setup.mjs --target ${target} --only ${target === "prod" ? "mautic-prod" : "mautic"} でフォーム optin を作り、node setup/frontend.mjs --target ${target} で写す`;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"]);
 const MIN_NODE = [22, 12];
 // 本番の Strapi（onprem/strapi。127.0.0.1 だけに開く）と、開発の Strapi を ngrok で開くホスト。integration.ts の判定と同じにする
@@ -246,6 +249,9 @@ function devValues(ctx, current) {
         text: `${stateKey} が状態に無い。バックエンドの ${why}。node setup/setup.mjs --target dev を先に`,
       });
   }
+  // 任意の値なので fromState に入れない（無いと yes を待ってしまう）
+  const optinFormId = ctx.value("MAUTIC_FORM_ID_OPTIN");
+  if (optinFormId) force.MAUTIC_FORM_ID_OPTIN = String(optinFormId);
   // 開発の Strapi を ngrok で読むなら dev.conf に SITE_STRAPI_URL=https://comegin-strapi-dev.ngrok.app（空なら localhost:1337）
   if (ctx.conf.SITE_STRAPI_URL)
     force.STRAPI_URL = trimUrl(ctx.conf.SITE_STRAPI_URL);
@@ -328,6 +334,8 @@ function prodValues(ctx) {
       "本番の Mautic のフォーム consult の数値 ID。mautic-prod が状態に置く（node setup/setup.mjs --target prod --only mautic-prod）",
       stateFirst("MAUTIC_FORM_ID_CONSULT"),
     ),
+    // 任意（missing に入れない）。無ければ登録の枠を出さずにビルドする
+    MAUTIC_FORM_ID_OPTIN: stateFirst("MAUTIC_FORM_ID_OPTIN") || "",
     PUBLIC_CALCOM_BASE: trimUrl(
       ctx.value("SITE_CALCOM_BASE") || "https://app.cal.com",
     ),
@@ -423,8 +431,9 @@ function problemsOf(ctx, env) {
     p.push(
       "CALCOM_LINK が <ユーザー名>/<イベントの slug> の形ではない（https:// から始まる URL ではなく、オリジンの後ろだけを書く）",
     );
-  if (env.MAUTIC_FORM_ID_CONSULT && !/^\d+$/.test(env.MAUTIC_FORM_ID_CONSULT))
-    p.push("MAUTIC_FORM_ID_CONSULT が数字だけになっていない");
+  for (const k of ["MAUTIC_FORM_ID_CONSULT", "MAUTIC_FORM_ID_OPTIN"])
+    if (env[k] && !/^\d+$/.test(env[k]))
+      p.push(`${k} が数字だけになっていない`);
   return p;
 }
 
@@ -524,7 +533,7 @@ function endpointSteps(text) {
     ];
   if (/^Mautic のフォーム .* が HTTP/.test(text))
     return [
-      "http://localhost:8000 の管理画面 → Components → Forms → 無料相談（consult）のフォームが Published かを見る。ID が違えば node setup/setup.mjs --target dev --only mautic で作り直す",
+      "http://localhost:8000 の管理画面 → Components → Forms → 無料相談（consult）・登録の枠（optin）のフォームが Published かを見る。ID が違えば node setup/setup.mjs --target dev --only mautic で作り直す",
       tail,
     ];
   if (/^Mautic（.*に届かない/.test(text))
@@ -596,18 +605,22 @@ async function probeEndpoints(ctx, env) {
           : `Chatwoot（${env.PUBLIC_CHATWOOT_BASE}）に届かない`,
     );
   }
-  if (env.MAUTIC_FORM_ID_CONSULT) {
+  for (const [formId, name] of [
+    [env.MAUTIC_FORM_ID_CONSULT, "consult"],
+    [env.MAUTIC_FORM_ID_OPTIN, "optin"],
+  ]) {
+    if (!formId) continue;
     const r = await status(
       ctx,
       "Mautic",
-      `${trimUrl(env.PUBLIC_MAUTIC_BASE)}/form/${env.MAUTIC_FORM_ID_CONSULT}`,
+      `${trimUrl(env.PUBLIC_MAUTIC_BASE)}/form/${formId}`,
     );
     line(
       r.ok,
       r.ok
-        ? `Mautic のフォーム ${env.MAUTIC_FORM_ID_CONSULT}（consult）が公開されている`
+        ? `Mautic のフォーム ${formId}（${name}）が公開されている`
         : r.up
-          ? `Mautic のフォーム ${env.MAUTIC_FORM_ID_CONSULT} が HTTP ${r.status}（未公開か ID 違い）`
+          ? `Mautic のフォーム ${formId}（${name}）が HTTP ${r.status}（未公開か ID 違い）`
           : `Mautic（${env.PUBLIC_MAUTIC_BASE}）に届かない`,
     );
   }
@@ -782,6 +795,7 @@ export async function check(ctx) {
   const env = ctx.readEnvFile(envPath); // 表示するのはキー名と URL だけ。秘密値は出さない
   for (const p of problemsOf(ctx, env)) mark(false, "", p);
   notes.push(`SITE_URL: ${env.SITE_URL || "（空）"}`);
+  if (!env.MAUTIC_FORM_ID_OPTIN) notes.push(OPTIN_MISSING(ctx.target));
 
   if (ctx.target === "prod") {
     const { missing } = prodValues(ctx);
@@ -913,6 +927,7 @@ export async function apply(ctx) {
   );
 
   const env = ctx.readEnvFile(envPath);
+  if (!env.MAUTIC_FORM_ID_OPTIN) ctx.warn(OPTIN_MISSING(ctx.target));
   try {
     const host = new URL(env.SITE_URL).hostname;
     if (host.endsWith(".ngrok.app") && !NGROK_HOSTS.includes(host))

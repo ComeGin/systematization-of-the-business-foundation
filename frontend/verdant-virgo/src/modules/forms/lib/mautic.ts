@@ -11,14 +11,42 @@
 //   （届いたのに「送信できませんでした」になり、押し直しで二重に登録される、ということが起きない）。
 //   CORS の許可は公開の前に必須（03-handoff の申し送り）。
 
+import type { CtaId } from "@/modules/site-content/cta";
+import type { FormKey } from "./events";
+
 export type SubmitErrorKind = "timeout" | "network" | "http_4xx" | "http_5xx";
 export type SubmitOutcome = { ok: true } | { ok: false; kind: SubmitErrorKind };
 
 const TIMEOUT_MS = 10_000;
 
+/** 登録の枠（フォーム optin）の cta_id。観測（analytics-reporter）がこの値で数える */
+export const OPTIN_CTA_ID = "optin_article_file" satisfies CtaId;
+
+/**
+ * 登録の枠（フォーム optin）が送る項目。枠にチェックボックスは無く、押すことが同意と受信の希望になるので email_optin は必ず 1。
+ * 会社名・氏名は送らない（フォームにも項目が無い。既存のコンタクトの値を触らない）
+ */
+export function optinFields(input: {
+  email: string;
+  policyVersion: string;
+  now: string;
+  pageUrl: string;
+  distinctId: string | null;
+}): Record<string, string> {
+  return {
+    email: input.email,
+    email_optin: "1",
+    privacy_consent_at: input.now,
+    privacy_consent_version: input.policyVersion,
+    page_url: input.pageUrl,
+    cta_id: OPTIN_CTA_ID,
+    ...(input.distinctId ? { distinct_id: input.distinctId } : {}),
+  };
+}
+
 export async function submitToMautic(
   formId: number,
-  formName: "consult",
+  formName: FormKey,
   fields: Record<string, string>,
 ): Promise<SubmitOutcome> {
   const base = import.meta.env.PUBLIC_MAUTIC_BASE?.replace(/\/$/, "");

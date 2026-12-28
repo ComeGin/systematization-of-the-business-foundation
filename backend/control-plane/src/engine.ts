@@ -32,7 +32,7 @@ import type { ScheduleDefinition } from "./definitions/schedules.js";
 import { IntegrationError } from "./integrations/http.js";
 import { type PublishedArticle, StrapiClient } from "./integrations/strapi.js";
 import { logLine } from "./log.js";
-import { redactSummary, SUMMARY_MAX_LENGTH } from "./pii.js";
+import { redactPii, redactSummary, SUMMARY_MAX_LENGTH } from "./pii.js";
 import { type AgentRunInput, runAgent } from "./runner/agent.js";
 import { cycleOf } from "./cycle/calendar.js";
 import { candidateProposals, itemShapeOf, readProposals } from "./cycle/proposals.js";
@@ -48,6 +48,8 @@ const ITEM_TITLE_MAX = 100;
 const DIST_LINE_AGENTS: readonly string[] = ["proposal-writer", "analytics-reporter"];
 /** 起動した実行の要約に足す、飛ばした E-13 の理由の長さの上限 */
 const SKIPPED_NOTE_MAX = 200;
+/** 要約の中の `CREATED: <種類>=<値>`（previews.ts の createdOf と同じ形） */
+const CREATED_IN_SUMMARY = /CREATED:\s*[a-z]+=[^\s。、]+/g;
 /** stop() が実行中の終了を待つ上限 */
 const STOP_WAIT_MS = 10_000;
 /** 作業場の git status の打ち切り */
@@ -265,7 +267,7 @@ export class Engine {
         // 公開サイトのベース URL（メールのリンクなどに使う）。設定があるときだけ、末尾の / を除いて全エージェントに渡す
         const siteUrl = config.siteUrl?.replace(/\/+$/, "");
         // 観測には、直近に送ったキャンペーンの行を足す（次の提案が開封・クリック・配信停止の結果を使えるように。設計書 7.6）
-        const sent = job?.agent === "analytics-reporter" ? sentCampaignLines(this.ctx, new Date()) : [];
+        const sent = agent === "analytics-reporter" ? sentCampaignLines(this.ctx, new Date()) : [];
         // 起票と観測には、確かめ済みの配布物の版の行を足す（配布物の設計書 6.2）
         const dist = DIST_LINE_AGENTS.includes(agent) ? distributableLines(this.ctx) : [];
         // 起票には、差し戻した版の行も足す（次の番号の改訂を起票できるように）
@@ -286,7 +288,11 @@ export class Engine {
         if (agent === "proposal-writer" && result.outcome === "success" && (await this.countProposals()) <= proposalsBefore) {
           return { ...result, outcome: "skipped", skipReason: result.summary };
         }
-        return reasons.length > 0 ? { ...result, summary: withSkipped(result.summary, reasons) } : result;
+        if (!picked) return result;
+        // 選んだ E-13 を先頭に置く（実行と項目の結びつけは最初の PRP を見る。エージェントの出力の順番に頼らない）
+        const pickedId = picked.proposal_id;
+        const targetIds = [pickedId, ...result.targetIds.filter((id) => id !== pickedId)];
+        return { ...result, targetIds, summary: reasons.length > 0 ? withSkipped(result.summary, reasons) : result.summary };
       },
     };
   }
@@ -457,14 +463,22 @@ const identifiersOf = (proposals: Proposal[]): Map<string, string> => new Map(pr
 
 /**
  * 起動した実行の要約の後ろに、飛ばした E-13 と理由を足す（画面から、進んでいない E-13 に気づけるように）。
- * 要約は SUMMARY_MAX_LENGTH で後ろが切れるので、長いときはエージェントの要約の側を詰める（切る前に伏せ字にする）
+ * 要約は SUMMARY_MAX_LENGTH で後ろが切れるので、長いときはエージェントの要約の側を詰める（切る前に伏せ字にする）。
+ * 要約に書かれた `CREATED: <種類>=<値>` は previews.ts の createdOf が空白・句読点までを値として読むので、
+ * 理由との間に空白を置き、詰めるときも値の途中で切らない（切ると別の ID として読まれる）
  */
 function withSkipped(summary: string | null, reasons: string[]): string {
   const joined = redactSummary(reasons.join("。")).text;
   const note = `（見送った E-13: ${joined.length > SKIPPED_NOTE_MAX ? `${joined.slice(0, SKIPPED_NOTE_MAX - 1)}…` : joined}）`;
-  const own = summary ?? "";
-  const room = SUMMARY_MAX_LENGTH - note.length;
-  return (own.length > room ? redactSummary(own).text.slice(0, room) : own) + note;
+  if (!summary) return note;
+  const room = SUMMARY_MAX_LENGTH - note.length - 1;
+  if (summary.length <= room) return `${summary} ${note}`;
+  // CREATED: は要約の末尾にあるので、ここでは長さで切らずに個人情報だけを伏せる（500 文字への切り詰めは下で行う）
+  const own = redactPii(summary).text;
+  const created = (own.match(CREATED_IN_SUMMARY) ?? []).join(" ");
+  const text = own.replace(CREATED_IN_SUMMARY, "").trim();
+  const textRoom = room - (created ? created.length + 1 : 0);
+  return [text.slice(0, Math.max(0, textRoom)), created, note].filter(Boolean).join(" ");
 }
 
 /** 起動の前に公開を確かめる、紹介する記事の slug。確かめが要らない E-13（旧い形を含む）・行が無い E-13 は null */

@@ -37,17 +37,20 @@ function coverMissing(item: Item): boolean {
   return (preview.kind === "article" || preview.kind === "distributable" || preview.kind === "campaign") && !preview.coverUrl;
 }
 
-/** 配布物で OK を出せない理由（結ばれていない配布ファイル・公開サイトから無くなる種類。control-plane の service.ts と同じ条件）。無ければ null */
+/** 配布物で OK を出せない理由（この版のものでない配布ファイル・結ばれていない配布ファイル・公開サイトから無くなる種類。control-plane の service.ts と同じ条件）。無ければ null */
 function distributableBlocked(item: Item): string | null {
   const preview = item.preview;
   if (preview.kind !== "distributable") return null;
+  if (preview.foreignFiles?.length) {
+    return `この版のものでない配布ファイル（${preview.foreignFiles.join("・")}）が下書きにあるため OK を出せない。Strapi で紹介記事の下書きから外し、次の cycle-collect で中身が更新されると OK を出せる。`;
+  }
   const unattached = preview.assets.filter((asset) => asset.url === null).map((asset) => asset.name);
   if (unattached.length > 0) {
     return `配布ファイル（${unattached.join("・")}）が紹介記事にまだ結ばれていない。配布ファイルのジョブが結び、次の cycle-collect で中身が更新されると OK を出せる。`;
   }
   if (preview.lostKinds.length > 0) {
     const lost = preview.lostKinds.map((kind) => MEDIA_KIND_LABEL[kind]).join("・");
-    return `公開中の記事にある ${lost} が下書きに無い。このまま公開すると無くなるため OK を出せない。下書きに入るまで待つか、差し戻す。`;
+    return `公開中の記事にある${lost}が下書きに無い。このまま公開すると無くなるため OK を出せない。下書きに入るまで待つか、差し戻す。`;
   }
   return null;
 }

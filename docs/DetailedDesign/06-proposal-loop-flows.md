@@ -34,7 +34,7 @@ AA-04 の安全装置と暴走条件の歯止めは、この 1 表に集約さ�
 | 3 | すべての `evidence` の `measured_at` が**14 日以内**（暫定。1.3） | 再観測してから起票する | 暴走条件 #5 |
 | 4 | 同じ `target.identifier` かつ同じ `change.kind` の `E-13` が存在しない（**`rejected` と `no_change` も含めて**探す） | 起票しない | AA-04 の 3.7 ／ 暴走条件 #2 |
 | 5 | 当日の起票数が **5 件未満** | **止める**（キューに積まない） | AA-04 の 3.1 |
-| 6 | `approval.state: applied` の `E-13` が **3 件未満** | 止める | AA-04 の 3.1 |
+| 6 | `approval.state: applied` の `E-13` が **3 件未満**（**新規の配布物〈`distributable` の `@v1`〉は数えない。改訂は数える**。2026-12-28。ADR-39） | 止める | AA-04 の 3.1 |
 | 7 | 同じ `target.identifier` に `applied` の `E-13` が無い | 止める | AA-04 の 3.1（効果の帰属） |
 | 8 | 最新の `LH-seo` が **1.0 以上** | **`LH-seo` を 1.0 に戻す提案だけを起票する。** 他の `change.kind` は止める | AA-04 の 3.2 ／ 暴走条件 #6 |
 | 9 | `rollback.procedure` に**具体**（コマンド・PR 番号・版番号）が書かれている | 起票しない | AA-04 の 3.3（**最も重い欠落**） |
@@ -48,7 +48,9 @@ AA-04 の安全装置と暴走条件の歯止めは、この 1 表に集約さ�
 
 **5・6・7・8・11・16 は「止める」であり、6・8・16 は再試行で通るようになる（16 は送信から日がたつと通る）。15 は前半（`QC-a11y-serious`）が「止める」、後半（違反を増やす見込み）が「起票しない」である。**
 
-**検査 16 は `change.kind: email_campaign` の提案だけに当てる**（2026-12-24 に追加。ADR-36）。「設計書」は `docs/superpowers/specs/2026-12-24-campaign-auto-send-design.md`。`EMAIL-*` の `E-12` は `source: analytics`・`target_ref: "mautic_email:<id>"` で、セグメントは本文の `segment:` の行で見る。しきい値の根拠と、止めが解ける時期（送信から約 44 日）は DA-02 の 4.2。読み方の細部の正本は `.claude/agents/proposal-writer.md` の「検査 16 の読み方」。
+**検査 16 は `change.kind: email_campaign` の提案だけに当てる**（2026-12-24 に追加。ADR-36）。「設計書」は `docs/superpowers/specs/2026-12-24-campaign-auto-send-design.md`。`EMAIL-*` の `E-12` は `source: analytics`・`target_ref: "mautic_email:<id>"` で、セグメントは本文の `segment:` の行で見る。しきい値の根拠と、止めが解ける時期（送信から約 44 日）は DA-02 の 4.2。読み方の細部の正本は `.claude/agents/proposal-writer.md` の「検査 16 の読み方」。**`distributable` には当てない。改訂のお知らせの `email_campaign` には当てる**（止まっている間は SUMMARY に未起票と理由を書き続ける。2026-12-28。ADR-39）。
+
+**配布物（`distributable`）と改訂のお知らせの起票の条件**（識別子・版の番号・根拠・順番）は、`.claude/agents/proposal-writer.md` が正本。検査 4・7 は変えていない。版の番号を `target.identifier` に入れてあるので、同じ版の二重の起票だけが止まる。
 
 **検査 15 の前半は、a11y の定期実行を有効にすることを、UI を変える提案の自動の起票の前提にする**（2026-10-18 にリードが決定）。`weekly-a11y` と `weekly-observe-a11y` が有効になって `ok` の `E-12` ができるまでは、`technical_seo`・`cta_swap`・`experiment_start` は起票されず、UI を変える提案は `accessibility` だけになる（DD-09 の 7 節）。止めたときの記録は「`QC-a11y-serious` が 0 でない」と「確認できない」を分けて書く（`.claude/agents/proposal-writer.md`）。 一方 1・9・10・12・14 は「起票しない」であり、**提案の内容が変わらない限り通らない**。この違いを実装で区別する（前者は翌日また試す、後者は諦める）。
 
@@ -128,7 +130,9 @@ flowchart TB
 |---|---|---|---|---|
 | `content_rewrite` | `cycle-apply-content`（`content-writer` の E-13 モード。`PRP: <proposal_id>`） | `article` | Strapi の管理画面で公開する | Content API の `publishedAt` |
 | `technical_seo`・`accessibility`・`cta_swap`・`internal_link` | `cycle-apply-code`（`design-implementer`）。作業場の `frontend/verdant-virgo/src` に未コミットの差分があれば見送る | `code` | 表示されたコマンドで測り（`pnpm lh`・`pnpm a11y:ci`）、ブランチを切ってコミットし PR を作る | PR のマージ |
-| `email_campaign` | `cycle-campaign`（`campaign-planner`。`cycle_days`）→ `campaign-asset-upload`（毎日。結び終えていない原稿だけ。失敗は翌日に再試行） | `campaign`（1 項目。記事・メール・ファイルをまとめて OK。キャンペーンが送るメールが作ったメールと一致し、記事にアイキャッチがあるときだけ OK できる） | 記事の公開 → 配信 → Mautic でメールとキャンペーンを公開（＝送信の開始） | 公開サイトの URL が 200・Mautic の `isPublished` |
+| `distributable`（2026-12-28。ADR-39） | `cycle-distributable`（`distributable-builder`）→（MCP サーバがあれば人が束ねる）→ `article-cover` → `campaign-video-render` → `campaign-asset-upload` | `distributable`（紹介記事・配布ファイル・動画をまとめて OK。アイキャッチがあり、`manifest.yaml` の配布ファイルがすべて記事に結ばれ、改訂で配布ファイルの種類が減っていないときだけ OK できる。zip を開いて読んだことの確認が必須） | Strapi で記事を公開 →「実行した」→ 配信 | その版を含む `deploy` が確かめ済みで、記事と配布ファイルの URL が 200（**それまで実行済みのまま待つ**） |
+| `email_campaign`（2026-12-28 に ADR-39 で改めた） | `cycle-campaign`（`campaign-planner`）。紹介する記事が公開済みのときだけ起動する | `campaign`（メールとキャンペーン。キャンペーンが送るメールが作ったメールと一致し、メールの自サイトの記事へのリンクが紹介する記事だけのときに OK できる） | なし（OK が送信の予約。`campaign-send` が送る。ADR-36） | 紹介する記事の URL が 200・Mautic の `isPublished` |
+| `email_campaign` の `PRP-2026-0007` だけ（旧い形） | `cycle-campaign` → `campaign-asset-upload` | `campaign`（1 項目。記事・メール・ファイルをまとめて OK。記事にアイキャッチがあるときだけ OK できる） | 記事の公開 → 配信（送信は `campaign-send`） | 公開サイトの URL が 200・Mautic の `isPublished` |
 | `experiment_start` | なし（**起票しない**。ADR-31） | — | — | — |
 | `config_change` | なし | `manual` | 人が手で行う（反映の数から除く） | — |
 | （すべて。公開サイトに出るもの） | `published-article-check`（決定論的な処理） | `deploy` | `aws sso login`・`s3 sync`・無効化 | 公開サイトの `_build.json` のコミットと URL の 200 |
@@ -137,7 +141,7 @@ flowchart TB
 - **`proposal` の項目（承認前の `E-13`）は、PR の状態を出すだけで OK を押させない。** `E-14` の経路は変えない。
 - **（最終レビュー）作用のジョブは `CONTROL_CYCLE_ANCHOR` が無ければ見送る。作用のジョブが失敗・見送り・成果物の無い partial で終わったら、その項目は `failed_check`（確かめられなかった）になり、差し戻せる。** 差し戻した `E-13` は作用のジョブに選び直されない（準備中のまま止まらない）。
 - **（最終レビュー。Ruling 31）`deploy` の項目は最新の 1 件だけを承認できる。** 新しい項目ができると承認前の古い項目は差し戻され、OK 済み・実行済みの古い項目があるあいだは新しい項目を作らない。含まれる変更（changes）は最後に確かめた配信からの差分。
-- **反映の数え方（ADR-31）。** `E-13` は、結びついた項目がすべて `confirmed` になり、公開サイトに出るもの（`article`・`code`）が確認済みの `deploy` に含まれたときに反映済み（`code` は PR のマージコミットが配信のコミットの祖先か同じ）。メールは `isPublished` が true になったとき。**周をまたいで数える先は、配信・送信が確かめられた日の周**。
+- **反映の数え方（ADR-31）。** `E-13` は、結びついた項目がすべて `confirmed` になり、公開サイトに出るもの（`article`・`distributable`・`code`）が確認済みの `deploy` に含まれたときに反映済み（`code` は PR のマージコミットが配信のコミットの祖先か同じ）。メールは `isPublished` が true になったとき。**周をまたいで数える先は、配信・送信が確かめられた日の周**。
 - **`applied_at` の記録（1.5）は人が行う。** 配信を確かめた後、画面が「対象の `E-13` のファイルと書く値」を出す。**監視アプリは `E-13` に書かない**（作業場への書き込みは `docs/cycles/` の要約だけ）。反映の数えと `applied_at` は別の仕組みで、後者が 1.4 の検証の起点になる。
 - **差し戻された項目の理由は、作業場の `docs/cycles/<周 ID>.md` に個人情報を含まない要約として書き出す。** 次の周の `agent/proposal-writer`（1.2 の重複の検出）と作用のジョブが読み、同じ案を繰り返さない。
 - **キーワード由来の記事**（`E-13` を経由しない。`content-planner` → 企画の承認〈`R2`〉→ `content-writer`）は、`E-13` を経由しない例外として今までどおり動き、画面には「キーワード由来の記事」として `article` の項目になる。AA-04 の 2.1 の「`E-13` を経由しない変更を作らない」の例外として、AA-04 の 2.1 と ADR-31 に書いた。

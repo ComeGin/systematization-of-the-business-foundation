@@ -6,7 +6,7 @@
 // 2026-12-22（記事の最初の画面。spec: docs/superpowers/specs/2026-12-21-consent-banner-first-screen-design.md の A・C）:
 //   Mobile の間隔を 8px・上下の余白を 12px・見出しの行の高さを 1.25 にし、「詳しくはプライバシーポリシー」を本文の段落の末尾へ移した
 //   （文言・本文の文字の大きさと行の高さは同じ。298.5px → 約 258px。本文は 6 行で、これ以上は文を変えないと縮まない）。
-//   Desktop の記事ではカードを右下に置く（global.css。バナーの間は Chatwoot のランチャーが無い・隠れる〈K3・K4〉）。
+//   Desktop の記事と /tools/ ではカードを右下に置く（global.css。バナーの間は Chatwoot のランチャーが無い・隠れる〈K3・K4〉）。
 //
 // React の island にしない。HTML をサーバーで出しておき（初期は hidden）、直後のインラインのスクリプトが Cookie を読んで
 // 未同意のときだけ表示する。JS の読み込みと水和を待たずに HTML と同時に描かれるので、LCP を遅らせない（Q3 の指摘）。
@@ -72,7 +72,7 @@ const cookieDomain = import.meta.env.PUBLIC_CONSENT_COOKIE_DOMAIN ?? '';
     if (!decided) {
       banner.hidden = false;
       // 記事の最初の画面（2026-12-22。spec: docs/superpowers/specs/2026-12-21-consent-banner-first-screen-design.md の B）:
-      // 同じときに <html> に印を付け、global.css がバナーの間だけ記事の冒頭の帯（data-fold-while-consent）を畳む。
+      // 同じときに <html> に印を付け、global.css がバナーの間だけ記事と /tools/ の冒頭の帯（data-fold-while-consent）を畳む。
       // 描画の前に決まるので画面はずれない。選んだ後も外さない（そのページで帯を戻すと本文が跳ねる。次のページの文書には印が無い）
       document.documentElement.setAttribute('data-consent-pending', '');
     }

@@ -7,6 +7,7 @@ import { expect, test } from "./support/fixtures";
 import { strapiContent } from "./support/devstack";
 import { ALL_CATEGORIES_LABEL, BLOG_CATEGORIES } from "../../src/modules/blog/lib/categories";
 import { blogArticle, blogIndex } from "../../src/modules/site-content/blog";
+import { toolsPage } from "../../src/modules/site-content/tools";
 // 純粋な関数だけを読む（page-transition の公開口 client.ts は astro:transitions/client を読むので、Node の試験からは lib を直に読む）
 import { partialScrollTop, partialShortfall } from "../../src/modules/page-transition/lib/partial";
 
@@ -15,7 +16,7 @@ const category = (slug: string) =>
 
 test.describe("ブログ", () => {
   test.describe("正常系", () => {
-    test("一覧の先頭のページに、公開した 2 本が新しい順に出て（いちばん新しい 1 本は大きな先頭の枠）、カードから記事へ移れる", async ({
+    test("一覧の先頭のページに、公開した adoption と issues が新しい順に出て（いちばん新しい 1 本は大きな先頭の枠）、カードから記事へ移れる", async ({
       page,
       seed,
     }) => {
@@ -58,6 +59,33 @@ test.describe("ブログ", () => {
         "content",
         seed.adoption.description,
       );
+    });
+
+    // 2026-12-28: 配布ファイル（zip・PDF）のある記事の一覧 /tools/。フッターから開け、カードから記事へ移ってダウンロードできる
+    test("無料の道具の一覧（/tools/）はフッターから開け、配布ファイルのある記事だけが並び、カードから記事のダウンロードの枠へ行ける。枠からは一覧へ戻れる", async ({
+      page,
+      seed,
+    }) => {
+      await page.goto("/blog/");
+      await page
+        .locator("#site-footer")
+        .getByRole("link", { name: toolsPage.breadcrumbLabel })
+        .click();
+      await expect(page).toHaveURL(/\/tools\/$/);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(toolsPage.h1);
+      const main = page.getByRole("main");
+      await expect(main.getByRole("link", { name: seed.adoption.title })).toHaveCount(0);
+      await main.getByRole("link", { name: seed.tool.title }).click();
+      await expect(page).toHaveURL(new RegExp(`/blog/${seed.tool.slug}/$`));
+      const box = page.getByRole("complementary", { name: blogArticle.downloads.heading });
+      const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        box.getByRole("link", { name: new RegExp(`^${seed.tool.fileName}`) }).click(),
+      ]);
+      expect(download.suggestedFilename()).toBe(seed.tool.fileName);
+      expect(await download.failure()).toBeNull();
+      await box.getByRole("link", { name: blogArticle.downloads.toolsLink }).click();
+      await expect(page).toHaveURL(/\/tools\/$/);
     });
 
     test("タブは「すべて」と、公開記事が 1 本以上あるカテゴリだけを、決めた並び（経営と業務改善 → 福祉・介護の事業所 → 現場の仕組みとツール）で出す", async ({
@@ -205,7 +233,7 @@ test.describe("ブログ", () => {
     });
 
     // 2026-12-20（U5。U2 のレビューの Minor 4）: ページ送りでの部分の入れ替えと、進むの試験が無かった。
-    // 開発の Strapi には種の 2 本のほかに検証用の記事（verify-*。10 本）があり、1 ページ 9 本なので /blog/ は 2 ページになる（足りなければ落とす）
+    // 開発の Strapi には種の公開記事 3 本（adoption・issues・tool）のほかに検証用の記事（verify-*。10 本）があり、1 ページ 9 本なので /blog/ は 2 ページになる（足りなければ落とす）
     test("ページ送りは、ヒーローとタブを残して一覧だけを替え、タブ（一覧の先頭）をヘッダーの下に置く。戻る・進むでも一覧だけが替わる", async ({
       page,
     }) => {
@@ -279,8 +307,7 @@ test.describe("ブログ", () => {
     // 2026-12-20（U5 の修正 1 回目。U5 のレビューの M-3）: 行き先の一覧が短いと、スクロールの値が文書の高さで頭打ちになりタブが下へずれた。
     // 押した移動（restorePartialScroll）と戻る・進む（restoreTraverseShortfall）の両方で、一覧の領域の min-height に足りない分を足す。
     // 画面を縦に高く（2700px）して、種の記事の少ないカテゴリを短い一覧にする（足したことを min-height で確かめ、条件が作れていなければ落とす）。
-    // 1440 幅の実測（2026-12-20）: タブの文書の上端 1187px、/blog/ の文書 4298px、「導入を検討する」の一覧（3 本）の文書 3488px
-    // （2026-12-27: 開発の Strapi の「導入を検討する」の行は slug を practice〈現場の仕組みとツール〉に書き換えた。記事の結びはそのまま）
+    // 1440×2700 の実測（2026-12-28。種の公開記事 3 本）: タブの文書の上端 2972px、/blog/ の文書 6090px、「現場の仕組みとツール」の一覧（種の adoption・tool を含む 4 本）の文書 5423px
     test("行き先の一覧が短くても、タブの位置を保つ（押した移動でも、戻る・進むでも）", async ({ page, seed }) => {
       await page.setViewportSize({ width: 1440, height: 2700 });
       await page.goto("/blog/");

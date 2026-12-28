@@ -60,6 +60,8 @@ export type FooterItem =
       href: string;
       ctaId?: CtaId;
       external?: boolean;
+      /** 配布ファイルのある公開記事が無いとき（/tools/ を作らないとき）は出さない（SiteFooter が外す） */
+      needsTools?: true;
     }
   /** 「Cookie 設定」: ページ遷移しない button。consent モジュールが [data-consent-open] を拾ってバナーを再表示する */
   | { kind: "consent-settings"; label: string };
@@ -88,6 +90,7 @@ export const footerColumns: readonly FooterColumn[] = [
       // 2026-12-19（Task 12。CAS-15）: 実績の一覧。語は /cases/ の h1 と同じ
       { kind: "link", label: "導入事例", href: "/cases/" },
       { kind: "link", label: "ブログ", href: "/blog/" },
+      { kind: "link", label: "無料の道具", href: "/tools/", needsTools: true },
       // §6.3 の 4: consult_global_footer（遷移先に ?cta=・?from= を付ける。SiteFooter が組み立てる）
       {
         kind: "link",

@@ -154,10 +154,16 @@ export function ItemPreview({ preview, item }: { preview: CycleItemPreview; item
     case "distributable":
       return (
         <SpaceBetween size="m">
+          {preview.foreignFiles?.length ? (
+            <Alert type="error" header="この版のものでない配布ファイルが下書きにある">
+              {preview.foreignFiles.join("・")}
+              は、この版が上げたものでも、いま公開している記事にあるものでもない（差し戻した版の残りなど）。このまま公開すると一緒に配られるので、Strapi
+              で紹介記事の下書きからそのファイルのブロックを外す。次の cycle-collect で中身が更新されると OK を出せる。
+            </Alert>
+          ) : null}
           {preview.lostKinds.length > 0 ? (
             <Alert type="error" header="このまま公開すると、公開サイトから無くなるものがある">
-              いま公開している記事にある {preview.lostKinds.map((kind) => MEDIA_KIND_LABEL[kind]).join("・")}{" "}
-              が、下書きに無い。下書きに入るまで OK は出せない。直せないときは差し戻す。
+              いま公開している記事にある{preview.lostKinds.map((kind) => MEDIA_KIND_LABEL[kind]).join("・")}が、下書きに無い。下書きに入るまで OK は出せない。直せないときは差し戻す。
             </Alert>
           ) : null}
           <KeyValuePairs
