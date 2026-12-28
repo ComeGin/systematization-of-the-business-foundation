@@ -648,7 +648,11 @@ sudo systemctl start comegin-control
    - `pnpm a11y` はビルドをせず、直前の `pnpm lh` が作った `dist/` を配信して、`e2e/a11y` の検査を回す（1 時間を超える。朝 8 時より前の定期実行と重ねない）。`pnpm a11y:ci` は一部だけで、フォームの操作（`forms.spec.ts`）と見出しの構造（`structure.spec.ts`）を見ないので、代わりにならない
 3. `node cloud/build-site.mjs` でビルドする。**最後の「続けて配信するか」には `yes` と答えない**（先に 4 のデプロイをするため）。出てきた `node cloud/deploy-site.mjs --dist …` を控える（`setup/00-setup-overview.md` の P12）
 4. `node cloud/deploy.mjs`（3 で書いた `ConsentPolicyVersion` が consent-api に入る）→ 終わったらすぐ、控えた `node cloud/deploy-site.mjs --dist …` を実行する
-5. 版がそろったことを見る: `curl -s https://comegin.com/ | grep -o 'data-policy-version="[^"]*"'` が、決めた日付になっている。ブラウザで「同意する」を押し、別のページへ移ってもバナーが出直さない
+5. 版がそろったことを見る。次の 2 つが、どちらも決めた日付になっている:
+   - 公開サイト: `curl -s https://comegin.com/ | grep -o 'data-policy-version="[^"]*"'`
+   - consent-api: `aws lambda get-function-configuration --region ap-northeast-1 --function-name comegin-prod-consent-api --qualifier live --query Environment.Variables.CONSENT_POLICY_VERSION --output text`。**`--qualifier live` を省かない**（ALB が呼ぶのは `live`。省くと `$LATEST` が出て、`live` が古いままでも新しい日付に見える。2026-12-29 に起きた。`cloud/README.md` の 4.18）
+
+   最後に、ブラウザで「同意する」を押し、別のページへ移ってもバナーが出直さない
 
 配布ファイルのある公開記事がまだ無ければ、ダウンロードの枠・`/tools/` はどこにも出ない（正しい動き）。そのときは、`pnpm a11y` の枠と `/tools/` の検査も飛ばされる（skip）。最初の配布ファイルのある記事を配信した後に、もう一度 2 を回す。
 

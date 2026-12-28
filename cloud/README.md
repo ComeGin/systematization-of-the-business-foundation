@@ -1686,6 +1686,9 @@ VPC の中の Lambda（ALB のターゲット）。仕様は `docs/superpowers/s
 
 - **初回の呼び出し（コールドスタート）は、Secrets Manager と Valkey への接続のぶん遅い。** 訪問者はバナーの応答を待たない（DD-02 の 8.3）。
 - 予約同時実行数（`ConsentApiReservedConcurrency`。既定 10）とタイムアウト（10 秒）は暫定値。`Throttles` のアラームが鳴ったら上げる。
+- **ALB が呼ぶのは `live` のエイリアスで、`$LATEST` ではない**（2026-12-29）。SAM は `AutoPublishAlias` の版を作り直すかを、環境変数の書いてある文面で決める。`!Ref` のままだと、パラメータの値（`ConsentPolicyVersion` など）だけを変えたデプロイで `$LATEST` だけが変わり、`live` は古い版に残る。2026-12-29 に、公開サイトは新しい同意の版、`live` は `2026-10-01` のままになり、「同意する」を選んでもページを移るたびにバナーが出た（consent-api の応答の `Set-Cookie` が、サイトの書いた Cookie を古い版で上書きするため）。`services/consent-api.yaml` の `Transform` に `AWS::LanguageExtensions` を先に置いて直した（外さない）。確かめるときは `--qualifier live` を付ける（`setup/manual-steps.md` の 8.1 の 4）
+- **手で `publish-version` をしない。** 同じ中身の版が先にあると、次のデプロイで CloudFormation が版を作れずに失敗しうる
+- **`services/admin-auth.yaml` も同じ書き方で、まだ直していない**（いまは `live` と `$LATEST` が同じ）。`GoogleClientId`・`AuthHost` などの値だけを変えるときは、`Transform` に同じ 1 行を足してからデプロイする。値もコードも変えずに `Transform` だけを足すと、同じ中身の版を作ろうとして失敗しうる
 - **ターゲットグループの名前は固定**（`comegin-<env>-consent-api`。ALB からの呼び出しの許可を名前で絞るため）。置き換えの要る変更（`TargetType` など）は、名前の衝突で CloudFormation の更新が失敗する。そのときは `services/consent-api.yaml` の名前を変えてデプロイする（許可の `SourceArn` も同じ名前から作られる）。
 
 ### 4.19 admin-auth（管理画面の関門。ADR-26）
