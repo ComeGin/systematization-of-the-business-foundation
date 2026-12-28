@@ -94,12 +94,13 @@ function strapiArticleAdmin(ctx: Pick<StepsContext, "strapiAdminUrl">, documentI
 }
 
 /**
- * 項目の記事を Strapi の管理画面で開く URL（画面のリンク。article は記事、campaign はキャンペーンの記事）。
+ * 項目の記事を Strapi の管理画面で開く URL（画面のリンク。article は記事、campaign はキャンペーンの記事、distributable は紹介記事）。
  * Strapi の設定が無い・中身がまだ無い・記事でない項目は null
  */
 export function itemStrapiAdminUrl(item: CycleItem, ctx: Pick<StepsContext, "strapiAdminUrl">): string | null {
   const preview = item.preview;
-  const documentId = preview.kind === "article" ? preview.documentId : preview.kind === "campaign" ? preview.articleDocumentId : null;
+  const documentId =
+    preview.kind === "article" || preview.kind === "distributable" ? preview.documentId : preview.kind === "campaign" ? preview.articleDocumentId : null;
   return documentId ? strapiArticleAdmin(ctx, documentId) : null;
 }
 
@@ -124,13 +125,13 @@ function appliedAtSteps(item: CycleItem): CycleStep[] {
   ];
 }
 
-function articleSteps(item: CycleItem, ctx: StepsContext): CycleStep[] {
-  if (item.preview.kind !== "article") return [];
-  const { documentId, slug } = item.preview;
+/** 記事を公開して配信を待つまで（article と distributable の紹介記事で同じ） */
+function publishSteps(preview: { documentId: string; slug: string; coverPendingFileId?: number | null }, ctx: StepsContext): CycleStep[] {
+  const { documentId, slug } = preview;
   const admin = strapiArticleAdmin(ctx, documentId);
   const url = ctx.siteUrl && slug ? articlePublicUrl(ctx.siteUrl, slug) : null;
   return [
-    ...coverStep(ctx, documentId, item.preview.coverPendingFileId),
+    ...coverStep(ctx, documentId, preview.coverPendingFileId),
     {
       text: `Strapi の管理画面で記事を公開する${admin ? `（${admin}）` : "（CONTROL_STRAPI_URL が無いため管理画面の URL を出せない）"}。公開の前に、本文・description・アイキャッチ・内部リンクが確認したものと同じかを見る`,
       command: null,
@@ -139,8 +140,17 @@ function articleSteps(item: CycleItem, ctx: StepsContext): CycleStep[] {
       text: `公開の後、配信（deploy の項目）を待つ。配信を確かめると反映済みになる${url ? `（公開後の URL: ${url}）` : ""}`,
       command: null,
     },
-    ...appliedAtSteps(item),
   ];
+}
+
+function articleSteps(item: CycleItem, ctx: StepsContext): CycleStep[] {
+  if (item.preview.kind !== "article") return [];
+  return [...publishSteps(item.preview, ctx), ...appliedAtSteps(item)];
+}
+
+function distributableSteps(item: CycleItem, ctx: StepsContext): CycleStep[] {
+  if (item.preview.kind !== "distributable") return [];
+  return [...publishSteps(item.preview, ctx), { text: "配信（deploy の項目）を確かめると、この項目も確かめ済みになる", command: null }, ...appliedAtSteps(item)];
 }
 
 function campaignSteps(item: CycleItem, ctx: StepsContext): CycleStep[] {
@@ -167,6 +177,11 @@ function campaignSteps(item: CycleItem, ctx: StepsContext): CycleStep[] {
       text: `配布ファイル「${asset.name}」が記事にまだ結ばれていない。campaign-asset-upload の実行を待つか、Strapi の管理画面で記事の下書きの末尾に media ブロックを足して結ぶ${admin ? `（${admin}）` : ""}`,
       command: null,
     });
+  }
+  // 公開済みの記事を紹介する形は、記事の公開と配信の手順が無い
+  if (preview.introduces) {
+    steps.push({ text: "送信の時間帯（毎日 8:00〜23:00）に監視アプリが送る（Mautic では操作しない）", command: null }, ...appliedAtSteps(item));
+    return steps;
   }
   steps.push(
     {
@@ -286,9 +301,11 @@ function codeRejectedSteps(ctx: StepsContext): CycleStep[] {
   ];
 }
 
-/** OK の前（準備中・OK 待ち）に出す手順。article・campaign の記事のアイキャッチが結び待ちなら「表紙に結ぶ」だけ（I6。結ぶまで OK できない） */
+/** OK の前（準備中・OK 待ち）に出す手順。article・campaign・distributable の記事のアイキャッチが結び待ちなら「表紙に結ぶ」だけ（I6。結ぶまで OK できない） */
 function preApprovalSteps(item: CycleItem, ctx: StepsContext): CycleStep[] {
-  if (item.preview.kind === "article") return item.preview.coverUrl ? [] : coverStep(ctx, item.preview.documentId, item.preview.coverPendingFileId);
+  if (item.preview.kind === "article" || item.preview.kind === "distributable") {
+    return item.preview.coverUrl ? [] : coverStep(ctx, item.preview.documentId, item.preview.coverPendingFileId);
+  }
   if (item.preview.kind === "campaign") {
     return item.preview.coverUrl ? [] : coverStep(ctx, item.preview.articleDocumentId, item.preview.coverPendingFileId);
   }
@@ -308,6 +325,8 @@ export function stepsFor(item: CycleItem, ctx: StepsContext): CycleStep[] {
       return articleSteps(item, ctx);
     case "campaign":
       return campaignSteps(item, ctx);
+    case "distributable":
+      return distributableSteps(item, ctx);
     case "code":
       return codeSteps(item, ctx);
     case "deploy":

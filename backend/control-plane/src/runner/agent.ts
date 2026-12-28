@@ -20,7 +20,7 @@ import { loadMcpRegistry } from "../definitions/registry.js";
 import { logLine } from "../log.js";
 import { resolveAgentModel } from "../models/service.js";
 import { redactSummary } from "../pii.js";
-import { createPreToolUseGuard } from "./hooks.js";
+import { type GuardPaths, createPreToolUseGuard } from "./hooks.js";
 import { McpSetupError, buildMcpServers } from "./mcp.js";
 import { parseAgentOutput } from "./output.js";
 
@@ -46,8 +46,8 @@ export interface AgentRunInput {
   maxTurns: number | null;
   /** 停止要求（監視アプリの停止など）。 */
   signal: AbortSignal;
-  /** campaign-planner の「続きから」（GuardPaths.campaignResume。engine.ts が決める）。省略は false */
-  campaignResume?: boolean;
+  /** distributable-builder の対象と「続きから」（GuardPaths.distributable。engine.ts が決める）。省略するとフックが作成と書き込みを拒む */
+  distributable?: GuardPaths["distributable"];
 }
 
 const failure = (summary: string, failureClass: FailureClass, extra: Partial<RunResult> = {}): RunResult => ({
@@ -176,7 +176,7 @@ export async function runAgent(input: AgentRunInput): Promise<RunResult> {
                 agentHome,
                 agentName: definition.name,
                 campaignSegmentId: config.campaignSend.segmentId,
-                campaignResume: input.campaignResume === true,
+                distributable: input.distributable,
               },
               (tool, reason) => logLine("WARN", "agent", `ツール呼び出しを拒否した: ${tool}: ${reason}`, runId),
             ),

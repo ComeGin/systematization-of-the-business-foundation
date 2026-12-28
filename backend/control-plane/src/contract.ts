@@ -104,7 +104,8 @@ export type ProposalKind =
   | "experiment_start"
   | "config_change"
   | "accessibility"
-  | "email_campaign";
+  | "email_campaign"
+  | "distributable";
 
 /** 改善ループの中の段階（ops/schedules の stage。画面の表示名は next-js が持つ）。 */
 export type JobStage = "measure" | "observe" | "propose" | "file" | "create" | "check" | "maintain" | "monitor";
@@ -330,8 +331,8 @@ export interface SetupDocSection {
 
 // ---- 改善ループ（14 日の周）の項目と承認 ----
 
-/** 周の項目の種類。manual は config_change（人が行う作業。spec 5.11 の 4） */
-export type CycleItemKind = "article" | "campaign" | "code" | "deploy" | "proposal" | "manual";
+/** 周の項目の種類。manual は config_change（人が行う作業。spec 5.11 の 4）。distributable は配布物（Agent 用の Plugin とその紹介記事） */
+export type CycleItemKind = "article" | "campaign" | "distributable" | "code" | "deploy" | "proposal" | "manual";
 
 /** 項目の状態（spec 5.3） */
 export type CycleItemState =
@@ -345,6 +346,9 @@ export type CycleItemState =
 
 /** 周の中の段階（画面の ①〜⑦） */
 export type CycleStage = "collect" | "propose" | "draft" | "review" | "publish" | "evaluate" | "deploy";
+
+/** 配布物とキャンペーンの読み手（E-13 の change.description の `読者:` の行） */
+export type Reader = "midsize_owner" | "welfare_partner";
 
 /** 項目の種類ごとの確認用の内容。pending は準備中（まだ中身が無い）の項目に使う */
 export type CycleItemPreview =
@@ -388,6 +392,32 @@ export type CycleItemPreview =
       coverPendingFileId?: number | null;
       /** キャンペーンの記事のアイキャッチ画像の URL（無ければ null。承認の条件。この欄を足す前に作った項目では欠ける） */
       coverUrl?: string | null;
+      /** 公開済みの記事を紹介する新しい形（記事と配布ファイルはこの項目で作らない）。欠けていれば旧い形 */
+      introduces?: true;
+    }
+  | {
+      kind: "distributable";
+      /** 配布物を紹介する記事。以下の coverUrl・bodyMarkdown・coverPendingFileId・draftUpdatedAt は article と同じ */
+      documentId: string;
+      slug: string;
+      titleText: string;
+      description: string;
+      coverUrl: string | null;
+      bodyMarkdown: string;
+      coverPendingFileId?: number | null;
+      draftUpdatedAt?: string;
+      /** テーマの slug と版（E-13 の target.identifier の distributable:<theme>@v<version>） */
+      theme: string;
+      version: number;
+      reader: Reader;
+      /** この版で Plugin を変えたか（E-13 の `Plugin の変更:` の行） */
+      pluginChanged: boolean;
+      /** 配布ファイル。url は公開サイトでの URL で、記事にまだ結ばれていなければ null */
+      assets: { name: string; url: string | null }[];
+      /** 公開版にあって下書きに無い配布ファイルの種類（改訂で消えかけているもの） */
+      lostKinds: ("zip" | "pdf" | "video")[];
+      /** Plugin の原稿の要約。原稿が無い・読めないときは null。bundle は束ねの記録の状態 */
+      plugin: { name: string; version: string; skills: string[]; mcpTools: string[]; bundle: "none" | "waiting" | "ready" } | null;
     }
   | { kind: "code"; proposalId: string; files: string[]; diffStat: string }
   | {

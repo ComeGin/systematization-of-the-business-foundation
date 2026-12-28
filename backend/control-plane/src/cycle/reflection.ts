@@ -1,7 +1,7 @@
 // 反映の数え方（spec 5.10・5.11 の 2）。
 // - 反映は「公開サイトに出た（配信・送信が確かめられた）」こと。数えるのは reflectedAt が周の期間に入る項目で、起票した周ではない。
-// - article（E-13 由来もキーワード由来も）と code は、確かめ済み（confirmed）の deploy に含まれたときに反映済み。
-//     article: deploy の changes に記事の URL があり、その deploy が確認した下書き（preview の draftUpdatedAt。Ruling 35）の後に作られ、
+// - article（E-13 由来もキーワード由来も）・distributable・code は、確かめ済み（confirmed）の deploy に含まれたときに反映済み。
+//     article・distributable（紹介記事）: deploy の changes に記事の URL があり、その deploy が確認した下書き（preview の draftUpdatedAt。Ruling 35）の後に作られ、
 //              かつ、その deploy の項目ごとのスナップショット（kv）にある該当記事の publishedAt が、その下書き以後（P7。書き直しの記事で
 //              旧版の URL が未確認の deploy の changes に残っていても、書き直した版の公開前の配信は数えない。読めないときは数えない）
 //     code:    PR のマージのコミットが、deploy のコミットに含まれる（GitHub のコミットの比較で確かめる。祖先か同じ）
@@ -13,7 +13,7 @@ import { SNAPSHOT_KEY, itemSnapshotKey, parseSnapshot } from "../builtin/publish
 import type { GitHubClient } from "../integrations/github.js";
 import type { CycleStore } from "../store/cycles.js";
 import type { KvStore } from "../store/kv.js";
-import { BASE_TIME_TOLERANCE_MS, articleBaseTime, isAtOrAfterBase, itemArticleUrl } from "./urls.js";
+import { articleBaseTime, isAtOrAfterBase, itemArticleUrl } from "./urls.js";
 
 /** 反映と止まっている場所を見る周の数（今の周を含む。周をまたいで進む項目を取りこぼさないため） */
 export const RECENT_CYCLES = 6;
@@ -36,8 +36,8 @@ const inPeriod = (at: string, cycle: Pick<CycleRow, "startsAt" | "endsAt">): boo
  *     no_proposal       この周に作られた、E-13 に結びつく項目（改修案・作用の項目）が 1 つも無い（1 か 0）
  *     pr_not_approved   PR が承認・マージされていない改修案
  *     awaiting_review   中身の準備中か、OK 待ち
- *     not_executed      OK の後に実行されていないか、確かめられなかった（failed_check）
- *     not_deployed      確かめたが、まだ配信に含まれていない article・code
+ *     not_executed      OK の後に実行されていないか、確かめられなかった（failed_check）。配信を待つ distributable（executed）もここ
+ *     not_deployed      確かめたが、まだ配信に含まれていない article・code（distributable は含む配信を確かめてから confirmed になる）
  */
 export function countReflection(items: readonly CycleItem[], cycle: CycleRow): CycleCloseResult {
   const reflectedProposals = new Set<string>();
@@ -87,6 +87,14 @@ function confirmedDeploys(items: readonly CycleItem[]): CycleItem[] {
     .sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt));
 }
 
+/**
+ * 基準の時刻より後に作られた deploy。配信は項目を取り込んだ後のものだけを見る（書き直しの前の公開を含む、古い配信を数えない）。
+ * 基準との比較には許容幅を入れる（P6。確認の BASE_TIME_TOLERANCE_MS と同じ）
+ */
+function deploysSince(deploys: readonly CycleItem[], baseTime: string): CycleItem[] {
+  return deploys.filter((deploy) => isAtOrAfterBase(deploy.createdAt, baseTime));
+}
+
 export interface ReflectionDeps {
   /** deploy の項目ごとのスナップショット・確かめた配信のスナップショットを読む（P7） */
   kv: Pick<KvStore, "get">;
@@ -96,7 +104,34 @@ export interface ReflectionDeps {
 }
 
 /**
- * 確かめ済みで未反映の article・code に、含まれた deploy を探して reflectedAt を記録する。
+ * 記事の版を含む確かめ済みの deploy（確かめた順で最初のもの）。article・distributable の項目だけ。無ければ null。
+ * 含むのは、changes に記事の URL があり、基準の時刻（articleBaseTime）の後に作られ、かつ、その deploy を作った時点の
+ * スナップショットで記事の publishedAt が基準以後のもの（改訂の記事の URL は前の版で既に 200 を返すので、URL だけでは数えない。
+ * スナップショットは項目ごとのもの〈確かめた後も残る〉。無ければ、最後に確かめた配信だけ確かめた配信のスナップショット。読めなければ数えない）
+ */
+export function includingDeploy(
+  item: CycleItem,
+  items: readonly CycleItem[],
+  deps: Pick<ReflectionDeps, "kv" | "siteUrl">,
+): CycleItem | null {
+  const preview = item.preview;
+  if (preview.kind !== "article" && preview.kind !== "distributable") return null;
+  const url = itemArticleUrl(item, deps.siteUrl);
+  if (!url) return null;
+  const deploys = confirmedDeploys(items);
+  const lastConfirmed = deploys.at(-1);
+  const baseTime = articleBaseTime(item);
+  const includes = (deploy: CycleItem): boolean => {
+    if (deploy.preview.kind !== "deploy" || !deploy.preview.changes.includes(url)) return false;
+    const raw = deps.kv.get(itemSnapshotKey(deploy.sourceRef)) ?? (deploy === lastConfirmed ? deps.kv.get(SNAPSHOT_KEY) : null);
+    const entry = parseSnapshot(raw)?.find((article) => article.documentId === preview.documentId);
+    return entry !== undefined && isAtOrAfterBase(entry.publishedAt, baseTime);
+  };
+  return deploysSince(deploys, baseTime).find(includes) ?? null;
+}
+
+/**
+ * 確かめ済みで未反映の article・distributable・code に、含まれた deploy を探して reflectedAt を記録する。
  * 戻り値は deploy の項目 ID → その deploy で反映済みにした E-13 の proposal_id（deploy の手順に applied_at の記録を出すため）。
  * GitHub が無ければ code は反映を記録しない（次の実行で確かめ直す）。外部の失敗は例外として呼び出し側に返す。
  */
@@ -106,15 +141,6 @@ export async function markReflections(
   deps: ReflectionDeps,
 ): Promise<Map<string, string[]>> {
   const deploys = confirmedDeploys(items);
-  const lastConfirmed = deploys.at(-1);
-  /**
-   * deploy の項目を作った時点の、公開済みの記事の一覧。項目ごとのスナップショット（確かめる前）か、
-   * 最後に確かめた配信なら確かめた配信のスナップショット（確認が項目のものを写して消す）。どちらも無ければ null
-   */
-  const snapshotOf = (deploy: CycleItem): ReturnType<typeof parseSnapshot> => {
-    const raw = deps.kv.get(itemSnapshotKey(deploy.sourceRef)) ?? (deploy === lastConfirmed ? deps.kv.get(SNAPSHOT_KEY) : null);
-    return parseSnapshot(raw);
-  };
   const byDeploy = new Map<string, string[]>();
   const record = (item: CycleItem, deploy: CycleItem) => {
     cycles.setReflected(item.itemId, deploy.updatedAt);
@@ -123,26 +149,13 @@ export async function markReflections(
 
   for (const item of items) {
     if (item.state !== "confirmed" || item.reflectedAt) continue;
-    // 配信は項目を取り込んだ後のものだけを見る（書き直しの前の公開を含む、古い配信で反映済みにしない）。
-    // article の基準は確認した下書きの updatedAt（Ruling 35。集約より前に公開・配信した記事も数える）、それ以外は項目の createdAt
-    // 基準との比較には許容幅を入れる（P6。確認の BASE_TIME_TOLERANCE_MS と同じ）
-    const baseTime = articleBaseTime(item);
-    const base = Date.parse(baseTime) - BASE_TIME_TOLERANCE_MS;
-    const candidates = deploys.filter((deploy) => Date.parse(deploy.createdAt) >= base);
-    if (item.kind === "article") {
-      const url = itemArticleUrl(item, deps.siteUrl);
-      const documentId = item.preview.kind === "article" ? item.preview.documentId : null;
-      // 書き直しの記事は、その deploy を作った時点で、書き直した版が公開済みだったものだけを数える（スナップショットが読めなければ数えない）
-      const includesRewrite = (deploy: CycleItem): boolean => {
-        const entry = snapshotOf(deploy)?.find((article) => article.documentId === documentId);
-        return entry !== undefined && isAtOrAfterBase(entry.publishedAt, baseTime);
-      };
-      const deploy =
-        url && documentId
-          ? candidates.find((d) => d.preview.kind === "deploy" && d.preview.changes.includes(url) && includesRewrite(d))
-          : undefined;
+    // article・distributable の基準は確認した下書きの updatedAt（Ruling 35。集約より前に公開・配信した記事も数える）、それ以外は項目の createdAt
+    if (item.kind === "article" || item.kind === "distributable") {
+      const deploy = includingDeploy(item, items, deps);
       if (deploy) record(item, deploy);
-    } else if (item.kind === "code" && item.preview.kind === "code" && deps.github && deps.issueNumber !== null && candidates.length > 0) {
+    } else if (item.kind === "code" && item.preview.kind === "code" && deps.github && deps.issueNumber !== null) {
+      const candidates = deploysSince(deploys, articleBaseTime(item));
+      if (candidates.length === 0) continue;
       const number = await deps.github.findPullRequest(`${deps.issueNumber}-feature-${item.preview.proposalId}`);
       const pull = number === null ? null : await deps.github.getPullRequest(number);
       if (!pull?.mergeCommitSha) continue;

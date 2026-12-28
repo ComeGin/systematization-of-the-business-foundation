@@ -9,11 +9,11 @@
 | 写した日 | 2026-12-25 |
 | ライセンス | Apache License 2.0（同じフォルダの `LICENSE.txt`。上流のまま同梱する。`SKILL.md` の frontmatter の `license: Complete terms in LICENSE.txt` のとおり） |
 | 上流との差分 | 下の「上流との差分」の表（写したのは `SKILL.md`・`LICENSE.txt`・`reference/` の 2 本だけ。中身は変えていない） |
-| 写した理由 | `campaign-planner` が配布する Plugin の MCP サーバの原稿を、この手順で書くため（ADR-37）。監視アプリから起動したエージェントは `settingSources: []` でスキルを自動では読まないので、作業場の `.claude/skills/mcp-builder/SKILL.md` を `Read` で読ませる（`.claude/agents/campaign-planner.md` の「Skill の使い方」） |
+| 写した理由 | `distributable-builder` が配布する Plugin の MCP サーバの原稿を、この手順で書くため（ADR-37）。監視アプリから起動したエージェントは `settingSources: []` でスキルを自動では読まないので、作業場の `.claude/skills/mcp-builder/SKILL.md` を `Read` で読ませる（`.claude/agents/distributable-builder.md` の「Skill の使い方」） |
 
 ## 上流との差分
 
-2026-12-25。`campaign-planner` は Bash を持たず、評価も回さず、TypeScript だけで書くので、使う手順と参照だけを写した（skill-creator と同じ方針。リードの指示）。
+2026-12-25。`distributable-builder` は Bash を持たず、評価も回さず、TypeScript だけで書くので、使う手順と参照だけを写した（skill-creator と同じ方針。リードの指示）。
 
 | ファイル | 上流 | 差分 |
 |---|---|---|
@@ -23,15 +23,15 @@
 | `reference/node_mcp_server.md` | 同名 | なし |
 | `reference/python_mcp_server.md` | 同名 | **写さない。** 言語は TypeScript だけ |
 | `reference/evaluation.md` | 同名 | **写さない。** 評価の問いを作って `scripts/evaluation.py` で回す手順で、Bash と評価が前提 |
-| `scripts/`（`evaluation.py`・`connections.py`・`example_evaluation.xml`・`requirements.txt`） | 同名 | **写さない。** 評価の Python（Anthropic の API と MCP サーバへの接続を行う）で、Bash と pip が前提。`campaign-planner` は Bash を持たない |
+| `scripts/`（`evaluation.py`・`connections.py`・`example_evaluation.xml`・`requirements.txt`） | 同名 | **写さない。** 評価の Python（Anthropic の API と MCP サーバへの接続を行う）で、Bash と pip が前提。`distributable-builder` は Bash を持たない |
 
 ## このリポジトリでの読み替え（上流のファイルは変えない）
 
-`campaign-planner` が使うときは、上流の手順のうち次だけを読み替える。正本は `.claude/agents/campaign-planner.md`。
+`distributable-builder` が使うときは、上流の手順のうち次だけを読み替える。正本は `.claude/agents/distributable-builder.md`。
 
 - 言語は **TypeScript**（MCP TypeScript SDK v2）。`reference/python_mcp_server.md` は写していない
 - トランスポートは **stdio だけ**。Streamable HTTP・リモートのサーバにしない
 - **外部の API に接続しない。** 上流は「外部のサービスにつなぐ MCP サーバ」を前提に書かれているが、配布する Plugin のサーバは通信しない処理（チェックリストの生成・期限の計算など）だけにする。`fetch`・`http`・`net`・`child_process` を使わない（取り決めの 6 節）
 - 構造はこのリポジトリの MCP サーバ（`backend/chatwoot-mcp`・`backend/mautic-mcp`。`.claude/CLAUDE.md` の「MCP サーバの共通設計」）に合わせる。ただし `config.ts` の秘密値・`ACCESS_LEVEL`・HTTP の認証は、通信しないサーバには要らない
-- `SKILL.md` の評価の段（Phase 4。`scripts/`・`reference/evaluation.md`）は飛ばす（写していない。`campaign-planner` は Bash を持たない）。評価は人が Plugin を自分のクライアントに入れて確かめる
+- `SKILL.md` の評価の段（Phase 4。`scripts/`・`reference/evaluation.md`）は飛ばす（写していない。`distributable-builder` は Bash を持たない）。評価は人が Plugin を自分のクライアントに入れて確かめる
 - エージェントは原稿（`plugin/server/src/*.ts`）だけを書く。`package.json`・lockfile・`dist/` は書かない。依存の版は `ops/templates/plugin-server/` に固定し、`dist/server.mjs` に束ねるのは人（端末で。2026-12-25。ユーザーの決定。ADR-37）。zip にするのは builtin `campaign-asset-upload`（`dist/server.mjs` が無いあいだは「束ね待ち」）

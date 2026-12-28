@@ -1,7 +1,7 @@
 # キャンペーンの Plugin の MCP サーバの雛形（plugin-server）
 
 キャンペーンの配布物（`campaign-assets/<PRP>/plugin/`）に同梱する MCP サーバを、1 ファイル（`plugin/dist/server.mjs`）に束ねるための雛形（2026-12-25）。
-エージェント（`campaign-planner`）は `plugin/server/src/` の TypeScript だけを書き、依存の宣言・版・ロックファイルは**この雛形が持つ**（エージェントに依存を選ばせない。供給網の入口を人が管理する 1 か所にまとめるため）。
+エージェント（`distributable-builder`）は `plugin/server/src/` の TypeScript だけを書き、依存の宣言・版・ロックファイルは**この雛形が持つ**（エージェントに依存を選ばせない。供給網の入口を人が管理する 1 か所にまとめるため）。
 
 ## 置いてあるもの
 

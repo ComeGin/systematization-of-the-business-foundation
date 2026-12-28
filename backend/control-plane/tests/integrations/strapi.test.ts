@@ -400,6 +400,132 @@ describe("StrapiClient.attachArticleFile", () => {
   });
 });
 
+describe("StrapiClient.carryOverBlocks", () => {
+  // 本番の GET の応答の形（メディアのキーが __component より先。メディアは url と mime を持つオブジェクト）
+  const media = (id: number, mime: string) => ({ id, documentId: `m${id}`, url: `/uploads/${id}`, mime, name: `f${id}` });
+  const textBlock = { id: 1, body: "改訂した本文", __component: "shared.rich-text" };
+  const zip = { id: 11, file: media(21, "application/zip"), __component: "shared.media" };
+  const pdf = { id: 12, file: media(22, "application/pdf"), __component: "shared.media" };
+  const image = { id: 13, file: media(23, "image/png"), __component: "shared.media" };
+  const video = {
+    id: 14,
+    title: "動画",
+    description: "説明",
+    transcript: "本文",
+    duration_seconds: 88,
+    file: media(31, "video/mp4"),
+    poster: media(32, "image/jpeg"),
+    __component: "shared.video",
+  };
+
+  /** status ごとの GET と PUT を返す fetch。published が null なら 404 */
+  function serve(published: Record<string, unknown>[] | null, draft: Record<string, unknown>[]) {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "PUT") return json({ data: {} });
+      if (url.includes("status=published")) return published === null ? json({ error: {} }, 404) : draftResponse(published);
+      return draftResponse(draft);
+    });
+  }
+  const puts = () => calls().filter(([, init]) => init?.method === "PUT");
+  const putBlocks = () => (JSON.parse(puts()[0]![1].body as string) as { data: { blocks: Record<string, unknown>[] } }).data.blocks;
+
+  describe("正常系", () => {
+    it("入力: 公開版の zip と動画を下書きに写し、PUT の blocks の各要素の先頭のキーが __component", async () => {
+      serve([textBlock, zip, pdf, video], [textBlock]);
+      expect(await client().carryOverBlocks("doc1", ["zip", "video"], signal())).toEqual([]);
+      expect(puts()).toHaveLength(1);
+      expect(puts()[0]![0]).toBe(`${BASE}/api/articles/doc1?status=draft`);
+      expect(puts()[0]![1].headers).toMatchObject({ Authorization: `Bearer ${WRITE}` });
+      expect(putBlocks()).toEqual([
+        { __component: "shared.rich-text", body: "改訂した本文" },
+        { __component: "shared.media", file: 21 },
+        { __component: "shared.video", title: "動画", description: "説明", transcript: "本文", duration_seconds: 88, file: 31, poster: 32 },
+      ]);
+      for (const block of putBlocks()) expect(Object.keys(block)[0]).toBe("__component");
+    });
+
+    it("入力: 同じ呼び出しを 2 回してもブロックは増えない（下書きに同じファイルがあれば足さない）", async () => {
+      serve([zip, video], [textBlock, zip, video]);
+      expect(await client().carryOverBlocks("doc1", ["zip", "video"], signal())).toEqual([]);
+      expect(puts()).toHaveLength(0);
+    });
+
+    it("入力: 途中まで入っている下書きには、無い分だけ足す", async () => {
+      serve([zip, video], [textBlock, zip]);
+      await client().carryOverBlocks("doc1", ["zip", "video"], signal());
+      expect(putBlocks().map((block) => block.__component)).toEqual(["shared.rich-text", "shared.media", "shared.video"]);
+    });
+
+    it("入力: 公開版に zip が 2 つあれば、公開版の並びのまま両方を写す", async () => {
+      const second = { id: 15, file: media(24, "application/zip"), __component: "shared.media" };
+      serve([second, textBlock, zip], [textBlock]);
+      expect(await client().carryOverBlocks("doc1", ["zip"], signal())).toEqual([]);
+      expect(puts()).toHaveLength(1);
+      expect(putBlocks().map((block) => block.file)).toEqual([undefined, 24, 21]);
+    });
+
+    it("空入力: kinds が空なら何もしない", async () => {
+      serve([zip], [textBlock]);
+      expect(await client().carryOverBlocks("doc1", [], signal())).toEqual([]);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("異常系", () => {
+    it("入力: 公開版に無い種類を返し、あるものは足す（画像の shared.media は zip・pdf に数えない）", async () => {
+      serve([zip, image, { __component: "shared.video", title: "ファイル無し", file: null }], [textBlock]);
+      expect(await client().carryOverBlocks("doc1", ["zip", "pdf", "video"], signal())).toEqual(["pdf", "video"]);
+      expect(putBlocks().map((block) => block.file)).toEqual([undefined, 21]);
+    });
+
+    it("空入力: 公開版が無い（404）なら、全部の種類を返して PUT しない", async () => {
+      serve(null, [textBlock]);
+      expect(await client().carryOverBlocks("doc1", ["zip", "video"], signal())).toEqual(["zip", "video"]);
+      expect(puts()).toHaveLength(0);
+    });
+
+    it("サーバ: 公開版の読み取りが 403 なら例外にし、PUT しない", async () => {
+      fetchMock.mockImplementation(async (url: string) => (url.includes("status=published") ? json({}, 403) : draftResponse([textBlock])));
+      await expect(client().carryOverBlocks("doc1", ["zip"], signal())).rejects.toMatchObject({ failureClass: "permission_denied" });
+      expect(puts()).toHaveLength(0);
+    });
+
+    it("サーバ: 下書きが見つからなければ invalid_response", async () => {
+      fetchMock.mockImplementation(async (url: string) => (url.includes("status=published") ? draftResponse([zip]) : json({ error: {} }, 404)));
+      await expect(client().carryOverBlocks("doc1", ["zip"], signal())).rejects.toThrow(/引き継ぎの先の下書きが見つからない/);
+    });
+
+    /** 片方の status だけ、200 の本文を差し替える */
+    function serveRaw(status: "draft" | "published", body: () => Response) {
+      fetchMock.mockImplementation(async (url: string) => (url.includes(`status=${status}`) ? body() : draftResponse([zip])));
+    }
+    const noBlocks = () => json({ data: { documentId: "doc1", updatedAt: "2026-12-25T00:00:00.000Z" } });
+
+    it.each<["draft" | "published", string, () => Response]>([
+      ["draft", "data が無い", () => json(null)],
+      ["published", "data が無い", () => json(null)],
+      ["draft", "blocks が配列でない", noBlocks],
+      ["published", "blocks が配列でない", noBlocks],
+    ])("サーバ: %s の 200 の応答の %s なら invalid_response で、PUT しない", async (status, _label, body) => {
+      serveRaw(status, body);
+      await expect(client().carryOverBlocks("doc1", ["zip"], signal())).rejects.toMatchObject({ failureClass: "invalid_response" });
+      expect(puts()).toHaveLength(0);
+    });
+
+    it("入力: getArticle のほかの使い手の動きは変えない（data が無ければ null・blocks が配列でなければ空）", async () => {
+      fetchMock.mockResolvedValueOnce(json(null));
+      expect(await client().getArticle("doc1", "draft", signal())).toBeNull();
+      fetchMock.mockResolvedValueOnce(noBlocks());
+      expect(await client().getArticle("doc1", "draft", signal())).toMatchObject({ blocks: [] });
+    });
+
+    it("サーバ: 書き込みトークンが無ければ auth_failed で、読み取りもしない", async () => {
+      await expect(client(null).carryOverBlocks("doc1", ["zip"], signal())).rejects.toMatchObject({ failureClass: "auth_failed" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+});
+
 describe("StrapiClient.listDraftArticlesWithoutCover", () => {
   const page = (data: Record<string, unknown>[]) => json({ data, meta: { pagination: { page: 1, pageCount: 1 } } });
 

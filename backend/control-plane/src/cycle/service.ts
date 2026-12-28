@@ -11,10 +11,11 @@ import type { KvStore } from "../store/kv.js";
 import { toIsoJst } from "../time.js";
 import { ULID_PATTERN } from "../ulid.js";
 import { CYCLE_LENGTH_DAYS, cycleOf } from "./calendar.js";
-import { type Checklists, ChecklistError, loadChecklists } from "./checklists.js";
+import { type Checklists, ChecklistError, checklistFor, loadChecklists } from "./checklists.js";
 import { CLAIM_TTL_MS, type SendOutcome, sentRecordKey } from "./campaign-send.js";
 import { buildStepsContext, itemStrapiAdminUrl, stepsFor } from "./commands.js";
 import { buildConfirmDeps, confirmExecutedItem } from "./confirm.js";
+import { isLegacyCampaign, MEDIA_KIND_LABEL } from "./distributable.js";
 import { readProposals } from "./proposals.js";
 import { ITEM_MAKING_JOBS, stageItemBlocked, stageItemSource } from "./stage-guide.js";
 import { type StageRunner, orderStageJobs } from "./stage-runner.js";
@@ -44,7 +45,8 @@ const STAGE_JOB: Record<CycleStage, (jobId: string) => boolean> = {
   collect: (id) => id.startsWith("daily-observe-"),
   propose: (id) => id === "daily-propose",
   draft: (id) =>
-    id.startsWith("weekly-content-") || ["cycle-apply-content", "cycle-campaign", "article-cover", "campaign-video-render", "campaign-asset-upload"].includes(id),
+    id.startsWith("weekly-content-") ||
+    ["cycle-apply-content", "cycle-distributable", "cycle-campaign", "article-cover", "campaign-video-render", "campaign-asset-upload"].includes(id),
   review: () => false,
   publish: (id) => id === "cycle-collect" || id === "campaign-send",
   evaluate: (id) => ["weekly-lighthouse", "weekly-a11y", "cycle-apply-code"].includes(id),
@@ -53,10 +55,20 @@ const STAGE_JOB: Record<CycleStage, (jobId: string) => boolean> = {
 
 /**
  * 「今すぐ実行」で 1 回で通すときの順（定期実行の時刻の順と違う段階だけ。2026-11-12）。
- * ③: 企画 → 初稿 → 改修案の反映（記事の下書き）→ キャンペーン（記事とメール）→ アイキャッチ（できた下書きに付ける）→ 動画の書き出し（2026-12-25）→ 配布ファイル・アイキャッチ・動画（キャンペーンの記事に結ぶ）
+ * ③: 企画 → 初稿 → 改修案の反映（記事の下書き）→ 配布物（紹介記事と原稿）→ アイキャッチ（できた下書きに付ける）→ 動画の書き出し（2026-12-25）→
+ *    配布ファイル・アイキャッチ・動画（配布物の記事に結ぶ）→ キャンペーン（公開済みの記事を知らせるメール。2026-12-28）
  */
 const STAGE_ORDER: Partial<Record<CycleStage, readonly string[]>> = {
-  draft: ["weekly-content-plan", "weekly-content-draft", "cycle-apply-content", "cycle-campaign", "article-cover", "campaign-video-render", "campaign-asset-upload"],
+  draft: [
+    "weekly-content-plan",
+    "weekly-content-draft",
+    "cycle-apply-content",
+    "cycle-distributable",
+    "article-cover",
+    "campaign-video-render",
+    "campaign-asset-upload",
+    "cycle-campaign",
+  ],
 };
 
 /** 段階のジョブ（定義にあるものだけ）を、「今すぐ実行」で起動する順に並べる */
@@ -123,14 +135,31 @@ function checkItemId(itemId: string): void {
 }
 
 /**
- * article・campaign の記事にアイキャッチ画像が無いか（I6）。無ければ「結び待ちか」（coverPendingFileId がある）、あれば null。
- * campaign の coverUrl が欠けている（この欄を足す前に作った項目）ときも無いとみなす（次の cycle-collect で中身が更新される）
+ * article・distributable・旧い形の campaign の記事にアイキャッチ画像が無いか（I6）。無ければ「結び待ちか」（coverPendingFileId がある）、あれば null。
+ * campaign の coverUrl が欠けている（この欄を足す前に作った項目）ときも無いとみなす（次の cycle-collect で中身が更新される）。
+ * 公開済みの記事を紹介する campaign は表紙を持たないので見ない
  */
 function coverMissing(item: CycleItem): boolean | null {
   const preview = item.preview;
-  if (preview.kind !== "article" && preview.kind !== "campaign") return null;
+  if (preview.kind !== "article" && preview.kind !== "distributable" && preview.kind !== "campaign") return null;
+  if (preview.kind === "campaign" && !isLegacyCampaign(preview)) return null;
   if (preview.coverUrl) return null;
   return typeof preview.coverPendingFileId === "number";
+}
+
+/** 配布物を公開すると困る状態（結ばれていない配布ファイル・公開版から無くなる種類）の理由。無ければ null */
+function distributableBlocked(item: CycleItem): string | null {
+  const preview = item.preview;
+  if (preview.kind !== "distributable") return null;
+  const unattached = preview.assets.filter((asset) => asset.url === null).map((asset) => asset.name);
+  if (unattached.length > 0) {
+    return `紹介記事に結ばれていない配布ファイルがある（${unattached.join("・")}）。配布ファイルのジョブが結び、次の cycle-collect で中身が更新されてから OK を押す`;
+  }
+  if (preview.lostKinds.length > 0) {
+    const lost = preview.lostKinds.map((kind) => MEDIA_KIND_LABEL[kind]).join("・");
+    return `公開中の記事にある ${lost} が下書きに無い（公開すると公開サイトから無くなる）。下書きに入れるまで待つ`;
+  }
+  return null;
 }
 
 /**
@@ -235,7 +264,7 @@ export class CycleService {
       }),
       items: items.map((item) => ({
         ...item,
-        checklist: checklists?.[item.kind] ?? [],
+        checklist: checklists ? checklistFor(item, checklists) : [],
         steps: stepsFor(item, stepsContext),
         approvals: cycles.listApprovals(item.itemId),
         strapiAdminUrl: itemStrapiAdminUrl(item, stepsContext),
@@ -320,6 +349,9 @@ export class CycleService {
       );
     }
 
+    const blocked = distributableBlocked(item);
+    if (blocked !== null) throw new ControlPlaneInputError(`OK できない: ${blocked}`);
+
     let checklists: Checklists;
     try {
       checklists = await loadChecklists(this.ctx.config.mainCheckout);
@@ -328,7 +360,7 @@ export class CycleService {
       throw error;
     }
     // 確認項目は過不足なく入れる（重複・定義に無い id・入れ忘れのどれも承認しない）
-    const expected = checklists[item.kind].map((entry) => entry.id);
+    const expected = checklistFor(item, checklists).map((entry) => entry.id);
     const given = new Set(checked);
     if (given.size !== checked.length) throw new ControlPlaneInputError("確認項目の id が重複している");
     const unknown = checked.filter((id) => !expected.includes(id));

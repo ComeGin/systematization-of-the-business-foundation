@@ -1,10 +1,10 @@
 id: campaign-asset-upload
-description: "campaign-planner が作業場に書いた配布ファイルの原稿から配布物（zip・PDF）を作って Strapi にアップロードし、記事の下書きに結ぶ（エージェントは使わない。公開はしない。cycle-campaign の後に起動する）"
+description: "distributable-builder が作業場に書いた配布ファイルの原稿（PRP-2026-0007 の原稿も扱う）から配布物（zip・PDF）を作って Strapi にアップロードし、記事の下書きに結ぶ（エージェントは使わない。公開はしない。cycle-distributable の後に起動する）"
 enabled: false
 # 日中（Mautic の 7:50〜24:00）に毎日の運用から手動で起動する（2026-12-24。enabled は false のまま）。失敗したアップロード・結び付けは、次の手動の起動で再試行する。
 daily_manual: true
-# 定期実行の毎日 06:00（I7。有効に戻すときの目安）。cycle-campaign の後に手で起動する。
-# 対象（作業場の campaign-assets/ の原稿で、まだ記事に結ばれていないもの）が無ければ何もしない。after は置かない（cycle-campaign が動かない日も動く）。
+# 定期実行の毎日 06:00（I7。有効に戻すときの目安）。cycle-distributable の後に手で起動する。
+# 対象（作業場の campaign-assets/ の原稿で、まだ記事に結ばれていないもの）が無ければ何もしない。after は置かない（cycle-distributable が動かない日も動く）。
 # 起動 + 600 秒 = 06:10 で、8 時より前。daily-silence-check（06:00）と同時刻だが、読む・書く先が別
 # 定期実行は使わない（enabled: false）。有効に戻すなら時刻を 7:50 以降にずらす（下の cron は 06:00 のままで、本番の Mautic の夜間の停止と重なる）。
 cron: "0 6 * * *"
@@ -14,15 +14,15 @@ builtin: campaign-asset-upload
 after: []
 timeout_sec: 600
 overview: |
-  エージェントを使わない決まった処理。日中（Mautic の 7:50〜24:00）に毎日の運用から手動で起動する（定期実行は無効）。作業場の campaign-assets/<proposal_id>/ に campaign-planner が書いた原稿（manifest.yaml・plugin/・summary.md）から、配布物（Plugin の zip と 1 次資料のまとめの PDF）を作り、本番の Strapi のメディアライブラリにアップロードして、キャンペーンの記事の下書きに結ぶ。zip にする前に plugin/plugin.json を Agent Plugins のスキーマで検証し、違反があれば何もアップロードしない。書き込み用の Strapi のトークン（CONTROL_STRAPI_WRITE_TOKEN）が無ければ見送る。記事の公開はしない。
+  エージェントを使わない決まった処理。日中（Mautic の 7:50〜24:00）に毎日の運用から手動で起動する（定期実行は無効）。作業場の campaign-assets/<proposal_id>/ に distributable-builder が書いた原稿（manifest.yaml・plugin/・summary.md。PRP-2026-0007 の原稿も扱う）から、配布物（Plugin の zip と 1 次資料のまとめの PDF）を作り、本番の Strapi のメディアライブラリにアップロードして、配布物の紹介記事の下書きに結ぶ。zip にする前に plugin/plugin.json を Agent Plugins のスキーマで検証し、違反があれば何もアップロードしない。記事の改訂では、manifest.yaml の carry_over に書いた種類（zip・pdf・video）を公開版の記事から下書きに写す（公開版に無ければ、その一式は失敗）。書き込み用の Strapi のトークン（CONTROL_STRAPI_WRITE_TOKEN）が無ければ見送る。記事の公開はしない。
 stage: create
 io:
   reads:
     - "作業場の campaign-assets/<proposal_id>/"
-    - "本番の Strapi の記事の下書き"
+    - "本番の Strapi の記事の下書き（carry_over のある改訂では公開版も）"
   writes:
-    - "本番の Strapi のメディア（Plugin の zip・1 次資料のまとめの PDF）と、記事の下書きへの添付"
-    - "E-15 の周の項目（キャンペーン。配布ファイルの印）"
+    - "本番の Strapi のメディア（Plugin の zip・1 次資料のまとめの PDF）と、記事の下書きへの添付（改訂では公開版の配布ファイル・動画の引き継ぎ）"
+    - "E-15 の周の項目（配布物。PRP-2026-0007 は旧い形のキャンペーン。配布ファイルの印）"
   does_not_write:
     - "記事の公開（人が行う）"
     - "Mautic（メール・キャンペーン・セグメント）"

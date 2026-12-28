@@ -1,6 +1,6 @@
 // 改善ループの画面の段階ごとの「項目はどのジョブがいつ作るか」と「今、項目が作られない・進まない理由」（2026-11-20）。
 // 項目を作るのは次の 3 つだけで、ほかのジョブ（観測・計測・提案・企画・初稿・アイキャッチ）は成功しても項目を作らない:
-//   - 作用のジョブ（cycle-apply-content・cycle-campaign・cycle-apply-code）: 起動したときに「作成中」の項目を作る（engine.ts の openPreparingItem）
+//   - 作用のジョブ（cycle-apply-content・cycle-distributable・cycle-campaign・cycle-apply-code）: 起動したときに「作成中」の項目を作る（engine.ts の openPreparingItem）
 //   - cycle-collect: 改修案・設定変更・キーワードの経路の下書きを項目にし、「作成中」を「承認待ち」か「確認できなかった」にする（builtin/cycle-collect.ts）
 //   - published-article-check: 配信の項目を作る（builtin/published-article-check.ts）
 // そのため cycle-collect が無効だと、②③⑤⑥ の項目は作られないか、「作成中」のまま進まない。画面はそれを理由として出す。
@@ -9,6 +9,7 @@ import type { CycleStage } from "../contract.js";
 /** 項目を作るジョブ */
 export const ITEM_MAKING_JOBS: ReadonlySet<string> = new Set([
   "cycle-apply-content",
+  "cycle-distributable",
   "cycle-campaign",
   "cycle-apply-code",
   "cycle-collect",
@@ -26,7 +27,7 @@ const ITEM_SOURCE: Record<CycleStage, string> = {
   propose:
     "daily-propose が改修案（E-13）を作業場に起票し、daily-i13-file が PR にする。改修案を項目（PR の状態を見せる）にするのは cycle-collect。daily-propose は項目を作らない。",
   draft:
-    "作用のジョブ（cycle-apply-content・cycle-campaign）は、起動したときに「作成中」の項目を作る。中身を入れて「承認待ち」にする（成果物が無ければ「確認できなかった」にする）のは cycle-collect。" +
+    "作用のジョブ（cycle-apply-content・cycle-distributable・cycle-campaign）は、起動したときに「作成中」の項目を作る。中身を入れて「承認待ち」にする（成果物が無ければ「確認できなかった」にする）のは cycle-collect。" +
     "キーワードの経路の下書き（weekly-content-draft）を記事の項目にするのも cycle-collect。企画（weekly-content-plan）・アイキャッチ（article-cover）は項目を作らない。" +
     "キャンペーンの項目は、OK で送信を予約し、記事の公開と配信の後に監視アプリが送る（人は Mautic で公開しない）。",
   review: "この段階に項目は無い。承認（OK・差し戻し）は、各段階の「承認待ち」の項目を開いて行う。",

@@ -1,5 +1,7 @@
 // 「実行した」の後に、システムが結果を確かめる（spec 5.3 の表の右端の列）。
 //   article:  Strapi の公開版の publishedAt が、下書きを取り込んだ後の時刻で入った
+//   distributable: article と同じ公開版の確認の後、その版を含む配信（deploy の項目）が確かめ済みで、記事と配布ファイルの URL が 200
+//             （改訂の記事の URL は前の版で既に 200 を返す。配信を待つ間は pending として executed のまま）
 //   campaign: 記事の URL と配布ファイルの URL が公開サイトで 200、Mautic のメールとキャンペーンがどちらも isPublished
 //             （送った記録〈kv の campaign-send:sent:<itemId>〉がある項目なら、その sentCount をメールの送信数で書き直す。送った記録は、
 //             campaign-send が公開して送った項目のほか、ここで公開していないが送られたとみなした項目〈already_published と、送信中のしるしの片づけ〉
@@ -9,7 +11,8 @@
 //   deploy:   公開サイトの /_build.json の commit が項目と一致し、changes の URL が 200
 //             （確かめたら kv の deployed-sha と「確かめた配信のスナップショット」を、この項目のものにする。Ruling 31）
 //   manual:   常に ok（人の申告）
-// deploy を confirmed にしたら、続けて campaign の送信の判定（runCampaignSend）を走らせる（記事が公開サイトに出るのを待っていた項目を送る）。
+// deploy を confirmed にしたら、続けて配信を待っていた distributable を確かめ直し、campaign の送信の判定（runCampaignSend）を走らせる
+// （記事が公開サイトに出るのを待っていた項目を進める）。
 // 外部の設定が無いときは、その項目だけを確かめられない理由つきで返す（ジョブ全体は止めない）。
 import type { EngineContext } from "../context.js";
 import type { CycleItem, CycleItemPreview } from "../contract.js";
@@ -20,7 +23,8 @@ import { MauticReader } from "../integrations/mautic.js";
 import { StrapiClient } from "../integrations/strapi.js";
 import type { KvStore } from "../store/kv.js";
 import { toIsoJst } from "../time.js";
-import { articleBaseTime, isAtOrAfterBase, siteBase, withoutQuery } from "./urls.js";
+import { RECENT_CYCLES, includingDeploy, listRecentItems } from "./reflection.js";
+import { articleBaseTime, articlePublicUrl, isAtOrAfterBase, siteBase, withoutQuery } from "./urls.js";
 // campaign-send.ts とは互いに取り込む。どちらも相手の値を関数の中でだけ使う（モジュールの読み込みのときには使わない）
 import { recordSentCount, runCampaignSend } from "./campaign-send.js";
 
@@ -37,6 +41,8 @@ export interface ConfirmDeps {
   issueNumber: number | null;
   kv: Pick<KvStore, "get" | "set" | "delete">;
   signal: AbortSignal;
+  /** 直近の周の項目（distributable の確かめが、版を含む配信の項目を探す。呼ぶたびに読み直す） */
+  recentItems: () => readonly CycleItem[];
   /** URL の HTTP ステータス（届かなければ null）。既定は GET（テストで差し替える） */
   httpStatus?: (url: string, signal: AbortSignal) => Promise<number | null>;
   /** 公開サイトの /_build.json の commit（読めなければ null）。既定は GET（テストで差し替える） */
@@ -89,6 +95,7 @@ export function buildConfirmDeps(ctx: EngineContext, signal: AbortSignal): Confi
     issueNumber: config.github?.issueNumber ?? null,
     kv: ctx.kv,
     signal,
+    recentItems: () => listRecentItems(ctx.cycles),
   };
 }
 
@@ -107,6 +114,20 @@ async function notOk(urls: string[], status: HttpStatus, signal: AbortSignal): P
   return bad;
 }
 
+/** 記事の URL と配布ファイルが公開サイトに出ているか。出ていなければ理由、出ていれば null */
+async function siteProblem(
+  articleUrl: string,
+  assets: readonly { url: string | null }[],
+  status: HttpStatus,
+  signal: AbortSignal,
+): Promise<string | null> {
+  const unattached = assets.filter((asset) => asset.url === null);
+  if (unattached.length > 0) return `配布ファイルが記事に結ばれていない（${unattached.length} 件）`;
+  const bad = await notOk([articleUrl, ...assets.map((asset) => asset.url!)], status, signal);
+  if (bad.length > 0) return `公開サイトで 200 を返さない URL がある（${bad.join("・")}）`;
+  return null;
+}
+
 /**
  * campaign の記事（メールのリンク先からクエリを除いた URL）と配布ファイルが公開サイトに出ているか。
  * 出ていなければ理由、出ていれば null。確認の処理（confirmCampaign）と、送信の判定（campaign-send.ts の 6.2 の 2 番）が共用する
@@ -116,17 +137,13 @@ export async function campaignSiteProblem(
   status: HttpStatus,
   signal: AbortSignal,
 ): Promise<string | null> {
-  const unattached = preview.assets.filter((asset) => asset.url === null);
-  if (unattached.length > 0) return `配布ファイルが記事に結ばれていない（${unattached.length} 件）`;
-  const bad = await notOk([withoutQuery(preview.linkUrl), ...preview.assets.map((asset) => asset.url!)], status, signal);
-  if (bad.length > 0) return `公開サイトで 200 を返さない URL がある（${bad.join("・")}）`;
-  return null;
+  return siteProblem(withoutQuery(preview.linkUrl), preview.assets, status, signal);
 }
 
-async function confirmArticle(item: CycleItem, deps: ConfirmDeps): Promise<ConfirmResult> {
-  if (item.preview.kind !== "article") return fail("項目の中身がまだ無い");
+/** 記事の公開版が、確認した下書きより後に公開されたか。article と distributable の紹介記事で同じ */
+async function confirmPublished(item: CycleItem, documentId: string, deps: ConfirmDeps): Promise<ConfirmResult> {
   if (!deps.strapi) return fail("Strapi の読み取りの設定（CONTROL_STRAPI_URL・CONTROL_STRAPI_READ_TOKEN）が無いため確かめられない");
-  const published = await deps.strapi.getArticle(item.preview.documentId, "published", deps.signal);
+  const published = await deps.strapi.getArticle(documentId, "published", deps.signal);
   if (!published?.publishedAt) return fail("記事の公開版が無い（まだ公開されていない）");
   // 既に公開済みの記事の書き直しでは、古い公開版の publishedAt が残っている。確認した下書き（項目を作ったときの下書きの updatedAt）
   // 以後の公開だけを数える（Ruling 35。項目の createdAt を基準にすると、集約より前に公開した記事が確かめられない）。
@@ -137,12 +154,38 @@ async function confirmArticle(item: CycleItem, deps: ConfirmDeps): Promise<Confi
   return { ok: true };
 }
 
+async function confirmArticle(item: CycleItem, deps: ConfirmDeps): Promise<ConfirmResult> {
+  if (item.preview.kind !== "article") return fail("項目の中身がまだ無い");
+  return confirmPublished(item, item.preview.documentId, deps);
+}
+
+/**
+ * 配布物の紹介記事。改訂では記事の URL が前の版で既に 200 を返すので、公開版を確かめた後、その版を含む配信を確かめ済みになるまで待つ。
+ * 反映の記録は markReflections（reflection.ts）が同じ判定で行う
+ */
+async function confirmDistributable(item: CycleItem, deps: ConfirmDeps): Promise<ConfirmResult> {
+  if (item.preview.kind !== "distributable") return fail("項目の中身がまだ無い");
+  const published = await confirmPublished(item, item.preview.documentId, deps);
+  if (!published.ok) return published;
+  // SITE_URL が無いと、配信も URL も確かめられない（配信を待つ形にすると、いつまでも理由が分からない）
+  if (!deps.siteUrl) return fail("SITE_URL が無いため確かめられない");
+  if (!includingDeploy(item, deps.recentItems(), deps)) {
+    return { ok: false, reason: "公開は確かめた。この版を含む配信（deploy の項目）を待っている", pending: true };
+  }
+  const url = articlePublicUrl(deps.siteUrl, item.preview.slug);
+  const problem = await siteProblem(url, item.preview.assets, deps.httpStatus ?? defaultHttpStatus, deps.signal);
+  if (!problem) return { ok: true };
+  // 時間切れ・停止で打ち切った後の URL の失敗は、公開サイトの失敗とみなさない
+  if (deps.signal.aborted) return { ok: false, reason: "確かめを途中で打ち切った（次の確認で確かめ直す）", pending: true };
+  return fail(problem);
+}
+
 async function confirmCampaign(item: CycleItem, deps: ConfirmDeps): Promise<ConfirmResult> {
   if (item.preview.kind !== "campaign") return fail("項目の中身がまだ無い");
   const preview = item.preview;
   if (!deps.mautic) return fail("Mautic の読み取りの設定（CONTROL_MAUTIC_*）が無いため確かめられない");
-  const siteProblem = await campaignSiteProblem(preview, deps.httpStatus ?? defaultHttpStatus, deps.signal);
-  if (siteProblem) return fail(siteProblem);
+  const problem = await campaignSiteProblem(preview, deps.httpStatus ?? defaultHttpStatus, deps.signal);
+  if (problem) return fail(problem);
   const [email, campaign] = [await deps.mautic.getEmail(preview.emailId), await deps.mautic.getCampaign(preview.campaignId)];
   if (!email) return fail(`Mautic にメール（id ${preview.emailId}）が無い`);
   if (!campaign) return fail(`Mautic にキャンペーン（id ${preview.campaignId}）が無い`);
@@ -179,12 +222,11 @@ async function confirmDeploy(item: CycleItem, deps: ConfirmDeps): Promise<Confir
   if (bad.length > 0) return fail(`公開サイトで 200 を返さない記事の URL がある（${bad.join("・")}）`);
   // 配信を確かめたコミットと記事の一覧を残す（published-article-check が次に差分を作る基準。Ruling 31）。
   // 項目のスナップショットが無い（この仕組みの前に作った項目）ときは、記事の一覧の基準は変えない
+  // 項目のスナップショットは消さない（後の配信を確かめた後でも、この配信がどの版を含んだかを includingDeploy が読む。
+  // 消すと、後から「実行した」を押した distributable が配信待ちのまま残る）。古い周の分は pruneOldDeploySnapshots が消す
   deps.kv.set(DEPLOYED_SHA_KEY, preview.commitSha);
   const snapshot = deps.kv.get(itemSnapshotKey(item.sourceRef));
-  if (snapshot !== null) {
-    deps.kv.set(SNAPSHOT_KEY, snapshot);
-    deps.kv.delete(itemSnapshotKey(item.sourceRef));
-  }
+  if (snapshot !== null) deps.kv.set(SNAPSHOT_KEY, snapshot);
   return { ok: true };
 }
 
@@ -196,6 +238,8 @@ export async function confirmItem(item: CycleItem, deps: ConfirmDeps): Promise<C
         return await confirmArticle(item, deps);
       case "campaign":
         return await confirmCampaign(item, deps);
+      case "distributable":
+        return await confirmDistributable(item, deps);
       case "code":
         return await confirmCode(item, deps);
       case "deploy":
@@ -227,6 +271,37 @@ async function sendAfterDeploy(ctx: EngineContext, signal: AbortSignal): Promise
 }
 
 /**
+ * 配信の確認の直後に、配信を待っていた distributable を確かめ直す（反映の記録は markReflections が行う）。
+ * 失敗はログに出すだけで、配信の確認の結果と送信の判定は変えない（項目は executed のまま、次の cycle-collect が確かめ直す）
+ */
+async function confirmWaitingDistributables(ctx: EngineContext, deps: ConfirmDeps): Promise<void> {
+  for (const item of ctx.cycles.listItemsByKind("distributable", ["executed"])) {
+    if (deps.signal.aborted) return;
+    try {
+      await confirmExecutedItem(ctx, item, deps);
+    } catch (error) {
+      console.error(`[confirm] 配信の確認の後の配布物の確かめが失敗した（${error instanceof Error ? error.name : "不明"}）`);
+    }
+  }
+}
+
+/**
+ * 古い周の確かめ済みの配信の、項目ごとのスナップショットを消す（残し続けると kv が配信のたびに増える）。
+ * includingDeploy が見るのは直近 RECENT_CYCLES 周の配信だけで、周は古くなる一方なので、それより前の分はもう読まれない
+ * （確かめていない配信の分は、これから確かめるときに読むので残す）。失敗はログに出すだけで、配信の確認の結果は変えない
+ */
+function pruneOldDeploySnapshots(ctx: EngineContext, kv: ConfirmDeps["kv"]): void {
+  try {
+    const recent = new Set(ctx.cycles.listCycles(RECENT_CYCLES).map((cycle) => cycle.cycleId));
+    for (const item of ctx.cycles.listItemsByKind("deploy", ["confirmed"])) {
+      if (!recent.has(item.cycleId)) kv.delete(itemSnapshotKey(item.sourceRef));
+    }
+  } catch (error) {
+    console.error(`[confirm] 古い配信の記事の一覧の掃除に失敗した（${error instanceof Error ? error.name : "不明"}）`);
+  }
+}
+
+/**
  * executed の項目を確かめて、状態を進める（cycle-collect と画面の「実行した」が使う）。
  *   ok → confirmed（campaign はこの時点で反映済み）／ ok: false → failed_check（pending なら executed のまま理由だけ更新）
  * executed でない項目には何もしない。結果を返す。
@@ -245,6 +320,8 @@ export async function confirmExecutedItem(
     if (ctx.cycles.transition(item.itemId, ["executed"], "confirmed", "確かめた")) {
       if (item.kind === "campaign") ctx.cycles.setReflected(item.itemId, toIsoJst());
       if (item.kind === "deploy") {
+        await confirmWaitingDistributables(ctx, deps);
+        pruneOldDeploySnapshots(ctx, deps.kv);
         const send = await sendAfterDeploy(ctx, sendSignal);
         if (send) return { ok: true, send };
       }

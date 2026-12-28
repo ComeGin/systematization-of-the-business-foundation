@@ -6,8 +6,9 @@
 //      失敗・見送り・成果物の無い partial／success で終わった実行の準備中の項目は failed_check に（差し戻せる。I2）
 //   4. キーワードの経路の下書き（content-writer の通常の実行）を article の項目に（sourceRef は strapi:article:<documentId>）
 //   5. article-cover の cover-pending・campaign-asset-upload の asset の印を、項目の中身（手順の元）に入れる
-//   6. executed の項目を確かめ（confirmed／failed_check）、確かめ済みの article・code が配信に含まれたら反映を記録する
-//      （deploy を確かめた直後に campaign の送信の判定が走り、送ったら要約に出す。cycle/confirm.ts）。
+//   6. executed の項目を確かめ（confirmed／failed_check）、確かめ済みの article・distributable・code が配信に含まれたら反映を記録する
+//      （配信の項目を先に確かめる。deploy を確かめた直後に、配信を待っていた distributable の確かめ直しと campaign の送信の判定が走り、
+//      送ったら要約に出す。cycle/confirm.ts）。
 //      送った記録（kv）がある campaign の failed_check は、executed に戻して確かめ直す（campaign は「実行した」を受け付けないため。
 //      確かめるだけで、公開〈送信〉はしない）
 //   7. OK の後に Mautic の中身が変わって送らなかった campaign（failed_check。理由が FINGERPRINT_CHANGED で始まる）を、
@@ -22,6 +23,7 @@ import { cycleOf } from "../cycle/calendar.js";
 import { buildConfirmDeps, confirmExecutedItem } from "../cycle/confirm.js";
 import { withoutSystemRejections, writeCycleDoc } from "../cycle/cycle-doc.js";
 import { sentRecordKey } from "../cycle/campaign-send.js";
+import { introducedSlugOf, linkedSlugOf } from "../cycle/distributable.js";
 import { FINGERPRINT_CHANGED } from "../cycle/fingerprint.js";
 import {
   type PreviewOutcome,
@@ -30,6 +32,7 @@ import {
   campaignPreview,
   codePreview,
   createdOf,
+  distributablePreview,
   segmentNameOf,
 } from "../cycle/previews.js";
 import { evidenceOf, proposalItemInput, titleOf } from "../cycle/proposal-item.js";
@@ -53,6 +56,7 @@ const PROPOSAL_ID = /^PRP-\d{4}-\d{4}$/;
 const AGENT_KIND: Record<string, CycleItemKind> = {
   "content-writer": "article",
   "campaign-planner": "campaign",
+  "distributable-builder": "distributable",
   "design-implementer": "code",
 };
 /** キーワードの経路で、CREATED: が無い古い実行の targetIds から記事を探すときに試す数の上限 */
@@ -217,7 +221,7 @@ function markActionFailed(c: Collector, item: CycleItem, run: RunRecord): void {
   }
 }
 
-/** 3. 作用のジョブの成果物から、article・campaign・code の中身を埋める */
+/** 3. 作用のジョブの成果物から、article・campaign・distributable・code の中身を埋める */
 async function collectActionRuns(
   c: Collector,
   runs: RunRecord[],
@@ -277,7 +281,13 @@ async function collectActionRuns(
         const documentId = created.get("article")?.[0];
         outcome = documentId ? await articlePreview(documentId, src) : { note: "作用のジョブの結果に記事の ID（CREATED: article=）が無い" };
       } else if (kind === "campaign") {
-        outcome = await campaignPreview(proposalId, created, proposal ? segmentNameOf(proposal.target.identifier) : null, src);
+        const segment = proposal ? segmentNameOf(proposal.target.identifier) : null;
+        outcome = await campaignPreview(proposalId, created, segment, src, proposal ? introducedSlugOf(proposal.change.description) : null);
+      } else if (kind === "distributable") {
+        const documentId = created.get("article")?.[0];
+        if (!proposal) outcome = { note: "E-13 が承認済み main に無いため、配布物のテーマと版を読めない" };
+        else if (!documentId) outcome = { note: "作用のジョブの結果に記事の ID（CREATED: article=）が無い" };
+        else outcome = await distributablePreview(proposal, documentId, src);
       } else {
         const files = [...(created.get("file") ?? []), ...run.targetIds.filter((id) => id.startsWith("frontend/"))];
         outcome = await codePreview(proposalId, files, src.worktree, src.signal);
@@ -323,7 +333,14 @@ async function rebuildChangedCampaigns(c: Collector, src: PreviewSources, mainBy
         ["campaign", [String(preview.campaignId)]],
       ]);
       const proposal = item.proposalId ? mainById.get(item.proposalId) : undefined;
-      const outcome = await campaignPreview(item.proposalId ?? item.sourceRef, created, proposal ? segmentNameOf(proposal.target.identifier) : null, src);
+      // 公開済みの記事を紹介する形は、中身のリンク先の slug で記事を引き直す（E-13 が読めなくても形を変えない）
+      const introducedSlug = preview.introduces ? linkedSlugOf(preview.linkUrl) : null;
+      if (preview.introduces && introducedSlug === null) {
+        c.notes.push(`${item.sourceRef}: 中身のリンク先から紹介する記事を読めないため作り直せない`);
+        return;
+      }
+      const segment = proposal ? segmentNameOf(proposal.target.identifier) : null;
+      const outcome = await campaignPreview(item.proposalId ?? item.sourceRef, created, segment, src, introducedSlug);
       if ("note" in outcome) {
         c.notes.push(`${item.sourceRef}: 作り直せなかった（${outcome.note}）`);
         return;
@@ -424,8 +441,20 @@ async function confirmAndReflect(c: Collector, signal: AbortSignal): Promise<voi
   const deps = buildConfirmDeps(ctx, signal);
   const confirmedDeploys: string[] = [];
   c.counts.rechecked = reopenSentCampaigns(c);
-  for (const item of listRecentItems(ctx.cycles).filter((i) => i.state === "executed")) {
+  // 配信の項目を先に確かめる。配信を待つ distributable は配信の確認の中で確かめ直し、そこで状態が進んだ項目は下でもう一度確かめない
+  // （待ちのままの項目は下でもう一度確かめる）
+  const executed = listRecentItems(ctx.cycles)
+    .filter((i) => i.state === "executed")
+    .sort((a, b) => Number(b.kind === "deploy") - Number(a.kind === "deploy"));
+  for (const listed of executed) {
     if (signal.aborted) return;
+    const item = ctx.cycles.getItem(listed.itemId);
+    if (item?.state !== "executed") {
+      // 配信の確認の中で先に確かめ直された項目は、もう一度確かめずに結果の状態だけを数える
+      if (item?.state === "confirmed") c.counts.confirmed++;
+      else if (item?.state === "failed_check") c.counts.failedCheck++;
+      continue;
+    }
     const result = await confirmExecutedItem(ctx, item, deps);
     if (!result) continue;
     if (result.ok) {
@@ -478,6 +507,8 @@ export const cycleCollect: BuiltinHandler = async ({ ctx, runId, signal }): Prom
     mautic: config.mautic ? new MauticReader(config.mautic, signal) : null,
     siteUrl: config.siteUrl,
     worktree: config.worktree,
+    dataDir: config.dataDir,
+    cycles,
     kv: ctx.kv,
     ...markers,
     signal,

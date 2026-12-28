@@ -14,6 +14,8 @@ after:
 prompt: |
   docs/audits/ の全 source の E-12 と、docs/proposals/ の全 E-13（却下されたものを含む）を読み、改善提案を起票するか判断する。
 
+  - 定義の「手順」を番号の順に行う。手順 2（改訂のお知らせ）は、末尾に DIST: の行があれば毎回、ほかの候補より先に行う
+  - 配布物（distributable）とメール（email_campaign）は、定義の「配布物とメールの提案」の節に従う（2026-12-28。設計は docs/superpowers/specs/2026-12-28-distributable-plugins-design.md）
   - 起票前チェックの 16 項目をすべて、番号の順に検査する。1 つでも通らなければ起票しない
   - 止めた・起票しなかったときは、SUMMARY の行に、どの検査（番号）で止めたかと対象の ID を書く
   - 状態は draft のまま。approval・applied_at・verification は起票時の固定値のままにする
@@ -29,14 +31,15 @@ timeout_sec: 900
 max_turns: 40
 # 監視アプリに出す説明（2026-11-06。docs/superpowers/specs/2026-11-06-job-agent-info-design.md の 4 節）
 overview: |
-  観測 2 本（daily-observe-seo・daily-observe-ops）が当日に成功で終わるのを待って（会話と集計は 2026-11-25 から手動。手動で実行した日の結果も 14 日以内なら使う）、Agent proposal-writer を起動する。全 source の E-12 と既存の E-13 を読み、起票前チェック 16 項目をすべて通った改善提案だけを E-13（draft）として書く。2026-12-15 から、GSC は指名・演算子を除いた一般検索と順位の帯で読み、10 位以内で表示 50 以上の記事にはタイトル・説明文の書き換え、11 位以下で表示 10 以上の記事には順位を上げる書き直し（自社の運用記録の節・タイトルの約束・冒頭の結論）を提案する。外部のリンクを得る提案はしない。2026-12-28 から、記事の書き直しは本番の Strapi にある記事だけを候補にし（12-27 の作り直しで消えた古い URL を除く）、読者のカテゴリ（management〈ICP〉→ welfare〈提携先〉→ practice）の順に選ぶ。承認・適用・PR は行わない（PR は daily-i13-file が作る）。
+  観測 2 本（daily-observe-seo・daily-observe-ops）が当日に成功で終わるのを待って（会話と集計は 2026-11-25 から手動。手動で実行した日の結果も 14 日以内なら使う）、Agent proposal-writer を起動する。全 source の E-12 と既存の E-13 を読み、起票前チェック 16 項目をすべて通った改善提案だけを E-13（draft）として書く。2026-12-15 から、GSC は指名・演算子を除いた一般検索と順位の帯で読み、10 位以内で表示 50 以上の記事にはタイトル・説明文の書き換え、11 位以下で表示 10 以上の記事には順位を上げる書き直し（自社の運用記録の節・タイトルの約束・冒頭の結論）を提案する。外部のリンクを得る提案はしない。2026-12-28 から、記事の書き直しは本番の Strapi にある記事だけを候補にし（12-27 の作り直しで消えた古い URL を除く）、読者のカテゴリ（management〈ICP〉→ welfare〈提携先〉→ practice）の順に選ぶ。同じ日から、無料で配る Plugin と紹介記事の新規・改訂（distributable）も起票し、公開済みの配布物の新しい版のお知らせ（email_campaign）をほかの候補より先に起票する。起票できないお知らせは、理由を毎回 SUMMARY に残す。承認・適用・PR は行わない（PR は daily-i13-file が作る）。
 stage: propose
 io:
   reads:
     - "E-12（docs/audits/ の全 source）"
     - "E-13（docs/proposals/。却下されたものを含む）"
     - "一次情報の材料のパスの確認（backend/・middleware/ の README.md、setup/00-setup-overview.md、AA-05 の ADR。2026-12-15）"
-    - "E-04 の有無とカテゴリ（本番の Strapi の list_article。参照だけ。2026-12-28）"
+    - "E-04 の有無・公開済みか・カテゴリ（本番の Strapi の list_article。参照だけ。2026-12-28）"
+    - "公開を確かめ済みの配布物の版と、差し戻した版（監視アプリがプロンプトの末尾に足す DIST:・DIST-REJECTED: の行。2026-12-28）"
   writes:
     - "E-13 の draft（docs/proposals/PRP-*.md。作業ツリー）"
   does_not_write:

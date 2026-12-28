@@ -177,5 +177,42 @@ describe("実在のエージェント定義（リポジトリ直下の .claude/a
         expect({ name, missing }).toEqual({ name, missing: [] });
       }
     });
+
+    it.skipIf(!root)("入力: distributable-builder のツールは、読み書き・Web・Strapi の記事だけ（Mautic は無い）", async () => {
+      const builder = await loadAgentDefinition(root!, "distributable-builder");
+      expect([...builder.tools].sort()).toEqual(
+        [
+          "Read",
+          "Glob",
+          "Grep",
+          "Write",
+          "Edit",
+          "WebSearch",
+          "WebFetch",
+          "mcp__strapi-prod__list_article",
+          "mcp__strapi-prod__get_article",
+          "mcp__strapi-prod__create_article",
+          "mcp__strapi-prod__update_article",
+          "mcp__strapi-prod__list_category",
+        ].sort(),
+      );
+    });
+
+    it.skipIf(!root)("入力: campaign-planner のツールは、読み取り・Mautic の参照と作成・記事の参照だけ（Web・ファイルの書き込み・記事の作成と更新は無い）", async () => {
+      const planner = await loadAgentDefinition(root!, "campaign-planner");
+      expect([...planner.tools].sort()).toEqual(
+        [
+          "Read",
+          "Glob",
+          "Grep",
+          "mcp__mautic-prod__mautic_list_records",
+          "mcp__mautic-prod__mautic_get_record",
+          "mcp__mautic-prod__mautic_list_lookup",
+          "mcp__mautic-prod__mautic_create_record",
+          "mcp__strapi-prod__list_article",
+          "mcp__strapi-prod__get_article",
+        ].sort(),
+      );
+    });
   });
 });

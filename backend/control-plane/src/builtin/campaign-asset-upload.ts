@@ -1,7 +1,8 @@
-// キャンペーンの配布物（builtin `campaign-asset-upload`。spec 5.8・5.8.1）。
+// 配布物のアップロード（builtin `campaign-asset-upload`。spec 5.8・5.8.1）。
 //
-// 作業ツリーの `campaign-assets/<proposal_id>/` に `campaign-planner` が書いた原稿（`manifest.yaml` ＋ `plugin/`・`summary.md`）を、
-// 配布物（Plugin の zip・1 次資料のまとめの PDF）にまとめて本番の Strapi のメディアライブラリへ上げ、キャンペーンの記事の下書きに結ぶ。
+// 作業ツリーの `campaign-assets/<proposal_id>/` に `distributable-builder`（ジョブ cycle-distributable）が書いた原稿
+// （`manifest.yaml` ＋ `plugin/`・`summary.md`。旧い形の PRP-2026-0007 の原稿も扱う）を、
+// 配布物（Plugin の zip・1 次資料のまとめの PDF）にまとめて本番の Strapi のメディアライブラリへ上げ、配布物の紹介記事の下書きに結ぶ。
 //   - 対象は `manifest.yaml` があり、kv の `campaign-asset-upload:done:<proposal_id>` が無い proposal。全ファイルを上げて結べたら done を残す。
 //   - zip にする前に、`plugin/plugin.json` を Agent Plugins 1.0.0 のスキーマ（承認済み main の写し。ADR-18。ネットワークから取らない）で検証する。
 //     違反があれば、その proposal は 1 つもアップロードしない（失敗として項目の理由に出す）。
@@ -12,12 +13,17 @@
 //   - 原稿は作業ツリーにあり、エージェントが書ける場所なので、manifest.yaml は zod で厳密に検証し、シンボリックリンクはたどらない。
 //   - Strapi のトークン・ファイルのバイト列はログにも結果にも出さない。
 //
+// 改訂の引き継ぎ（`carry_over`。2026-12-28）: 公開済みの記事の改訂では、エージェントは下書きの本文のブロックだけを書くので、
+// 前の版の配布ファイルは下書きから消える。残す種類（zip・pdf・video）を `carry_over` に書くと、公開版の該当するブロックを
+// 下書きに写す（上げ直さない）。足す順は、引き継ぎ → 新しい配布ファイル → 動画。印は `attached:<pid>:carry:<種類>`。
+// 公開版に無い種類があれば、その一式は失敗にする（done を残さず、次の起動でやり直す）。
+//
 // manifest v2（2026-12-25。取り決め 3 節。v1 はそのまま通る）:
 //   - `cover`（任意）: cover.png（PNG・10 MB まで）を上げて記事の下書きの cover に結ぶ。alt はメディアの代替テキストにする。
 //     article-cover は、cover.png が作業場にあって PNG のときだけこの記事の画像を作らない（判定は article-cover.ts の中。レビューの 10）。
 //   - `video`（任意）: video.mp4（先頭の ftyp を確かめる・50 MB まで）と poster.jpg（JPEG・10 MB まで）を上げ、
 //     記事の下書きの blocks の末尾に shared.video（file・poster・title・description・transcript〈transcript.md の中身〉・duration_seconds）を 1 つ足す。
-//   - `files` は空でもよい（cover・video だけの一式）。ただし cover・video・files のどれか 1 つは要る。
+//   - `files` は空でもよい（cover・video だけの一式）。ただし cover・video・files・carry_over のどれか 1 つは要る。
 //   - 二重のアップロード・添付の防止は配布ファイルと同じ kv（`file:<pid>:<cover.png|video.mp4|poster.jpg>`・`attached:<pid>:<cover.png|video.mp4>`）。
 //     E-15 の targetIds は `asset-media:<pid>:<cover|video|poster>:<fileId>`（配布ファイルの `asset:` と分ける。周の項目の配布ファイルの一覧に出さない）。
 //   - Plugin: zip にする前に plugin/mcp.json があれば、Agent Plugins 1.0.0 の mcp.json のスキーマ（plugin.json と同じく main の写し）で検証し、
@@ -57,7 +63,7 @@ import {
   PLUGIN_BUNDLE_RECORDS_SUBDIR,
 } from "../constants/paths.js";
 import { IntegrationError } from "../integrations/http.js";
-import { StrapiClient, StrapiRequestError } from "../integrations/strapi.js";
+import { CARRY_KINDS, StrapiClient, StrapiRequestError } from "../integrations/strapi.js";
 import { logLine } from "../log.js";
 
 /** 1 ファイルの大きさの上限（公開サイトのビルドが取り込む上限と同じ。frontend/verdant-virgo の blog/lib/articles.ts） */
@@ -159,11 +165,20 @@ const ManifestSchema = z
     files: z.array(ManifestFileSchema).max(10),
     cover: ManifestCoverSchema.optional(),
     video: ManifestVideoSchema.optional(),
+    // 公開版の記事から下書きに引き継ぐ配布の種類（改訂だけ。2026-12-28）
+    carry_over: z.array(z.enum(CARRY_KINDS)).default([]),
   })
   .superRefine((manifest, ctx) => {
-    if (manifest.files.length === 0 && !manifest.cover && !manifest.video) {
-      ctx.addIssue({ code: "custom", path: ["files"], message: "cover・video・files のどれか 1 つは要る" });
+    if (manifest.files.length === 0 && !manifest.cover && !manifest.video && manifest.carry_over.length === 0) {
+      ctx.addIssue({ code: "custom", path: ["files"], message: "cover・video・files のどれか 1 つは要る（改訂の引き継ぎだけなら carry_over）" });
     }
+    manifest.carry_over.forEach((kind, index) => {
+      const issue = (message: string) => ctx.addIssue({ code: "custom", path: ["carry_over", index], message });
+      if (manifest.carry_over.indexOf(kind) !== index) issue(`${kind} が重複している`);
+      // 新しく上げるものと引き継ぐものの両方があると、記事に同じ種類が 2 つ並ぶ
+      if (manifest.files.some((file) => file.format === kind)) issue(`${kind} は files と同時に書けない`);
+      if (kind === "video" && manifest.video) issue("video は video と同時に書けない");
+    });
     const seen = new Set<string>();
     manifest.files.forEach((file, index) => {
       const key = `${file.name}.${file.format}`;
@@ -1420,6 +1435,26 @@ export const campaignAssetUpload: BuiltinHandler = async ({ ctx, runId, signal }
     }
     if (proposalFailed) continue;
 
+    // 改訂で残す配布ファイルを公開版から下書きに写す（新しい配布ファイルより先に足す）
+    const carryKey = (kind: string) => `${ATTACHED_KEY_PREFIX}${proposalId}:carry:${kind}`;
+    const pendingCarry = manifest.carry_over.filter((kind) => kv.get(carryKey(kind)) === null);
+    if (pendingCarry.length > 0) {
+      if (signal.aborted) continue;
+      try {
+        const missing = await strapi.carryOverBlocks(manifest.article_document_id, pendingCarry, signal);
+        for (const kind of pendingCarry) if (!missing.includes(kind)) kv.set(carryKey(kind), "1");
+        if (missing.length > 0) {
+          fail(proposalId, `引き継ぐ ${missing.join("・")} が公開版の記事に無い`, "invalid_response");
+          continue;
+        }
+      } catch (error) {
+        const failureClass = failureClassOf(error);
+        fail(proposalId, `公開版の配布ファイル（${pendingCarry.join("・")}）を下書きに引き継げなかった（${failureClass}）${strapiReasonSuffix(error)}`, failureClass);
+        if (failureClass === "auth_failed" || failureClass === "permission_denied") fatalClass = failureClass;
+        continue;
+      }
+    }
+
     // 結べていないファイルを、記事の下書きの blocks の末尾に足す
     for (const file of manifest.files) {
       const fileName = assetFileName(file);
@@ -1490,7 +1525,8 @@ export const campaignAssetUpload: BuiltinHandler = async ({ ctx, runId, signal }
         return kv.get(`${ATTACHED_KEY_PREFIX}${proposalId}:${fileName}`) !== null;
       }) &&
       (!manifest.cover || kv.get(`${ATTACHED_KEY_PREFIX}${proposalId}:${COVER_SOURCE}`) !== null) &&
-      (!manifest.video || kv.get(`${ATTACHED_KEY_PREFIX}${proposalId}:${VIDEO_SOURCE}`) !== null);
+      (!manifest.video || kv.get(`${ATTACHED_KEY_PREFIX}${proposalId}:${VIDEO_SOURCE}`) !== null) &&
+      manifest.carry_over.every((kind) => kv.get(carryKey(kind)) !== null);
     if (allDone) {
       kv.set(`${DONE_KEY_PREFIX}${proposalId}`, "1");
       done++;

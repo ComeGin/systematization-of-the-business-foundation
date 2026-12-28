@@ -26,6 +26,7 @@ export function withoutSystemRejections(cycles: Pick<CycleStore, "listApprovals"
 const KIND_LABEL: Record<CycleItemKind, string> = {
   article: "記事",
   campaign: "キャンペーン",
+  distributable: "配布物",
   code: "コード",
   deploy: "配信",
   proposal: "改修案",

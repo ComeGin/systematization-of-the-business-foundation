@@ -113,6 +113,34 @@ const MIGRATIONS: readonly string[] = [
 
   ALTER TABLE runs ADD COLUMN model TEXT;
   `,
+  // 2026-12-28: 周の項目の種類に distributable（配布物）を足す。SQLite は CHECK を書き換えられないので、表を作り直して行を写す
+  `
+  CREATE TABLE cycle_items_next (
+    item_id TEXT PRIMARY KEY,
+    cycle_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('article', 'campaign', 'distributable', 'code', 'deploy', 'proposal', 'manual')),
+    stage TEXT NOT NULL CHECK (stage IN ('collect', 'propose', 'draft', 'review', 'publish', 'evaluate', 'deploy')),
+    source_ref TEXT NOT NULL,
+    proposal_id TEXT,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    evidence_json TEXT NOT NULL DEFAULT '[]',
+    preview_json TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('preparing', 'awaiting_review', 'approved', 'executed', 'confirmed', 'rejected', 'failed_check')),
+    state_reason TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    reflected_at TEXT,
+    UNIQUE (kind, source_ref)
+  );
+  INSERT INTO cycle_items_next (item_id, cycle_id, kind, stage, source_ref, proposal_id, title, summary, evidence_json,
+      preview_json, state, state_reason, created_at, updated_at, reflected_at)
+    SELECT item_id, cycle_id, kind, stage, source_ref, proposal_id, title, summary, evidence_json,
+      preview_json, state, state_reason, created_at, updated_at, reflected_at FROM cycle_items;
+  DROP TABLE cycle_items;
+  ALTER TABLE cycle_items_next RENAME TO cycle_items;
+  CREATE INDEX cycle_items_cycle ON cycle_items (cycle_id, item_id);
+  `,
 ];
 
 export function migrate(db: DatabaseSync): void {

@@ -1,11 +1,11 @@
 id: campaign-video-render
-description: "campaign-planner が作業場に書いた動画の原稿（hyperframes のプロジェクト）に、Gemini API の Lyria で作った BGM を付け、ネットワークを切った環境で mp4 とポスターに書き出す（エージェントは使わない。アップロード・公開はしない。cycle-campaign の後、campaign-asset-upload の前に起動する）"
+description: "distributable-builder が作業場に書いた動画の原稿（hyperframes のプロジェクト）に、Gemini API の Lyria で作った BGM を付け、ネットワークを切った環境で mp4 とポスターに書き出す（エージェントは使わない。アップロード・公開はしない。cycle-distributable の後、campaign-asset-upload の前に起動する）"
 enabled: false
-# 日中に毎日の運用から手動で起動する（2026-12-25。ADR-37。enabled は false のまま）。cycle-campaign（日中に手動。Mautic の 7:50〜24:00）が原稿を書いた後に動かすので、夜の定期実行にしない。
+# 日中に毎日の運用から手動で起動する（2026-12-25。ADR-37。enabled は false のまま）。cycle-distributable（日中に手動）が原稿を書いた後に動かすので、夜の定期実行にしない。
 daily_manual: true
-# 実行の順（人が手で起動する。after では待たない。cycle-campaign が動かない日も、書き出していない原稿があれば動く）:
-#   cycle-campaign → campaign-video-render（ここ）→ campaign-asset-upload → （OK の後）campaign-send
-# 下の cron は定義の形を満たすためだけに置き、使わない（定期実行は無効。有効に戻すなら、cycle-campaign が原稿を書いた後の日中の時刻のまま、Lighthouse・a11y の計測〈夜の窓〉と重ねない）。
+# 実行の順（人が手で起動する。after では待たない。cycle-distributable が動かない日も、書き出していない原稿があれば動く）:
+#   cycle-distributable → campaign-video-render（ここ）→ campaign-asset-upload → （OK の後）人が記事を公開
+# 下の cron は定義の形を満たすためだけに置き、使わない（定期実行は無効。有効に戻すなら、cycle-distributable が原稿を書いた後の日中の時刻のまま、Lighthouse・a11y の計測〈夜の窓〉と重ねない）。
 # 書き出しは Chrome と FFmpeg で機械の資源を使う。
 cron: "0 9 * * *"
 kind: builtin

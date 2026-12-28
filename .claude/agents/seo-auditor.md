@@ -64,6 +64,8 @@ model: sonnet
 4. `metrics` には**サイト全体の合計**を入れる: `GSC-impressions`（合計）、`GSC-clicks`（合計）、`GSC-ctr`（`clicks / impressions`）、`GSC-position`（表示回数で重み付けした平均）。行が 0 件なら `empty_but_ok` とし、`GSC-impressions: 0` と `GSC-clicks: 0` だけを入れる
 5. **内訳と順位の帯（2026-12-10 に追加）。** 同じ期間で `get_search_console_performance` を `dimensions: ["query","page"]`、`dataState: "final"`、`rowLimit: 1000` でもう 1 回呼ぶ（`hasMore` が真なら続きを取る）。各行を次の規則で分け、**件数と平均だけ**を同じ `E-12` の `metrics` に足す（定義は `docs/RequirementDefinition/DA/02-metrics-and-kpi.md` の 4.3 の注記）
 
+   **道具系の語**（2026-12-28 に追加）の一覧は `.claude/agents/proposal-writer.md` が正本で、ここには写さない。分ける前に、`Grep`（`path: ".claude/agents/proposal-writer.md"`、`pattern: "道具系の語.*一覧の正本"`、`output_mode: "content"`）で 1 行だけを読み、行の中の `: ` より後ろの、`・` で区切られた語を使う。**行が取れなければ `GSC-tool-*` を書かず**、`fetch.note` と `SUMMARY:` の両方に「道具系の語の一覧が読めなかった」と書く（語を推測で補わない）
+
    | 分類 | 規則（上から順に当てはめる。大文字・小文字を区別しない） |
    |---|---|
    | 演算子 | 語句に `intitle:` `inurl:` `site:` `filetype:` `allintitle:` `allinurl:` のどれかを含む |
@@ -80,14 +82,17 @@ model: sonnet
    | `GSC-nonbrand-top10-ctr` | 上の 2 つの比（表示が 0 なら書かない） |
    | `GSC-nonbrand-p2-impressions` | 一般のうち行の `position` が 10 より大きく 20 以下の行の表示回数の合計 |
    | `GSC-nonbrand-p3plus-impressions` | 一般のうち行の `position` が 20 より大きい行の表示回数の合計 |
+   | `GSC-tool-impressions` / `GSC-tool-clicks` | 一般のうち、語句に道具系の語のどれかを含む行の表示回数 / クリック数の合計（順位の帯は問わない。該当の行が無ければ 0） |
+   | `GSC-tool-queries` | 上と同じ行の数（語句 × ページの行を数える。該当が無ければ 0） |
 
    - **語句そのものは `metrics`・本文・`SUMMARY:` のどこにも書かない**（件数と平均だけ。DA-05 の 1.2.1）。分類はあなたの頭の中だけで行う
-   - 2 回目の呼び出しが失敗したら、1 回目（`["page"]`）の値だけで書き、`fetch.note` に「内訳は取れなかった（理由）」と書く。内訳のキーを推測で埋めない。`fetch.outcome` は 1 回目の結果で決める
+   - 2 回目の呼び出しが失敗したら、1 回目（`["page"]`）の値だけで書き、`fetch.note` に「内訳は取れなかった（理由）」と書く。内訳のキー（`GSC-tool-*` を含む）を推測で埋めない。`fetch.outcome` は 1 回目の結果で決める
    - 2 回目の結果が削られて続きを取れないときは、内訳のキーを書かず、`fetch.note` に「内訳は truncated」と書く
 6. `target_ref` は `"E-05 url_path=*"`。`measured_at` は `fetch.range.to` の日の終わり。**`fetch.range` に `from` と `to` を必ず書く**。`range.to` は `fetch.measured_at` の 2〜3 日前になる。これは正常で、混同しない
-7. 本文に 2 つの表を書く。**個々の検索クエリを書かない**（件数と傾向だけにする）
+7. 本文に次の表を書く。**個々の検索クエリを書かない**（件数と傾向だけにする）
    - クリック数の上位 20 ページ（`url_path`・表示回数・クリック数・CTR・平均順位）。1 回目の結果から
    - **一般検索のページ別の表**（2026-12-10 に追加）: 手順 5 の一般の行を `url_path` ごとにまとめ、表示回数の多い順に 20 ページまで（`url_path`・一般の表示回数・一般のクリック数・表示回数で重み付けした平均順位・帯〈`top10` / `p2` / `p3plus`。重み付けした平均順位で決める〉）。`proposal-writer` はこの表でページごとの帯を読む
+   - **語の種類ごとの件数の表**（2026-12-28 に追加）: `GSC-tool-*` に数えた行を、含む道具系の語ごとに分ける（語の種類・行の数・表示回数・クリック数）。語の種類の名前には、一覧の語そのものを使う。**検索の語句は書かない。** 1 行が複数の語を含むときは、一覧の並びで先の語の 1 つにだけ数える（合計が `GSC-tool-*` と合うように）。該当が無ければ、表の代わりに「道具系の語を含む行は無い」と書く。内訳を取れなかったときは書かない
 8. OpenSEO が `not_connected` を返したら `fetch.outcome: auth_failed`。**再試行しない。** 人間が OpenSEO の画面で接続し直す
 9. プロンプトが URL 検査（`INDEX-status`）を求めたときだけ、`inspect_urls` を 1 回 10 URL までで呼び、別ファイル（`source: gsc`、`target_ref: "E-05 url_path=*"`）に `INDEX-status`（登録済みの割合。0〜1）を書く。対象 URL はプロンプトが固定した一覧だけ
 

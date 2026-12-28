@@ -4,8 +4,9 @@
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ControlPlaneConfig } from "../src/config.js";
 import type { BuiltinInput, RunResult } from "../src/context.js";
-import type { BuiltinJob } from "../src/contract.js";
+import type { BuiltinJob, CycleItemState, ProposalKind } from "../src/contract.js";
 import { Engine } from "../src/engine.js";
 import type { RunLogCopier } from "../src/integrations/runlog.js";
 import type { AgentRunInput } from "../src/runner/agent.js";
@@ -59,6 +60,68 @@ async function finished(runId: string) {
 }
 
 const logged = () => vi.mocked(console.error).mock.calls.map((call) => String(call[0])).join("\n");
+
+/** 周の起点のある設定でエンジンを作り直す（作用のジョブの項目が作られる） */
+function setupCycleEngine(overrides: Partial<ControlPlaneConfig> = {}) {
+  ctx = makeCtx(
+    makeConfig({
+      mainCheckout: join(root, "main"),
+      worktree: join(root, "wt"),
+      anthropic: { apiKey: "sk-ant-test" },
+      cycleAnchor: "2026-12-21",
+      ...overrides,
+    }),
+  );
+  engine = new Engine(ctx);
+}
+
+const NEW_DISTRIBUTABLE = { identifier: "distributable:care-plan@v1", description: "読者: midsize_owner\n版: 新規\nPlugin の変更: あり" };
+
+/** 承認済みの E-13 を main に置く。種類・識別子・change.description を差し替える */
+function writeProposal(id: string, kind: ProposalKind, options: { identifier: string; description: string }) {
+  const text = proposalText({ id, state: "approved", identifier: options.identifier })
+    .replace("kind: technical_seo", `kind: ${kind}`)
+    .replace('description: "変更の説明"', `description: ${JSON.stringify(options.description)}`);
+  writeAt(join(root, "main"), `${PROPOSALS}/${id}.md`, text);
+}
+
+/** 確かめ済みの distributable の項目（テーマ care-plan） */
+function seedDistributable(
+  target: ReturnType<typeof makeCtx>,
+  proposalId: string,
+  version: number,
+  documentId: string,
+  state: CycleItemState = "confirmed",
+) {
+  target.cycles.openCycle("C-2026-12-07", "2026-12-07T00:00:00+09:00", "2026-12-21T00:00:00+09:00", false);
+  target.cycles.upsertItem({
+    cycleId: "C-2026-12-07",
+    kind: "distributable",
+    stage: "draft",
+    sourceRef: proposalId,
+    proposalId,
+    title: "配布物",
+    summary: "配布物",
+    evidence: [],
+    preview: {
+      kind: "distributable",
+      documentId,
+      slug: "care-plan",
+      titleText: "題",
+      description: "説明",
+      coverUrl: null,
+      bodyMarkdown: "本文",
+      theme: "care-plan",
+      version,
+      reader: "midsize_owner",
+      pluginChanged: true,
+      assets: [],
+      lostKinds: [],
+      plugin: null,
+    },
+    state,
+  });
+}
 
 beforeEach(() => {
   ({ dir: root, cleanup } = tempDir("cp-engine-"));
@@ -475,22 +538,18 @@ describe("Engine.start のエージェントの起動", () => {
   });
 });
 
-describe("Engine の campaign-planner の続きから（作業場の manifest.yaml の判定。2026-12-25）", () => {
-  const PRP = "PRP-2026-0007";
+describe("Engine の distributable-builder の続きから（作業場の manifest.yaml の判定。2026-12-28）", () => {
+  const PRP = "PRP-2026-0010";
   const manifestDir = () => join(root, "wt", "campaign-assets", PRP);
   const manifestPath = () => join(manifestDir(), "manifest.yaml");
 
-  /** 承認済みの email_campaign の E-13 を main に置き、作用のジョブ（cycle-campaign 相当）を返す */
-  function setupCampaignJob(agent = "campaign-planner") {
-    ctx = makeCtx(
-      makeConfig({ mainCheckout: join(root, "main"), worktree: join(root, "wt"), anthropic: { apiKey: "sk-ant-test" }, cycleAnchor: "2026-12-21" }),
-    );
-    engine = new Engine(ctx);
+  /** 承認済みの新規の distributable の E-13 を main に置き、作用のジョブ（cycle-distributable 相当）を返す */
+  function setupBuilderJob(agent = "distributable-builder") {
+    setupCycleEngine();
     writeAgent(agent);
-    const text = proposalText({ id: PRP, state: "approved" }).replace("kind: technical_seo", "kind: email_campaign");
-    writeAt(join(root, "main"), `${PROPOSALS}/${PRP}.md`, text);
+    writeProposal(PRP, "distributable", NEW_DISTRIBUTABLE);
     mkdirSync(join(root, "wt"), { recursive: true });
-    return makeJob({ id: "cycle-campaign", kind: "agent", agent, builtin: null, prompt: "キャンペーンを作る", proposalKinds: ["email_campaign"] });
+    return makeJob({ id: "cycle-distributable", kind: "agent", agent, builtin: null, prompt: "配布物を作る", proposalKinds: ["distributable"] });
   }
 
   async function runAndArgs(job: ReturnType<typeof makeJob>) {
@@ -501,80 +560,357 @@ describe("Engine の campaign-planner の続きから（作業場の manifest.ya
     return mocks.runAgent.mock.calls[0]![0] as AgentRunInput;
   }
 
+  const resumeOf = async (job: ReturnType<typeof makeJob>) => (await runAndArgs(job)).distributable?.resume;
+
   describe("正常系", () => {
-    it("入力: 作業場に campaign-assets/<PRP>/manifest.yaml があれば campaignResume: true で起動し、INFO のログを出す", async () => {
-      const job = setupCampaignJob();
+    it("入力: 作業場に campaign-assets/<PRP>/manifest.yaml があれば resume: true で起動し、INFO のログを出す", async () => {
+      const job = setupBuilderJob();
       writeAt(manifestDir(), "manifest.yaml", `proposal_id: ${PRP}\n`);
       const args = await runAndArgs(job);
-      expect(args.campaignResume).toBe(true);
+      expect(args.distributable).toEqual({ proposalId: PRP, resume: true, revisionDocumentId: null });
       expect(args.prompt).toContain(`PRP: ${PRP}`);
-      expect(logged()).toContain(`続きから: ${PRP} の manifest.yaml があるため、記事の作成とファイルの書き込みを拒む`);
+      expect(logged()).toContain(`続きから: ${PRP} の manifest.yaml があるため、記事の作成・更新とファイルの書き込みを拒む`);
     });
 
-    it("空入力: manifest.yaml が無ければ campaignResume: false（これまでどおり）で、続きからのログを出さない", async () => {
-      const job = setupCampaignJob();
-      const args = await runAndArgs(job);
-      expect(args.campaignResume).toBe(false);
+    it("空入力: manifest.yaml が無ければ resume: false で、続きからのログを出さない", async () => {
+      const job = setupBuilderJob();
+      expect(await resumeOf(job)).toBe(false);
       expect(logged()).not.toContain("続きから:");
     });
 
     it("空入力: 作業場に campaign-assets/ 自体が無くても false", async () => {
-      const job = setupCampaignJob();
-      expect((await runAndArgs(job)).campaignResume).toBe(false);
+      expect(await resumeOf(setupBuilderJob())).toBe(false);
     });
 
     it("入力: 別の PRP の manifest.yaml だけがあっても false（選んだ E-13 の置き場だけを見る）", async () => {
-      const job = setupCampaignJob();
+      const job = setupBuilderJob();
       writeAt(join(root, "wt", "campaign-assets", "PRP-2026-0001"), "manifest.yaml", "proposal_id: PRP-2026-0001\n");
-      expect((await runAndArgs(job)).campaignResume).toBe(false);
+      expect(await resumeOf(job)).toBe(false);
     });
 
-    it("入力: campaign-planner でないエージェントは、manifest.yaml があっても false", async () => {
-      const job = setupCampaignJob("content-writer");
+    it("入力: distributable-builder でないエージェントには distributable を渡さない", async () => {
+      const job = setupBuilderJob("content-writer");
       writeAt(manifestDir(), "manifest.yaml", `proposal_id: ${PRP}\n`);
-      expect((await runAndArgs(job)).campaignResume).toBe(false);
+      expect((await runAndArgs(job)).distributable).toBeUndefined();
     });
 
-    it("空入力: E-13 を選ばない手動の起動（エージェントだけ）は、manifest.yaml があっても false", async () => {
-      setupCampaignJob();
+    it("入力: campaign-planner は manifest.yaml があっても判定せず、distributable を渡さない", async () => {
+      setupCycleEngine();
+      writeAgent("campaign-planner");
+      writeProposal("PRP-2026-0007", "email_campaign", { identifier: "segment:email-optin", description: "変更の説明" });
+      writeAt(join(root, "wt", "campaign-assets", "PRP-2026-0007"), "manifest.yaml", "proposal_id: PRP-2026-0007\n");
+      const job = makeJob({ id: "cycle-campaign", kind: "agent", agent: "campaign-planner", builtin: null, prompt: "作る", proposalKinds: ["email_campaign"] });
+      expect((await runAndArgs(job)).distributable).toBeUndefined();
+      expect(logged()).not.toContain("続きから:");
+    });
+
+    it("空入力: E-13 を選ばない手動の起動（エージェントだけ）は distributable を渡さない（フックが作成と書き込みを拒む）", async () => {
+      setupBuilderJob();
       writeAt(manifestDir(), "manifest.yaml", `proposal_id: ${PRP}\n`);
-      const { runId } = await engine.start({ trigger: "manual", adHoc: { agent: "campaign-planner", prompt: "続けて" } });
+      const { runId } = await engine.start({ trigger: "manual", adHoc: { agent: "distributable-builder", prompt: "続けて" } });
       await finished(runId);
-      expect((mocks.runAgent.mock.calls[0]![0] as AgentRunInput).campaignResume).toBe(false);
+      expect((mocks.runAgent.mock.calls[0]![0] as AgentRunInput).distributable).toBeUndefined();
     });
   });
 
   describe("異常系", () => {
     it("入力: manifest.yaml がシンボリックリンク（壊れたリンクも）なら、たどらずに「ある」とみなす（拒む側に倒す）", async () => {
-      const job = setupCampaignJob();
+      const job = setupBuilderJob();
       mkdirSync(manifestDir(), { recursive: true });
       symlinkSync(join(root, "nowhere.yaml"), manifestPath());
-      expect((await runAndArgs(job)).campaignResume).toBe(true);
+      expect(await resumeOf(job)).toBe(true);
     });
 
     it("入力: manifest.yaml がディレクトリでも「ある」とみなす", async () => {
-      const job = setupCampaignJob();
+      const job = setupBuilderJob();
       mkdirSync(manifestPath(), { recursive: true });
-      expect((await runAndArgs(job)).campaignResume).toBe(true);
+      expect(await resumeOf(job)).toBe(true);
     });
 
     it("入力: 途中（campaign-assets/<PRP>）が通常のファイルで ENOTDIR なら「無い」（false）", async () => {
-      const job = setupCampaignJob();
+      const job = setupBuilderJob();
       writeAt(join(root, "wt", "campaign-assets"), PRP, "ファイル");
-      expect((await runAndArgs(job)).campaignResume).toBe(false);
+      expect(await resumeOf(job)).toBe(false);
     });
 
     it("サーバ: lstat が ENOENT・ENOTDIR 以外のエラー（権限など）なら「ある」とみなす", async () => {
       // 本物の EACCES を起こす（node:fs/promises の名前空間は ESM で spyOn できない）。root では権限の検査が効かないので確かめられない
       if (process.getuid?.() === 0) return;
-      const job = setupCampaignJob();
+      const job = setupBuilderJob();
       mkdirSync(manifestDir(), { recursive: true });
       chmodSync(manifestDir(), 0o000);
       try {
-        expect((await runAndArgs(job)).campaignResume).toBe(true);
+        expect(await resumeOf(job)).toBe(true);
       } finally {
         chmodSync(manifestDir(), 0o700);
       }
+    });
+  });
+});
+
+describe("Engine の起動の前の対象の解決と見送り（2026-12-28）", () => {
+  const STRAPI = { baseUrl: "https://cms.example.com", readToken: "strapi-read", writeToken: null };
+  const emailProposal = (slug: string) => ({
+    identifier: "segment:email-optin",
+    description: `読者: midsize_owner\n紹介する記事: /blog/${slug}/\n本文`,
+  });
+
+  /** care-plan@v2 の改訂のお知らせ */
+  const noticeProposal = (distributableId: string) => ({
+    identifier: "segment:email-optin#care-plan@v2",
+    description: `読者: midsize_owner\n紹介する記事: /blog/care-plan/\n配布物の提案: ${distributableId}\n本文`,
+  });
+
+  /** Strapi の公開済みの記事の一覧の応答を、fetch の差し替えで返す */
+  function stubPublished(slugs: string[]) {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      // 本物の fetch と同じく、打ち切り済みの signal では失敗する
+      init?.signal?.throwIfAborted();
+      return new Response(
+        JSON.stringify({
+          data: slugs.map((slug, index) => ({
+            documentId: `doc-${index}`,
+            slug,
+            publishedAt: "2026-12-01T00:00:00.000Z",
+            updatedAt: "2026-12-01T00:00:00.000Z",
+          })),
+          meta: { pagination: { page: 1, pageCount: 1 } },
+        }),
+        { status: 200 },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  function setupCampaignJob(strapi: typeof STRAPI | null = STRAPI) {
+    setupCycleEngine({ strapi });
+    writeAgent("campaign-planner");
+    return makeJob({ id: "cycle-campaign", kind: "agent", agent: "campaign-planner", builtin: null, prompt: "作る", proposalKinds: ["email_campaign"] });
+  }
+
+  async function startAndPrompt(job: ReturnType<typeof makeJob>) {
+    const { runId, accepted } = await engine.start({ trigger: "schedule", job });
+    expect(accepted).toBe(true);
+    await finished(runId);
+    return (mocks.runAgent.mock.calls[0]![0] as AgentRunInput).prompt;
+  }
+
+  async function startSkipped(job: ReturnType<typeof makeJob>) {
+    const result = await engine.start({ trigger: "schedule", job });
+    expect(result.accepted).toBe(false);
+    expect(mocks.runAgent).not.toHaveBeenCalled();
+    return ctx.runs.get(result.runId)!.skipReason!;
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  describe("正常系", () => {
+    it("入力: 紹介する記事がちょうど 1 件公開されている email_campaign は起動する", async () => {
+      const job = setupCampaignJob();
+      writeProposal("PRP-2026-0010", "email_campaign", emailProposal("kiroku"));
+      stubPublished(["other", "kiroku"]);
+      expect(await startAndPrompt(job)).toBe("作る\n\nPRP: PRP-2026-0010");
+    });
+
+    it("入力: 改訂のお知らせは、3 行目の配布物の提案が同じ版の確かめ済みのものなら起動する", async () => {
+      const job = setupCampaignJob();
+      seedDistributable(ctx, "PRP-2026-0009", 2, "doc-v2");
+      writeProposal("PRP-2026-0010", "email_campaign", noticeProposal("PRP-2026-0009"));
+      stubPublished(["care-plan"]);
+      expect(await startAndPrompt(job)).toBe("作る\n\nPRP: PRP-2026-0010");
+    });
+
+    it("入力: PRP-2026-0007 は紹介する記事の行が無くても起動し、Strapi を読まない", async () => {
+      const job = setupCampaignJob(null);
+      writeProposal("PRP-2026-0007", "email_campaign", { identifier: "segment:email-optin", description: "変更の説明" });
+      const fetchMock = stubPublished([]);
+      expect(await startAndPrompt(job)).toContain("PRP: PRP-2026-0007");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("入力: 改訂のプロンプトには PRP: の後に REVISION: の行が入り、フックに対象の記事の ID を渡す", async () => {
+      setupCycleEngine();
+      writeAgent("distributable-builder");
+      seedDistributable(ctx, "PRP-2026-0009", 1, "doc-v1");
+      writeProposal("PRP-2026-0010", "distributable", {
+        identifier: "distributable:care-plan@v2",
+        description: "読者: midsize_owner\n版: 改訂\nPlugin の変更: なし",
+      });
+      const job = makeJob({ id: "cycle-distributable", kind: "agent", agent: "distributable-builder", builtin: null, prompt: "作る", proposalKinds: ["distributable"] });
+      expect(await startAndPrompt(job)).toBe(
+        "作る\n\nPRP: PRP-2026-0010\nREVISION: document_id=doc-v1 previous_proposal_id=PRP-2026-0009 previous_version=1 plugin_proposal_id=PRP-2026-0009",
+      );
+      expect((mocks.runAgent.mock.calls[0]![0] as AgentRunInput).distributable).toEqual({ proposalId: "PRP-2026-0010", resume: false, revisionDocumentId: "doc-v1" });
+      expect(ctx.cycles.findItem("distributable", "PRP-2026-0010")).toMatchObject({ state: "preparing", stage: "draft" });
+    });
+
+    it("入力: 前の改訂が差し戻しなら、その次の番号の改訂を、確かめ済みの版を元に起動する", async () => {
+      setupCycleEngine();
+      writeAgent("distributable-builder");
+      seedDistributable(ctx, "PRP-2026-0008", 1, "doc-v1");
+      seedDistributable(ctx, "PRP-2026-0009", 2, "doc-v1", "rejected");
+      writeProposal("PRP-2026-0010", "distributable", {
+        identifier: "distributable:care-plan@v3",
+        description: "読者: midsize_owner\n版: 改訂\nPlugin の変更: なし",
+      });
+      const job = makeJob({ id: "cycle-distributable", kind: "agent", agent: "distributable-builder", builtin: null, prompt: "作る", proposalKinds: ["distributable"] });
+      expect(await startAndPrompt(job)).toContain("REVISION: document_id=doc-v1 previous_proposal_id=PRP-2026-0008 previous_version=1 ");
+    });
+
+    it("入力: 新規のプロンプトには REVISION: の行が入らない", async () => {
+      setupCycleEngine();
+      writeAgent("distributable-builder");
+      writeProposal("PRP-2026-0010", "distributable", NEW_DISTRIBUTABLE);
+      const job = makeJob({ id: "cycle-distributable", kind: "agent", agent: "distributable-builder", builtin: null, prompt: "作る", proposalKinds: ["distributable"] });
+      expect(await startAndPrompt(job)).toBe("作る\n\nPRP: PRP-2026-0010");
+    });
+  });
+
+  describe("異常系", () => {
+    it("入力: 紹介する記事が公開されていない email_campaign は項目を作らず見送り、次の E-13 を起動する", async () => {
+      const job = setupCampaignJob();
+      writeProposal("PRP-2026-0010", "email_campaign", emailProposal("draft-only"));
+      writeProposal("PRP-2026-0011", "email_campaign", emailProposal("kiroku"));
+      const fetchMock = stubPublished(["kiroku"]);
+      const prompt = await startAndPrompt(job);
+      expect(prompt).toContain("PRP: PRP-2026-0011");
+      expect(prompt).not.toContain("PRP-2026-0010");
+      expect(ctx.cycles.findItem("campaign", "PRP-2026-0010")).toBeNull();
+      expect(ctx.cycles.findItem("campaign", "PRP-2026-0011")).not.toBeNull();
+      // 公開済みの記事の一覧は、起動 1 回につき 1 回だけ読む
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(logged()).toContain("PRP-2026-0010 を見送る");
+      // 起動した実行の記録にも残す（ログを見なくても、進んでいない E-13 と理由が分かるように）
+      const run = ctx.runs.list({ limit: 10 }).find((entry) => entry.agentName === "campaign-planner")!;
+      expect(run).toMatchObject({ outcome: "success", skipReason: null });
+      expect(run.summary).toBe("エージェントが完了（見送った E-13: PRP-2026-0010: 紹介する記事（/blog/draft-only/）が公開されていない）");
+    });
+
+    it("入力: エージェントの要約が長くても、見送りの理由は切れずに残る", async () => {
+      const job = setupCampaignJob();
+      writeProposal("PRP-2026-0010", "email_campaign", emailProposal("draft-only"));
+      writeProposal("PRP-2026-0011", "email_campaign", emailProposal("kiroku"));
+      stubPublished(["kiroku"]);
+      mocks.runAgent.mockImplementationOnce(async () => ok("あ".repeat(600)));
+      const { runId } = await engine.start({ trigger: "schedule", job });
+      const { summary } = await finished(runId);
+      expect(summary).toHaveLength(500);
+      expect(summary).toMatch(/^あ+（見送った E-13: PRP-2026-0010: .*公開されていない）$/);
+    });
+
+    it("入力: 同じテーマに作業中の配布物があれば、項目を作らず理由を残して見送る", async () => {
+      setupCycleEngine();
+      writeAgent("distributable-builder");
+      seedDistributable(ctx, "PRP-2026-0008", 1, "doc-v1");
+      seedDistributable(ctx, "PRP-2026-0009", 2, "doc-v1", "awaiting_review");
+      writeProposal("PRP-2026-0010", "distributable", {
+        identifier: "distributable:care-plan@v3",
+        description: "読者: midsize_owner\n版: 改訂\nPlugin の変更: なし",
+      });
+      const job = makeJob({ id: "cycle-distributable", kind: "agent", agent: "distributable-builder", builtin: null, prompt: "作る", proposalKinds: ["distributable"] });
+      expect(await startSkipped(job)).toContain("care-plan@v2（PRP-2026-0009）");
+      expect(ctx.cycles.findItem("distributable", "PRP-2026-0010")).toBeNull();
+    });
+
+    it("入力: 起動できる E-13 が無ければ、見送りの理由をつなげて残し、項目を作らない", async () => {
+      const job = setupCampaignJob();
+      writeProposal("PRP-2026-0010", "email_campaign", emailProposal("draft-only"));
+      writeProposal("PRP-2026-0011", "email_campaign", { identifier: "segment:email-optin", description: "紹介する記事の行が無い" });
+      writeProposal("PRP-2026-0012", "email_campaign", emailProposal("twice"));
+      stubPublished(["twice", "twice"]);
+      const reason = await startSkipped(job);
+      expect(reason).toContain("PRP-2026-0010: 紹介する記事（/blog/draft-only/）が公開されていない");
+      expect(reason).toContain("PRP-2026-0011: change.description の 2 行目に紹介する記事の行");
+      expect(reason).toContain("PRP-2026-0012: 紹介する記事（/blog/twice/）が公開済みに 2 件");
+      expect(ctx.cycles.listProposalIdsWithItems().size).toBe(0);
+    });
+
+    it("入力: Strapi を読んでいる間に項目ができた E-13 は選び直さず、次の E-13 を起動する", async () => {
+      const job = setupCampaignJob();
+      writeProposal("PRP-2026-0010", "email_campaign", emailProposal("kiroku"));
+      writeProposal("PRP-2026-0011", "email_campaign", emailProposal("kiroku"));
+      // 待つ間に別の実行が 1 件目の項目を作る
+      const published = stubPublished(["kiroku"]).getMockImplementation()!;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string, init?: RequestInit) => {
+          ctx.cycles.openCycle("C-2026-12-21", "2026-12-21T00:00:00+09:00", "2027-01-04T00:00:00+09:00", false);
+          ctx.cycles.upsertItem({
+            cycleId: "C-2026-12-21",
+            kind: "campaign",
+            stage: "draft",
+            sourceRef: "PRP-2026-0010",
+            proposalId: "PRP-2026-0010",
+            title: "先に起動した実行の項目",
+            summary: "s",
+            evidence: [],
+            preview: { kind: "pending" },
+            state: "preparing",
+          });
+          return published(url, init);
+        }),
+      );
+      const prompt = await startAndPrompt(job);
+      expect(prompt).toContain("PRP: PRP-2026-0011");
+      expect(prompt).not.toContain("PRP-2026-0010");
+      expect(ctx.cycles.findItem("campaign", "PRP-2026-0010")!.title).toBe("先に起動した実行の項目");
+    });
+
+    it("空入力: Strapi の設定が無ければ email_campaign は項目を作らず見送る", async () => {
+      const job = setupCampaignJob(null);
+      writeProposal("PRP-2026-0010", "email_campaign", emailProposal("kiroku"));
+      expect(await startSkipped(job)).toContain("紹介する記事が公開済みかを確かめられない");
+      expect(ctx.cycles.findItem("campaign", "PRP-2026-0010")).toBeNull();
+    });
+
+    it("サーバ: Strapi が 500 なら email_campaign は項目を作らず見送る", async () => {
+      const job = setupCampaignJob();
+      writeProposal("PRP-2026-0010", "email_campaign", emailProposal("kiroku"));
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
+      expect(await startSkipped(job)).toContain("紹介する記事が公開済みかを確かめられない");
+      expect(ctx.cycles.findItem("campaign", "PRP-2026-0010")).toBeNull();
+    });
+
+    it("サーバ: Strapi の読み取りが打ち切られたら（時間切れ）、公開済みとみなさず見送る", async () => {
+      const job = setupCampaignJob();
+      writeProposal("PRP-2026-0010", "email_campaign", emailProposal("kiroku"));
+      stubPublished(["kiroku"]);
+      const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort(new DOMException("timeout", "TimeoutError")));
+      expect(await startSkipped(job)).toContain("紹介する記事が公開済みかを確かめられない");
+      expect(ctx.cycles.findItem("campaign", "PRP-2026-0010")).toBeNull();
+      timeout.mockRestore();
+    });
+
+    it("サーバ: 起動の前の Strapi の読み取りには 30 秒の上限を付ける", async () => {
+      const job = setupCampaignJob();
+      writeProposal("PRP-2026-0010", "email_campaign", emailProposal("kiroku"));
+      stubPublished(["kiroku"]);
+      const timeout = vi.spyOn(AbortSignal, "timeout");
+      await startAndPrompt(job);
+      expect(timeout).toHaveBeenCalledWith(30_000);
+      timeout.mockRestore();
+    });
+
+    it("入力: 配布物の提案が確かめ済みの版と合わない改訂のお知らせは、項目を作らず理由を残して見送る", async () => {
+      const job = setupCampaignJob();
+      seedDistributable(ctx, "PRP-2026-0009", 1, "doc-v1");
+      writeProposal("PRP-2026-0010", "email_campaign", noticeProposal("PRP-2026-0009"));
+      stubPublished(["care-plan"]);
+      expect(await startSkipped(job)).toContain("PRP-2026-0010: segment:email-optin#care-plan@v2: 配布物の care-plan@v2 は確かめ済みでない");
+      expect(ctx.cycles.findItem("campaign", "PRP-2026-0010")).toBeNull();
+    });
+
+    it("入力: 前の版が確かめ済みでない改訂の distributable は、項目を作らず理由を残して見送る", async () => {
+      setupCycleEngine();
+      writeAgent("distributable-builder");
+      writeProposal("PRP-2026-0010", "distributable", {
+        identifier: "distributable:care-plan@v2",
+        description: "読者: midsize_owner\n版: 改訂\nPlugin の変更: なし",
+      });
+      const job = makeJob({ id: "cycle-distributable", kind: "agent", agent: "distributable-builder", builtin: null, prompt: "作る", proposalKinds: ["distributable"] });
+      expect(await startSkipped(job)).toContain("PRP-2026-0010: distributable:care-plan@v2");
+      expect(ctx.cycles.findItem("distributable", "PRP-2026-0010")).toBeNull();
     });
   });
 });
@@ -625,7 +961,8 @@ describe("Engine の観測への SENT: の行（設計書 7.6）", () => {
     );
     engine = new Engine(ctx);
     writeAgent(agentName);
-    const sentAt = seedSent(ctx, "PRP-2026-0007");
+    // 旧い形の PRP-2026-0007 は DIST: の行にもなるので、別の ID にする
+    const sentAt = seedSent(ctx, "PRP-2026-0008");
     const job = makeJob({ kind: "agent", agent: agentName, builtin: null, prompt: "観測して" });
     const { runId } = await engine.start({ trigger: "schedule", job });
     await finished(runId);
@@ -635,12 +972,12 @@ describe("Engine の観測への SENT: の行（設計書 7.6）", () => {
   describe("正常系", () => {
     it("analytics-reporter のプロンプトは SITE_URL の行の後に空行をはさんで SENT: の行が続く", async () => {
       const { prompt, sentAt } = await promptOf("analytics-reporter", "https://comegin.example/");
-      expect(prompt).toBe(`観測して\n\nSITE_URL: https://comegin.example\n\n${line("PRP-2026-0007", sentAt)}`);
+      expect(prompt).toBe(`観測して\n\nSITE_URL: https://comegin.example\n\n${line("PRP-2026-0008", sentAt)}`);
     });
 
     it("空入力: SITE_URL の設定が無くても、空行をはさんで SENT: の行を足す", async () => {
       const { prompt, sentAt } = await promptOf("analytics-reporter", undefined);
-      expect(prompt).toBe(`観測して\n\n${line("PRP-2026-0007", sentAt)}`);
+      expect(prompt).toBe(`観測して\n\n${line("PRP-2026-0008", sentAt)}`);
     });
 
     it("空入力: 送ったキャンペーンが無ければ何も足さない", async () => {
@@ -656,6 +993,73 @@ describe("Engine の観測への SENT: の行（設計書 7.6）", () => {
     it("入力: analytics-reporter 以外のジョブのプロンプトには出さない", async () => {
       const { prompt } = await promptOf("seo-auditor", "https://comegin.example");
       expect(prompt).toBe("観測して\n\nSITE_URL: https://comegin.example");
+    });
+  });
+});
+
+describe("Engine の起票と観測への DIST: の行（2026-12-28）", () => {
+  /** 確かめ済みの配布物（confirmed なら 1 件）がある状態で起動したときのプロンプト */
+  async function promptOf(agentName: string, confirmed = true) {
+    setupCycleEngine({ siteUrl: "https://comegin.example" });
+    writeAgent(agentName);
+    if (confirmed) seedDistributable(ctx, "PRP-2026-0009", 1, "doc-v1");
+    const job = makeJob({ kind: "agent", agent: agentName, builtin: null, prompt: "指示" });
+    const { runId } = await engine.start({ trigger: "schedule", job });
+    await finished(runId);
+    return (mocks.runAgent.mock.calls[0]![0] as AgentRunInput).prompt;
+  }
+
+  describe("正常系", () => {
+    it.each(["proposal-writer", "analytics-reporter"])("入力: %s のプロンプトは SITE_URL の行の後に空行をはさんで DIST: の行が続く", async (agentName) => {
+      expect(await promptOf(agentName)).toMatch(
+        /^指示\n\nSITE_URL: https:\/\/comegin\.example\n\nDIST: theme=care-plan version=1 proposal_id=PRP-2026-0009 reader=midsize_owner article_path=\/blog\/care-plan\/ plugin_changed=yes confirmed_at=\S+$/,
+      );
+    });
+
+    it("入力: ジョブを通さない個別の起動でも DIST: の行が付く", async () => {
+      setupCycleEngine();
+      writeAgent("proposal-writer");
+      seedDistributable(ctx, "PRP-2026-0009", 1, "doc-v1");
+      const { runId } = await engine.start({ trigger: "manual", adHoc: { agent: "proposal-writer", prompt: "指示" } });
+      await finished(runId);
+      expect((mocks.runAgent.mock.calls[0]![0] as AgentRunInput).prompt).toMatch(/^指示\n\nDIST: theme=care-plan version=1 /);
+    });
+
+    it("入力: 差し戻した配布物は DIST-REJECTED: の行で proposal-writer にだけ渡す（中身ができる前の差し戻しは E-13 の識別子から）", async () => {
+      const promptFor = async (agentName: string) => {
+        setupCycleEngine();
+        writeAgent(agentName);
+        writeProposal("PRP-2026-0010", "distributable", { identifier: "distributable:care-plan@v2", description: "読者: midsize_owner\n版: 改訂\nPlugin の変更: あり" });
+        ctx.cycles.openCycle("C-2026-12-07", "2026-12-07T00:00:00+09:00", "2026-12-21T00:00:00+09:00", false);
+        ctx.cycles.upsertItem({
+          cycleId: "C-2026-12-07",
+          kind: "distributable",
+          stage: "draft",
+          sourceRef: "PRP-2026-0010",
+          proposalId: "PRP-2026-0010",
+          title: "配布物",
+          summary: "配布物",
+          evidence: [],
+          preview: { kind: "pending" },
+          state: "rejected",
+        });
+        mocks.runAgent.mockClear();
+        const { runId } = await engine.start({ trigger: "schedule", job: makeJob({ kind: "agent", agent: agentName, builtin: null, prompt: "指示" }) });
+        await finished(runId);
+        return (mocks.runAgent.mock.calls[0]![0] as AgentRunInput).prompt;
+      };
+      expect(await promptFor("proposal-writer")).toBe("指示\n\nDIST-REJECTED: theme=care-plan version=2 proposal_id=PRP-2026-0010");
+      expect(await promptFor("analytics-reporter")).toBe("指示");
+    });
+
+    it("空入力: 確かめ済みの配布物が無ければ何も足さない", async () => {
+      expect(await promptOf("proposal-writer", false)).toBe("指示\n\nSITE_URL: https://comegin.example");
+    });
+  });
+
+  describe("異常系", () => {
+    it("入力: seo-auditor のプロンプトには出さない", async () => {
+      expect(await promptOf("seo-auditor")).toBe("指示\n\nSITE_URL: https://comegin.example");
     });
   });
 });
