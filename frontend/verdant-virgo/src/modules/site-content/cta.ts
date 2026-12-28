@@ -6,10 +6,9 @@
 // source_dl と分けるのは、source-dl の lib/redirect.ts が source_dl の <a> をすべて拾い、公開リポジトリの zip を開いて無料相談へ移すため
 // （記事のファイルはそのままダウンロードさせ、遷移を足さない）。DA-01 の E-06・01-content-spec.md §6 への反映は設計書の側で行う。
 // 2026-12-28: 配布ファイルのある記事の上の方にダウンロードの枠（dl_article_file_box）を足し、8-6 の案内（dl_article_file_inline。§6.3 の 27b）はやめた。
-// 2026-12-28: 6 値目の optin（配布ファイルのある記事の登録の枠。お知らせメールの受信の希望）を足した。
 
 export type CtaType =
-  "consult" | "source_dl" | "chat" | "booking" | "file_dl" | "optin";
+  "consult" | "source_dl" | "chat" | "booking" | "file_dl";
 export type CtaRole = "primary" | "secondary" | "assist";
 
 export interface CtaDefinition {
@@ -121,14 +120,6 @@ export const CTAS = {
     ctaType: "file_dl",
     ctaRole: "primary",
     trackView: true,
-    screen: "ブログ記事",
-  },
-  // ダウンロードの枠の中の登録の枠（forms の OptinForm。Mautic のフォーム optin。2026-12-28）。フォームの cta_id として送る。
-  // 無料相談のフォームと同じく cta_viewed を送らない（form_* を送る）
-  optin_article_file: {
-    ctaType: "optin",
-    ctaRole: "secondary",
-    trackView: false,
     screen: "ブログ記事",
   },
 } as const satisfies Record<string, CtaDefinition>;

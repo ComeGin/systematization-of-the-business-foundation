@@ -96,23 +96,3 @@ describe("createFormEvents（service）", () => {
     });
   });
 });
-
-// 配布ファイルのある記事の登録の枠（フォーム optin。2026-12-28）。観測（analytics-reporter）が form_key と cta_id で数える
-describe("createFormEvents（optin）", () => {
-  describe("正常系", () => {
-    it("入力: optin の form_submitted に form_key が optin で入り、メールアドレスが入らない", async () => {
-      vi.stubGlobal("location", { pathname: "/blog/welfare-plugin/" });
-      const track = vi.mocked((await import("@/modules/analytics/client")).track);
-      track.mockClear();
-      const { createFormEvents } = await import("@/modules/forms/lib/events");
-      createFormEvents("optin", 5, "optin_article_file").submitted();
-      expect(track.mock.calls).toEqual([
-        [
-          "form_submitted",
-          { form_key: "optin", mautic_form_id: 5, cta_id: "optin_article_file", page_path: "/blog/welfare-plugin/" },
-        ],
-      ]);
-      expect(JSON.stringify(track.mock.calls)).not.toContain("email");
-    });
-  });
-});

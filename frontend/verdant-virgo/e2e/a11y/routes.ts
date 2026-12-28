@@ -114,20 +114,6 @@ export function fileArticleRoute(): string | undefined {
   );
 }
 
-/**
- * 配布ファイルのある記事に、お知らせの登録の枠（OptinForm の島）があることを確かめる。無ければ理由を付けて落とす。
- * 枠の検査を飛ばしてよいのは、配布ファイルのある記事が無いときだけ（フォーム ID の渡し忘れを見逃さない）。
- * spec の読み込みでなく beforeEach で呼ぶ（読み込みで落とすと、ほかの検査まで動かなくなる）
- */
-export function assertOptinForm(route: string): void {
-  if (
-    !/<astro-island\b[^>]*component-url="[^"]*OptinForm/.test(readRoute(route))
-  )
-    throw new Error(
-      `配布ファイルのある記事 ${route} に、お知らせの登録の枠が無い（MAUTIC_FORM_ID_OPTIN を渡さずにビルドした、または枠を出す所〈blog/[slug].astro・OptinFormBlock.astro〉が壊れた）`,
-    );
-}
-
 /** そのページのフッター（#site-footer）に /tools/ へのリンクがあるか（HTML から読む） */
 export function footerLinksTools(route: string): boolean {
   const footer = /<footer\b[^>]*id="site-footer"[\s\S]*?<\/footer>/.exec(

@@ -73,11 +73,11 @@ rollback:
 | `technical_seo` | 構造化データ・メタ情報などの技術 SEO | エージェントが差分を作り、配信は人 | する |
 | `accessibility` | a11y の違反を直すコード | エージェントが差分を作り、公開の前に人がスクリーンリーダーで確かめる | する |
 | `distributable` | 無料で配る Agent 用の Plugin と、その紹介記事（`target.entity` は `article`、`target.identifier` は `distributable:<テーマの slug>@v<版の番号>`。新規は `@v1`、改訂は同じテーマの最大の番号 + 1〈却下・差し戻しになった番号も数える〉。2026-12-28） | エージェントが記事の下書きと Plugin の原稿を作り、公開は `R2`（人） | する（道具を求める検索か、同じ悩みを繰り返す問い合わせの `E-12` があるとき。改訂は、制度・資料の改定か、直すべき点の観測があるとき）。`change.description` の先頭の 3 行は `読者:`・`版:`・`Plugin の変更:`。配布物の紹介記事は `content_rewrite` で起票せず、この種類の改訂にする |
-| `email_campaign` | **公開済みの記事を紹介する** Mautic のメールとキャンペーン（記事・Plugin・動画は作らない。`target.entity` は `mautic_segment`、`target.identifier` は `segment:email-optin#<テーマの slug>`。配布物の改訂のお知らせは `segment:email-optin#<テーマの slug>@v<版の番号>`。送り先は `email-optin` だけ。同じセグメントへの同じテーマ〈お知らせは同じ版〉だけが重複になる） | **エージェントが未公開で作る。改善ループの画面で OK した後、監視アプリが送る**（送信は取り消せない） | する（紹介する記事が公開済みで、読み手の課題を示す `E-12` があるとき）。`change.description` の先頭の 2 行は `読者:`・`紹介する記事:`。**改訂のお知らせは 3 行目に `配布物の提案:` を足し**、ほかの `email_campaign` より先に起票する（公開サイトの登録の枠での約束） |
+| `email_campaign` | **公開済みの記事を紹介する** Mautic のメールとキャンペーン（記事・Plugin・動画は作らない。`target.entity` は `mautic_segment`、`target.identifier` は `segment:email-optin#<紹介する記事の slug>`。送り先は `email-optin` だけ。同じ記事の 2 通目が重複になる） | **エージェントが未公開で作る。改善ループの画面で OK した後、監視アプリが送る**（送信は取り消せない） | する（公開済みで、まだメールで紹介していない記事があるとき。公開の新しい順に 1 通 1 本。承認待ちのメールの提案があるとき・14 日以内に起票しているときは出さない。ADR-40）。`change.description` の先頭の 2 行は `読者:`・`紹介する記事:` |
 | `config_change` | 安全装置・設定の変更 | 人が手で行う（作用のジョブを作らない。画面では「人が手で行う」項目） | する（安全装置が実際に妨げになった事例があるとき） |
 | `experiment_start` | AB テストの開始 | — | **しない**（AB テストは扱わない。2026-11-09。過去の `E-13` を読めるよう値としてだけ残る） |
 
-`distributable`・`email_campaign` の `change.description` は `|-` で書く。先頭の 2〜3 行は監視アプリと作るエージェントが行の全体の一致で読む（記入例は [`_template.md`](./_template.md) の最後の節）。読者は ICP（`midsize_owner`）2：福祉（`welfare_partner`）1 の順で、2 つの種類を別々に数える。起票の条件・お知らせの順・検査の例外の正本は `.claude/agents/proposal-writer.md` の「配布物とメールの提案」。
+`distributable`・`email_campaign` の `change.description` は `|-` で書く。先頭の行（配布物は 3 行、メールは 2 行）は監視アプリと作るエージェントが行の全体の一致で読む（記入例は [`_template.md`](./_template.md) の最後の節）。読者は、配布物の新規では ICP（`midsize_owner`）2：福祉（`welfare_partner`）1 の順、メールでは紹介する記事のカテゴリで決める。起票の条件・検査の例外の正本は `.claude/agents/proposal-writer.md` の「配布物とメールの提案」。
 
 `PRP-2026-0007` は、記事・Plugin・メールを 1 つの `email_campaign` にまとめていたころの旧い形の 1 件で、配布物の側は `distributable:welfare-annual-compliance@v1` とみなす（ファイルは書き換えない）。
 
@@ -96,7 +96,7 @@ rollback:
 
 ## 起票前チェック
 
-`agent/proposal-writer` は起票の前に 16 項目をすべて検査する（1〜15 は DD-06 の 1.2。16 は `email_campaign` の歯止めで、2026-12-24 に `.claude/agents/proposal-writer.md` に足した。検査 6 は `distributable` の新規〈`@v1`〉を数えない。2026-12-28）。1 つでも通らなければ起票せず、最終出力の `SUMMARY:` 行に理由を書く（監視アプリが `E-15` に `skipped` として残す）。起票できなかった改訂のお知らせは、起票できるまで毎回 `SUMMARY:` に `改訂のお知らせが未起票: <slug>@v<n>（<理由>）` と書く。
+`agent/proposal-writer` は起票の前に 16 項目をすべて検査する（1〜15 は DD-06 の 1.2。16 は `email_campaign` の歯止めで、2026-12-24 に `.claude/agents/proposal-writer.md` に足した。検査 6 は `distributable` の新規〈`@v1`〉を数えない。2026-12-28）。1 つでも通らなければ起票せず、最終出力の `SUMMARY:` 行に理由を書く（監視アプリが `E-15` に `skipped` として残す）。
 
 ## 本文
 

@@ -65,36 +65,4 @@ export const PRIVACY_CONSENT = {
   href: '/legal/privacy/',
 } as const;
 
-const OPTIN_BUTTON = 'メールで受け取る';
-
-/**
- * 配布ファイルのある記事の登録の枠（フォーム optin。2026-12-28。
- * docs/superpowers/specs/2026-12-28-distributable-plugins-design.md の 6.7 と、計画書の「この計画で決めたこと」）。
- * 住所の入力だけでは配信の停止を解かない（再開は確認のメールのリンク。done の文がそれを伝える）
- */
-export const OPTIN_TEXT = {
-  heading: '新しい版が出たら、メールでお知らせします',
-  description: '制度の改定などで Plugin を直したときと、ComeGin からのお知らせをお送りします。いつでも停止できます。',
-  emailLabel: CONSULT_TEXT.emailLabel,
-  emailPlaceholder: CONSULT_TEXT.emailPlaceholder,
-  /** ボタンのすぐ上の同意の文（before ＋ リンク ＋ after） */
-  consent: {
-    before: `「${OPTIN_BUTTON}」を押すと、`,
-    linkText: PRIVACY_CONSENT.linkText,
-    href: PRIVACY_CONSENT.href,
-    after: 'に同意し、お知らせメールの受信を希望したことになります。',
-  },
-  button: OPTIN_BUTTON,
-  submitting: CONSULT_TEXT.submitting,
-  done: '登録を受け付け、確認のメールをお送りしました。新しい版が出たら、メールでお知らせします。以前に配信を停止された方は、確認のメールのリンクを開くと再開します。',
-  duplicateBody: 'このメールアドレスは、今日すでに登録を受け付けています。',
-  closedBody: '0時〜8時は登録を受け付けていません。8時以降にお試しください。ダウンロードは今もご利用いただけます。',
-  /** JavaScript が無効なとき（ボタンは押せないまま）に、<noscript> で出す理由 */
-  noscript: '登録するには、ブラウザの設定で JavaScript を有効にしてください。',
-  failedTitle: CONSULT_TEXT.failedTitle,
-  timeoutTitle: CONSULT_TEXT.timeoutTitle,
-  // 失敗の文は無料相談と同じ。押し直すボタンの名前だけをこの枠のものにする
-  failedBody: CONSULT_TEXT.failedBody.replace(CONSULT_TEXT.submit, OPTIN_BUTTON),
-} as const;
-
 export const BADGE = { required: '必須', optional: '任意' } as const;

@@ -29,7 +29,6 @@ import {
   type Article,
 } from '@/modules/blog';
 import { AtelierPlace } from '@/modules/atelier';
-import { OptinFormBlock } from '@/modules/forms';
 import { BaseLayout } from '@/modules/layout';
 import { LegalToc } from '@/modules/legal';
 import { CTABanner, CTAButton, IconCard, ImagePlaceholder, Section, SectionHeading } from '@/modules/marketing-ui';
@@ -133,8 +132,7 @@ const jsonLd = blogPostingJsonLd(site, {
       <ArticleBlocks body={body} slug={article.slug} class="typeset--article" inlineCta={!hasDownloads}>
         <Fragment slot="after-lead">
         {/* 配布ファイルのダウンロードの枠（2026-12-28）。アイキャッチより前に置き、記事の上の方で受け取れるようにする */}
-        {/* 枠の中の登録の枠（改定のお知らせのメール）は、フォーム optin の ID が未設定なら何も出さない */}
-        {hasDownloads && <ArticleDownloads files={downloads} toolsHref="/tools/"><OptinFormBlock /></ArticleDownloads>}
+        {hasDownloads && <ArticleDownloads files={downloads} toolsHref="/tools/" />}
         {/* アイキャッチは最初の画面の外（最初の段落の後）に出るので loading は lazy（既定）。LCP は h1・要点・最初の段落にする（2026-12-20 の修正 1） */}
         <div>
           {

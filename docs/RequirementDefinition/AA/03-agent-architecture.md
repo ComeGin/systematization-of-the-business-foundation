@@ -72,7 +72,7 @@ BA-02 が内製化の対象とした 6 種の外部サービスのうち、**AA 
 | `agent/lead-ops` | mautic-mcp | **接続しない** | **`read_write`** | なし | メール送信・キャンペーン開始（`R3`）／レコード削除（`R1`） |
 | `agent/conversation-triage` | chatwoot-mcp（**社内メモだけを使う。`chatwoot_send_message` を許可リストに載せない**。ADR-17） | **`read_write`** | `read_only` | なし | レコード削除（`R1`）。**顧客への返信（`private=false`。`R3`）はこのエージェントに持たせない**（ADR-17。社内メモのつもりの呼び出しが顧客に届く経路を無くすため） |
 | `agent/ops-watcher` | なし（PostHog） | **接続しない** | **接続しない** | なし | なし（`自律`） |
-| `agent/proposal-writer` | `strapi-prod` の `list_article` だけ（記事があるかとカテゴリの参照。2026-12-28。記事の作り直しで消えた URL を書き直しの候補にしないため）。ほかは `E-12` のファイル読み取り | **接続しない** | **接続しない** | `E-04` の参照のみ（一覧だけ） | 提案の採用と適用（`R2`。BA-05） |
+| `agent/proposal-writer` | `strapi-prod` の `list_article`・`list_category` だけ（記事があるかとカテゴリの参照。2026-12-28。`list_category` は 2026-12-29 に追加〈`list_article` の応答にカテゴリの slug が無いため〉。記事の作り直しで消えた URL を書き直しの候補にしないため）。ほかは `E-12` のファイル読み取り | **接続しない** | **接続しない** | `E-04` の参照のみ（一覧だけ） | 提案の採用と適用（`R2`。BA-05） |
 
 ### 2.2 この表の読み方
 
@@ -161,7 +161,7 @@ OpenSEO の MCP は `ACCESS_LEVEL` を持たず、Streamable HTTP の 1 プロ�
 | **品質・監査系** | `quality-checker` / `seo-auditor` | ローカルのビルド（本番の Strapi を読む。ADR-16）と `.lighthouse/` を読む。OpenSEO はローカルだけ（公開サイトの監査と GSC の実績は本番のデータ） |
 | **観測系** | `analytics-reporter` / `ops-watcher` | **本番の GA4（OpenSEO の MCP 経由。ADR-25。旧版は本番の Umami〈`umami-prod`〉）・PostHog・Mautic（参照専用）を読む**。書き込まない |
 | **顧客対応系** | `conversation-triage` / `lead-ops` | **本番の Chatwoot・Mautic を `read_write` で扱う**（社内メモ、ラベル、コンタクトの更新）。BA-05 の承認ゲートに従う。**顧客へのメッセージ送信も許す**（ADR-16。`chatwoot-prod` から送信系のツールを外さない。送信は `承認`・`R3` で、承認を得てから実行する。ADR-15 の時点では未決定だった）。**ただし社内メモだけを使う `conversation-triage` には送信のツールを見せない**（ADR-17）。送信を担うエージェントは 12 本の中に定義していない（8 節） |
-| **提案系** | `proposal-writer` | 変わらない（`E-12` のファイルを読み、`docs/proposals/` に書く）。2026-12-28 から、記事の書き直しの候補が本番の Strapi にあるかとカテゴリを `strapi-prod` の `list_article` で確かめる（参照だけ） |
+| **提案系** | `proposal-writer` | 変わらない（`E-12` のファイルを読み、`docs/proposals/` に書く）。2026-12-28 から、記事の書き直しの候補が本番の Strapi にあるかとカテゴリを `strapi-prod` の `list_article`・`list_category` で確かめる（参照だけ） |
 | **（どのエージェントにも割り当てていない）** | — | **n8n のワークフローを本番に置く操作**（`n8n-prod`。ADR-16）。承認されたワークフローを開発環境で確かめ、`n8n-prod` で本番に置く。**有効化は人間（`R1`）が本番のエディターで行う**（TA-07 の 6.1）。12 本のうちどれに担わせるかは未決定（8 節） |
 
 - **本番の個人データに触れるエージェントが生まれる**（顧客対応系と観測系）。守りは `sanitize()`（モデルに返す前に秘密値と長文を伏せる）と `ACCESS_LEVEL`、許可リストの 3 つである。ADR-14 で書いた「開発環境には個人データを置かないので、エージェントは個人データに触れない」は成り立たなくなった。

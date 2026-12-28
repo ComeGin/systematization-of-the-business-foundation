@@ -189,6 +189,8 @@ const ARTICLE_BLOCKS_ALLOWED: ReadonlySet<string> = new Set(["shared.rich-text",
 const STRAPI_ARTICLE_WRITE_TOOL = /^mcp__strapi(?:-[a-z0-9-]+)?__(create|update)_article$/;
 /** campaign-planner のメールの本文に必ず入れる、配信停止の文言のトークン（Mautic の設定の「Text for the {unsubscribe_text} token」に置き換わる） */
 export const UNSUBSCRIBE_TEXT_TOKEN = "{unsubscribe_text}";
+/** campaign-planner のメールの本文に必ず入れる、配信を再開するリンクのトークン（停止した人が、受け取ったメールから再開できるようにする。ADR-40） */
+export const RESUBSCRIBE_URL_TOKEN = "{resubscribe_url}";
 /** campaign-planner のメールの template の値（Mautic の「Code Mode」） */
 const EMAIL_TEMPLATE_CODE_MODE = "mautic_code_mode";
 /** design-implementer の書き込み先 */
@@ -289,13 +291,17 @@ function checkCampaignLists(lists: unknown, segmentId: number | null): string | 
  * template は mautic_code_mode だけ。空だと、配信停止の後の「再購読」の画面が HTTP 500 になる（Mautic の PublicController::resubscribeAction）。
  * 本文（customHtml）には配信停止の文言のトークン {unsubscribe_text} を必ず入れる（2026-11-25）。Mautic は本文にこのトークン（か {unsubscribe_url}）が
  * 無いと List-Unsubscribe の見出しも付けない（MailHelper::isUnsubscribeHeadersRequired）。文言は本番の Mautic の設定にあり、
- * 0〜8 時は Mautic が止まっていること・メールで配信停止を受け付けることを書いてある（cloud/README.md の 4.11）
+ * 0〜8 時は Mautic が止まっていること・メールで配信停止を受け付けることを書いてある（cloud/README.md の 4.11）。
+ * 配信を再開するリンク {resubscribe_url} も必ず入れる（2026-12-29。ADR-40。停止と再開の両方を、受け取ったメールからできるようにする）
  */
 function checkTemplateEmail(data: Record<string, unknown>): string | null {
   if (data.emailType !== "template") return "Mautic emails must be created with emailType template";
   if (data.lists !== undefined && !(Array.isArray(data.lists) && data.lists.length === 0)) return "Mautic emails must not have lists";
   if (typeof data.customHtml !== "string" || !data.customHtml.includes(UNSUBSCRIBE_TEXT_TOKEN)) {
     return `Mautic emails must include the ${UNSUBSCRIBE_TEXT_TOKEN} token in customHtml`;
+  }
+  if (!data.customHtml.includes(`href="${RESUBSCRIBE_URL_TOKEN}"`)) {
+    return `メールの本文（customHtml）に、配信を再開するリンク（<a href="${RESUBSCRIBE_URL_TOKEN}">）を入れる`;
   }
   if (data.template !== EMAIL_TEMPLATE_CODE_MODE) {
     return `メールの template は ${EMAIL_TEMPLATE_CODE_MODE} にする（空だと、配信停止の後の再購読の画面がエラーになる）`;
@@ -410,7 +416,7 @@ function inspectCampaignPlanner(toolName: string, toolInput: unknown, paths: Gua
  * inspectToolCall が通ったあとに呼ぶ。
  * - distributable-builder: Mautic は使えない。記事は新規の下書きの作成か、改訂の対象の記事の本文の更新だけ（URL・表紙・初回の公開日は変えない。
  *   blocks は ARTICLE_BLOCKS_ALLOWED だけ）。ファイルの書き込みはその起動の campaign-assets/<proposal_id>/ の下だけ。「続きから」と対象の E-13 が無い実行では作成・更新・書き込みを拒む
- * - campaign-planner: Mautic は emails・campaigns の未公開の作成だけ（emails は emailType が template で lists が無く、本文に {unsubscribe_text} があり、template が mautic_code_mode のもの、
+ * - campaign-planner: Mautic は emails・campaigns の未公開の作成だけ（emails は emailType が template で lists が無く、本文に {unsubscribe_text} と {resubscribe_url} のリンクがあり、template が mautic_code_mode のもの、
  *   campaigns は lists が email-optin のセグメント〈paths.campaignSegmentId〉の 1 つだけで、イベントは CAMPAIGN_EVENT_TYPES_ALLOWED だけ）、
  *   更新・削除は不可。ファイルの書き込み・Strapi の記事の作成と更新・WebSearch・WebFetch は不可。Strapi の公開・削除系は不可。
  * - design-implementer: ファイルの書き込みは frontend/verdant-virgo/src/ の下だけ。

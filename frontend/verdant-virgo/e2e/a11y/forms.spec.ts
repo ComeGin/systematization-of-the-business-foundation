@@ -4,25 +4,19 @@ import { expect, test } from "../support/fixtures";
 import type { Page } from "@playwright/test";
 import {
   CONSULT_TEXT,
-  OPTIN_TEXT,
   announceChannels,
   consultForm,
   controlsWithoutVisibleLabel,
   emailField,
   fillConsult,
   invalidWithoutDescribedError,
-  optinForm,
-  uniqueEmail,
 } from "../support/forms";
 import { liveRegionTexts } from "../support/dom";
 import { capturePosthog, looksHuman } from "../support/posthog";
 import { open } from "./axe";
 import {
   BASE_URL,
-  TOOLS_ROUTE,
   articleRoute,
-  assertOptinForm,
-  fileArticleRoute,
 } from "./routes";
 import { VALIDATION } from "../../src/modules/forms/lib/messages";
 import { blogIndex } from "../../src/modules/site-content/blog";
@@ -328,188 +322,6 @@ test.describe("無料相談のフォーム", () => {
       await form.getByRole("button", { name: CONSULT_TEXT.submit }).click();
       await expect(page.getByText(CONSULT_TEXT.duplicateBody)).toBeVisible();
       expect(await announceChannels(page, CONSULT_TEXT.duplicateBody)).toBe(1);
-      expect(net.to("/form/submit")).toHaveLength(1);
-    });
-  });
-});
-
-// 2026-12-28: 配布ファイルのある記事の、お知らせの登録の枠（OptinForm）。検査の形は無料相談のフォームと同じ
-// （受付時間外は service-hours.spec.ts、状態ごとの axe は states.spec.ts）。
-// 配布ファイルのある記事がビルドに無ければ飛ばし、記事があるのに枠が無ければ落とす
-const OPTIN_ROUTE = fileArticleRoute();
-
-test.describe("お知らせの登録の枠（配布ファイルのある記事）", () => {
-  test.beforeEach(() => {
-    test.skip(!OPTIN_ROUTE, "配布ファイルのある記事が dist に無い");
-    assertOptinForm(OPTIN_ROUTE!);
-  });
-
-  test.describe("正常系", () => {
-    test("入力はメールアドレスだけ（見えるラベル・autocomplete あり）で、初めからチェックの入った入力が無い。ボタンの説明は同意の文", async ({
-      page,
-    }) => {
-      await open(page, OPTIN_ROUTE!);
-      const root = await optinForm(page);
-      await expect(
-        root.locator('input:not([type="hidden"]), select, textarea, [role="checkbox"], [role="radio"], [role="switch"]'),
-      ).toHaveCount(1);
-      await expect(emailField(root)).toHaveAttribute("autocomplete", "email");
-      expect(await controlsWithoutVisibleLabel(root)).toEqual([]);
-      // 受信の希望は、押した人の操作だけで決まる（選択済みの入力を置かない）
-      await expect(
-        root.locator(':checked, [checked], [aria-checked="true"], [data-state="checked"]'),
-      ).toHaveCount(0);
-      await expect(
-        root.getByRole("button", { name: OPTIN_TEXT.button }),
-      ).toHaveAccessibleDescription(
-        new RegExp(`${OPTIN_TEXT.consent.before}.*${OPTIN_TEXT.consent.after}`),
-      );
-    });
-
-    test("登録すると 1 回だけ送り、ページを移らずに、枠の見出しへフォーカスを移して完了の文を 1 回だけ読み上げる", async ({
-      page,
-      net,
-    }) => {
-      await open(page, OPTIN_ROUTE!);
-      const root = await optinForm(page);
-      const email = uniqueEmail();
-      await emailField(root).fill(email);
-      await root.getByRole("button", { name: OPTIN_TEXT.button }).click();
-      await expect(root).toHaveAttribute("data-form-state", "done");
-      await expect(
-        root.getByText(OPTIN_TEXT.heading, { exact: true }),
-      ).toBeFocused();
-      expect(await announceChannels(page, OPTIN_TEXT.done)).toBe(1);
-      await expect(root.locator("form")).toHaveCount(0);
-      expect(new URL(page.url()).pathname).toBe(OPTIN_ROUTE);
-      const sent = net.to("/form/submit");
-      expect(sent).toHaveLength(1);
-      expect(
-        new URLSearchParams(sent[0].body ?? "").get("mauticform[email]"),
-      ).toBe(email);
-    });
-  });
-
-  test.describe("異常系", () => {
-    test("入力: /tools/ のカードからページ内の移動（ClientRouter）で開いても、水和の食い違いの誤りが出ず、登録できる", async ({
-      page,
-    }) => {
-      // ClientRouter は行き先の文書の <noscript> をすべて取り除く。島（React）の中に <noscript> を置くと、ここで HTML が食い違う
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await open(page, TOOLS_ROUTE);
-      await page.locator(`main a[href="${OPTIN_ROUTE}"]`).first().click();
-      await page.waitForURL((url) => url.pathname === OPTIN_ROUTE);
-      const root = await optinForm(page);
-      await emailField(root).fill(uniqueEmail());
-      await root.getByRole("button", { name: OPTIN_TEXT.button }).click();
-      await expect(root).toHaveAttribute("data-form-state", "done");
-      expect(errors).toEqual([]);
-    });
-
-    test("入力: JS が動かないときは、ボタンを押せないまま、登録できない理由の文が見える。ダウンロードのリンクは使える", async ({
-      browser,
-    }) => {
-      const context = await browser.newContext({
-        baseURL: BASE_URL,
-        javaScriptEnabled: false,
-      });
-      try {
-        const page = await context.newPage();
-        await page.goto(OPTIN_ROUTE!);
-        const box = page.locator("#article-file");
-        // Playwright の getByText は <noscript> の中を探さないので、要素で探す
-        const reason = box.locator("noscript p");
-        await expect(reason).toBeVisible();
-        await expect(reason).toHaveText(OPTIN_TEXT.noscript);
-        await expect(
-          box.getByRole("button", { name: OPTIN_TEXT.button }),
-        ).toBeDisabled();
-        await expect(box.locator("a[download]").first()).toBeVisible();
-      } finally {
-        await context.close();
-      }
-    });
-
-    for (const [label, value, message] of [
-      ["空入力: 何も入れずに", "", VALIDATION.emailRequired],
-      ["入力: 形式の誤ったメールで", "not-an-email", VALIDATION.emailInvalid],
-    ] as const) {
-      test(`${label}送ると送信せず、メールの欄にフォーカスが移り、エラーが欄の説明として読まれる`, async ({
-        page,
-        net,
-      }) => {
-        await open(page, OPTIN_ROUTE!);
-        const root = await optinForm(page);
-        const field = emailField(root);
-        if (value) await field.fill(value);
-        await root.getByRole("button", { name: OPTIN_TEXT.button }).click();
-        await expect(field).toBeFocused();
-        await expect(field).toHaveAttribute("aria-invalid", "true");
-        await expect(field).toHaveAccessibleDescription(message);
-        expect(await invalidWithoutDescribedError(root)).toEqual([]);
-        expect(net.to("/form/submit")).toHaveLength(0);
-      });
-    }
-
-    // ボタンを押してもフォーカスは入力欄に入らない（OptinForm の onMouseDown）ので、押したときに form_started を送らないと順が逆になる
-    test("空入力: 何も触れずに送信ボタンをマウスで押しても、form_started が form_validation_failed より先に、1 回だけ送られる", async ({
-      page,
-    }) => {
-      const names = await openWithPosthog(page, OPTIN_ROUTE!);
-      const root = await optinForm(page);
-      await root.getByRole("button", { name: OPTIN_TEXT.button }).click();
-      await expect(emailField(root)).toBeFocused();
-      await expect.poll(names).toContain("form_validation_failed");
-      await expect.poll(names).toContain("form_started");
-      expect(names().filter((name) => name.startsWith("form_"))).toEqual([
-        "form_started",
-        "form_validation_failed",
-      ]);
-    });
-
-    for (const [label, mode, title] of [
-      ["500 のとき", "server-error", OPTIN_TEXT.failedTitle],
-      ["Mautic が受け付けない（success: 0）とき", "rejected", OPTIN_TEXT.failedTitle],
-      ["10 秒応答が無いとき", "hang", OPTIN_TEXT.timeoutTitle],
-    ] as const) {
-      test(`サーバ: ${label}失敗の案内を 1 回だけ読み上げ、入力が残り、ボタンが押せる状態に戻る`, async ({
-        page,
-        net,
-      }) => {
-        net.mautic = mode;
-        await open(page, OPTIN_ROUTE!);
-        const root = await optinForm(page);
-        const email = uniqueEmail();
-        await emailField(root).fill(email);
-        await root.getByRole("button", { name: OPTIN_TEXT.button }).click();
-        await expect(root.getByRole("group", { name: title })).toBeFocused({
-          timeout: 15_000,
-        });
-        expect(await announceChannels(page, title)).toBe(1);
-        await expect(emailField(root)).toHaveValue(email);
-        await expect(
-          root.getByRole("button", { name: OPTIN_TEXT.button }),
-        ).toBeEnabled();
-      });
-    }
-
-    test("入力: 同じメールで二重に登録すると、送らずに二重送信の案内を 1 回だけ読み上げる", async ({
-      page,
-      net,
-    }) => {
-      const email = uniqueEmail();
-      await open(page, OPTIN_ROUTE!);
-      const first = await optinForm(page);
-      await emailField(first).fill(email);
-      await first.getByRole("button", { name: OPTIN_TEXT.button }).click();
-      await expect(first).toHaveAttribute("data-form-state", "done");
-      await open(page, OPTIN_ROUTE!);
-      const second = await optinForm(page);
-      await emailField(second).fill(email);
-      await second.getByRole("button", { name: OPTIN_TEXT.button }).click();
-      await expect(second.getByText(OPTIN_TEXT.duplicateBody)).toBeVisible();
-      expect(await announceChannels(page, OPTIN_TEXT.duplicateBody)).toBe(1);
       expect(net.to("/form/submit")).toHaveLength(1);
     });
   });

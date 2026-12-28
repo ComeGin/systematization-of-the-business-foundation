@@ -615,7 +615,7 @@ export default function ContactForm({
           size="lg"
           disabled={submitting || !hydrated || closed}
           // 押した瞬間に入力欄のフォーカスを外さない。外れると onBlur の検証でエラーの文が入り、ボタンが下へずれて click が起きない
-          // （誤ったメールで 1 回目に押したことが無視される）。フォーカスの移し先は onSubmit と上の effect が決める（OptinForm と同じ）
+          // （誤ったメールで 1 回目に押したことが無視される）。フォーカスの移し先は onSubmit と上の effect が決める
           onMouseDown={(e) => e.preventDefault()}
           className="h-11 w-full md:h-10"
           aria-describedby={

@@ -20,23 +20,6 @@ export function readFormId(name: 'MAUTIC_FORM_ID_CONSULT'): number | null {
   return raw ? parseFormId(name, raw) : null;
 }
 
-// 記事のページごとに読むので、警告は 1 回のビルド（開発ではサーバーの 1 回の起動）につき 1 回だけにする
-let optinMissingWarned = false;
-
-/**
- * 無くてもビルドを止めないフォームの ID（配布ファイルのある記事の登録の枠。2026-12-28）。未設定なら null で、枠を出さない。
- * ダウンロードは登録なしで使えるので、本番の Mautic にフォームを作る前でも公開サイトを配信できるようにする。
- */
-export function readOptionalFormId(name: 'MAUTIC_FORM_ID_OPTIN'): number | null {
-  const raw = import.meta.env.MAUTIC_FORM_ID_OPTIN?.trim();
-  if (raw) return parseFormId(name, raw);
-  if (!optinMissingWarned) {
-    optinMissingWarned = true;
-    console.warn(`[forms] ${name} が未設定のため、配布ファイルのある記事に登録の枠を出しません。`);
-  }
-  return null;
-}
-
 export function readPolicyVersion(): string {
   const version = import.meta.env.CONSENT_POLICY_VERSION?.trim() ?? '';
   requireForProduction('CONSENT_POLICY_VERSION', version);

@@ -1,11 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CycleItemPreview, CycleItemState } from "../../src/contract.js";
 import {
-  checkRevisionNotice,
   inProgressReason,
   introducedSlugOf,
   LEGACY_BUNDLE,
-  noticeProposalIdOf,
   parseDistributableHeader,
   parseDistributableIdentifier,
   publishedVersions,
@@ -392,89 +390,6 @@ describe("resolveDistributableTarget", () => {
 
     it("入力: change.description の先頭の行が読めなければ見送る", () => {
       expect(skipOf(distributableProposal("distributable:care-plan@v1", null), [])).toContain("distributable:care-plan@v1");
-    });
-  });
-});
-
-describe("noticeProposalIdOf", () => {
-  describe("正常系", () => {
-    it("入力: 3 行目の配布物の提案を返す", () => {
-      expect(noticeProposalIdOf("読者: welfare_partner\n紹介する記事: /blog/care-plan/\n配布物の提案: PRP-2026-0011\n本文")).toBe("PRP-2026-0011");
-      expect(noticeProposalIdOf("読者: welfare_partner\r\n紹介する記事: /blog/care-plan/\r\n配布物の提案: PRP-2026-0011")).toBe("PRP-2026-0011");
-    });
-  });
-
-  describe("異常系", () => {
-    it.each([
-      ["空入力: 空文字", ""],
-      ["入力: 3 行目でない", "読者: welfare_partner\n紹介する記事: /blog/x/\n本文\n配布物の提案: PRP-2026-0011"],
-      ["入力: 行の後ろに続きがある", "読者: welfare_partner\n紹介する記事: /blog/x/\n配布物の提案: PRP-2026-0011（v2）"],
-      ["入力: ID の形でない", "読者: welfare_partner\n紹介する記事: /blog/x/\n配布物の提案: PRP-11"],
-    ])("%s は null", (_label, description) => {
-      expect(noticeProposalIdOf(description)).toBeNull();
-    });
-  });
-});
-
-/** email_campaign の E-13。line3 は change.description の 3 行目 */
-function emailProposal(identifier: string, line3 = "本文"): Proposal {
-  const parsed = parseProposal(proposalText({ state: "approved", identifier }));
-  if (!parsed.ok) throw new Error(parsed.reason);
-  const description = `読者: welfare_partner\n紹介する記事: /blog/${THEME}/\n${line3}`;
-  return { ...parsed.value, change: { ...parsed.value.change, kind: "email_campaign", description } };
-}
-
-describe("checkRevisionNotice", () => {
-  const VERSIONS = [
-    version(1, "PRP-2026-0007", "doc-legacy"),
-    version(2, "PRP-2026-0011", "doc-2"),
-    version(3, "PRP-2026-0012", "doc-3", false),
-    { ...version(2, "PRP-2026-0019", "doc-other"), theme: "care-plan" },
-  ];
-  const NOTICE = `segment:email-optin#${THEME}@v2`;
-
-  describe("正常系", () => {
-    it("入力: 3 行目の PRP が、同じテーマ・同じ版・Plugin を変えた確かめ済みの版なら null", () => {
-      expect(checkRevisionNotice(emailProposal(NOTICE, "配布物の提案: PRP-2026-0011"), VERSIONS)).toBeNull();
-    });
-
-    it.each(["segment:email-optin#care-plan", "segment:email-optin"])("入力: 版の無い識別子（%s）はふつうのメールなので確かめない", (identifier) => {
-      expect(checkRevisionNotice(emailProposal(identifier), [])).toBeNull();
-    });
-  });
-
-  describe("異常系", () => {
-    it("入力: 3 行目が無ければ理由を返す", () => {
-      expect(checkRevisionNotice(emailProposal(NOTICE), VERSIONS)).toContain("3 行目に配布物の提案の行");
-    });
-
-    it("空入力: まだ確かめ済みでない版なら理由を返す", () => {
-      expect(checkRevisionNotice(emailProposal(NOTICE, "配布物の提案: PRP-2026-0011"), [])).toContain(`${THEME}@v2 は確かめ済みでない`);
-    });
-
-    it.each([
-      ["別の版", "PRP-2026-0007"],
-      ["別のテーマ", "PRP-2026-0019"],
-    ])("入力: 3 行目が%sの PRP なら理由を返す", (_label, proposalId) => {
-      expect(checkRevisionNotice(emailProposal(NOTICE, `配布物の提案: ${proposalId}`), VERSIONS)).toContain("PRP-2026-0011");
-    });
-
-    it("入力: Plugin を変えていない版（お知らせの対象でない）なら理由を返す", () => {
-      expect(checkRevisionNotice(emailProposal(`segment:email-optin#${THEME}@v3`, "配布物の提案: PRP-2026-0012"), VERSIONS)).toContain("Plugin を変えていない");
-    });
-
-    it("入力: 1 行目の読者がその版の読者と違えば理由を返す", () => {
-      const versions = [{ ...version(2, "PRP-2026-0011", "doc-2"), reader: "midsize_owner" as const }];
-      expect(checkRevisionNotice(emailProposal(NOTICE, "配布物の提案: PRP-2026-0011"), versions)).toContain("1 行目の読者");
-    });
-
-    it("入力: 2 行目の記事がその版の紹介記事と違えば理由を返す", () => {
-      const versions = [{ ...version(2, "PRP-2026-0011", "doc-2"), slug: "fukushi-compliance" }];
-      expect(checkRevisionNotice(emailProposal(NOTICE, "配布物の提案: PRP-2026-0011"), versions)).toContain("/blog/fukushi-compliance/");
-    });
-
-    it.each(["@v02", "@2", "@v2 ", "@"])("入力: 版の形が違う識別子（末尾 %j）は、ふつうのメールとみなさず理由を返す", (suffix) => {
-      expect(checkRevisionNotice(emailProposal(`segment:email-optin#${THEME}${suffix}`, "配布物の提案: PRP-2026-0011"), VERSIONS)).toContain("の形でない");
     });
   });
 });

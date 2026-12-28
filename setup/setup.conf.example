@@ -123,12 +123,10 @@ SITE_STRAPI_URL=
 # 形が違えば setup/frontend.mjs が止める
 UPLOAD_S3_BUCKET=
 UPLOAD_S3_REGION=
-# 本番の Chatwoot の受信箱「Web サイト」の website_token と、本番の Mautic のフォーム consult・optin の数値 ID（秘密値ではない）。
+# 本番の Chatwoot の受信箱「Web サイト」の website_token と、本番の Mautic のフォーム consult の数値 ID（秘密値ではない）。
 # 通常は書かない（chatwoot-prod・mautic-prod が作って prod の状態に置き、状態のほうを先に読む）。手で作った受信箱・フォームを使うときだけ書く
-# optin（配布ファイルのある記事の登録の枠）は、状態にもここにも無ければ、公開サイトに枠を出さないだけでビルドは止まらない
 CHATWOOT_WEBSITE_TOKEN=
 MAUTIC_FORM_ID_CONSULT=
-MAUTIC_FORM_ID_OPTIN=
 # 受け口の URL（任意。既定は CHATWOOT_BASE_URL・MAUTIC_BASE_URL〈無ければ https://chat.comegin.com・https://mkt.comegin.com〉・
 # https://consent.comegin.com・https://app.cal.com）。公開サイトだけ別の URL にするときだけ書く
 SITE_CHATWOOT_BASE=
@@ -173,8 +171,11 @@ MAUTIC_PROD_SETTINGS_DONE=
 MAUTIC_PROD_NIGHT_EMAIL_DONE=
 # クリックの追跡を戻した（Configuration → Email Settings の「Disable trackable urls」を No）ら yes（2026-12-24。夜間はメールのリンクが 503 になる）
 MAUTIC_PROD_TRACKABLE_URLS_DONE=
-# 配信の再開の後の文（Configuration → Email Settings の「Resubscribed confirmation message」）を日本語にしたら yes（2026-12-28。
-# 配布ファイルのある記事の登録の枠の、確認のメールのリンクを開いた後の画面に出る。文は mautic-prod:resubscribe-message で止まったときに出る）
+# 配信の停止の後の文（Configuration → Email Settings の「Unsubscribed confirmation message」）を日本語にしたら yes（2026-12-29。ADR-40。
+# お知らせメールの停止のリンクを開いた後の画面に出る。文は mautic-prod:unsubscribe-message で止まったときに出る）
+MAUTIC_PROD_UNSUBSCRIBE_MESSAGE_DONE=
+# 配信の再開の後の文（同じ画面の「Resubscribed confirmation message」）を日本語にしたら yes（2026-12-28。
+# お知らせメールと無料相談の自動返信の、再開のリンクを開いた後の画面に出る。文は mautic-prod:resubscribe-message で止まったときに出る）
 MAUTIC_PROD_RESUBSCRIBE_MESSAGE_DONE=
 # オンプレの n8n の Webhook の受け口のアドレス（任意。既定 10.99.0.2。cloud/template.yaml の OnpremPeerAddress と同じ）
 ONPREM_WEBHOOK_HOST=

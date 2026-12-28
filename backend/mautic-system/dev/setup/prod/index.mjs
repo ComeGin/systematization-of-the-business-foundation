@@ -1,7 +1,7 @@
 // Mautic（本番。ECS の mautic-web。https://mkt.comegin.com）の初期設定。setup/lib/core.mjs の契約に従う。--target prod だけ。
 //
 // 開発のモジュール（../index.mjs）の API の ensure* を、接続先（ctx.mauticBase）を差し替えてそのまま使う
-// （カスタム項目 5 つ〈同意の 3 つと、無料相談の従業員数・IT の担当部署〉・フォーム consult・その自動返信と社内通知・フォーム optin とその確認のメール・セグメント mql と email-optin。定義の正本は開発のモジュールの定数）。
+// （カスタム項目 5 つ〈同意の 3 つと、無料相談の従業員数・IT の担当部署〉・フォーム consult・その自動返信と社内通知・セグメント mql と email-optin。定義の正本は開発のモジュールの定数）。
 // 使うのは REST API（/api/*・/oauth/v2/token。本番の ALB の機械向けのルール 202 を通る）だけで、AWS には書き込まない。
 // AWS から読むのは、ECS の台数と、自動配信の送信の前提（SES のメールの種類・ses-feedback のスタックの出力と Secret に値があるか）だけ。
 //
@@ -12,14 +12,14 @@
 //     クリックの追跡を戻す（申告）・SES のメールの種類を MARKETING にする・ses-feedback の API 認証情報を Secret に入れる・
 //     送信の API 認証情報（CONTROL_MAUTIC_PUBLISH_CLIENT_*）を作る。AWS で確かめられるものは prod の状態
 //     （SES_PROD_MAIL_TYPE_MARKETING・MAUTIC_PROD_SES_FEEDBACK_DONE）に置き、監視アプリの設定（next-js-prod）が読む
-// 作ったフォーム consult・optin の ID は prod の状態（MAUTIC_FORM_ID_CONSULT・MAUTIC_FORM_ID_OPTIN）に置く。公開サイトの本番のビルド（setup/frontend.mjs）がそれを読む。
+// 作ったフォーム consult の ID は prod の状態（MAUTIC_FORM_ID_CONSULT）に置く。公開サイトの本番のビルド（setup/frontend.mjs）がそれを読む。
 // ECS の台数は順番があるので、2 か所で読み取りだけで確かめる（cloud/README.md の 4.10・4.11）:
 //   - 最初に mautic-web の DesiredCount（親のパラメータ）が 1 か。0 ならインストールの画面が開かないので、上げる手順を案内して止まる
 //   - 最後に mautic-cron の DesiredCount が 1 か。cron はインストールが終わるまで待つので、初期設定の後に上げる（2 つ動くとメールが二重になるので 1 に固定）
 import { AwsUnavailable, awsJson, isAwsUnavailable, notRunningNote, notRunningSteps, outputOf, raiseCountSteps, REGION, requireMainStack, secretHasValue, serviceCounts, settleAwsUnavailable } from "../../../../../cloud/setup/aws.mjs";
-import { apiEnabled, ensureAutoReply, ensureContactFields, ensureForms, ensureSegment, ensureStaffNotice, fetchToken, FORMS, OPTIN_CONFIRM, RESUBSCRIBE_MESSAGE, SEGMENTS } from "../index.mjs";
+import { apiEnabled, ensureAutoReply, ensureContactFields, ensureForms, ensureSegment, ensureStaffNotice, fetchToken, FORMS, OPTIN_RETIRED_KEY, RESUBSCRIBE_MESSAGE, retireOptinForm, SEGMENTS, UNSUBSCRIBE_MESSAGE } from "../index.mjs";
 
-export const meta = { id: "mautic-prod", title: "Mautic（本番。項目・フォーム consult・optin・自動返信・社内通知・セグメント）", targets: ["prod"], phases: ["apps"], after: [] };
+export const meta = { id: "mautic-prod", title: "Mautic（本番。項目・フォーム consult・自動返信・社内通知・セグメント）", targets: ["prod"], phases: ["apps"], after: [] };
 
 const DEFAULT_BASE_URL = "https://mkt.comegin.com";
 // オンプレの n8n の Webhook の受け口（WireGuard のアドレス。cloud/template.yaml の OnpremPeerAddress）。変えたら prod.conf の ONPREM_WEBHOOK_HOST
@@ -28,13 +28,13 @@ const yes = (v) => /^(yes|true|1)$/i.test(String(v ?? "").trim());
 
 const baseOf = (ctx) => String(ctx.conf.MAUTIC_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, "");
 
-// 初期設定（ensure*）が最後まで済むと、作ったものの ID がこの 7 つとして状態に入る。
+// 初期設定（ensure*）が最後まで済むと、作ったものの ID などがこの 6 つとして状態に入る。
 // 済んだ後は、初期設定用の API 認証情報（MAUTIC_SETUP_CLIENT_*）を prod.conf と画面から消す決まり（setup/00-setup-overview.md の P15。
-// cloud の段階 operate が残りを警告する）。消した後に「無い」で止めると P15 と矛盾するので、7 つがそろっていれば初期設定を飛ばす。
+// cloud の段階 operate が残りを警告する）。消した後に「無い」で止めると P15 と矛盾するので、6 つがそろっていれば初期設定を飛ばす。
 // 作り直したいとき（画面でフォームを消したなど）は、初期設定用の認証情報を作り直して prod.conf に書けば、ensure* が名前で探して直す。
-// 定義を足したとき（2026-11-09 の社内通知の MAUTIC_FORM_ACTION_ID_CONSULT_NOTICE、2026-12-24 のセグメントの MAUTIC_SEGMENT_ID_EMAIL_OPTIN、2026-12-28 の登録の枠の MAUTIC_FORM_ID_OPTIN・MAUTIC_EMAIL_ID_OPTIN_CONFIRM）は、その ID が状態に無いので、認証情報の作り直しだけを案内して止まる（manualSetupClient）。
+// 定義を足したとき（2026-11-09 の社内通知の MAUTIC_FORM_ACTION_ID_CONSULT_NOTICE、2026-12-24 のセグメントの MAUTIC_SEGMENT_ID_EMAIL_OPTIN）や、作ったものを変えるとき（2026-12-29 の登録の枠の廃止と自動返信の再開のリンクの OPTIN_RETIRED_KEY。ADR-40）は、そのキーが状態に無いので、認証情報の作り直しだけを案内して止まる（manualSetupClient）。
 const LISTED_KEYS = [...FORMS.map((f) => f.stateKey), ...SEGMENTS.map((s) => s.stateKey)];
-const SETUP_RESULT_KEYS = [...LISTED_KEYS, "MAUTIC_EMAIL_ID_CONSULT_AUTO_REPLY", OPTIN_CONFIRM.stateKey, "MAUTIC_FORM_ACTION_ID_CONSULT_NOTICE"];
+const SETUP_RESULT_KEYS = [...LISTED_KEYS, "MAUTIC_EMAIL_ID_CONSULT_AUTO_REPLY", "MAUTIC_FORM_ACTION_ID_CONSULT_NOTICE", OPTIN_RETIRED_KEY];
 const setupFinished = (ctx) => SETUP_RESULT_KEYS.every((key) => ctx.state.has(key));
 
 /** 未認証で /api を叩いて状態を見る。未インストールは /installer への 302、API が無効は 403 api_disabled、有効は 401、それ以外（ALB の 502・503 など）は abnormal */
@@ -79,14 +79,19 @@ function nightEmailSteps(ctx) {
 }
 
 /**
- * 登録の枠（フォーム optin。2026-12-28）の確認のメールの再開のリンクを開いた後の画面の文。未設定だと上流の既定の英語が出る。
+ * 配信停止・再開のリンクを開いた後の画面の文（ADR-40。リンクはキャンペーンのメールの末尾と、無料相談の自動返信にある）。未設定だと上流の既定の英語が出る。
  * 配信停止の文言と同じく、設定は EFS の config/local.php にあるので画面で行い、申告する
  */
-function resubscribeSteps(ctx) {
+const CONFIRMATION_MESSAGES = [
+  { id: "unsubscribe-message", confKey: "MAUTIC_PROD_UNSUBSCRIBE_MESSAGE_DONE", when: "配信の停止の後", field: "Unsubscribed confirmation message", text: UNSUBSCRIBE_MESSAGE },
+  { id: "resubscribe-message", confKey: "MAUTIC_PROD_RESUBSCRIBE_MESSAGE_DONE", when: "配信の再開の後", field: "Resubscribed confirmation message", text: RESUBSCRIBE_MESSAGE },
+];
+
+function confirmationMessageSteps(ctx, def) {
   return [
-    `${baseOf(ctx)}/s/config/edit を管理者で開き（右上の歯車 → Configuration → 左の Email Settings）、見出し Unsubscribe Settings の「Resubscribed confirmation message」の中身を消して、次の文に置き換える: ${RESUBSCRIBE_MESSAGE}`,
+    `${baseOf(ctx)}/s/config/edit を管理者で開き（右上の歯車 → Configuration → 左の Email Settings）、見出し Unsubscribe Settings の「${def.field}」の中身を消して、次の文に置き換える: ${def.text}`,
     "右上の Save（または Save & Close）で保存する",
-    "~/.config/comegin/setup/prod.conf に MAUTIC_PROD_RESUBSCRIBE_MESSAGE_DONE=yes を書き、同じコマンドを実行し直す（設定は EFS の config/local.php にあり、外から確かめられないため申告制）",
+    `~/.config/comegin/setup/prod.conf に ${def.confKey}=yes を書き、同じコマンドを実行し直す（設定は EFS の config/local.php にあり、外から確かめられないため申告制）`,
   ];
 }
 
@@ -208,10 +213,11 @@ export async function check(ctx) {
   const secret = ctx.conf.MAUTIC_SETUP_CLIENT_SECRET;
   if (!id || !secret) {
     const missing = SETUP_RESULT_KEYS.filter((key) => !ctx.state.has(key));
-    mark(setupFinished(ctx), "初期設定は済み（初期設定用の API 認証情報は prod.conf から消してある。P15 のとおり。やり直すときだけ書き直す）", ctx.state.has("MAUTIC_FORM_ID_CONSULT") ? `初期設定に足した定義がまだ（${missing.join("・")} が状態に無い）。初期設定用の API 認証情報を作り直して prod.conf に書き、apply する` : "MAUTIC_SETUP_CLIENT_ID・MAUTIC_SETUP_CLIENT_SECRET が prod.conf に無い");
+    mark(setupFinished(ctx), "初期設定は済み（初期設定用の API 認証情報は prod.conf から消してある。P15 のとおり。やり直すときだけ書き直す）", ctx.state.has("MAUTIC_FORM_ID_CONSULT") ? `初期設定の変えた定義がまだ（${missing.join("・")} が状態に無い）。初期設定用の API 認証情報を作り直して prod.conf に書き、apply する` : "MAUTIC_SETUP_CLIENT_ID・MAUTIC_SETUP_CLIENT_SECRET が prod.conf に無い");
   } else if (state === "enabled") mark(Boolean(await fetchToken({ ...ctx, mauticBase: baseOf(ctx) }, id, secret)), "初期設定用の API 認証情報でトークンを取れる", "初期設定用の API 認証情報でトークンを取れない");
   mark(yes(ctx.value("MAUTIC_PROD_NIGHT_EMAIL_DONE")), "配信停止の文言は夜間の停止に合わせたと申告されている", "配信停止の文言を夜間の停止に合わせたと申告されていない（MAUTIC_PROD_NIGHT_EMAIL_DONE=yes。cloud/README.md の 4.11）");
-  mark(yes(ctx.value("MAUTIC_PROD_RESUBSCRIBE_MESSAGE_DONE")), "配信の再開の後の文は日本語にしたと申告されている", "配信の再開の後の文を日本語にしたと申告されていない（MAUTIC_PROD_RESUBSCRIBE_MESSAGE_DONE=yes。申告が無いと英語の文が出る）");
+  for (const { confKey, when } of CONFIRMATION_MESSAGES)
+    mark(yes(ctx.value(confKey)), `${when}の文は日本語にしたと申告されている`, `${when}の文を日本語にしたと申告されていない（${confKey}=yes。設定していないと英語の文が出る）`);
   for (const key of LISTED_KEYS) mark(ctx.state.has(key), `${key} は状態にある（${ctx.state.get(key)}）`, `${key} がまだ状態に無い（apply で作る）`);
   mark(yes(ctx.value("MAUTIC_PROD_TRACKABLE_URLS_DONE")), "クリックの追跡（Disable trackable urls を No）は戻したと申告されている", "クリックの追跡を戻したと申告されていない（MAUTIC_PROD_TRACKABLE_URLS_DONE=yes。cloud/README.md の 4.11）");
   // 監視アプリは状態を見て送信を許すので、実物がそろっていても状態に yes が無ければ欠け。実物が崩れているのに yes が残るのも欠け（消すのは apply）
@@ -263,15 +269,15 @@ export async function apply(ctx) {
   const hasSetupClient = Boolean(id && secret);
   if (settingsDone && !hasSetupClient && setupFinished(ctx)) {
     // P15 で初期設定用の値を消した後。初期設定は済んでいるので、cron の台数だけを確かめる
-    ctx.log("初期設定は済み（フォーム consult・optin・自動返信・社内通知・セグメント mql と email-optin の ID は状態にある）。初期設定用の API 認証情報が prod.conf に無いので、初期設定は飛ばす（やり直すときは作り直して書く）");
+    ctx.log("初期設定は済み（フォーム consult・自動返信・社内通知・セグメント mql と email-optin の ID は状態にあり、登録の枠は非公開にしてある）。初期設定用の API 認証情報が prod.conf に無いので、初期設定は飛ばす（やり直すときは作り直して書く）");
   } else {
     if (settingsDone && !hasSetupClient && ctx.state.has("MAUTIC_FORM_ID_CONSULT")) {
       // インストールと初期設定は済んでいて、P15 で認証情報を消した後に定義を足した（社内通知など）。画面の設定はやり直さない
       const missing = SETUP_RESULT_KEYS.filter((key) => !ctx.state.has(key));
-      ctx.manual("setup-client", `本番の Mautic の初期設定に足した定義を反映する（${missing.join("・")} が状態に無い）`, [
+      ctx.manual("setup-client", `本番の Mautic の初期設定に、変えた定義を反映する（${missing.join("・")} が状態に無い）`, [
         `${baseOf(ctx)}/s/credentials（設定 > API 認証情報）を管理者で開き、New で OAuth 2 の認証情報を作る（名前 comegin-prod-setup。Redirect URI は https://localhost。client_credentials では使わない）`,
         "Public Key と Secret Key を ~/.config/comegin/setup/prod.conf の MAUTIC_SETUP_CLIENT_ID=・MAUTIC_SETUP_CLIENT_SECRET= に書く（chmod 600）",
-        "node setup/setup.mjs --target prod --only mautic-prod を実行し直す（作り済みのものは名前で見つけて飛ばし、足りないものだけを作る）",
+        "node setup/setup.mjs --target prod --only mautic-prod を実行し直す（作り済みのものは名前で見つけ、足りないもの・定義と違うものだけを直す）",
         "終わったら、P15 のとおり prod.conf の 2 行を消し、画面の comegin-prod-setup も消す（setup/00-setup-overview.md の P15）",
       ]);
     }
@@ -286,9 +292,10 @@ export async function apply(ctx) {
     await ensureContactFields(c, token);
     await ensureForms(c, token);
     await ensureAutoReply(c, token);
+    await retireOptinForm(c, token);
     await ensureStaffNotice(c, token);
     await ensureSegment(c, token);
-    ctx.log("フォーム consult・optin とセグメント mql・email-optin の ID を prod の状態に置いた（MAUTIC_FORM_ID_CONSULT・MAUTIC_FORM_ID_OPTIN は node setup/frontend.mjs --target prod の .env.production が読む）");
+    ctx.log("フォーム consult とセグメント mql・email-optin の ID を prod の状態に置いた（MAUTIC_FORM_ID_CONSULT は node setup/frontend.mjs --target prod の .env.production が読む）");
     ctx.log("Mautic から n8n（I-11）への Webhook は、オンプレの本番の n8n の provision（n8n-prod）が作る（宛先 http://10.99.0.2:5680/webhook/mautic-event）");
   }
 
@@ -318,8 +325,8 @@ export async function apply(ctx) {
   const publishProblem = publishClientProblem(ctx);
   if (publishProblem) ctx.manual("publish-client", `本番の Mautic の送信の API 認証情報を用意する（${publishProblem}）`, publishClientSteps(ctx));
 
-  // 再開の後の文。自動配信の送信の前提ではないので、送信の前提の状態を置いた後に確かめる（ここで止まっても送信は止まらない）
-  if (!yes(ctx.value("MAUTIC_PROD_RESUBSCRIBE_MESSAGE_DONE"))) {
-    ctx.manual("resubscribe-message", "本番の Mautic の配信の再開の後の文を日本語にする（登録の枠の確認のメールのリンクを開いた後の画面）", resubscribeSteps(ctx));
+  // 停止・再開の後の文。自動配信の送信の前提ではないので、送信の前提の状態を置いた後に確かめる（ここで止まっても送信は止まらない）
+  for (const def of CONFIRMATION_MESSAGES) {
+    if (!yes(ctx.value(def.confKey))) ctx.manual(def.id, `本番の Mautic の${def.when}に出る文を日本語にする`, confirmationMessageSteps(ctx, def));
   }
 }

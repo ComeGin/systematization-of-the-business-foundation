@@ -22,7 +22,7 @@
 
 ### 1.2 分子
 
-**分子は Mautic のフォーム送信（`mautic_list_form_submissions`）とする。**（登録の枠（`optin`）の送信は除く。2026-12-28。登録はお知らせメールの受信の希望で、CV ではない）
+**分子は Mautic のフォーム送信（`mautic_list_form_submissions`）とする。**（2026-12-28 に作り、2026-12-29 にやめた登録の枠（`optin`。ADR-40）の送信が残っていても除く）
 
 | 候補 | 採否 | 理由 |
 |---|---|---|
@@ -61,7 +61,7 @@ CVR-assist     = 期間内の Chatwoot の新規会話数 / 期間内の GA4 セ
 - **分母は 2026-10-06 に Umami のセッション数から GA4 のセッション数に変えた**（ADR-25）。**GA4 と Mautic の両方が `ok` か `empty_but_ok` で、両方の取得期間（`fetch.range`）が同じで、かつ `SESSION-count ≥ 1` のときだけ計算する**（どちらかが欠けたら CVR を書かない。0 で割らない）。**1.1 の注記の偏り（分母は同意した訪問者だけ、分子は全員）を、CVR を報告するたびに添える。**
 
 - 期間は月次（`CAP-01` の月次 CVR 改善会議に合わせる）。週次で見る場合も同じ式を使い、分母・分子とも同じ期間で切る。
-- **`CVR-total` の「2 種合計」は 2026-10-01 に 3 種から改めた**（1.3）。**フォームは 2 つしか作らない**ため（`MAUTIC_FORM_ID_CONSULT` / `MAUTIC_FORM_ID_SOURCE_DL`）、合計は常に 2 種である。2026-12-28 に足した記事の登録の枠のフォーム `optin` は CV のフォームではなく、`CVR-*` の分子に入れない。
+- **`CVR-total` の「2 種合計」は 2026-10-01 に 3 種から改めた**（1.3）。**フォームは 2 つしか作らない**ため（`MAUTIC_FORM_ID_CONSULT` / `MAUTIC_FORM_ID_SOURCE_DL`）、合計は常に 2 種である。2026-12-29 にやめた記事の登録の枠のフォーム `optin`（ADR-40）は CV のフォームではなく、`CVR-*` の分子に入れない。
 - **（2026-10-20 にユーザーが決定）`CVR-source-dl` の分子を、無料 DL フォームの送信数から「ソースコードを無料 DL」の CTA の押下数に改めた。** 公開サイトの無料 DL ブロックは、トップ（2026-10-18）に続いてブログ（2026-10-20）もメールのフォームをやめて CTA にし、無料 DL のフォーム（`source_dl`。`MAUTIC_FORM_ID_SOURCE_DL`）は公開サイトと Mautic の準備の手順から消した。CTA を押すと zip のダウンロードと無料相談のフォームへの遷移が同時に起きるので、**押した数を DL の数とみなす**。
   - 数えるのは PostHog の `cta_clicked`（4.1）で `cta_type` が `source_dl` のもの。**`dl_top_banner`・`dl_article_inline` は除く**（ページの中の `#source-dl` へ移るだけで、ダウンロードは起きない。`source-dl` の `lib/redirect.ts`）。
   - **分子も同意した訪問者だけになる**（PostHog は同意の後にだけ動く）。分母（GA4）と同じ偏りなので、`CVR-consult`（分子は全員）とは偏りの向きが違う。`CVR-source-dl` を報告するときは「分子・分母とも同意した訪問者だけ」と添える。
@@ -135,7 +135,7 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 | 指標 | 定義（式） | 測定元ツール | 取得手段 | 更新頻度 | 状態 |
 |---|---|---|---|---|---|
 | `LEAD-count` | 期間内に新規作成された `E-09 Contact` の件数 | Mautic | `mautic_list_contacts`（`dateAdded` で絞り込み） | 日次集計・月次確定 | 未配線 |
-| `CVR-total` | Mautic フォーム送信数（登録の枠（`optin`）の送信は除く。2026-12-28） / GA4 セッション数（`CV-count ÷ SESSION-count`。両方が `ok`/`empty_but_ok` かつ `SESSION-count ≥ 1` のときだけ。**分母は同意した訪問者だけ、分子は全員**。1.1 の注記） | Mautic + GA4 | `mautic_list_form_submissions` + OpenSEO の `get_google_analytics_traffic_acquisition` | 月次 | 未配線 |
+| `CVR-total` | Mautic フォーム送信数 / GA4 セッション数（`CV-count ÷ SESSION-count`。両方が `ok`/`empty_but_ok` かつ `SESSION-count ≥ 1` のときだけ。**分母は同意した訪問者だけ、分子は全員**。1.1 の注記） | Mautic + GA4 | `mautic_list_form_submissions` + OpenSEO の `get_google_analytics_traffic_acquisition` | 月次 | 未配線 |
 | `SESSION-count` | 期間内のセッション数（全チャネルの `sessions` の合計） | GA4 | OpenSEO の `get_google_analytics_traffic_acquisition`（`breakdown: channel_group`） | 日次 | 未配線 |
 | `ORGANIC-share` | `Organic Search` のセッション / `SESSION-count`（**2026-10-06 に訪問者ベースからセッションベースに変わった**。ADR-25） | GA4 | 同上 | 月次 | 未配線 |
 | `PAGEVIEW-count`（2026-10-06 に追加） | ページ別の views の合計。**全件を取れなかったとき（`hasMore` が残る・応答が打ち切られた）は書かない**（`truncated`） | GA4 | OpenSEO の `get_google_analytics_page_performance`（`channel: all`） | 日次 | 未配線 |
@@ -144,16 +144,15 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 
 | 指標 | 定義（式） | 測定元ツール | 取得手段 | 更新頻度 | 状態 |
 |---|---|---|---|---|---|
-| `CVR-consult` / `CVR-source-dl` | `CVR-consult` は無料相談のフォーム送信数（登録の枠（`optin`）の送信は除く。2026-12-28）、`CVR-source-dl` は無料 DL の CTA の押下数（2026-10-20 から。1.4）/ GA4 セッション数（**2026-10-01 に `CVR-wp` / `CVR-demo` から改名し、`CVR-trial` を廃止**。1.3） | Mautic + PostHog + GA4 | `mautic_list_form_submissions`（`MAUTIC_FORM_ID_CONSULT`）+ PostHog の `execute-sql`（`cta_clicked`）+ OpenSEO の `get_google_analytics_traffic_acquisition` | 週次 | 未配線 |
+| `CVR-consult` / `CVR-source-dl` | `CVR-consult` は無料相談のフォーム送信数、`CVR-source-dl` は無料 DL の CTA の押下数（2026-10-20 から。1.4）/ GA4 セッション数（**2026-10-01 に `CVR-wp` / `CVR-demo` から改名し、`CVR-trial` を廃止**。1.3） | Mautic + PostHog + GA4 | `mautic_list_form_submissions`（`MAUTIC_FORM_ID_CONSULT`）+ PostHog の `execute-sql`（`cta_clicked`）+ OpenSEO の `get_google_analytics_traffic_acquisition` | 週次 | 未配線 |
 | `CVR-assist` | Chatwoot の新規会話数 / GA4 セッション数 | Chatwoot + GA4 | `chatwoot_get_report_summary` + OpenSEO の `get_google_analytics_traffic_acquisition` | 週次 | 未配線 |
 | `CTR-cta` | CTA クリック数 / CTA 表示回数 | PostHog | カスタムイベント（`cta_viewed` / `cta_clicked`。4.4） | 週次 | 未着手 |
 | `CTA-views-7d`（2026-12-24 に追加。ADR-35） | 直近 7 日（`endDate` の 6 日前〜`endDate`）の `cta_viewed` の件数（`$host` が `comegin.com` とそのサブドメイン。同意した訪問者だけ）。**AB テストを始めるかを決め直す目安**で、1,000 以上で届いたとする | PostHog（**本番用のプロジェクト**） | `execute-sql` の `count()`（`.claude/agents/analytics-reporter.md` の 5） | 観測ごと（`daily-observe-analytics`） | 実装済み（2026-12-24。未コミット） |
 | `CTA-file-dl-7d`（2026-12-25 に追加。ADR-37） | 直近 7 日の、記事の配布ファイル（Plugin の zip・PDF）のダウンロードの件数。`cta_clicked` かつ `cta_id` が `dl_article_file`（本文のリンク。`cta_viewed` は送らない）か `dl_article_file_box`（記事の上の方の枠。2026-12-28。`cta_viewed` を送るので `CTR-cta` と `CTA-views-7d` に入る）。`cta_type` はどちらも `file_dl`。8-6 の `dl_article_file_inline`（2026-12-25〜12-28。ページの中を移るだけでダウンロードは起きないため、数えなかった）は 2026-12-28 に枠へ置き換えて廃止した。`$host` と同意の条件は `CTA-views-7d` と同じ | PostHog（**本番用のプロジェクト**） | `execute-sql` の `countIf`（`.claude/agents/analytics-reporter.md` の 5） | 観測ごと（`daily-observe-analytics`） | 実装済み（2026-12-25。未コミット） |
 | `VIDEO-played-7d`（2026-12-25 に追加。ADR-37） | 直近 7 日の、記事の動画の再生の件数（`video_played`。1 つの動画の表示につき最初の再生で 1 回。4.4）。条件は同上 | PostHog（**本番用のプロジェクト**） | 同上 | 同上 | 実装済み（2026-12-25。未コミット） |
 | `FORM-partnership-7d`（2026-12-25 に追加。ADR-37） | 直近 7 日の、業務提携の相談の送信の件数（`form_submitted` かつ `service` = `partnership`。`/contact/?service=partnership` から来たときだけ `service` が入る）。条件は同上。**CV ではない**（同意した訪問者の分だけ。CV の正本は Mautic のフォーム送信。1.2） | PostHog（**本番用のプロジェクト**） | 同上 | 同上 | 実装済み（2026-12-25。未コミット） |
-| `DIST-downloads`（2026-12-28 に追加） | 公開済みの配布物の紹介記事のページでの、配布ファイルのダウンロードの件数。直近 35 日（終端は 3 日前）。`cta_clicked` かつ `cta_id` が `dl_article_file` か `dl_article_file_box`、`$pathname` が記事のパス。`$host` と同意の条件は `CTA-views-7d` と同じ。テーマ（記事）ごとで、版ごとには分けない。**配布物の提案（`distributable`）の `expectation.metric`** | PostHog（**本番用のプロジェクト**） | `execute-sql` の `countIf`（`.claude/agents/analytics-reporter.md` の 7）。`E-12` は `source: analytics`・`target_ref: "distributable:<theme>"` | 観測ごと（`daily-observe-analytics`。監視アプリが `DIST:` の行を渡したテーマだけ。1 回 20 テーマまで） | 実装済み（2026-12-28。未コミット） |
-| `DIST-optins`（2026-12-28 に追加） | 同じ記事のページの登録の枠から、お知らせメールの登録を送った件数（`form_submitted` かつ `form_key` = `optin`）。期間と条件は `DIST-downloads` と同じ。**CV には数えない**。同意した訪問者の分だけで、登録した人の正本は Mautic | PostHog（**本番用のプロジェクト**） | 同上 | 同上 | 実装済み（2026-12-28。未コミット） |
-| `FORM-abandon` | 1 − （フォーム送信の成功数 / フォームの入力開始数）。`form_key` = `consult` だけを数える（登録の枠の `optin` は入れない。2026-12-28） | PostHog | カスタムイベント（`form_submitted` / `form_started`。4.4） | 週次 | 未着手 |
+| `DIST-downloads`（2026-12-28 に追加） | 公開済みの配布物の紹介記事のページでの、配布ファイルのダウンロードの件数。直近 35 日（終端は 3 日前）。`cta_clicked` かつ `cta_id` が `dl_article_file` か `dl_article_file_box`、`$pathname` が記事のパス。`$host` と同意の条件は `CTA-views-7d` と同じ。テーマ（記事）ごとで、版ごとには分けない。**配布物の提案（`distributable`）の `expectation.metric`** | PostHog（**本番用のプロジェクト**） | `execute-sql` の `count`（`.claude/agents/analytics-reporter.md` の 7。登録の数の `DIST-optins` は 2026-12-29 にやめた。ADR-40）。`E-12` は `source: analytics`・`target_ref: "distributable:<theme>"` | 観測ごと（`daily-observe-analytics`。監視アプリが `DIST:` の行を渡したテーマだけ。1 回 20 テーマまで） | 実装済み（2026-12-28。未コミット） |
+| `FORM-abandon` | 1 − （フォーム送信の成功数 / フォームの入力開始数）。`form_key` = `consult` だけを数える | PostHog | カスタムイベント（`form_submitted` / `form_started`。4.4） | 週次 | 未着手 |
 | `PAGE-views`（2026-10-06 に `PAGE-sessions` を置き換え。ADR-25） | ページ別の views、上位 100 件 | GA4 | OpenSEO の `get_google_analytics_page_performance`（`channel: all`） | 週次 | 未配線 |
 | `REFERRER-sessions`（2026-10-06 に追加） | 参照元（source / medium）別のセッション、上位 100 件 | GA4 | OpenSEO の `get_google_analytics_traffic_acquisition`（`breakdown: source_medium`） | 週次 | 未配線 |
 | `ORGANIC-landing`（2026-10-06 に追加） | 自然検索のランディングページ別のセッション、上位 100 件 | GA4 | OpenSEO の `get_google_analytics_organic_landing_pages` | 週次 | 未配線 |
@@ -202,8 +201,8 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 | `SITE-issues` | サイト監査で見つかった問題の件数（重大度別） | OpenSEO のクローラ（自サイト） | OpenSEO の `get_audit_issues`（監査の実行は人間） | 週次 | 未着手 |
 | `CWV-lcp-p75` / `CWV-inp-p75` / `CWV-cls-p75`（2026-10-06 に追加） | 実測の LCP / INP / CLS の 75 パーセンタイル | PostHog（`$web_vitals`。**本番用のプロジェクト**） | `execute-sql` で `quantile(0.75)`（プロパティは `$web_vitals_LCP_value` / `$web_vitals_INP_value` / `$web_vitals_CLS_value`。下の注記） | 週次 | 未着手 |
 | `RESPONSE-first` | 初回応答までの中央値 | Chatwoot | `chatwoot_get_report_summary` | 週次 | 未配線 |
-| `FORM-failure` | フォーム送信の失敗数 /（成功数 ＋ 失敗数）。`form_key` = `consult` だけを数える（登録の枠の `optin` は入れない。2026-12-28） | PostHog | カスタムイベント（`form_submit_failed` / `form_submitted`。4.4。`error_kind` 別の内訳も取る） | 日次 | 未着手 |
-| `FORM-invalid` | 入力エラーの発生数 / フォームの入力開始数。`form_key` = `consult` だけを数える（登録の枠の `optin` は入れない。2026-12-28） | PostHog | カスタムイベント（`form_validation_failed` / `form_started`。4.4。`fields` 別の内訳も取る） | 週次 | 未着手 |
+| `FORM-failure` | フォーム送信の失敗数 /（成功数 ＋ 失敗数）。`form_key` = `consult` だけを数える | PostHog | カスタムイベント（`form_submit_failed` / `form_submitted`。4.4。`error_kind` 別の内訳も取る） | 日次 | 未着手 |
+| `FORM-invalid` | 入力エラーの発生数 / フォームの入力開始数。`form_key` = `consult` だけを数える | PostHog | カスタムイベント（`form_validation_failed` / `form_started`。4.4。`fields` 別の内訳も取る） | 週次 | 未着手 |
 
 - **`GSC-position` と `SERP-position` は同じ「順位」でも定義が違う。** 前者は期間中に実際に表示されたときの平均、後者は計測した瞬間の 1 回の検索結果である。**KPI ツリーの `平均検索順位` の正本は `GSC-position`** とし、`SERP-position` は**まだ表示されていない狙いのキーワード**の進捗を見る補助に限る（GSC は表示されたクエリしか返さないため）。
 - **`QC-a11y-*` と `LH-a11y` は互いの代わりにならない**（2026-10-18。ADR-27）。`LH-a11y` は 3 ページの合成監査のスコア（0.9 が目標値）で、axe のルールの一部しか見ない。`QC-a11y-*` は全ページ・全状態の axe の違反の件数で、JIS X 8341-3 の AA の対応度の表明（`/accessibility/`。一部準拠）を守るための観測である。**どちらも機械で判定できる基準しか見ない**（手動とスクリーンリーダーの試験は `docs/BasicDesign/DesignSpec/website/04-accessibility-spec.md` の §4）。計画の「`A11Y-*` 指標」は、`quality-checker` が `E-12` に書くキーと同じ `QC-a11y-*` の名前で持つ（2 つの名前を持たない）
@@ -234,10 +233,10 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 |---|---|---|---|
 | `cta_viewed` | CTA の要素が画面内に 50% 以上入ったとき（1 ページの表示につき、1 つの CTA で 1 回） | `cta_id` `cta_type` `cta_role`（`primary` / `secondary` / `assist`） `page_path` | `CTR-cta` の分母 |
 | `cta_clicked` | CTA のボタン・リンクを押したとき | 上と同じ ＋ `destination` | `CTR-cta` の分子、`CTA-file-dl-7d`・`DIST-downloads`（`cta_id` が `dl_article_file` か `dl_article_file_box`。`dl_article_file` は `cta_viewed` を送らないので `CTR-cta` の母数に入らない） |
-| `form_started` | フォームのいずれかの入力欄に初めてフォーカスしたとき | `form_key`（`consult`。2026-12-28 から記事の登録の枠の `optin`。`source_dl` は 2026-10-20 にフォームを消した） `mautic_form_id` `cta_id` `page_path` ＋ `service`（2026-12-25。`?service=` の値が 6 種のどれかのときだけ。`form_*` の 4 つに同じく入る） | `FORM-abandon` `FORM-invalid` の分母 |
-| `form_validation_failed` | 送信ボタンを押して入力エラーが出たとき | 上と同じ（`form_key` は `consult`・`optin`） ＋ `fields`（エラーのあった項目名の配列。**入力された値は送らない**） | `FORM-invalid` の分子 |
-| `form_submitted` | Mautic から成功の応答が返ったとき（`I-08`） | `form_key`（`consult`。2026-12-28 から記事の登録の枠の `optin`） `mautic_form_id` `cta_id` `page_path` ＋ `service`（あるときだけ） | `FORM-abandon` の分子、`FORM-failure` の分母の一部、`FORM-partnership-7d`（`service` = `partnership`）、`DIST-optins`（`form_key` = `optin`） |
-| `form_submit_failed` | エラー応答・通信断・10 秒の無応答のとき（`I-08` のタイムアウトは DD-01 の 7.2） | 上と同じ（`form_key` は `consult`・`optin`） ＋ `error_kind`（`timeout` / `network` / `http_4xx` / `http_5xx` / `duplicate`） | `FORM-failure` の分子 |
+| `form_started` | フォームのいずれかの入力欄に初めてフォーカスしたとき | `form_key`（`consult`。`source_dl` は 2026-10-20 にフォームを消した） `mautic_form_id` `cta_id` `page_path` ＋ `service`（2026-12-25。`?service=` の値が 6 種のどれかのときだけ。`form_*` の 4 つに同じく入る） | `FORM-abandon` `FORM-invalid` の分母 |
+| `form_validation_failed` | 送信ボタンを押して入力エラーが出たとき | 上と同じ ＋ `fields`（エラーのあった項目名の配列。**入力された値は送らない**） | `FORM-invalid` の分子 |
+| `form_submitted` | Mautic から成功の応答が返ったとき（`I-08`） | `form_key`（`consult`） `mautic_form_id` `cta_id` `page_path` ＋ `service`（あるときだけ） | `FORM-abandon` の分子、`FORM-failure` の分母の一部、`FORM-partnership-7d`（`service` = `partnership`） |
+| `form_submit_failed` | エラー応答・通信断・10 秒の無応答のとき（`I-08` のタイムアウトは DD-01 の 7.2） | 上と同じ ＋ `error_kind`（`timeout` / `network` / `http_4xx` / `http_5xx` / `duplicate`） | `FORM-failure` の分子 |
 | `booking_viewed` | 無料相談の完了画面の予約枠が画面内に 50% 以上入ったとき（1 ページの表示につき 1 回） | `cta_id`（`booking_thanks_embed`） `cta_type`（`booking`） `cta_role`（`primary`） `page_path` | 商談プロセスの段 2 の歩留まり（下記） |
 | `booking_scheduled` | Cal.com の埋め込みから「予約が完了した」通知を受けたとき（`I-25`） | 上と同じ | 同上 |
 | `video_played` | 記事の動画（`shared.video`。ADR-37）が最初に再生されたとき（1 つの動画の表示につき 1 回。2026-12-25 に新設） | `article_slug` `video_title` `duration_seconds`（あるときだけ） `page_path` | `VIDEO-played-7d` |
