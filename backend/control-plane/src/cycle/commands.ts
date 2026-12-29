@@ -333,7 +333,7 @@ export function stepsFor(item: CycleItem, ctx: StepsContext): CycleStep[] {
       return deploySteps(item, ctx);
     case "proposal": {
       const pr = item.preview.kind === "proposal" ? item.preview.prNumber : null;
-      return [{ text: pr === null ? "PR はまだ作られていない（daily-i13-file が起票する）" : `GitHub で PR #${pr} を確かめて承認する（OK は押さない。承認とマージで進む）`, command: null }];
+      return [{ text: pr === null ? "PR はまだ作られていない（daily-i13-file が起票する）" : `GitHub で PR #${pr} を確かめ、E-13 の承認の欄（approval.state）を approved に書き換えてからマージする（OK は押さない）。マージの後に main のチェックアウトを更新する`, command: null }];
     }
     case "manual":
       return [

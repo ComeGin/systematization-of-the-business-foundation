@@ -22,7 +22,7 @@
 
 ### A. E-13 の PR は、マージする前に承認の欄を書き換える
 
-`daily-i13-file` が作る PR の E-13 は `approval.state: draft` のまま（`backend/control-plane/src/builtin/i13-file.ts`）。作用のジョブは `approval.state` が `approved` の E-13 しか拾わない（`backend/control-plane/src/cycle/proposals.ts` の `listApprovedProposals`）。**draft のままマージしても、③⑥ のジョブは何も作らない。**
+`daily-i13-file` が作る PR の E-13 は `approval.state: draft` のまま（`backend/control-plane/src/builtin/i13-file.ts`）。作用のジョブは `approval.state` が `approved` の E-13 しか拾わない（`backend/control-plane/src/cycle/proposals.ts` の `listApprovedProposals`）。**draft のままマージしても、③⑥ のジョブは何も作らない。** そのときは、ジョブの見送りの理由に E-13 の番号と状態が出て、`/cycle` の改修案も「承認待ち」のまま理由が付く（2026-12-29）。承認の欄だけを書き換える PR を出してマージすれば進む。
 
 レビューのときに、PR のブランチで次のように書き換えてからマージする（`PRP-2026-0001` と同じ形）。
 

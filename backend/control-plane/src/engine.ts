@@ -34,7 +34,7 @@ import { logLine } from "./log.js";
 import { redactPii, redactSummary, SUMMARY_MAX_LENGTH } from "./pii.js";
 import { type AgentRunInput, runAgent } from "./runner/agent.js";
 import { cycleOf } from "./cycle/calendar.js";
-import { candidateProposals, itemShapeOf, readProposals } from "./cycle/proposals.js";
+import { candidateProposals, itemShapeOf, noCandidateReason, readProposals } from "./cycle/proposals.js";
 import { sentCampaignLines } from "./cycle/sent-lines.js";
 import { jstDayStart, toIsoJst } from "./time.js";
 import { ulid } from "./ulid.js";
@@ -231,7 +231,9 @@ export class Engine {
       );
       const published = needsPublished ? await this.listPublishedForStart() : null;
       const candidates = candidateProposals(proposals, job.proposalKinds, this.ctx.cycles.listProposalIdsWithItems());
-      if (candidates.length === 0) return { skip: "承認済みで未着手の E-13 が無い" };
+      if (candidates.length === 0) {
+        return { skip: noCandidateReason(proposals, job.proposalKinds, this.ctx.cycles.listProposalIdsWithItems()) };
+      }
       // 起動できない E-13 は項目を作らずに飛ばし、次の E-13 を試す（準備中の項目を作ると、直しても選び直されなくなる）
       for (const candidate of candidates) {
         const resolved = this.resolveStart(candidate, published, identifiers);
