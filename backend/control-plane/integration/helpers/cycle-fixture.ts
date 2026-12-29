@@ -127,6 +127,8 @@ const SCHEDULES: Record<string, string> = {
     'enabled: false\ncron: "30 6 * * *"\nkind: agent\nagent: content-writer\nprompt: "承認済みの E-13 から記事の下書きを作る"\ntimeout_sec: 120\nmax_turns: 10\nproposal_kinds:\n  - content_rewrite\n',
   "cycle-campaign":
     'enabled: false\ncron: "0 2 * * *"\nkind: agent\nagent: campaign-planner\nprompt: "承認済みの E-13 からメールとキャンペーンを未公開で作る"\ntimeout_sec: 120\nmax_turns: 10\nproposal_kinds:\n  - email_campaign\n',
+  "cycle-content-plan":
+    'enabled: false\ncron: "0 1 * * *"\nkind: agent\nagent: content-planner\nprompt: "承認済みの E-13 の記事の企画を起案する"\ntimeout_sec: 120\nmax_turns: 10\ntheme_plans: true\n',
   "cycle-distributable":
     'enabled: false\ncron: "0 4 * * 2"\nkind: agent\nagent: distributable-builder\nprompt: "承認済みの E-13 から配布物の原稿と紹介記事の下書きを作る"\ntimeout_sec: 120\nmax_turns: 10\nproposal_kinds:\n  - distributable\n',
   "cycle-support-article":
@@ -139,7 +141,7 @@ const SCHEDULES: Record<string, string> = {
   "campaign-send": 'enabled: false\ncron: "0 10 * * *"\nkind: builtin\nbuiltin: campaign-send\ntimeout_sec: 600\n',
 };
 
-const AGENTS = ["seo-auditor", "conversation-triage", "proposal-writer", "content-writer", "campaign-planner", "distributable-builder", "design-implementer"];
+const AGENTS = ["seo-auditor", "conversation-triage", "proposal-writer", "content-planner", "content-writer", "campaign-planner", "distributable-builder", "design-implementer"];
 
 /** main と作業場を git のリポジトリとして作る。戻り値は main の最初のコミット */
 export function setupCycleRepos(fx: Fixture, scores: Scores = PASSING_SCORES): string {
@@ -213,6 +215,8 @@ export interface CycleProposalOptions {
   description: string;
   evidence: { auditId: string; source: string; summary: string }[];
   diffRef?: string | null;
+  /** 解説記事の語句と問い（配布物の新規だけ）。省略すると欄ごと書かない */
+  explainer?: { query: string; question: string };
   /** 支える記事（配布物の新規だけ）。省略すると欄ごと書かない */
   support?: { slug: string; query: string; question: string };
   metric?: string;
@@ -222,7 +226,7 @@ export interface CycleProposalOptions {
 
 /** docs/proposals のテンプレート（docs/proposals/README.md）に沿った E-13 */
 export function cycleProposalText(options: CycleProposalOptions): string {
-  const { id, kind, state = "draft", entity = "E-05", identifier, description, evidence, diffRef = null, support, metric = "GSC-ctr", approvedBy } = options;
+  const { id, kind, state = "draft", entity = "E-05", identifier, description, evidence, diffRef = null, explainer, support, metric = "GSC-ctr", approvedBy } = options;
   const evidenceYaml = evidence
     .map((e) => `  - audit_id: ${e.auditId}\n    source: ${e.source}\n    ref: docs/audits/${e.source}/${e.auditId}.md\n    summary: ${JSON.stringify(e.summary)}`)
     .join("\n");
@@ -241,7 +245,9 @@ change:
   kind: ${kind}
   description: ${JSON.stringify(description)}
   diff_ref: ${diffRef === null ? "null" : JSON.stringify(diffRef)}${
-    support ? `\n  support_articles:\n    - slug: ${support.slug}\n      query: ${JSON.stringify(support.query)}\n      question: ${JSON.stringify(support.question)}\n      plan_id: null` : ""
+    explainer ? `\n  explainer:\n    query: ${JSON.stringify(explainer.query)}\n    question: ${JSON.stringify(explainer.question)}` : ""
+  }${
+    support ? `\n  support_articles:\n    - slug: ${support.slug}\n      query: ${JSON.stringify(support.query)}\n      question: ${JSON.stringify(support.question)}` : ""
   }
 expectation:
   metric: ${metric}

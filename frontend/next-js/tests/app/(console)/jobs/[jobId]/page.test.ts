@@ -57,6 +57,7 @@ function job(id: string): JobStatus {
       cycleDays: null,
       proposalKinds: null,
       supportArticles: false,
+      themePlans: false,
       dailyManual: false,
     },
     nextRunAt: null,
@@ -84,7 +85,7 @@ describe("/jobs/[jobId]（ジョブの詳細のページ）", () => {
       const element = await render("daily-seo");
       expect(plane.listRuns).toHaveBeenCalledWith({ jobId: "daily-seo", limit: 50 });
       expect(element.type).toBe(mocks.JobDetailView);
-      expect(element.props).toEqual({ job: target, jobs: [job("heartbeat").definition, target.definition], runs, runLimit: 50, observations: {}, agent: null });
+      expect(element.props).toEqual({ job: target, jobs: [job("heartbeat").definition, target.definition], runs, runLimit: 50, observations: {}, agent: null, now: expect.any(String) });
     });
 
     it("実行記録の runId で listRunObservations を 1 回呼び、runId ごとの観測を渡す", async () => {

@@ -200,7 +200,7 @@ fetch:
 | エージェント | Strapi 側で許可するもの | 禁止するもの |
 |---|---|---|
 | `agent/keyword-researcher` | `api::keyword.keyword` の作成・更新 | 他のコンテンツタイプすべて |
-| `agent/content-planner` | `api::content-plan.content-plan` の作成（2026-12-29 に更新を外した） | 同上 |
+| `agent/content-planner` | `api::content-plan.content-plan` の作成（2026-12-29 に更新を外した）と、`api::keyword.keyword` の作成（承認済みの `E-13` の語句だけ。フックで絞る。ADR-42） | 同上 |
 | `agent/content-writer` | `api::article.article` の**下書きの**作成・更新 | **`publishedAt` の設定**／削除／他のコンテンツタイプ |
 
 **`agent/content-writer` から `publishedAt` を設定する権限を外すのが、この 3 本で最も重要な境界である**（AA-03 の 1.1「`agent/content-writer` は公開しない」）。記事の公開は `承認` 分類（`R2`）であり、BA-03 が `R4` をエージェント委任としつつ `A` を `R2` に残した構造が、そのまま権限の境界になる。
@@ -395,7 +395,7 @@ AA-03 の 2.1 の権限表を、**プロセスの起動という形**に落と�
 |---|---|---|---|
 | `agent/keyword-researcher` | `strapi-mcp` / `strapi-prod` ／ **OpenSEO（HTTP）** | — | Strapi のトークン（`keyword` のみ）。OpenSEO は無認証 |
 | `agent/knowledge-scout` | **OpenSEO（HTTP）** | — | —（無認証） |
-| `agent/content-planner` | `strapi-mcp` / `strapi-prod` | — | Strapi のトークン（`content-plan` のみ） |
+| `agent/content-planner` | `strapi-mcp` / `strapi-prod` | — | Strapi のトークン（`content-plan` と `keyword`） |
 | `agent/content-writer` | `strapi-mcp` / `strapi-prod` | — | Strapi のトークン（`article` の下書きのみ） |
 | `agent/quality-checker` | **なし**（ファイル読み取りのみ） | — | — |
 | `agent/design-implementer` | **なし** | — | — |

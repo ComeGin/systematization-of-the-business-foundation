@@ -47,6 +47,7 @@ describe("GET /api/jobs", () => {
             cycleDays: null,
             proposalKinds: null,
             supportArticles: false,
+            themePlans: false,
             dailyManual: false,
           },
           nextRunAt: "2026-10-06T09:00:00+09:00",

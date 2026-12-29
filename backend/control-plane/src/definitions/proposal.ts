@@ -26,14 +26,15 @@ export const SUPPORT_ARTICLES_MAX = 1;
 // 作るエージェントへのプロンプトの行に入る値なので、改行（行を分ける U+0085・U+2028・U+2029 も）と空白だけの値を許さない
 const oneLine = z.string().regex(/^(?=.*\S)[^\r\n\u0085\u2028\u2029]+$/, "空でない 1 行にしてください");
 
+/** 解説記事（配布物の紹介記事）の狙う語句と、答える問い。企画（E-03）はこの query と同じ語句の Keyword に結ぶ（cycle/theme-plans.ts） */
+const ExplainerSchema = z.object({ query: oneLine, question: oneLine });
+
 const SupportArticleSchema = z.object({
   slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "英小文字・数字をハイフンでつないでください"),
   /** 狙う語句 */
   query: oneLine,
   /** この記事だけが答える問い */
   question: oneLine,
-  /** 使う承認済みの企画（E-03 の documentId）。合うものが無ければ null */
-  plan_id: z.string().regex(/^[a-z0-9]{20,32}$/, "E-03 の documentId か null にしてください").nullable().default(null),
 });
 
 export type SupportArticle = z.infer<typeof SupportArticleSchema>;
@@ -62,6 +63,8 @@ export const ProposalSchema = z.object({
     kind: z.enum(PROPOSAL_KINDS),
     description: z.string().min(1),
     diff_ref: nullableString,
+    /** 解説記事の語句と問い。配布物の新規（@v1）だけに書ける。無い新規の E-13 は、企画の経路より前の形なので作用のジョブが扱わない */
+    explainer: ExplainerSchema.nullable().default(null),
     /** 支える記事。配布物の新規（@v1）だけに書ける */
     support_articles: z.array(SupportArticleSchema).max(SUPPORT_ARTICLES_MAX, `支える記事は ${SUPPORT_ARTICLES_MAX} 件までです`).default([]),
   }),
@@ -96,19 +99,27 @@ export const ProposalSchema = z.object({
     deadline: z.string().min(1),
   }),
 }).superRefine((proposal, context) => {
-  const supports = proposal.change.support_articles;
-  if (supports.length === 0) return;
+  const { explainer, support_articles: supports } = proposal.change;
+  if (supports.length === 0 && explainer === null) return;
   const target =
     proposal.change.kind === "distributable" ? parseDistributableIdentifier(proposal.target.identifier) : null;
   if (target?.version !== 1) {
     context.addIssue({
       code: "custom",
-      path: ["change", "support_articles"],
+      path: ["change", supports.length > 0 ? "support_articles" : "explainer"],
       message: "distributable の新規（target.identifier が @v1）にだけ書けます",
     });
     return;
   }
   supports.forEach((support, index) => {
+    // 企画は語句で引くので、同じ語句だと 2 本の記事が 1 つの企画を取り合う
+    if (support.query === explainer?.query) {
+      context.addIssue({
+        code: "custom",
+        path: ["change", "support_articles", index, "query"],
+        message: "解説記事（change.explainer）の query と違う語句にしてください",
+      });
+    }
     // テーマの slug は紹介記事の URL になるので、支える記事には使えない
     if (support.slug !== target.theme) return;
     context.addIssue({

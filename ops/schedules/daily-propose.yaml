@@ -18,7 +18,7 @@ prompt: |
   - 配布物（distributable）とメール（email_campaign）は、定義の「配布物とメールの提案」の節に従う（2026-12-28。設計は docs/superpowers/specs/2026-12-28-distributable-plugins-design.md。メールは 2026-12-29-notice-mail-simplification-design.md〈ADR-40〉で改めた: 公開済みでまだ紹介していない記事を 1 通 1 本。2026-12-29 に、反応が一番良かったテーマ〈1 日あたりのダウンロード、次に閲覧〉の紹介記事を選ぶ形に改め、比べられるテーマが無い・すべて 0 のときだけ新しい順）
   - 候補の優先順位は定義の手順 2 の順。新規のテーマ（新規の distributable）は、LH-seo と a11y の次で、記事の書き直しより先
   - 新規のテーマは 1 ループに 1 件まで（2026-12-29。設計は docs/superpowers/specs/2026-12-29-theme-loop-design.md の 5.4・5.5）。プロンプトの末尾の LOOP: の行があり、theme=none で open_themes が 1 以下のときだけ起票する（dropped= は人が捨てたテーマで、1 件に数えない）。行が無ければ起票しない。読者は next_reader を選び、自分で数えない。止めたら SUMMARY に理由（theme の番号か open_themes の数）を書く
-  - テーマの根拠は、語ごとの市場調査の E-12（MARKET-search-volume・MARKET-kd・本文の 読者:）を当日のものから先に使う。支える記事（change.support_articles。最大 1 件）は定義の「支える記事」に従う。plan_id は承認済みで記事の無い企画（list_content-plan に status: "draft" を渡す）から選び、合わなければ null
+  - テーマの根拠は、語ごとの市場調査の E-12（MARKET-search-volume・MARKET-kd・本文の 読者:）を当日のものから先に使う。支える記事（change.support_articles。最大 1 件）は定義の「支える記事」に従う。新規では change.explainer（解説記事の query と question）を必ず書く。query は、記事のある企画の語句（list_content-plan に status: "draft" を渡して確かめる）と重ねない
   - 起票前チェックの 16 項目をすべて、番号の順に検査する。1 つでも通らなければ起票しない
   - 止めた・起票しなかったときは、SUMMARY の行に、どの検査（番号）で止めたかと対象の ID を書く
   - 状態は draft のまま。approval・applied_at・verification は起票時の固定値のままにする
@@ -45,7 +45,7 @@ io:
     - "E-04 の有無・公開済みか・カテゴリ（本番の Strapi の list_article・list_category。参照だけ。2026-12-28）"
     - "公開を確かめ済みの配布物の版と、差し戻した版（監視アプリがプロンプトの末尾に足す DIST:・DIST-REJECTED: の行。2026-12-28）"
     - "今のループのテーマの状況と次の読者（監視アプリがプロンプトの末尾に足す LOOP: の行。2026-12-29）"
-    - "E-03 の承認済みで記事の無い企画と、そのキーワード（本番の Strapi の list_content-plan・get_content-plan・list_keyword。参照だけ。支える記事の plan_id を選ぶため。2026-12-29）"
+    - "E-03 の企画とそのキーワード（本番の Strapi の list_content-plan・get_content-plan・list_keyword。参照だけ。記事のある語句と重ねないため。2026-12-29）"
   writes:
     - "E-13 の draft（docs/proposals/PRP-*.md。作業ツリー）"
   does_not_write:

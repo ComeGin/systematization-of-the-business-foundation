@@ -53,12 +53,16 @@ import {
   articleZips,
   attachTestCover,
   campaignData,
+  createContentPlan,
   createDraftArticle,
+  createKeyword,
   createMauticRecord,
   createOptinContact,
   createWriteToken,
   deleteApiToken,
   deleteArticle,
+  deleteContentPlan,
+  deleteKeyword,
   deleteContact,
   deleteMauticRecord,
   deleteUploadFile,
@@ -71,6 +75,7 @@ import {
   runMauticCampaignFor,
   strapiReadToken,
   templateEmailData,
+  updateContentPlan,
   updateDraftArticle,
 } from "./helpers/dev-cms.js";
 import { CLOSED_PORT_URL, Cleanup, DEV, RUN_ID, itName } from "./helpers/dev-stack.js";
@@ -1196,7 +1201,8 @@ describe("改善ループの 1 周（結合）", () => {
   describe("配布物（distributable）と、公開済みの記事を紹介するキャンペーン", () => {
     /** テーマの slug。新規の紹介記事の slug はこれと同じだけが許される（フック）。開発の Strapi でぶつからないよう、実行ごとに変える */
     const THEME = `${RUN_ID}-dist`;
-    const SUPPORT = { slug: `${RUN_ID}-support`, query: "年次の点検 記録 項目", question: "年次の点検では何を記録するか" };
+    const SUPPORT = { slug: `${RUN_ID}-support`, query: `${RUN_ID} 年次の点検 記録 項目`, question: "年次の点検では何を記録するか" };
+    const EXPLAINER = { query: `${RUN_ID} 年次の点検 チェックリスト`, question: "年次の点検では何を確かめるか" };
     const V1 = `PRP-${YEAR}-0201`;
     const V2 = `PRP-${YEAR}-0202`;
 
@@ -1218,12 +1224,25 @@ describe("改善ループの 1 周（結合）", () => {
           entity: "E-04",
           identifier: `distributable:${THEME}@v${version}`,
           description: `読者: welfare_partner\n版: ${edition}\nPlugin の変更: ${plugin}\n\n年次の点検の Plugin と紹介記事`,
+          explainer: version === 1 ? EXPLAINER : undefined,
           support,
           evidence: EVIDENCE,
         },
         200 + version,
       );
     }
+
+    /** Keyword と、起案したままの企画（plan_state: drafted）を作る。戻り値は企画の documentId */
+    async function draftPlan(local: Cleanup, query: string): Promise<string> {
+      const keywordId = await createKeyword(query);
+      local.add(`Keyword ${keywordId}`, () => deleteKeyword(keywordId));
+      const planId = await createContentPlan({ title: `${query} の企画`, outline: "## 確かめること\n\n- 点検の項目", keywordId });
+      local.add(`企画 ${planId}`, () => deleteContentPlan(planId));
+      return planId;
+    }
+
+    const decidePlan = (planId: string, query: string, planState: "approved" | "sent_back", articleId?: string) =>
+      updateContentPlan(planId, { title: `${query} の企画`, planState, articleId });
 
     /**
      * cycle-distributable を 1 回動かす。エージェント（モック）の代わりに、article が開発の Strapi の下書きを作り（直し）、
@@ -1254,10 +1273,12 @@ describe("改善ループの 1 周（結合）", () => {
       return { run, prompt: lastQuery().prompt, guards: recorder.guards.map(({ output }) => output), documentId };
     }
 
-    /** 版 1 の紹介記事の下書きと、Plugin・表紙の原稿を作る */
+    /** 版 1 の紹介記事の下書きと、Plugin・表紙の原稿を作る（解説記事の企画は承認済みにしておく） */
     async function draftV1(local: Cleanup, support?: typeof SUPPORT): Promise<DistributableRun & { slug: string }> {
       const slug = THEME;
       approveDistributable(V1, 1, "新規", "あり", support);
+      const planId = await draftPlan(local, EXPLAINER.query);
+      await decidePlan(planId, EXPLAINER.query, "approved");
       const drafted = await runDistributable(
         V1,
         async (guard) => {
@@ -1265,6 +1286,9 @@ describe("改善ループの 1 周（結合）", () => {
           await guard("mcp__strapi-prod__create_article", { data: input });
           const documentId = await createDraftArticle({ ...input, body: "## 使い方\n\n版 1 の本文" });
           local.add(`記事 ${documentId}`, () => deleteArticle(documentId));
+          // 記事を企画に結ぶ
+          await guard("mcp__strapi-prod__update_content-plan", { documentId: planId, data: { title_draft: "題", plan_state: "approved", article: documentId } });
+          await decidePlan(planId, EXPLAINER.query, "approved", documentId);
           return documentId;
         },
         { zip: true, cover: true },
@@ -1380,6 +1404,7 @@ describe("改善ループの 1 周（結合）", () => {
           const { run, prompt, guards, documentId, slug } = await draftV1(local);
           expect(run).toMatchObject({ outcome: "success", trigger: "proposal", agentName: "distributable-builder" });
           expect(prompt).toContain(`PRP: ${V1}`);
+          expect(prompt).toMatch(/\nPLAN: document_id=[a-z0-9]+\n/);
           expect(prompt).not.toContain("REVISION:");
           for (const output of guards) expect(output).toEqual({});
 
@@ -1434,6 +1459,59 @@ describe("改善ループの 1 周（結合）", () => {
     );
 
     it(
+      "正常系: 承認したテーマの企画を起案し、人が Strapi で承認するまで Plugin も記事も作らない",
+      async () => {
+        const local = new Cleanup();
+        try {
+          openPlane();
+          approveDistributable(V1, 1, "新規", "あり", SUPPORT);
+          // 企画の前の夜は、配布物を作らない
+          expect((await runJob("cycle-distributable")).skipReason).toContain(`（${EXPLAINER.query}）がまだ無い`);
+
+          const recorder = stepRecorder();
+          const plans = { explainer: "", support: "" };
+          const keyword = (phrase: string) => ({ data: { phrase, adoption_status: "adopted", intent_code: "latent", audience: "welfare_partner" } });
+          script([
+            init(),
+            recorder.step(async (options) => {
+              await recorder.guard(options, "mcp__strapi-prod__create_keyword", keyword(EXPLAINER.query));
+              await recorder.guard(options, "mcp__strapi-prod__create_keyword", keyword("E-13 に無い語"));
+              await recorder.guard(options, "mcp__strapi-prod__create_content-plan", { data: { title_draft: "題", outline: "構成", plan_state: "drafted", assignee_role: "R2", keyword: "k1" } });
+              plans.explainer = await draftPlan(local, EXPLAINER.query);
+              plans.support = await draftPlan(local, SUPPORT.query);
+            }),
+            later(() => result(`SUMMARY: 企画を 2 件起案した\nTARGET_IDS: ${plans.explainer},${plans.support}`)),
+          ]);
+          const run = await runJob("cycle-content-plan");
+          recorder.assertClean();
+          expect(run).toMatchObject({ outcome: "success", trigger: "proposal", agentName: "content-planner" });
+          expect(lastQuery().prompt).toContain(`PRP: ${V1}\nTHEME_PLANS: [{"role":"explainer","slug":"${THEME}",`);
+          expect(recorder.guards.map(({ output }) => Object.keys(output))).toEqual([[], ["hookSpecificOutput"], []]);
+
+          // 承認待ちの間は、配布物も支える記事も作らず、企画も作り直さない
+          expect(await collectItem("plan", V1)).toMatchObject({
+            state: "awaiting_review",
+            preview: { kind: "plan", plans: [{ role: "explainer", documentId: plans.explainer, state: "waiting", monthlyVolume: 90 }, { role: "support", documentId: plans.support }] },
+          });
+          expect((await runJob("cycle-distributable")).skipReason).toContain("が承認待ち");
+          expect((await runJob("cycle-content-plan")).outcome).toBe("skipped");
+
+          // 解説記事だけを承認し、支える記事を差し戻す: テーマは進み、支える記事は書かない
+          await decidePlan(plans.explainer, EXPLAINER.query, "approved");
+          await decidePlan(plans.support, SUPPORT.query, "sent_back");
+          expect((await collectItem("plan", V1)).state).toBe("confirmed");
+          script([init(), result("SUMMARY: 何も作らずに止まった")]);
+          await runJob("cycle-distributable");
+          expect(lastQuery().prompt).toContain(`PRP: ${V1}\nPLAN: document_id=${plans.explainer}\n`);
+          expect((await runJob("cycle-support-article")).skipReason).toBe("支える記事を作れる E-13 が無い");
+        } finally {
+          await local.runAll();
+        }
+      },
+      300_000,
+    );
+
+    it(
       "正常系: 支える記事は解説記事の下書きができてから 1 本だけ作られ、解説記事を公開するまで OK できない",
       async () => {
         const local = new Cleanup();
@@ -1448,6 +1526,11 @@ describe("改善ループの 1 周（結合）", () => {
           // 配布物と解説記事の下書き。支える記事が付いた E-13 でも、配布物の作り方は変わらない
           const explainer = await draftV1(local, SUPPORT);
           expect(explainer.run.outcome).toBe("success");
+
+          // 支える記事の企画を人が承認するまで見送る
+          const planId = await draftPlan(local, SUPPORT.query);
+          expect((await runJob("cycle-support-article")).skipReason).toContain(`（支える記事の企画（${SUPPORT.query}）が承認待ち`);
+          await decidePlan(planId, SUPPORT.query, "approved");
 
           // 同じ夜の続き: 監視アプリが 1 件選んで SUPPORT: の行で渡す。Web は読めて、書けるのは渡した slug の下書きだけ
           const recorder = stepRecorder();
@@ -1469,7 +1552,7 @@ describe("改善ループの 1 周（結合）", () => {
           recorder.assertClean();
           expect(run).toMatchObject({ outcome: "success", trigger: "proposal", agentName: "content-writer" });
           expect(run.targetIds.slice(0, 2)).toEqual([V1, `support:${SUPPORT.slug}`]);
-          expect(lastQuery().prompt).toContain(`PRP: ${V1}\nSUPPORT: slug=${SUPPORT.slug} plan_id=none explainer=/blog/${THEME}/`);
+          expect(lastQuery().prompt).toContain(`PRP: ${V1}\nSUPPORT: slug=${SUPPORT.slug} plan_id=${planId} explainer=/blog/${THEME}/`);
           expect(recorder.guards.map(({ output }) => Object.keys(output))).toEqual([[], ["hookSpecificOutput"], ["hookSpecificOutput"], []]);
 
           // もう一度動かしても、同じ記事を作らない

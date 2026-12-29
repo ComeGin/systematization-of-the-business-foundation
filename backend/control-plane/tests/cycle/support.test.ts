@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CycleItemKind, CycleItemState, RunRecord } from "../../src/contract.js";
 import { explainerStateOf, isSupportRef, pickSupportArticle, SUPPORT_TARGET_PREFIX, supportBlocked, supportRef } from "../../src/cycle/support.js";
 import { type Proposal, parseProposal } from "../../src/definitions/proposal.js";
+import type { ContentPlan } from "../../src/integrations/strapi.js";
 import { memoryStores, proposalText } from "../helpers/runner.js";
 
 const PRP = "PRP-2026-0009";
@@ -11,8 +12,8 @@ const ARTICLE = {
   slug: "care-wage-allowance-requirements",
   query: "処遇改善加算 要件",
   question: "どの区分の要件を満たせばよいか",
-  plan_id: null,
 };
+const PLAN = "abcdefghij0123456789";
 const CREATED = "created:article=abcdefghij0123456789";
 const NONE = "支える記事を作れる E-13 が無い";
 
@@ -22,11 +23,11 @@ beforeEach(() => {
 });
 
 /** 配布物の新規（@v1）の E-13。既定は承認済みで、支える記事が 1 件ある */
-function proposal(id = PRP, options: { state?: string; supports?: (typeof ARTICLE)[] } = {}): Proposal {
-  const { state = "approved", supports = [ARTICLE] } = options;
+function proposal(id = PRP, options: { state?: string; supports?: (typeof ARTICLE)[]; explainer?: boolean } = {}): Proposal {
+  const { state = "approved", supports = [ARTICLE], explainer = true } = options;
   const text = proposalText({ id, state, identifier: `distributable:theme-${id.slice(-4)}@v1` })
     .replace("kind: technical_seo", "kind: distributable")
-    .replace("  diff_ref: null", `  support_articles: ${JSON.stringify(supports)}\n  diff_ref: null`);
+    .replace("  diff_ref: null", `${explainer ? "  explainer: { query: 処遇改善加算 チェックリスト, question: 何を確かめればよいか }\n" : ""}  support_articles: ${JSON.stringify(supports)}\n  diff_ref: null`);
   const parsed = parseProposal(text);
   if (!parsed.ok) throw new Error(parsed.reason);
   return parsed.value;
@@ -70,7 +71,21 @@ function run(overrides: Partial<RunRecord> = {}): RunRecord {
   };
 }
 
-const pick = (proposals: Proposal[], runs: RunRecord[] = []) => pickSupportArticle(proposals, stores.cycles, runs);
+/** 支える記事の企画。既定は承認済みで、記事はまだ無い */
+const plan = (overrides: Partial<ContentPlan> = {}): ContentPlan => ({
+  documentId: PLAN,
+  phrase: ARTICLE.query,
+  monthlyVolume: null,
+  titleDraft: "題",
+  outline: "構成",
+  planState: "approved",
+  articleDocumentId: null,
+  articleSlug: null,
+  updatedAt: "2027-01-12T00:00:00.000Z",
+  ...overrides,
+});
+
+const pick = (proposals: Proposal[], runs: RunRecord[] = [], plans: ContentPlan[] = [plan()]) => pickSupportArticle(proposals, stores.cycles, runs, plans);
 const pickedId = (result: ReturnType<typeof pick>) => ("skip" in result ? result : result.proposal.proposal_id);
 
 describe("supportRef・isSupportRef", () => {
@@ -103,7 +118,7 @@ describe("pickSupportArticle", () => {
   describe("正常系", () => {
     it.each(["awaiting_review", "approved", "executed", "confirmed"] as const)("配布物の項目が %s なら、実行の記録が無くても選ぶ", (state) => {
       item("distributable", PRP, state);
-      expect(pick([proposal()])).toMatchObject({ proposal: { proposal_id: PRP }, article: ARTICLE });
+      expect(pick([proposal()])).toMatchObject({ proposal: { proposal_id: PRP }, article: ARTICLE, planId: PLAN });
     });
 
     it("配布物の項目が準備中でも、最後の実行が成功して記事を作っていれば選ぶ", () => {
@@ -201,6 +216,25 @@ describe("pickSupportArticle", () => {
     it("入力: 項目を作るより 60 秒を超えて前に始まった実行は数えない", () => {
       item("distributable", PRP, "preparing");
       expect(pickedId(pick([proposal()], [run({ startedAt: "2027-01-11T09:59:00+09:00" })]))).toMatchObject({ skip: expect.stringContaining("直近に無い") });
+    });
+
+    it("入力: change.explainer の無い E-13（企画の経路より前の形）は、配布物ができていても対象にしない", () => {
+      item("distributable", PRP, "confirmed");
+      expect(pick([proposal(PRP, { explainer: false })])).toEqual({ skip: NONE });
+    });
+
+    it.each([
+      ["企画が無い", [], "支える記事の企画（処遇改善加算 要件）がまだ無い（cycle-content-plan が作る）"],
+      ["企画が承認待ち", [plan({ planState: "drafted" })], "支える記事の企画（処遇改善加算 要件）が承認待ち（Strapi で plan_state を approved にする）"],
+      ["企画に別の記事が結ばれている", [plan({ articleDocumentId: "a1", articleSlug: ARTICLE.slug })], "支える記事の企画（処遇改善加算 要件）にはもう記事が結ばれている"],
+    ])("入力: %sなら見送り、理由を返す", (_label, plans, reason) => {
+      item("distributable", PRP, "awaiting_review");
+      expect(pick([proposal()], [], plans)).toEqual({ skip: `${NONE}。待っている E-13: ${PRP}（${reason}）` });
+    });
+
+    it("入力: 企画が差し戻された支える記事は書かず、待っている E-13 にも出さない", () => {
+      item("distributable", PRP, "awaiting_review");
+      expect(pick([proposal()], [], [plan({ planState: "sent_back" })])).toEqual({ skip: NONE });
     });
 
     it("入力: 待っている E-13 が複数あれば、番号順に並べる", () => {

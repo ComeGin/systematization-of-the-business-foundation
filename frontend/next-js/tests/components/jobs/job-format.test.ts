@@ -33,6 +33,7 @@ function definition(overrides: Partial<JobDefinition> = {}): JobDefinition {
     cycleDays: null,
     proposalKinds: null,
     supportArticles: false,
+    themePlans: false,
     dailyManual: false,
     ...overrides,
   };

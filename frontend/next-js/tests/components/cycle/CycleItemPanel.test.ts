@@ -204,3 +204,63 @@ describe("CycleItemPanel の支える記事", () => {
     });
   });
 });
+
+/** テーマの記事の企画の項目（承認は Strapi で行う） */
+function planHtml(state: string, plans: { role: "explainer" | "support"; state: string }[]): string {
+  const item = {
+    itemId: "01K6PZ3T8Q4M2N7R9S5V1W3X6Y",
+    kind: "plan",
+    state,
+    stateReason: null,
+    sourceRef: "PRP-2026-0011",
+    proposalId: "PRP-2026-0011",
+    title: "記事の企画",
+    summary: "概要",
+    evidence: [],
+    strapiAdminUrl: null,
+    checklist: [],
+    steps: [],
+    approvals: [],
+    updatedAt: "2027-01-12T10:00:00+09:00",
+    preview: {
+      kind: "plan",
+      plans: plans.map((plan) => ({
+        ...plan,
+        slug: "care-plan",
+        query: "加算 要件",
+        documentId: `p-${plan.role}`,
+        titleDraft: "企画の題",
+        outline: "## 見出し",
+        monthlyVolume: null,
+        adminUrl: `https://cms.example.com/admin/${plan.role}`,
+      })),
+    },
+  } as unknown as Item;
+  return renderToStaticMarkup(createElement(CycleItemPanel, { item }));
+}
+
+describe("CycleItemPanel の記事の企画", () => {
+  describe("正常系", () => {
+    it("Strapi で承認することと、状態・語句・構成案を出し、OK・差し戻し・手順は出さない", () => {
+      const out = planHtml("awaiting_review", [
+        { role: "explainer", state: "waiting" },
+        { role: "support", state: "sent_back" },
+      ]);
+      expect(out).toContain("plan_state を approved");
+      expect(out).toContain("<dt>状態</dt><dd>承認待ち</dd>");
+      expect(out).toContain("差し戻し（書かない）");
+      expect(out).toContain("加算 要件（月間検索数 不明）");
+      expect(out).toContain("見出し");
+      expect(out).not.toContain(OK_BUTTON);
+      expect(out).not.toContain("<div>差し戻す</div>");
+      expect(out).not.toContain("手順（上から順に行う");
+    });
+  });
+
+  describe("異常系", () => {
+    it("入力: 解説記事の企画ができなかったテーマだけは、画面で閉じられる", () => {
+      expect(planHtml("failed_check", [{ role: "support", state: "waiting" }])).toContain("<div>差し戻す</div>");
+      expect(planHtml("failed_check", [{ role: "explainer", state: "waiting" }])).not.toContain("<div>差し戻す</div>");
+    });
+  });
+});

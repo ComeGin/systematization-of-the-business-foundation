@@ -61,6 +61,7 @@ export const CYCLE_ITEM_STATE_TYPE: Record<CycleItemState, StatusIndicatorProps.
 };
 
 export const CYCLE_ITEM_KIND_LABEL: Record<CycleItemKind, string> = {
+  plan: "記事の企画",
   article: "記事",
   campaign: "メールのキャンペーン",
   distributable: "配布物",

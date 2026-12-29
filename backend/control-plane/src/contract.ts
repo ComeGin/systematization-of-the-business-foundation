@@ -141,6 +141,11 @@ export interface JobDefinition {
    * まだ作っていない記事を監視アプリが 1 件選び、エージェントに渡す。kind=agent だけで、proposalKinds とは同時に使わない
    */
   supportArticles: boolean;
+  /**
+   * テーマの企画を書くジョブか（yaml の theme_plans。2026-12-29）。true なら、承認済みの E-13（change.explainer のある新規の配布物）から
+   * 企画がまだ無いものを監視アプリが 1 件選び、語句と問いをエージェントに渡す。kind=agent だけで、proposalKinds・supportArticles とは同時に使わない
+   */
+  themePlans: boolean;
   /** 処理の概要（2〜4 文）。書かれていなければ null */
   overview: string | null;
   stage: JobStage | null;
@@ -344,8 +349,8 @@ export interface SetupDocSection {
 
 // ---- 改善ループ（周）の項目と承認 ----
 
-/** 周の項目の種類。manual は config_change（人が行う作業。spec 5.11 の 4）。distributable は配布物（Agent 用の Plugin とその紹介記事） */
-export type CycleItemKind = "article" | "campaign" | "distributable" | "code" | "deploy" | "proposal" | "manual";
+/** 周の項目の種類。manual は config_change（人が行う作業。spec 5.11 の 4）。distributable は配布物（Agent 用の Plugin とその紹介記事）。plan はテーマの記事の企画（承認は Strapi の plan_state） */
+export type CycleItemKind = "plan" | "article" | "campaign" | "distributable" | "code" | "deploy" | "proposal" | "manual";
 
 /** 項目の状態（spec 5.3） */
 export type CycleItemState =
@@ -366,6 +371,22 @@ export type Reader = "midsize_owner" | "welfare_partner";
 /** 項目の種類ごとの確認用の内容。pending は準備中（まだ中身が無い）の項目に使う */
 export type CycleItemPreview =
   | { kind: "pending" }
+  | {
+      kind: "plan";
+      /** テーマの記事ごとの企画（E-03）。解説記事が先頭。承認は Strapi の管理画面（adminUrl）で plan_state を approved にする */
+      plans: {
+        role: "explainer" | "support";
+        slug: string;
+        /** 狙う語句（E-13 の query。結ばれた Keyword の語句と同じ） */
+        query: string;
+        state: "waiting" | "approved" | "sent_back" | "used";
+        documentId: string;
+        titleDraft: string;
+        outline: string;
+        monthlyVolume: number | null;
+        adminUrl: string;
+      }[];
+    }
   | {
       kind: "article";
       documentId: string;

@@ -4,6 +4,7 @@ description: "承認済みの distributable の E-13 から、無料で配る Ag
 enabled: true
 daily_manual: false
 # 実行の順（after では待たない。対象が有るかは各ジョブが自分で判断し、無ければ見送る）:
+#   （前の夜までに cycle-content-plan〈01:00〉が企画を作り、人が Strapi で承認する。解説記事の企画が承認されていなければ見送る。ADR-42）
 #   cycle-distributable（ここ。01:30）→ cycle-support-article（02:15）→ article-cover（03:00）→ campaign-video-render（03:30）→ campaign-asset-upload（06:00）→ cycle-collect（07:00）
 #   → 日中に人が確かめて記事を公開する（MCP サーバがあれば、人が束ねてから campaign-asset-upload を今すぐ実行する）
 # 公開した記事を紹介するメールは、別の E-13（email_campaign）を cycle-campaign が受け取って作る。
@@ -20,7 +21,8 @@ prompt: |
   - 扱う E-13 は 1 回の実行で 1 件だけ。新規は記事を 1 本だけ新しく作り、改訂（REVISION: の行があるとき）はその行の document_id の記事の下書きだけを直す。ほかの記事に触れない
   - 記事は下書きのまま（publishedAt を設定しない）。公開はしない（できない）。Mautic のメールとキャンペーンは作らない
   - 原稿は作業場の campaign-assets/<proposal_id>/ にだけ書く。前の版の campaign-assets/ は読むだけ。ライセンスの既定は MIT
-  - PRP: の行・SITE_URL: の行が無いとき、E-13 の先頭の 3 行（読者・版・Plugin の変更）の形が違うときは、何も作らずに止まる
+  - 新規の紹介記事は、PLAN: の行の承認済みの企画（E-03）の構成・数字・出典に沿って書き、作った記事をその企画に結ぶ。ほかの企画に触れない
+  - PRP: の行・SITE_URL: の行が無いとき、新規なのに PLAN: の行が無いとき、E-13 の先頭の 3 行（読者・版・Plugin の変更）の形が違うときは、何も作らずに止まる
   - 作業場に campaign-assets/<proposal_id>/manifest.yaml があるときは「続きから」（記事の下書きと原稿は作り済み）。何も書かず、結果の行だけを返す（定義の「続きから」）
 timeout_sec: 1800
 max_turns: 80
@@ -28,16 +30,17 @@ cycle_days: null
 proposal_kinds:
   - distributable
 overview: |
-  毎晩 01:30 に起動する（周の何日目でも動く。画面の「今すぐ実行」で日中にも動かせる）。Agent distributable-builder を起動し、承認済みの distributable の E-13（1 回の実行で 1 件。監視アプリが PRP: の行で渡す）から、紹介記事の下書き 1 本と、作業場の campaign-assets/<proposal_id>/ の原稿（Agent Plugins の Plugin。E-13 が求めれば動画と PDF 版）を作る。読み手は E-13 の `読者:` の行の読者（ICP の経営者か、福祉の事業所の経営・管理側）。改訂では、監視アプリが確かめ済みの前の版から直す記事を決めて REVISION: の行で渡し、エージェントはその記事の下書きと Plugin の原稿を、E-13 の改める範囲だけ直す（公開中の記事は、人が公開するまで変わらない）。公開はしない（できない）。Mautic のツールは持たない。この後、同じ夜に cycle-support-article・article-cover・campaign-video-render・campaign-asset-upload の順に動く。MCP サーバがあれば、日中に人が束ねてから campaign-asset-upload を今すぐ実行する。作業場に campaign-assets/<proposal_id>/manifest.yaml があれば「続きから」で、何も書かずに結果だけを返す（監視アプリのフックが記事の作成・更新とファイルの書き込みを拒む）。承認済みの E-13 が無い・対象の版が合わない・CONTROL_CYCLE_ANCHOR が無いときは見送る。
+  毎晩 01:30 に起動する（周の何日目でも動く。画面の「今すぐ実行」で日中にも動かせる）。Agent distributable-builder を起動し、承認済みの distributable の E-13（1 回の実行で 1 件。監視アプリが PRP: の行で渡す）から、紹介記事の下書き 1 本と、作業場の campaign-assets/<proposal_id>/ の原稿（Agent Plugins の Plugin。E-13 が求めれば動画と PDF 版）を作る。読み手は E-13 の `読者:` の行の読者（ICP の経営者か、福祉の事業所の経営・管理側）。改訂では、監視アプリが確かめ済みの前の版から直す記事を決めて REVISION: の行で渡し、エージェントはその記事の下書きと Plugin の原稿を、E-13 の改める範囲だけ直す（公開中の記事は、人が公開するまで変わらない）。公開はしない（できない）。Mautic のツールは持たない。この後、同じ夜に cycle-support-article・article-cover・campaign-video-render・campaign-asset-upload の順に動く。MCP サーバがあれば、日中に人が束ねてから campaign-asset-upload を今すぐ実行する。作業場に campaign-assets/<proposal_id>/manifest.yaml があれば「続きから」で、何も書かずに結果だけを返す（監視アプリのフックが記事の作成・更新とファイルの書き込みを拒む）。新規は、解説記事の企画（E-03。E-13 の change.explainer の語句で引く）が Strapi で approved になるまで見送り、理由を残す。承認済みの E-13 が無い・対象の版が合わない・企画を読めない・CONTROL_CYCLE_ANCHOR が無いときも見送る。
 stage: create
 io:
   reads:
     - "承認済みの E-13（docs/proposals/PRP-*.md。distributable）と、その根拠の E-12"
-    - "本番の Strapi の記事とカテゴリ（改訂では公開中の記事）"
+    - "本番の Strapi の記事とカテゴリ（改訂では公開中の記事）と、解説記事の承認済みの企画（E-03）"
     - "公的機関・一次資料の Web のページ（出典の確かめ）"
     - "作業場の前の版の campaign-assets/（改訂のとき）"
   writes:
     - "本番の Strapi の記事の下書き 1 件（新規は作成、改訂は更新）"
+    - "企画（E-03）の article の関連（新規だけ）"
     - "作業場の campaign-assets/<proposal_id>/（Plugin・動画・PDF の原稿と manifest.yaml）"
     - "E-15 の周の項目（配布物。準備中）"
   does_not_write:

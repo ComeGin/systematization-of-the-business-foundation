@@ -30,7 +30,7 @@ import { AgentDefinitionError, loadAgentDefinition } from "./definitions/agent-d
 import type { Proposal, SupportArticle } from "./definitions/proposal.js";
 import type { ScheduleDefinition } from "./definitions/schedules.js";
 import { IntegrationError } from "./integrations/http.js";
-import { type PublishedArticle, StrapiClient } from "./integrations/strapi.js";
+import { type ContentPlan, type PublishedArticle, StrapiClient } from "./integrations/strapi.js";
 import { logLine } from "./log.js";
 import { redactPii, redactSummary, SUMMARY_MAX_LENGTH } from "./pii.js";
 import { type AgentRunInput, runAgent } from "./runner/agent.js";
@@ -38,6 +38,7 @@ import { cycleOf } from "./cycle/calendar.js";
 import { candidateProposals, itemShapeOf, noCandidateReason, readProposals, readProposalText } from "./cycle/proposals.js";
 import { sentCampaignLines } from "./cycle/sent-lines.js";
 import { pickSupportArticle, SUPPORT_APPROVAL_STATES, SUPPORT_TARGET_PREFIX, supportRef } from "./cycle/support.js";
+import { pickThemeForPlans, type PlanNeed, planNeedsOf, planStatusOf, planWaitingReason, queriesOf } from "./cycle/theme-plans.js";
 import { jstDayStart, toIsoJst } from "./time.js";
 import { ulid } from "./ulid.js";
 
@@ -59,7 +60,9 @@ const CREATED_IN_SUMMARY = /CREATED:\s*[a-z]+=[^\s。、]+/g;
 const STOP_WAIT_MS = 10_000;
 /** 作業場の git status の打ち切り */
 const GIT_STATUS_TIMEOUT_MS = 30_000;
-/** 起動の前の Strapi の読み取り（公開済みの記事の一覧。ページ送りと再試行を含む全体）の打ち切り */
+/** 企画を読めないときの見送りの理由 */
+const PLANS_UNREADABLE = "企画（E-03）の承認を確かめられない（Strapi の設定が無いか、読めない）";
+/** 起動の前の Strapi の読み取り（公開済みの記事・企画の一覧。ページ送りと再試行を含む全体）の打ち切り */
 const STRAPI_STARTUP_TIMEOUT_MS = 30_000;
 /** code の項目を作る E-13 の種類（proposals.ts の itemShapeOf で code になるもの） */
 const CODE_PROPOSAL_KINDS: readonly ProposalKind[] = ["technical_seo", "accessibility", "cta_swap", "internal_link"];
@@ -214,6 +217,10 @@ export class Engine {
     let pickedText = "";
     // 支える記事のジョブで選んだ記事（E-13 は picked）
     let support: SupportArticle | null = null;
+    // 記事を結ぶ承認済みの企画（E-03）の documentId（新規の配布物・支える記事）
+    let planId: string | null = null;
+    // テーマの企画のジョブで、企画を書く記事（E-13 は picked）
+    let planNeeds: PlanNeed[] = [];
     // 起動できずに飛ばした E-13 と理由（E-13 の順）
     const reasons: string[] = [];
     const passOver = (proposalId: string, reason: string) => {
@@ -244,6 +251,8 @@ export class Engine {
       // 紹介する記事の確かめが要る候補があるときだけ、公開済みの記事を読む
       const needsPublished = prospects.some((proposal) => introducedSlugToCheck(proposal) !== null);
       const published = needsPublished ? await this.listPublishedForStart() : null;
+      const queries = queriesOf(prospects);
+      const plans = await this.listPlansForStart(queries);
       const texts = await readProposalTexts(config.mainCheckout, prospects);
       const candidates = candidateProposals(proposals, job.proposalKinds, this.ctx.cycles.listProposalIdsWithItems());
       if (candidates.length === 0) {
@@ -257,13 +266,14 @@ export class Engine {
           passOver(candidate.proposal_id, PROPOSAL_UNREADABLE);
           continue;
         }
-        const resolved = this.resolveStart(candidate, published, identifiers);
+        const resolved = this.resolveStart(candidate, published, plans, identifiers);
         if ("skip" in resolved) {
           passOver(candidate.proposal_id, resolved.skip);
           continue;
         }
         picked = candidate;
         target = resolved.target;
+        planId = resolved.planId;
         pickedText = text;
         break;
       }
@@ -275,13 +285,13 @@ export class Engine {
       if (!config.cycleAnchor) return { skip: "CONTROL_CYCLE_ANCHOR が無いため見送った" };
       // 待つ読み取り（全文）は先に済ませる。項目の有無を読んでから選ぶまでの間には await を挟まない
       let proposals = await readProposals(config.mainCheckout);
-      const texts = await readProposalTexts(
-        config.mainCheckout,
-        proposals.filter((p) => SUPPORT_APPROVAL_STATES.includes(p.approval.state) && p.change.support_articles.length > 0),
-      );
+      const themes = proposals.filter((p) => SUPPORT_APPROVAL_STATES.includes(p.approval.state) && p.change.support_articles.length > 0);
+      const texts = await readProposalTexts(config.mainCheckout, themes);
+      const plans = await this.listPlansForStart(queriesOf(themes));
+      if (plans === null) return { skip: PLANS_UNREADABLE };
       const runs = this.ctx.runs.startedSince(toIsoJst(new Date(Date.now() - SUPPORT_RUN_LOOKBACK_MS)));
       while (!picked) {
-        const chosen = pickSupportArticle(proposals, this.ctx.cycles, runs);
+        const chosen = pickSupportArticle(proposals, this.ctx.cycles, runs, plans);
         if ("skip" in chosen) return { skip: [...reasons, chosen.skip].join("。") };
         const { proposal, article } = chosen;
         const text = texts.get(proposal.proposal_id);
@@ -294,7 +304,24 @@ export class Engine {
         picked = proposal;
         pickedText = text;
         support = article;
+        planId = chosen.planId;
       }
+    }
+    // theme_plans: テーマの企画のジョブ。承認済みのテーマから、企画がまだ無いものを 1 件だけ選んで渡す
+    if (job?.themePlans) {
+      // 起点が無いと項目を作れず、できなかった企画を毎晩作り直す。手動の起動でも見送る
+      if (!config.cycleAnchor) return { skip: "CONTROL_CYCLE_ANCHOR が無いため見送った" };
+      const proposals = await readProposals(config.mainCheckout);
+      const plans = await this.listPlansForStart(queriesOf(proposals.filter((p) => p.approval.state === "approved")));
+      if (plans === null) return { skip: PLANS_UNREADABLE };
+      const chosen = pickThemeForPlans(proposals, this.ctx.cycles, plans, request.trigger === "manual");
+      if ("skip" in chosen) return chosen;
+      const { proposal_id } = chosen.proposal;
+      const text = (await readProposalTexts(config.mainCheckout, [chosen.proposal])).get(proposal_id);
+      if (text === undefined) return { skip: `${proposal_id}: ${PROPOSAL_UNREADABLE}` };
+      picked = chosen.proposal;
+      pickedText = text;
+      planNeeds = chosen.needs;
     }
 
     return {
@@ -305,7 +332,10 @@ export class Engine {
       leaseKey: job ? `job:${job.id}` : `agent:${agent}`,
       timeoutSec,
       execute: async (runId, signal, startedAt) => {
-        if (picked) this.openPreparingItem(picked, support ? supportItemOf(picked, support) : proposalItemOf(picked), runId);
+        if (picked) {
+          const item = support ? supportItemOf(picked, support) : planNeeds.length > 0 ? planItemOf(picked) : proposalItemOf(picked);
+          this.openPreparingItem(picked, item, runId);
+        }
         const proposalsBefore = agent === "proposal-writer" ? await this.countProposals() : 0;
         // 改訂の対象は監視アプリが確かめ済みの項目から決めて渡す（エージェントには選ばせない）
         const revision = target?.kind === "revision" ? target : null;
@@ -315,9 +345,13 @@ export class Engine {
         // 支える記事も同じく、書く記事と、リンクする解説記事（配布物の紹介記事）を監視アプリが決めて渡す
         const supportLine =
           picked && support
-            ? `\nSUPPORT: slug=${support.slug} plan_id=${support.plan_id ?? "none"} explainer=/blog/${parseDistributableIdentifier(picked.target.identifier)!.theme}/`
-            : "";
-        const withProposal = picked ? `${prompt}\n\nPRP: ${picked.proposal_id}${revisionLine}${supportLine}` : prompt;
+            ? `\nSUPPORT: slug=${support.slug} plan_id=${planId} explainer=/blog/${parseDistributableIdentifier(picked.target.identifier)!.theme}/`
+            : planId
+              ? `\nPLAN: document_id=${planId}`
+              : "";
+        // 企画を書く記事（役割・slug・語句・問い）。語句と問いは人が承認した E-13 の値で、1 行の JSON で渡す
+        const needsLine = planNeeds.length > 0 ? `\nTHEME_PLANS: ${JSON.stringify(planNeeds)}` : "";
+        const withProposal = picked ? `${prompt}\n\nPRP: ${picked.proposal_id}${revisionLine}${supportLine}${needsLine}` : prompt;
         // 公開サイトのベース URL（メールのリンクなどに使う）。設定があるときだけ、末尾の / を除いて全エージェントに渡す
         const siteUrl = config.siteUrl?.replace(/\/+$/, "");
         // 観測には、直近に送ったキャンペーンの行を足す（次の提案が開封・クリック・配信停止の結果を使えるように。設計書 7.6）
@@ -343,10 +377,11 @@ export class Engine {
           if (resume) logLine("INFO", "engine", `続きから: ${picked.proposal_id} の ${CAMPAIGN_MANIFEST_FILE} があるため、記事の作成・更新とファイルの書き込みを拒む`, runId);
           // 新規の記事の slug は E-13 の識別子のテーマ（支える記事のリンク先 /blog/<テーマ>/ と同じ）。プロンプトの文字からは取らない
           const { theme } = parseDistributableIdentifier(picked.target.identifier)!;
-          distributable = { proposalId: picked.proposal_id, resume, revisionDocumentId: revision?.documentId ?? null, themeSlug: theme };
+          distributable = { proposalId: picked.proposal_id, resume, revisionDocumentId: revision?.documentId ?? null, themeSlug: theme, planId };
         }
         // 作ってよい記事の slug と、結ぶ企画。フックがこの slug の下書きの作成とこの企画への結びつけだけを許す
-        const supportArticle = support ? { slug: support.slug, planId: support.plan_id } : undefined;
+        const supportArticle = support ? { slug: support.slug, planId } : undefined;
+        const themePlans = planNeeds.length > 0 ? { queries: planNeeds.map((need) => need.query) } : undefined;
         const result = await runAgent({
           ctx: this.ctx,
           runId,
@@ -358,6 +393,7 @@ export class Engine {
           signal,
           distributable,
           supportArticle,
+          themePlans,
         });
         // 起票前チェックで止めた事実を skipped として残す（DD-06 の 1.2）。
         // 判定は決定論的に行う: proposal-writer が success で終わったのに E-13 が 1 件も増えていない。
@@ -408,27 +444,51 @@ export class Engine {
     }
   }
 
-  /** 候補の E-13 を起動できるか。distributable は対象（新規・改訂）も決める */
+  /** 起動の前に読む、語句に結ばれた企画の一覧。設定が無い・読めないときは null（承認済みとみなして進めない） */
+  private async listPlansForStart(queries: string[]): Promise<ContentPlan[] | null> {
+    if (queries.length === 0) return [];
+    const { strapi } = this.ctx.config;
+    if (!strapi) return null;
+    try {
+      const client = new StrapiClient(strapi.baseUrl, strapi.readToken, null);
+      return await client.listContentPlans(queries, AbortSignal.timeout(STRAPI_STARTUP_TIMEOUT_MS));
+    } catch (error) {
+      const failure = error instanceof IntegrationError ? error.failureClass : error instanceof Error ? error.name : "不明";
+      logLine("WARN", "engine", `起動の前に企画を読めなかった（${failure}）`);
+      return null;
+    }
+  }
+
+  /** 候補の E-13 を起動できるか。distributable は対象（新規・改訂）も決め、新規は解説記事の企画の承認を確かめる */
   private resolveStart(
     proposal: Proposal,
     published: PublishedArticle[] | null,
+    plans: ContentPlan[] | null,
     identifiers: ReadonlyMap<string, string>,
-  ): { target: DistributableTarget | null } | { skip: string } {
+  ): { target: DistributableTarget | null; planId: string | null } | { skip: string } {
     if (proposal.change.kind === "distributable") {
       const target = resolveDistributableTarget(proposal, publishedVersions(this.ctx.cycles));
       if ("skip" in target) return target;
       const { theme } = parseDistributableIdentifier(proposal.target.identifier)!;
       const busy = inProgressReason(this.ctx.cycles, theme, proposal.proposal_id, identifiers);
-      return busy === null ? { target } : { skip: `${proposal.target.identifier}: ${busy}` };
+      if (busy !== null) return { skip: `${proposal.target.identifier}: ${busy}` };
+      // 改訂は、公開中の記事を E-13 の範囲だけ直すので、企画を使わない
+      if (target.kind === "revision") return { target, planId: null };
+      const need = planNeedsOf(proposal).find(({ role }) => role === "explainer");
+      if (!need) return { skip: "change.explainer が無い（企画の経路より前の形の E-13 なので作らない）" };
+      if (plans === null) return { skip: PLANS_UNREADABLE };
+      const status = planStatusOf(need, plans);
+      const reason = planWaitingReason(status);
+      return reason === null ? { target, planId: status.plan!.documentId } : { skip: reason };
     }
-    if (proposal.change.kind !== "email_campaign" || proposal.proposal_id === LEGACY_BUNDLE.proposalId) return { target: null };
+    if (proposal.change.kind !== "email_campaign" || proposal.proposal_id === LEGACY_BUNDLE.proposalId) return { target: null, planId: null };
     const slug = introducedSlugToCheck(proposal);
     if (slug === null) return { skip: "change.description の 2 行目に紹介する記事の行（紹介する記事: /blog/<slug>/）が無い" };
     if (published === null) return { skip: "紹介する記事が公開済みかを確かめられない（Strapi の設定が無いか、読めない）" };
     const count = published.filter((article) => article.slug === slug).length;
     if (count === 0) return { skip: `紹介する記事（/blog/${slug}/）が公開されていない` };
     if (count > 1) return { skip: `紹介する記事（/blog/${slug}/）が公開済みに ${count} 件あり、1 件に決まらない` };
-    return { target: null };
+    return { target: null, planId: null };
   }
 
   /**
@@ -557,6 +617,14 @@ function proposalItemOf(proposal: Proposal): PreparingItem | null {
   const shape = itemShapeOf(proposal.change.kind);
   return shape && { ...shape, sourceRef: proposal.proposal_id, text: proposal.change.description };
 }
+
+/** テーマの記事の企画の項目の形（1 つの E-13 に 1 件。配布物の項目とは種類で分かれる） */
+const planItemOf = (proposal: Proposal): PreparingItem => ({
+  kind: "plan",
+  stage: "draft",
+  sourceRef: proposal.proposal_id,
+  text: `${proposal.proposal_id} の記事の企画: ${proposal.change.explainer!.question}`,
+});
 
 /** 支える記事の項目の形（同じ E-13 の配布物の項目とは別に作る） */
 function supportItemOf(proposal: Proposal, article: SupportArticle): PreparingItem {

@@ -50,6 +50,8 @@ export interface AgentRunInput {
   distributable?: GuardPaths["distributable"];
   /** content-writer の支える記事の実行（GuardPaths.supportArticle。engine.ts が決める）。省略すると、作れる記事の slug と結べる企画を絞らない */
   supportArticle?: GuardPaths["supportArticle"];
+  /** content-planner のテーマの企画の実行（GuardPaths.themePlans。engine.ts が決める）。省略すると Keyword を作らせない */
+  themePlans?: GuardPaths["themePlans"];
 }
 
 const failure = (summary: string, failureClass: FailureClass, extra: Partial<RunResult> = {}): RunResult => ({
@@ -181,6 +183,7 @@ export async function runAgent(input: AgentRunInput): Promise<RunResult> {
                 siteUrl: config.siteUrl,
                 distributable: input.distributable,
                 supportArticle: input.supportArticle,
+                themePlans: input.themePlans,
               },
               (tool, reason) => logLine("WARN", "agent", `ツール呼び出しを拒否した: ${tool}: ${reason}`, runId),
             ),

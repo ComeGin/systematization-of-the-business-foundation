@@ -246,6 +246,8 @@ export async function confirmItem(item: CycleItem, deps: ConfirmDeps): Promise<C
         return await confirmDeploy(item, deps);
       case "manual":
         return { ok: true };
+      case "plan":
+        return fail("企画は Strapi の plan_state の承認で進む（実行の確認は無い）");
       case "proposal":
         return fail("改修案は GitHub の PR の承認とマージで進む（実行の確認は無い）");
     }

@@ -47,7 +47,7 @@ const STAGE_JOB: Record<CycleStage, (jobId: string) => boolean> = {
   collect: (id) => id.startsWith("daily-observe-"),
   propose: (id) => id === "daily-propose",
   draft: (id) =>
-    ["cycle-apply-content", "cycle-distributable", "cycle-support-article", "cycle-campaign", "article-cover", "campaign-video-render", "campaign-asset-upload"].includes(id),
+    ["cycle-content-plan", "cycle-apply-content", "cycle-distributable", "cycle-support-article", "cycle-campaign", "article-cover", "campaign-video-render", "campaign-asset-upload"].includes(id),
   review: () => false,
   publish: (id) => id === "cycle-collect" || id === "campaign-send",
   evaluate: (id) => ["weekly-lighthouse", "weekly-a11y", "cycle-apply-code"].includes(id),
@@ -56,11 +56,12 @@ const STAGE_JOB: Record<CycleStage, (jobId: string) => boolean> = {
 
 /**
  * 「今すぐ実行」で 1 回で通すときの順（定期実行の時刻の順と違う段階だけ。2026-11-12）。
- * ③: 改修案の反映（記事の下書き）→ 配布物（解説記事と原稿）→ 支える記事（2026-12-29）→ アイキャッチ（できた下書きに付ける）→ 動画の書き出し（2026-12-25）→
+ * ③: テーマの記事の企画（2026-12-29）→ 改修案の反映（記事の下書き）→ 配布物（解説記事と原稿）→ 支える記事（2026-12-29）→ アイキャッチ（できた下書きに付ける）→ 動画の書き出し（2026-12-25）→
  *    配布ファイル・アイキャッチ・動画（配布物の記事に結ぶ）→ キャンペーン（公開済みの記事を知らせるメール。2026-12-28）
  */
 const STAGE_ORDER: Partial<Record<CycleStage, readonly string[]>> = {
   draft: [
+    "cycle-content-plan",
     "cycle-apply-content",
     "cycle-distributable",
     "cycle-support-article",
@@ -335,6 +336,7 @@ export class CycleService {
     if (!expectedUpdatedAt) throw new ControlPlaneInputError("画面で見た項目の更新時刻（expectedUpdatedAt）が無い");
     const item = this.requireItem(itemId);
     if (item.kind === "proposal") throw new ControlPlaneInputError("改修案の承認は GitHub の PR で行う");
+    if (item.kind === "plan") throw new ControlPlaneInputError("企画の承認は Strapi の管理画面で行う（plan_state を approved にする）");
     if (item.preview.kind === "deploy" && item.preview.blocked) {
       throw new ControlPlaneInputError(`配信できない項目は承認できない（${item.preview.blocked}）`);
     }
@@ -407,6 +409,10 @@ export class CycleService {
     const item = this.requireItem(itemId);
     // 改修案の項目は PR の状態（却下・閉じた）で rejected になる。画面から差し戻すと PR の状態とずれる
     if (item.kind === "proposal") throw new ControlPlaneInputError("改修案の差し戻しは GitHub の PR で行う");
+    // 企画の状態の正本は Strapi。画面で閉じられるのは、解説記事の企画ができなかったテーマだけ
+    if (item.preview.kind === "plan" && item.preview.plans.some((plan) => plan.role === "explainer")) {
+      throw new ControlPlaneInputError("企画の差し戻しは Strapi の管理画面で行う（plan_state を sent_back にする）");
+    }
 
     // 理由は次の周のエージェントが docs/cycles/ 経由で読むので、メール・電話番号の形は伏せ字にして保存する
     const saved = redactSummary(trimmed).text;
@@ -428,6 +434,7 @@ export class CycleService {
     const who = checkActor(actor);
     const item = this.requireItem(itemId);
     if (item.kind === "proposal") throw new ControlPlaneInputError("改修案は GitHub の PR の承認とマージで進む（実行した、は押せない）");
+    if (item.kind === "plan") throw new ControlPlaneInputError("企画は Strapi の plan_state の承認で進む（実行した、は押せない）");
     // キャンペーンは OK が送信の予約で、条件がそろったら監視アプリ（campaign-send）が Mautic で公開して executed にする（設計書 6.1）。
     // 人が Mautic で公開して「実行した」を押す経路は残さない（OK のときの指紋と比べずに送られるため）。止めるときは差し戻す
     if (item.kind === "campaign") throw new ControlPlaneInputError("キャンペーンは監視アプリが送る。『実行した』は使わない");

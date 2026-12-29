@@ -228,7 +228,7 @@ describe("実在のエージェント定義（リポジトリ直下の .claude/a
       );
     });
 
-    it.skipIf(!root)("content-planner のツールは、読み取り・Web・Strapi の企画の作成だけ（企画の更新は無い。記事とキーワードは参照だけ）", async () => {
+    it.skipIf(!root)("content-planner のツールは、読み取り・Web・Strapi の企画とキーワードの作成だけ（更新は無い。記事は参照だけ）", async () => {
       const planner = await loadAgentDefinition(root!, "content-planner");
       expect([...planner.tools].sort()).toEqual(
         [
@@ -239,6 +239,7 @@ describe("実在のエージェント定義（リポジトリ直下の .claude/a
           "WebFetch",
           "mcp__strapi-prod__list_keyword",
           "mcp__strapi-prod__get_keyword",
+          "mcp__strapi-prod__create_keyword",
           "mcp__strapi-prod__list_content-plan",
           "mcp__strapi-prod__get_content-plan",
           "mcp__strapi-prod__create_content-plan",
@@ -248,7 +249,7 @@ describe("実在のエージェント定義（リポジトリ直下の .claude/a
       );
     });
 
-    it.skipIf(!root)("入力: distributable-builder のツールは、読み書き・Web・Strapi の記事だけ（Mautic は無い）", async () => {
+    it.skipIf(!root)("入力: distributable-builder のツールは、読み書き・Web・Strapi の記事と、企画への結びつけだけ（Mautic は無い）", async () => {
       const builder = await loadAgentDefinition(root!, "distributable-builder");
       expect([...builder.tools].sort()).toEqual(
         [
@@ -264,6 +265,8 @@ describe("実在のエージェント定義（リポジトリ直下の .claude/a
           "mcp__strapi-prod__create_article",
           "mcp__strapi-prod__update_article",
           "mcp__strapi-prod__list_category",
+          "mcp__strapi-prod__get_content-plan",
+          "mcp__strapi-prod__update_content-plan",
         ].sort(),
       );
     });

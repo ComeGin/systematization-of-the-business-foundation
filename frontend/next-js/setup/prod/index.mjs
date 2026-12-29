@@ -596,6 +596,7 @@ export const CYCLE_JOB_IDS = [
   "cycle-close",
   "cycle-apply-content",
   "cycle-apply-code",
+  "cycle-content-plan",
   "cycle-distributable",
   "cycle-support-article",
   "cycle-campaign",

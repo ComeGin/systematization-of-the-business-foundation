@@ -16,6 +16,8 @@ interface ThemeOptions {
   kind?: string;
   edition?: "新規" | "改訂";
   description?: string;
+  /** 解説記事の語句と問い（change.explainer）。false なら、企画の経路より前の形にする */
+  explainer?: boolean;
 }
 
 /** 新規のテーマ（distributable の @v1）の E-13。差し替えれば、テーマでないものも作れる */
@@ -23,14 +25,17 @@ function theme(number: number, options: ThemeOptions = {}): Proposal {
   const id = `PRP-2026-${String(number).padStart(4, "0")}`;
   const description =
     options.description ?? `読者: ${options.reader ?? "welfare_partner"}\n版: ${options.edition ?? "新規"}\nPlugin の変更: あり`;
+  const identifier = options.identifier ?? `distributable:theme-${number}@v1`;
+  const withExplainer = (options.explainer ?? true) && (options.kind ?? "distributable") === "distributable" && /^distributable:[a-z0-9-]+@v1$/.test(identifier);
   const text = proposalText({
     id,
     state: options.state ?? "approved",
-    identifier: options.identifier ?? `distributable:theme-${number}@v1`,
+    identifier,
     createdAt: options.createdAt ?? "2026-12-29T09:00:00+09:00",
   })
     .replace("kind: technical_seo", `kind: ${options.kind ?? "distributable"}`)
-    .replace('description: "変更の説明"', `description: ${JSON.stringify(description)}`);
+    .replace('description: "変更の説明"', `description: ${JSON.stringify(description)}`)
+    .replace("  diff_ref: null", withExplainer ? `  explainer: { query: 語句 ${number}, question: 問い ${number} }\n  diff_ref: null` : "  diff_ref: null");
   const parsed = parseProposal(text);
   if (!parsed.ok) throw new Error(parsed.reason);
   return parsed.value;
@@ -126,6 +131,16 @@ describe("loopStateOf", () => {
         openThemes: 0,
         nextReader: "welfare_partner",
       });
+    });
+
+    it("解説記事の企画が差し戻されたテーマも dropped に出し、未公開に数えない（同じ周に代わりを起票できる）", () => {
+      const items: Item[] = [{ kind: "plan", state: "rejected", proposalId: "PRP-2026-0009" }];
+      expect(stateOf({ main: [theme(9)], items })).toMatchObject({ theme: null, dropped: ["PRP-2026-0009"], openThemes: 0 });
+    });
+
+    it("change.explainer の無い E-13（企画の経路より前の形）は、テーマにも未公開にも次の読者にも数えない", () => {
+      const main = [theme(8, { explainer: false }), theme(9, { explainer: false })];
+      expect(stateOf({ main })).toMatchObject({ theme: null, dropped: [], openThemes: 0, nextReader: "welfare_partner" });
     });
 
     it("main で却下・PR を閉じて却下したテーマも dropped に出す（作業場の写しが draft のままでも）", () => {

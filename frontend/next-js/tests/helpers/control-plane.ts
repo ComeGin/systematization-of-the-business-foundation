@@ -165,6 +165,7 @@ export function makeJob(id: string, agent: string | null, overrides: Partial<Job
       cycleDays: null,
       proposalKinds: null,
       supportArticles: false,
+      themePlans: false,
       dailyManual: false,
       ...overrides,
     },

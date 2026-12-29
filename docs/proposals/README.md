@@ -63,6 +63,21 @@ rollback:
 ---
 ```
 
+### 解説記事（`change.explainer`）
+
+配布物の新規（`distributable` の `@v1`）で、紹介記事（解説記事）が狙う語句と、答える問い（2026-12-29。ADR-42）。**新規では必ず書く**。改訂とほかの種類には書けない（書くと `E-13` 全体が読めないものとして扱われる）。
+
+```yaml
+change:
+  explainer:
+    query: 処遇改善加算 チェックリスト      # 狙う語句（主題の語句と同じ。空でない 1 行）
+    question: 処遇改善加算の要件を満たしているかを、何を見て確かめればよいか   # 答える問い（空でない 1 行）
+```
+
+- 承認すると、夜の `cycle-content-plan` が、この語句と支える記事の語句を Keyword（`E-01`）に登録し、記事ごとの企画（`E-03`）を作る。**企画は語句（`keyword.phrase`）で結びつく**ので、`E-13` に企画の ID は書かない
+- 人が Strapi で企画を承認する（`plan_state: approved`）まで、Plugin も記事も作られない
+- この欄の無い新規の `E-13`（2026-12-29 より前の形）は、作用のジョブが扱わず、テーマの数にも数えない
+
 ### 支える記事（`change.support_articles`）
 
 配布物の紹介記事（解説記事）と同じテーマを支える、2 本目の記事を指定する任意の欄。**省略すると `[]`**。
@@ -79,16 +94,14 @@ change:
     - slug: care-wage-allowance-requirements
       query: 処遇改善加算 要件      # 狙う語句
       question: 自分の事業所は、どの区分の要件を満たせばよいか   # この記事だけが答える問い
-      plan_id: <E-03 の documentId か null>
   diff_ref: null
 ```
 
 | 欄 | 意味 | 形 |
 |---|---|---|
 | `slug` | 支える記事の URL（`/blog/<slug>/`） | 英小文字・数字をハイフンでつないだもの。テーマの slug と違うもの |
-| `query` | 狙う語句 | 空でない 1 行 |
+| `query` | 狙う語句 | 空でない 1 行。`explainer.query` と違うもの |
 | `question` | この記事だけが答える問い | 空でない 1 行 |
-| `plan_id` | 使う企画（`E-03`）。承認済みで記事の無い企画のうち、テーマに合うもの（ほかの `E-13` の `support_articles` で使っていないもの）。**テーマに合わない企画を無理に使わない**（使われない企画は残るだけで、自動では書かれない） | `documentId`（英小文字・数字 20〜32 字）か `null`（省略は `null`） |
 
 - 起票する側の条件: `question` が解説記事の答える問いと違うこと、`slug` が本番の Strapi に無いこと（`draft`・`published`）、テーマの slug と支える記事の slug が、ほかの `E-13` のテーマの slug と `support_articles` の slug に重ならないこと。支える記事が作れないテーマは `support_articles: []` で起票してよい
 - 件数の上限は監視アプリの定数 `SUPPORT_ARTICLES_MAX`（1）

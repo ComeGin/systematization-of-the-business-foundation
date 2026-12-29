@@ -109,11 +109,13 @@ change:
     Plugin でできること: 区分ごとの要件を観点の表に当てはめ、抜けと確かめる資料を出す。Skill 1 本。MCP サーバは要らない
     動画: 作る
     PDF 版: 作る
+  explainer:                 # 新規（@v1）では必ず書く。解説記事の狙う語句（主題の語句と同じ）と、答える問い
+    query: 処遇改善加算 チェックリスト
+    question: 処遇改善加算の要件を満たしているかを、何を見て確かめればよいか
   support_articles:
     - slug: care-wage-allowance-requirements
       query: 処遇改善加算 要件
       question: 自分の事業所は、どの区分の要件を満たせばよいか
-      plan_id: null          # 承認済みで記事の無い企画（E-03）の documentId。合うものが無ければ null
   diff_ref: null
 ```
 

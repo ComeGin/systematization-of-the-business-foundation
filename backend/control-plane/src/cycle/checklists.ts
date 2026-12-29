@@ -41,8 +41,9 @@ const ListSchema = z
     });
   });
 
-/** 種類ごとの確認項目。proposal は PR で承認するので空でよい。deploy も空を許す（spec 5.4 の機械の歯止めは SEO の判定） */
+/** 種類ごとの確認項目。proposal は PR で、plan は Strapi で承認するので空でよい。deploy も空を許す（spec 5.4 の機械の歯止めは SEO の判定） */
 const ChecklistsSchema = z.strictObject({
+  plan: ListSchema,
   article: ListSchema,
   campaign: ListSchema,
   distributable: ListSchema,

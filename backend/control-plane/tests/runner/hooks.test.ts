@@ -1096,6 +1096,66 @@ describe("inspectAgentSpecific（content-planner は起案だけ。Web は読め
   });
 });
 
+describe("inspectAgentSpecific（テーマの記事の企画。ADR-42。2026-12-29）", () => {
+  const CREATE_KEYWORD = "mcp__strapi-prod__create_keyword";
+  const UPDATE_PLAN = "mcp__strapi-prod__update_content-plan";
+  const PLAN = "abcdefghij0123456789";
+  const QUERY = "処遇改善加算 要件";
+  const keyword = { phrase: QUERY, adoption_status: "adopted", intent_code: "latent", audience: "welfare_partner", monthly_volume: 320 };
+  const link = { title_draft: "企画の題", plan_state: "approved", article: "a1" };
+  const planner = (input: unknown, scoped = true) =>
+    inspectAgentSpecific("content-planner", CREATE_KEYWORD, input, scoped ? { ...paths, themePlans: { queries: [QUERY] } } : paths);
+  const builder = (tool: string, input: unknown, planId: string | null, resume = false) =>
+    inspectAgentSpecific("distributable-builder", tool, input, {
+      ...paths,
+      distributable: { proposalId: "PRP-2026-0010", resume, revisionDocumentId: null, themeSlug: "care-plan", planId },
+    });
+
+  describe("正常系", () => {
+    it("入力: content-planner は、渡した語句の Keyword を adopted で作れる（data は JSON の文字列でもよい）", () => {
+      expect(planner({ data: keyword })).toBeNull();
+      expect(planner({ data: JSON.stringify(keyword) })).toBeNull();
+    });
+
+    it("入力: distributable-builder は、渡した企画に記事を結べる（続きからでも）", () => {
+      expect(builder(UPDATE_PLAN, { documentId: PLAN, data: link }, PLAN)).toBeNull();
+      expect(builder(UPDATE_PLAN, { documentId: PLAN, data: link }, PLAN, true)).toBeNull();
+      expect(builder("mcp__strapi-prod__get_content-plan", { documentId: PLAN }, PLAN)).toBeNull();
+    });
+  });
+
+  describe("異常系", () => {
+    it("入力: E-13 に無い語句の Keyword は拒否する", () => {
+      expect(planner({ data: { ...keyword, phrase: "別の語" } })).toBe(`the keyword phrase must be one of: ${QUERY}`);
+    });
+
+    it.each(["candidate", "skipped", undefined])("入力: adoption_status が %j の Keyword は拒否する", (adoption_status) => {
+      expect(planner({ data: { ...keyword, adoption_status } })).toBe("the keyword must be created with adoption_status adopted");
+    });
+
+    it("入力: 決めた欄のほかを渡した Keyword は拒否する", () => {
+      expect(planner({ data: { ...keyword, content_plans: ["p1"] } })).toBe("the keyword must not set content_plans");
+    });
+
+    it("空入力: data を読めない作成は拒否する", () => {
+      for (const input of [undefined, null, {}, { data: "{" }]) expect(planner(input)).toBe("data must be a JSON object");
+    });
+
+    it("入力: テーマの企画でない実行では、Keyword を作らせない", () => {
+      expect(planner({ data: keyword }, false)).toBe("this agent can only create content plans with plan_state drafted");
+    });
+
+    it("入力: distributable-builder は、ほかの企画・企画の中身・ほかの Strapi の書き込みに触れない", () => {
+      expect(builder(UPDATE_PLAN, { documentId: "other", data: link }, PLAN)).toBe(`only the content plan ${PLAN} can be updated in this run`);
+      expect(builder(UPDATE_PLAN, { documentId: PLAN, data: { ...link, outline: "書き換え" } }, PLAN)).toContain("a content plan can only be linked to its article");
+      expect(builder(UPDATE_PLAN, { documentId: PLAN, data: link }, null)).toBe("this run has no content plan: updating content plans is not allowed");
+      for (const tool of ["create_content-plan", "create_keyword", "update_keyword"]) {
+        expect(builder(`mcp__strapi-prod__${tool}`, { data: {} }, PLAN)).toBe("this agent can only write its article draft and link it to its content plan");
+      }
+    });
+  });
+});
+
 describe("createPreToolUseGuard", () => {
   const call = (tool_name: string, tool_input: unknown): HookInput =>
     ({

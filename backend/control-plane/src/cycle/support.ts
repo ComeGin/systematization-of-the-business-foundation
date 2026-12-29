@@ -4,8 +4,10 @@
 
 import type { CycleItem, CycleItemPreview, CycleItemState, RunRecord } from "../contract.js";
 import type { Proposal, SupportArticle } from "../definitions/proposal.js";
+import type { ContentPlan } from "../integrations/strapi.js";
 import type { CycleStore } from "../store/cycles.js";
 import { createdOf } from "./previews.js";
+import { planNeedsOf, planStatusOf, planWaitingReason } from "./theme-plans.js";
 import { siteBase, withoutQuery } from "./urls.js";
 
 /** 実行の targetIds に入れる、支える記事の印（`support:<slug>`） */
@@ -64,23 +66,29 @@ export function supportBlocked(item: Pick<CycleItem, "sourceRef" | "preview">): 
 }
 
 /**
- * 支える記事を作る E-13 を、番号の小さい順に 1 件選ぶ。配布物（解説記事を含む）がまだ無い E-13 は待たせ、番号と理由を skip に書く。
+ * 支える記事を作る E-13 を、番号の小さい順に 1 件選ぶ。配布物（解説記事を含む）がまだ無い・支える記事の企画が承認されていない E-13 は待たせ、
+ * 番号と理由を skip に書く。企画が差し戻された支える記事は書かない（待たない）。
  * @param runs 直近 14 日の実行（古い順）。項目が準備中のときに、配布物を作った最後の実行を見るために使う
  */
 export function pickSupportArticle(
   proposals: Proposal[],
   cycles: Pick<CycleStore, "findItem">,
   runs: RunRecord[],
-): { proposal: Proposal; article: SupportArticle } | { skip: string } {
+  plans: readonly ContentPlan[],
+): { proposal: Proposal; article: SupportArticle; planId: string } | { skip: string } {
   const waiting: string[] = [];
   const ordered = proposals
     .filter((proposal) => SUPPORT_APPROVAL_STATES.includes(proposal.approval.state))
     .sort((a, b) => a.proposal_id.localeCompare(b.proposal_id));
   for (const proposal of ordered) {
     const article = proposal.change.support_articles.find(({ slug }) => !cycles.findItem("article", supportRef(proposal.proposal_id, slug)));
-    if (!article) continue;
-    const reason = waitingReason(proposal.proposal_id, cycles, runs);
-    if (reason === null) return { proposal, article };
+    const need = planNeedsOf(proposal).find(({ role, slug }) => role === "support" && slug === article?.slug);
+    // 企画の経路より前の E-13（change.explainer が無い）は、need が無いので対象にしない
+    if (!article || !need) continue;
+    const status = planStatusOf(need, plans);
+    if (status.state === "sent_back") continue;
+    const reason = waitingReason(proposal.proposal_id, cycles, runs) ?? planWaitingReason(status);
+    if (reason === null) return { proposal, article, planId: status.plan!.documentId };
     waiting.push(`${proposal.proposal_id}（${reason}）`);
   }
   const none = "支える記事を作れる E-13 が無い";

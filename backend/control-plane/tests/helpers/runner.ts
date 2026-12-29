@@ -109,6 +109,7 @@ export function makeJob(overrides: Partial<ScheduleDefinition> = {}): ScheduleDe
     cycleDays: null,
     proposalKinds: null,
     supportArticles: false,
+    themePlans: false,
     dailyManual: false,
     ...overrides,
   };

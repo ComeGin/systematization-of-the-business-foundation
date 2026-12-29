@@ -61,6 +61,8 @@ export function countReflection(items: readonly CycleItem[], cycle: CycleRow): C
       if (item.state === "preparing" || item.state === "awaiting_review") stuck.pr_not_approved++;
       continue;
     }
+    // 企画の承認が済んだ後は、同じ E-13 の配布物・記事の項目が進み具合を表す
+    if (item.kind === "plan" && item.state === "confirmed") continue;
     switch (item.state) {
       case "preparing":
       case "awaiting_review":
