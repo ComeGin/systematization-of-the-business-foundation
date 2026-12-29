@@ -13,6 +13,7 @@ import type { AgentInfo, JobDefinition, JobStatus, RunObservations, RunRecord } 
 import { firstSentence, serverLabel } from "@/components/agents/agent-format";
 import { AgentText } from "@/components/common/AgentText";
 import { AutoRefresh } from "@/components/common/AutoRefresh";
+import { RunEvents } from "@/components/common/RunEvents";
 import { describeOutcome } from "@/components/common/failure-class";
 import { formatTime, useFollow } from "@/components/common/navigation";
 import { InfoLink } from "@/components/layout/tools-context";
@@ -20,7 +21,7 @@ import { ContentStatus } from "@/components/runs/ContentStatus";
 import { ObservationsTable } from "@/components/runs/ObservationsTable";
 import { RunStatus } from "@/components/runs/RunStatus";
 import { RunsTable } from "@/components/runs/RunsTable";
-import { DailyOpsJobAlert, DailyOpsLive } from "./DailyOpsPanel";
+import { DailyOpsJobAlert, DayBoundaryRefresh } from "./DailyOpsPanel";
 import { dependentsOf, EnabledStatus, ioItems, jobKindLabel, NOT_WRITTEN, STAGES, stageLabel } from "./job-format";
 import { RunJobButton } from "./RunJobButton";
 
@@ -98,7 +99,8 @@ export function JobDetailView({
         </Header>
       }
     >
-      <DailyOpsLive now={now} />
+      <RunEvents />
+      <DayBoundaryRefresh now={now} />
       <AutoRefresh active={runs.some((run) => run.status === "running")} />
       <SpaceBetween size="l">
         <DailyOpsJobAlert job={job} now={now} />

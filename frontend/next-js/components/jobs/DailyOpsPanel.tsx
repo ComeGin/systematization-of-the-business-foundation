@@ -11,7 +11,6 @@ import type { JobStatus, RunRecord } from "control-plane";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { formatTime, useFollow } from "@/components/common/navigation";
-import { RunEvents } from "@/components/common/RunEvents";
 import { RunStatus } from "@/components/runs/RunStatus";
 import { RunJobButton } from "./RunJobButton";
 
@@ -56,15 +55,15 @@ export function msUntilNextBoundary(now: string): number {
   return (sinceMidnight < start ? start : 24 * HOUR_MS) - sinceMidnight;
 }
 
-/** 「今日の実行」と夜間の注意を新しく保つ。実行記録の変化（RunEvents）と、0:00・8:00 の境目で読み直す */
-export function DailyOpsLive({ now }: { now: string }) {
+/** 0:00・8:00 の境目で読み直し、「今日の実行」と夜間の注意を新しく保つ。実行記録の変化は、画面ごとに 1 つ置く RunEvents が拾う */
+export function DayBoundaryRefresh({ now }: { now: string }) {
   const router = useRouter();
   useEffect(() => {
     // 1 秒の余裕は、境目の直前に描き直して前の表示のまま残るのを防ぐため。読み直すと now が変わり、次の境目を待つ
     const timer = setTimeout(() => router.refresh(), msUntilNextBoundary(now) + 1000);
     return () => clearTimeout(timer);
   }, [now, router]);
-  return <RunEvents />;
+  return null;
 }
 
 const DESCRIPTION =
@@ -92,7 +91,7 @@ export function DailyOpsPanel({ jobs, now }: { jobs: JobStatus[]; now: string })
 
   return (
     <>
-      <DailyOpsLive now={now} />
+      <DayBoundaryRefresh now={now} />
       <Table
         variant="container"
         items={daily}
