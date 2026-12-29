@@ -54,6 +54,7 @@ export function RunJobButton({ job, variant = "normal" }: { job: JobStatus; vari
     <>
       <Button
         variant={variant}
+        wrapText={false}
         ariaLabel={`${id} を手動で起動`}
         disabled={job.lastRun?.status === "running"}
         disabledReason="このジョブは実行中です"
@@ -94,7 +95,7 @@ export function RunJobButton({ job, variant = "normal" }: { job: JobStatus; vari
           ) : null}
           {description ? <Box>{description}</Box> : null}
           <Box color="text-body-secondary">
-            この監視アプリの設定で 1 回起動します。無効（enabled: false）の定義でも起動します。
+            この監視アプリの設定で 1 回起動します。有効・無効（enabled）、先に終わるジョブ（after）、周の何日目かは見ません。
             {kind === "agent" ? "エージェントのジョブは API の費用がかかります。" : null}
           </Box>
         </SpaceBetween>

@@ -6,12 +6,17 @@ import Link from "@cloudscape-design/components/link";
 import Table from "@cloudscape-design/components/table";
 import type { JobStatus, RunObservations } from "control-plane";
 import { formatTime, useFollow } from "@/components/common/navigation";
+import { RunEvents } from "@/components/common/RunEvents";
 import { InfoLink } from "@/components/layout/tools-context";
 import { ContentStatus } from "@/components/runs/ContentStatus";
 import { RunStatus } from "@/components/runs/RunStatus";
 import { EnabledStatus, jobKindLabel, schedulerDescription, stageLabel } from "./job-format";
+import { RunJobButton } from "./RunJobButton";
 
-/** 一覧: 定期実行のジョブ。定義は承認済み main のチェックアウトから読んだもの。observations は直近の実行の runId → 観測 */
+/**
+ * 一覧: 定期実行のジョブ。定義は承認済み main のチェックアウトから読んだもの。observations は直近の実行の runId → 観測。
+ * 「直近の実行」は、実行記録が変わるたびに自動で新しくなる（RunEvents）。
+ */
 export function JobsListView({
   jobs,
   observations,
@@ -25,6 +30,7 @@ export function JobsListView({
   const follow = useFollow();
   return (
     <>
+      <RunEvents />
       {notice ? <div style={{ marginBlockEnd: 20 }}>{notice}</div> : null}
       <Table
         variant="full-page"
@@ -63,10 +69,14 @@ export function JobsListView({
           {
             id: "last",
             header: "直近の実行",
+            minWidth: 130,
             cell: (job) =>
               job.lastRun ? (
                 <Link href={`/runs/${job.lastRun.runId}`} onFollow={follow}>
                   <RunStatus run={job.lastRun} />
+                  <Box variant="small" color="inherit" display="block">
+                    {formatTime(job.lastRun.startedAt, "minute")}
+                  </Box>
                 </Link>
               ) : (
                 "-"
@@ -77,8 +87,10 @@ export function JobsListView({
             header: "直近の中身",
             cell: (job) => (job.lastRun ? <ContentStatus observations={observations[job.lastRun.runId]} /> : "-"),
           },
+          { id: "action", header: "操作", minWidth: 150, cell: (job) => <RunJobButton job={job} /> },
         ]}
         wrapLines
+        stickyColumns={{ last: 1 }}
       />
     </>
   );

@@ -8,6 +8,7 @@ import type { RunOutcome, RunRecord, RunObservations } from "control-plane";
 import { useRouter } from "next/navigation";
 import { AutoRefresh } from "@/components/common/AutoRefresh";
 import { useFollow } from "@/components/common/navigation";
+import { RunEvents } from "@/components/common/RunEvents";
 import { InfoLink } from "@/components/layout/tools-context";
 import { RunsTable } from "./RunsTable";
 
@@ -29,7 +30,7 @@ function runsHref(query: { outcome: RunOutcome | null; before?: string }): strin
 
 /**
  * 一覧: 実行記録（E-15）。新しい順に 1 ページずつ（相関 ID の before でさかのぼる）。
- * 最新のページで実行中の記録があれば、自動で読み直す。
+ * 最新のページは、実行記録が変わるたびに自動で読み直す（RunEvents）。AutoRefresh は合図が届かないときの予備。
  */
 export function RunsListView({
   runs,
@@ -54,6 +55,7 @@ export function RunsListView({
   const oldest = runs.at(-1);
   return (
     <>
+      {before === null ? <RunEvents /> : null}
       <AutoRefresh active={before === null && runs.some((run) => run.status === "running")} />
       {notice ? <div style={{ marginBlockEnd: 20 }}>{notice}</div> : null}
       <RunsTable
