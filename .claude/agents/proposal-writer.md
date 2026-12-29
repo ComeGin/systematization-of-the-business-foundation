@@ -262,7 +262,7 @@ Plugin の変更: あり
 4. **反応の順に並べる。** `DIST-downloads ÷ DIST-days`（1 日あたりのダウンロード）の大きい順 → 同じなら `DIST-views ÷ DIST-days`（1 日あたりの閲覧）の大きい順 → それも同じなら、2 で残した行の `confirmed_at` の新しい順。`DIST-downloads` と `DIST-views` が両方 0 のテーマは除く。件数の合計では比べない（先に公開したテーマが勝つため）
 5. **順の先頭から選ぶ。** `list_article`（`status: "published"`、`filters: { slug: { $eq: "<slug>" } }`。`<slug>` は `article_path` の slug）を呼び、**ちょうど 1 件**返った最初のテーマの記事を選ぶ。1 件でなければ次のテーマに進む。**呼び出しに失敗したら起票しない**
 6. **4 に 1 つも残らない（比べられるテーマが無い・すべて 0）、または 5 で 1 件も選べないときは、公開の新しい順に 1 本**選ぶ（テーマに属さない記事・支える記事も含む）
-   1. `list_article`（`status: "published"`、`sort: "first_published_at:desc"`、`pageSize: 3`、`filters: { slug: { $notIn: [<1 の slug>] } }`。1 が 0 件なら `filters` を渡さない）を呼ぶ。応答には本文が丸ごと入るので、件数を増やさない。**失敗したら起票しない**（「公開済みの記事が無い」とみなさない）
+   1. `list_article`（`status: "published"`、`sort: "first_published_at:desc"`、`pageSize: 3`、`filters: { slug: { $notIn: [<1 の slug>] } }`。1 が 0 件なら `filters` を渡さない）を呼ぶ。選ぶのは 1 本なので、件数を増やさない。**失敗したら起票しない**（「公開済みの記事が無い」とみなさない）
    2. 返った記事を `first_published_at` の新しい順に見る（空の記事は `publishedAt` で比べる）
    3. slug が英小文字・数字・ハイフンだけでない記事を除く（識別子とリンクにできない）
    4. 残った先頭の **1 本**を選ぶ。無ければ起票せず、`SUMMARY:` に「メールで紹介していない公開済みの記事が無い」と書く

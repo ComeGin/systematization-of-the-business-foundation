@@ -7,6 +7,7 @@
 //   disallowedTools           定義の値 + Bash 系
 //   env                       許可リスト（PATH・HOME・ANTHROPIC_API_KEY）で丸ごと置き換える
 //   hooks.PreToolUse          ファイルツールを作業ツリーに閉じ込め、秘匿ファイルを拒否
+//   hooks.PostToolUse         OpenSEO の調査と Strapi の一覧の大きい応答を縮める（tool-output.ts。要るエージェントだけ、env に MAX_MCP_OUTPUT_TOKENS も足す）
 //   strictMcpConfig           渡した mcpServers だけを使う
 //   persistSession: false     SDK 自身の会話履歴（ツールの結果を含む）を ~/.claude に残さない
 import { mkdirSync } from "node:fs";
@@ -22,6 +23,7 @@ import { resolveAgentModel } from "../models/service.js";
 import { redactSummary } from "../pii.js";
 import { type GuardPaths, createPreToolUseGuard } from "./hooks.js";
 import { McpSetupError, buildMcpServers } from "./mcp.js";
+import { RAISED_MAX_MCP_OUTPUT_TOKENS, createToolOutputSlimmer, usesLargeOutputTools } from "./tool-output.js";
 import { parseAgentOutput } from "./output.js";
 
 const SHELL_TOOLS = ["Bash", "PowerShell"] as const;
@@ -156,9 +158,15 @@ export async function runAgent(input: AgentRunInput): Promise<RunResult> {
   // SDK の init が返す、実際に使うモデル（エイリアスを解決した id）。返らなければ渡したもの
   let initModel: string | null = null;
 
+  const slimsOutput = usesLargeOutputTools(definition.tools);
   const options: Options = {
     cwd: config.worktree,
-    env: { PATH: process.env.PATH, HOME: agentHome ?? realHome, ANTHROPIC_API_KEY: config.anthropic.apiKey },
+    env: {
+      PATH: process.env.PATH,
+      HOME: agentHome ?? realHome,
+      ANTHROPIC_API_KEY: config.anthropic.apiKey,
+      ...(slimsOutput ? { MAX_MCP_OUTPUT_TOKENS: RAISED_MAX_MCP_OUTPUT_TOKENS } : {}),
+    },
     settingSources: [],
     strictMcpConfig: true,
     permissionMode: "dontAsk",
@@ -190,6 +198,13 @@ export async function runAgent(input: AgentRunInput): Promise<RunResult> {
           ],
         },
       ],
+      ...(slimsOutput
+        ? {
+            PostToolUse: [
+              { hooks: [createToolOutputSlimmer((tool) => logLine("WARN", "agent", `応答が想定の形でなく、縮められなかった: ${tool}`, runId))] },
+            ],
+          }
+        : {}),
     },
     abortController,
     maxTurns: input.maxTurns ?? MANUAL_AGENT_DEFAULTS.maxTurns,

@@ -99,9 +99,9 @@ model: sonnet
    - `midsize_owner`: 従業員 21〜100 人の会社の経営者の課題の語
    - **道具を求める語を優先する**（ひな形・テンプレート・チェックリスト・点検表・様式・計算・一覧・計画表など。一覧の正本は `.claude/agents/proposal-writer.md` の「道具系の語」）
    - どの語にも「大阪」「大阪府」を入れない
-3. `research_keywords` を 2 回呼ぶ。結果が返った回のシードを「使ったシード」として控える（失敗した回のシードは入れない）
+3. `research_keywords` を 2 回呼ぶ。応答は、監視アプリが 1 行 1 語の表（語・月間検索数・KD・意図）に縮めて渡す。`-` は値なしで、0 ではない。結果が返った回のシードを「使ったシード」として控える（失敗した回のシードは入れない）
 4. **候補を 10 語まで選ぶ。** 手順 1 の語と、手順 2 で選ばない語（大阪・利用者や家族向け）を除く。道具を求める語を先にし、KD が 45 以下のものを先にする（`proposal-writer` は KD が 45 を超える語を起票しない）。読者の比率はシードに合わせる。選んだ語を `get_keyword_metrics` で 1 回調べる
-5. `get_serp_results` を 1 回呼ぶ（10 語まで）
+5. `get_serp_results` を 1 回呼ぶ（10 語まで）。応答は、監視アプリが 1 行 1 件の表に縮めて渡す。ドメインが `-` の行は、転送 URL で分からなかったもの（題名から種類を推定し、推定と書く。上位 10 件に `-` があれば `MARKET-serp-top-domains` は書かない）
 6. **書く語を 6 語まで選ぶ**（目安は `welfare_partner` 4・`midsize_owner` 2）
 7. `welfare_partner` の語は、**公的な出典**（省庁・公的研究機関・公益法人）を `WebSearch` で探し、`WebFetch` で開いて確かめ、要旨と **URL・発行元・年度** を控える。業界メディアからの孫引きはしない。支える記事を書く `content-writer` も Web を読めるので、ここの出典は出発点でよい
 8. 語ごとに `E-12` を書く（下の表）。**1 語も書けないときは、下の「1 語も書けないとき」の記録を書く**
@@ -113,7 +113,7 @@ model: sonnet
 | `source` / `created_by` | `market` / `agent/knowledge-scout` |
 | `target_ref` | `"market serp=<語句>"` |
 | `metrics` | `MARKET-search-volume`・`MARKET-kd`・`MARKET-serp-top-domains`。**取れなかった検索数と KD はキーごと書かない（0 にしない）** |
-| `fetch.outcome` | SERP が取れたら `ok`。結果が 0 件なら `empty_but_ok`（`MARKET-serp-top-domains` は 0）。SERP が取れなかった語は失敗の分類にして `metrics` を空にする |
+| `fetch.outcome` | SERP が取れたら `ok`。結果が 0 件なら `empty_but_ok`（`MARKET-serp-top-domains` は 0）。**SERP だけが取れず、検索数か KD が取れた語は `ok`** にして、取れた値だけを `metrics` に書き、`MARKET-serp-top-domains` はキーごと書かない。`fetch.note` に「SERP は取れなかった（<失敗の分類>）」、本文の `(a)` に「取得できず」と書く（検索数まで捨てると、費用を払った語をテーマの根拠に使えない。2026-12-29）。検索数・KD・SERP のどれも取れなかった語だけ、失敗の分類にして `metrics` を空にする |
 
 本文は、**先頭の行を `読者: midsize_owner` か `読者: welfare_partner`** にする（見出しより前。行の全体をこの形にし、後ろに何も足さない。`proposal-writer` が読む）。**2 行目は `シード: <語>、<語>、…`**（この回に使ったシードの全部を「、」で区切る。同じ回のすべてのファイルに同じ行を書く。次の回が買い直さないための記録）。続けて次の見出しを置く（`keyword-researcher` と `content-planner` を手で起動したときも、この見出しで読む）。
 

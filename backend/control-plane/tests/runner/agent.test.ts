@@ -206,6 +206,15 @@ describe("runAgent が SDK に渡す安全設定", () => {
       expect(lastOptions().env).toEqual({ PATH: process.env.PATH, HOME: homedir(), ANTHROPIC_API_KEY: "sk-ant-test" });
     });
 
+    it("OpenSEO の大きい応答を返すツールを持つ定義だけ、応答の上限を上げて PostToolUse で縮める", async () => {
+      await runAgent(input());
+      expect(lastOptions().hooks).not.toHaveProperty("PostToolUse");
+      writeRegistry("version: 1\nservers:\n  - name: openseo\n    env: prod\n    transport: http\n    url: http://127.0.0.1:3001/mcp\n");
+      await runAgent(input({ definition: definition({ tools: ["Read", "mcp__openseo__get_serp_results"] }) }));
+      expect(lastOptions().env).toMatchObject({ MAX_MCP_OUTPUT_TOKENS: "1000000" });
+      expect(lastOptions().hooks?.PostToolUse).toHaveLength(1);
+    });
+
     it("CONTROL_AGENT_HOME があれば HOME にそれを渡し、ディレクトリを作る", async () => {
       const agentHome = join(root, "agenthome");
       ctx = makeCtx({ ...ctx.config, agentHome });
