@@ -13,6 +13,7 @@ const DRAFT_JOBS = [
   job("article-cover", "0 3 * * 0,2-6"),
   job("cycle-support-article", "15 2 * * *"),
   job("cycle-distributable", "30 1 * * *"),
+  job("cycle-content-plan", "0 1 * * *"),
   job("cycle-apply-content", "30 6 * * *"),
 ];
 
@@ -20,8 +21,9 @@ const WEEKLY = ["weekly-keyword-research", "weekly-content-plan", "weekly-conten
 
 describe("段階のジョブ", () => {
   describe("正常系", () => {
-    it("③ は改修案の反映 → 配布物 → 支える記事 → アイキャッチ → 動画 → 配布ファイル → キャンペーンの順に並ぶ", () => {
+    it("③ は記事の企画 → 改修案の反映 → 配布物 → 支える記事 → アイキャッチ → 動画 → 配布ファイル → キャンペーンの順に並ぶ", () => {
       expect(stageJobs("draft", DRAFT_JOBS).map((entry) => entry.id)).toEqual([
+        "cycle-content-plan",
         "cycle-apply-content",
         "cycle-distributable",
         "cycle-support-article",

@@ -11,6 +11,8 @@ const READ_TIMEOUT_MS = 20_000;
 const UPLOAD_TIMEOUT_MS = 60_000;
 const PAGE_SIZE = 100;
 const MAX_PAGES = 50;
+/** 企画を語句で引くときに、1 回の URL に入れる語句の数（URL が長くなりすぎないように） */
+const PHRASES_PER_REQUEST = 20;
 
 export interface PublishedArticle {
   documentId: string;
@@ -39,6 +41,20 @@ export interface StrapiArticle {
   updatedAt: string;
   cover: { id: number; url: string } | null;
   blocks: Record<string, unknown>[];
+}
+
+/** 企画（E-03）1 件と、結ばれた Keyword（E-01）の語句・検索ボリューム */
+export interface ContentPlan {
+  documentId: string;
+  phrase: string;
+  monthlyVolume: number | null;
+  titleDraft: string;
+  outline: string;
+  planState: string;
+  /** 結ばれた記事（下書きを含む）。無ければ null */
+  articleDocumentId: string | null;
+  articleSlug: string | null;
+  updatedAt: string;
 }
 
 export interface UploadFile {
@@ -215,11 +231,11 @@ export class StrapiClient {
   }
 
   /** ページを最後まで読む（1 ページ 100 件。MAX_PAGES を超えたら invalid_response） */
-  private async listAll(query: string, signal: AbortSignal, what: string): Promise<Record<string, unknown>[]> {
+  private async listAll(query: string, signal: AbortSignal, what: string, collection = "articles"): Promise<Record<string, unknown>[]> {
     const rows: Record<string, unknown>[] = [];
     for (let page = 1; page <= MAX_PAGES; page++) {
       const { data } = await this.get<ListResponse>(
-        `articles?${query}&pagination[page]=${page}&pagination[pageSize]=${PAGE_SIZE}`,
+        `${collection}?${query}&pagination[page]=${page}&pagination[pageSize]=${PAGE_SIZE}`,
         signal,
         what,
       );
@@ -246,6 +262,51 @@ export class StrapiClient {
       const updatedAt = str(row, "updatedAt");
       if (!documentId || !slug || !publishedAt || !updatedAt) throw invalid("公開済みの記事の欠けた項目");
       return { documentId, slug, publishedAt, updatedAt };
+    });
+  }
+
+  /**
+   * 結ばれた Keyword の語句が phrases のどれかと同じ企画の一覧。
+   * status=draft で読む（企画に下書きの区別は無いが、published だと、結ばれた記事が下書きのとき空に見える）。
+   * リレーションのキーが無い応答は、トークンに keyword・article の find が無いとき（Strapi はエラーにせずキーごと落とす）なので、例外にする
+   */
+  async listContentPlans(phrases: readonly string[], signal: AbortSignal): Promise<ContentPlan[]> {
+    if (phrases.length > PHRASES_PER_REQUEST) {
+      return [
+        ...(await this.listContentPlans(phrases.slice(0, PHRASES_PER_REQUEST), signal)),
+        ...(await this.listContentPlans(phrases.slice(PHRASES_PER_REQUEST), signal)),
+      ];
+    }
+    if (phrases.length === 0) return [];
+    const what = "企画の一覧";
+    const filters = phrases.map((phrase, index) => `filters[keyword][phrase][$in][${index}]=${encodeURIComponent(phrase)}`).join("&");
+    const rows = await this.listAll(
+      `status=draft&${filters}&populate[keyword][fields][0]=phrase&populate[keyword][fields][1]=monthly_volume&populate[article][fields][0]=documentId&populate[article][fields][1]=slug&sort[0]=documentId:asc`,
+      signal,
+      what,
+      "content-plans",
+    );
+    return rows.map((row) => {
+      const documentId = str(row, "documentId");
+      const planState = str(row, "plan_state");
+      const updatedAt = str(row, "updatedAt");
+      const { keyword, article } = row;
+      if (!documentId || !planState || !updatedAt || !isRecord(keyword) || article === undefined) {
+        throw invalid(`${what}の欠けた項目（トークンに content-plan・keyword・article の find があるかを確かめる）`);
+      }
+      const phrase = str(keyword, "phrase");
+      if (!phrase) throw invalid(`${what}の keyword の phrase`);
+      return {
+        documentId,
+        phrase,
+        monthlyVolume: typeof keyword.monthly_volume === "number" ? keyword.monthly_volume : null,
+        titleDraft: str(row, "title_draft") ?? "",
+        outline: str(row, "outline") ?? "",
+        planState,
+        articleDocumentId: isRecord(article) ? str(article, "documentId") : null,
+        articleSlug: isRecord(article) ? str(article, "slug") : null,
+        updatedAt,
+      };
     });
   }
 

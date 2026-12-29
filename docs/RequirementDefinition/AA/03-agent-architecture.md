@@ -18,7 +18,7 @@ BA-02 が内製化の対象とした 6 種の外部サービスのうち、**AA 
 |---|---|---|---|---|
 | `agent/keyword-researcher` | `CAP-02` | キーワード候補の抽出と検索意図の 3 分類（潜在 / 準顕在 / 顕在・指名）の割り当て。**検索ボリュームと SERP を根拠に付ける** | **OpenSEO**（キーワード調査・キーワード指標・SERP・GSC の実績）／ 既存の `E-01` | `E-01`（候補。`adoption_status: 候補`。`monthly_volume` を埋める） |
 | `agent/knowledge-scout` | `CAP-16` | SEO・BtoB マーケティングの外部知見の調査と要約。**競合ドメインの把握**。**ループの最初に、テーマの候補の語の市場データを集める**（2026-12-29。ADR-41）。採否は `R2` が決める | Web 調査 / **OpenSEO**（SERP 上の競合・ドメイン概要・順位キーワード・被リンク概要）／ `E-12` | 調査メモ（`docs/knowledge/` の Markdown）／ `E-12`（`source: market`） |
-| `agent/content-planner` | `CAP-03` | 採用済み `E-01` から構成案を作る | `E-01`（`adoption_status: 採用`）／ `E-12` | `E-03`（`plan_state: 起案`） |
+| `agent/content-planner` | `CAP-03` | **承認済みのテーマの `E-13` から、解説記事と支える記事の構成案を作る**（2026-12-29。ADR-42。毎晩）。手で起動したときは、採用済みの `E-01` から作る | `E-13`（`change.explainer`・`support_articles`）か `E-01`（`adoption_status: 採用`）／ `E-12`／ Web（公的機関・一次資料） | `E-03`（`plan_state: 起案`）／ `E-01`（`E-13` の語句だけ） |
 | `agent/content-writer` | `CAP-04` | 承認済み企画から記事の初稿を書く。**取材が必要な一次情報は扱わない**（`R4` が素材を用意する）。**2026-12-29 から、テーマを支える 2 本目の記事も書く**（ADR-41） | `E-03`（`plan_state: 承認済`）／ 承認済みの `E-13`（`content_rewrite`・`change.support_articles`） | `E-04`（`publishedAt` を設定しない下書き。本番は `strapi-prod` のトークンに公開の権限が無い。ADR-17） |
 | `agent/quality-checker` | `CAP-06` | 機械チェック（BA-04 の 3a）。リンク切れ・表記ゆれ・構造化データ・Lighthouse のしきい値 | `E-04`（下書き）／ `E-12`（`source: lighthouse`） | 指摘一覧（`E-12` として `docs/audits/quality/` に記録） |
 | `agent/design-implementer` | `CAP-05` | shadcn/ui と Tailwind のトークンに沿った UI コンポーネントの実装。**デザインの正本はコード側**（BA-02 の内製化方針） | `E-03` `E-06`（表示定義）／ `components.json` | 作業ツリー上のコード差分（コミットはしない） |
@@ -63,7 +63,7 @@ BA-02 が内製化の対象とした 6 種の外部サービスのうち、**AA 
 |---|---|---|---|---|---|
 | `agent/keyword-researcher` | strapi-mcp（本番は `strapi-prod`）／ **OpenSEO**（2.4） | **接続しない** | **接続しない** | `E-01` の作成・更新（`api::keyword.keyword`） | `E-01` の `adoption_status` を `採用` にする（`R2`）／ **見積もり 1,200 クレジット（2026-12-25 に 2,000 から下げた）超の調査**（`R2`） |
 | `agent/knowledge-scout` | **OpenSEO**（2.4）／ strapi-mcp（本番は `strapi-prod`。2026-12-25 に追加） | **接続しない** | **接続しない** | `E-01` の**参照だけ**（`list_keyword`・`get_keyword`。市場調査で、既に調べた語を買い直さないため） | 知見の採用（`R2`）／ **見積もり 2,000 クレジット（定期実行は 900）超の調査**（`R2`） |
-| `agent/content-planner` | strapi-mcp（本番は `strapi-prod`） | **接続しない** | **接続しない** | `E-03` の作成（2026-12-29 に更新を外した。Web を読めるようにしたため） | 企画の採否決定（`R2`。BA-04 のステップ 1） |
+| `agent/content-planner` | strapi-mcp（本番は `strapi-prod`） | **接続しない** | **接続しない** | `E-03` の作成と、テーマの企画の実行での `E-01` の作成（監視アプリが渡した語句だけ。ADR-42。更新は無し。2026-12-29 に更新を外した。Web を読めるようにしたため） | 企画の採否決定（`R2`。BA-04 のステップ 1） |
 | `agent/content-writer` | strapi-mcp（本番は `strapi-prod`） | **接続しない** | **接続しない** | `E-04` の**下書きのみ**（支える記事の実行では、渡された slug の作成だけ。`publishedAt` を設定する権限を与えない。本番は `strapi-prod` のトークンに公開・非公開化・削除の権限が無い。ADR-17） | なし（**記事の公開・公開済み記事への更新の反映・削除は `R2` が本番の管理画面で自ら行う**。ADR-17。このエージェントには実行手段が無い） |
 | `agent/quality-checker` | なし（ファイル読み取りのみ） | **接続しない** | **接続しない** | `E-04` の参照のみ | なし（`自律`） |
 | `agent/design-implementer` | なし | **接続しない** | **接続しない** | なし | main へのマージ（`R1`）・デプロイ（`R1`） |
@@ -292,7 +292,7 @@ flowchart LR
 | `agent/knowledge-scout` | `docs/knowledge/` `docs/audits/market/` | `未着手` |
 | `agent/design-implementer` | `frontend/verdant-virgo/src/`（作業ツリー） | `未着手` |
 | `agent/content-writer` | Strapi の `E-04`（`documentId` 単位。**下書きのみ**。ADR-17） | `未配線` |
-| `agent/distributable-builder` | `campaign-assets/<proposal_id>/`（作業場）／ Strapi の `E-04`（配布物の紹介記事の下書きだけ。`content_rewrite` は配布物の紹介記事に起票しないので、`content-writer` と同じ記事を書かない） | 実装済み（2026-12-28。ADR-39） |
+| `agent/distributable-builder` | `campaign-assets/<proposal_id>/`（作業場）／ Strapi の `E-04`（配布物の紹介記事の下書きだけ。`content_rewrite` は配布物の紹介記事に起票しないので、`content-writer` と同じ記事を書かない）／ 解説記事の `E-03` の `article` の関連（監視アプリが渡した 1 件だけ。ADR-42） | 実装済み（2026-12-28。ADR-39） |
 | `agent/campaign-planner` | Mautic の未公開のメールとキャンペーン（新しく作るだけ） | 実装済み（ADR-32・ADR-39） |
 
 衝突回避の規則は 3 つ。

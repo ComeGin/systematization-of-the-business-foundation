@@ -25,9 +25,9 @@ export interface LoopState {
   nextReader: Reader;
 }
 
-/** 新規のテーマ（distributable の @v1 で 版: 新規）なら、その読者。テーマでなければ null */
+/** 新規のテーマ（distributable の @v1 で 版: 新規。change.explainer がある）なら、その読者。テーマでなければ null（企画の経路より前の E-13 も数えない） */
 function themeReaderOf(proposal: Proposal): Reader | null {
-  if (proposal.change.kind !== "distributable") return null;
+  if (proposal.change.kind !== "distributable" || !proposal.change.explainer) return null;
   if (parseDistributableIdentifier(proposal.target.identifier)?.version !== 1) return null;
   const header = parseDistributableHeader(proposal.change.description);
   return header?.edition === "new" ? header.reader : null;
@@ -60,7 +60,9 @@ export function loopStateOf(input: {
 
   // 画面で差し戻した版。中身ができる前の差し戻しは、E-13 の識別子からテーマと版を引く
   const rejected = rejectedVersions(cycles, new Map(merged.map((proposal) => [proposal.proposal_id, proposal.target.identifier])));
-  const sentBack = new Set([...rejected.versions.map((entry) => entry.proposalId), ...rejected.unreadable]);
+  // 解説記事の企画を差し戻したテーマも、捨てたテーマに数える
+  const plansRejected = cycles.listItemsByKind("plan", ["rejected"]).map((item) => item.proposalId ?? item.sourceRef);
+  const sentBack = new Set([...rejected.versions.map((entry) => entry.proposalId), ...rejected.unreadable, ...plansRejected]);
   // PR を閉じて却下した E-13（main に入らないので、作業場の写しは draft のまま残る）
   const declined = new Set(cycles.listItemsByKind("proposal", ["rejected"]).map((item) => item.proposalId ?? item.sourceRef));
   const isDropped = ({ proposal_id, approval }: Proposal): boolean =>

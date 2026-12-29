@@ -72,9 +72,12 @@ function supportBlocked(item: Item): string | null {
   return null;
 }
 
-/** OK を押せる項目か。proposal は PR の承認で進む・配信できない deploy・中身がまだ無い・アイキャッチの無い項目は押させない */
+/** 承認をこの画面で行わない種類か（proposal は GitHub の PR、plan は Strapi の plan_state） */
+const approvedElsewhere = (item: Item): boolean => item.kind === "proposal" || item.kind === "plan";
+
+/** OK を押せる項目か。承認を別の所で行う種類・配信できない deploy・中身がまだ無い・アイキャッチの無い項目は押させない */
 function canApprove(item: Item): boolean {
-  if (item.state !== "awaiting_review" || item.kind === "proposal") return false;
+  if (item.state !== "awaiting_review" || approvedElsewhere(item)) return false;
   if (item.preview.kind === "pending") return false;
   if (item.preview.kind === "deploy" && item.preview.blocked) return false;
   if (coverMissing(item) || distributableBlocked(item) !== null || supportBlocked(item) !== null) return false;
@@ -93,6 +96,7 @@ function notApprovableReason(item: Item): string {
 
 /** 「作成中」の項目を作る作用のジョブ（engine.ts の openPreparingItem。kind ごと） */
 const PREPARING_JOB: Partial<Record<Item["kind"], string>> = {
+  plan: "cycle-content-plan",
   article: "cycle-apply-content",
   campaign: "cycle-campaign",
   distributable: "cycle-distributable",
@@ -137,12 +141,15 @@ export function CycleItemPanel({ item, collectBlocked = false }: { item: Item; c
   const approvable = canApprove(item);
   const allChecked = item.checklist.length > 0 && item.checklist.every((entry) => checked.has(entry.id));
   // 準備中（作用のジョブが止まった・中身を作れない）の項目も差し戻せる。中身の無い項目は「実行した」を押させない
+  // 企画の差し戻しは Strapi で行う。画面で閉じられるのは、解説記事の企画ができなかったテーマだけ（control-plane の service.ts と同じ条件）
+  const planned = item.preview.kind === "plan" && item.preview.plans.some((plan) => plan.role === "explainer");
   const rejectable =
     item.kind !== "proposal" &&
+    !planned &&
     (item.state === "preparing" || item.state === "awaiting_review" || item.state === "approved" || item.state === "failed_check");
   // キャンペーンは OK が送信の予約で、監視アプリ（campaign-send）が送る。「実行した」は出さない（control-plane も拒む）
   const executable =
-    item.kind !== "proposal" &&
+    !approvedElsewhere(item) &&
     item.kind !== "campaign" &&
     item.preview.kind !== "pending" &&
     (item.state === "approved" || item.state === "failed_check");
@@ -271,7 +278,7 @@ export function CycleItemPanel({ item, collectBlocked = false }: { item: Item; c
           <ItemPreview preview={item.preview} item={item} />
         </div>
 
-        {item.state === "awaiting_review" && item.kind !== "proposal" ? (
+        {item.state === "awaiting_review" && !approvedElsewhere(item) ? (
           <SpaceBetween size="s">
             <Box variant="awsui-key-label">確認項目（すべて入れると OK を押せる）</Box>
             {item.checklist.length === 0 ? (
@@ -311,7 +318,7 @@ export function CycleItemPanel({ item, collectBlocked = false }: { item: Item; c
           </div>
         ) : null}
 
-        {STEP_STATES.has(item.state) ? (
+        {STEP_STATES.has(item.state) && item.kind !== "plan" ? (
           <div>
             <Box variant="awsui-key-label">手順（上から順に行う。コマンドはコピーして自分の端末で実行する）</Box>
             <CommandList steps={item.steps} />

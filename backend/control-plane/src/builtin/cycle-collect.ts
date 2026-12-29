@@ -7,6 +7,7 @@
 //      失敗・見送り・成果物の無い partial／success で終わった実行の準備中の項目は failed_check に（差し戻せる。I2）。
 //      支える記事（targetIds に support:<slug>。項目の sourceRef は <proposal_id>#<slug>）の article には、解説記事の公開とリンクの状態を足す。
 //      OK を待つ支える記事は、作った実行が対象の期間から外れた後も、項目の記事の ID から中身を作り直す（解説記事の公開はいつになるか分からないため）
+//      テーマの記事の企画（plan の項目。cycle-content-plan）は、実行の記録ではなく本番の Strapi の企画と plan_state から、中身と状態を決める
 //   4. キーワードの経路の下書き（content-writer の通常の実行）を article の項目に（sourceRef は strapi:article:<documentId>）
 //   5. article-cover の cover-pending・campaign-asset-upload の asset の印を、項目の中身（手順の元）に入れる
 //   6. executed の項目を確かめ（confirmed／failed_check）、確かめ済みの article・distributable・code が配信に含まれたら反映を記録する
@@ -43,12 +44,14 @@ import { evidenceOf, proposalItemInput, titleOf } from "../cycle/proposal-item.j
 import { itemShapeOf, readProposals } from "../cycle/proposals.js";
 import { listRecentItems, markReflections } from "../cycle/reflection.js";
 import { explainerStateOf, isSupportRef, SUPPORT_TARGET_PREFIX, supportRef } from "../cycle/support.js";
+import { planItemStateOf, planNeedsOf, planPreviewOf, planStatusOf, queriesOf } from "../cycle/theme-plans.js";
 import type { Proposal } from "../definitions/proposal.js";
 import { GitHubClient } from "../integrations/github.js";
 import { IntegrationError } from "../integrations/http.js";
 import { MauticReader } from "../integrations/mautic.js";
 import { StrapiClient } from "../integrations/strapi.js";
 import { logLine } from "../log.js";
+import { redactPii } from "../pii.js";
 import type { UpsertCycleItemInput } from "../store/cycles.js";
 import { toIsoJst } from "../time.js";
 import { closeStaleCycles, skipped } from "./cycle.js";
@@ -412,6 +415,45 @@ async function refreshSupportItems(c: Collector, src: PreviewSources, mainById: 
   }
 }
 
+/** 企画の項目のうち、毎朝 Strapi と合わせるもの。差し戻しの後に人が企画を直して承認することがあるので、rejected も見る */
+const PLAN_SYNC_STATES: readonly CycleItem["state"][] = ["preparing", "awaiting_review", "failed_check", "rejected"];
+
+/**
+ * テーマの記事の企画の項目を、本番の Strapi の企画（語句で引く）と plan_state に合わせる。人の承認は Strapi だけで行う。
+ * 変わっていない項目は書かない（更新時刻が変わると、差し戻しの理由が毎朝の要約に出続けるため）
+ */
+async function collectPlans(c: Collector, runs: RunRecord[], src: PreviewSources, mainById: Map<string, Proposal>): Promise<void> {
+  const { cycles } = c.ctx;
+  const items = cycles.listItemsByKind("plan", [...PLAN_SYNC_STATES]);
+  if (items.length === 0) return;
+  const { strapi, strapiBaseUrl } = src;
+  if (!strapi || !strapiBaseUrl) {
+    c.notes.push("記事の企画: Strapi の読み取りの設定が無いため確かめなかった");
+    return;
+  }
+  // 企画を書いている途中の項目を「できていない」と数えない
+  const running = runs.some((run) => run.agentName === "content-planner" && run.status !== "finished");
+  await c.step("記事の企画", async () => {
+    const plans = await strapi.listContentPlans(queriesOf(items.flatMap((item) => mainById.get(item.sourceRef) ?? [])), src.signal);
+    for (const item of items) {
+      const proposal = mainById.get(item.sourceRef);
+      const needs = proposal ? planNeedsOf(proposal) : [];
+      if (needs.length === 0 || (running && item.state === "preparing")) continue;
+      const statuses = needs.map((need) => planStatusOf(need, plans));
+      const { state, reason } = planItemStateOf(statuses);
+      // 企画が無いまま人が閉じたテーマは、閉じたままにする
+      if (item.state === "rejected" && state === "failed_check") continue;
+      const preview = planPreviewOf(statuses, strapiBaseUrl, (text) => redactPii(text).text);
+      if (item.state === state && item.stateReason === reason && JSON.stringify(item.preview) === JSON.stringify(preview)) continue;
+      const { kind, stage, sourceRef, proposalId, title, summary, evidence } = item;
+      cycles.upsertItem({ cycleId: c.cycleId, kind, stage, sourceRef, proposalId, title, summary, evidence, preview });
+      cycles.transition(item.itemId, [item.state], state, reason);
+      if (state === "failed_check") c.counts.failedCheck++;
+      else c.counts.filled++;
+    }
+  });
+}
+
 /**
  * 7. OK の後に中身が変わって送らなかった campaign を作り直す。作り直すのは中身に記録した記事・メール・キャンペーンの ID から
  * （作用のジョブの実行が見る範囲〈RUN_LOOKBACK_DAYS〉より古くても作り直せるように、実行の記録は使わない。ID は実行の CREATED: と同じもの）。
@@ -615,6 +657,7 @@ export const cycleCollect: BuiltinHandler = async ({ ctx, runId, signal }): Prom
   collectManual(c, mainProposals);
   if (!signal.aborted) await collectActionRuns(c, runs, src, mainById, listRecentItems(cycles));
   if (!signal.aborted) await refreshSupportItems(c, src, mainById);
+  if (!signal.aborted) await collectPlans(c, runs, src, mainById);
   if (!signal.aborted) await collectKeywordDrafts(c, runs, src);
   if (!signal.aborted) await rebuildChangedCampaigns(c, src, mainById);
   if (!signal.aborted) await confirmAndReflect(c, signal);

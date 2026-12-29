@@ -58,6 +58,7 @@ describe("loadSchedules", () => {
           cycleDays: null,
           proposalKinds: null,
           supportArticles: false,
+          themePlans: false,
           dailyManual: false,
           overview: null,
           stage: null,
@@ -78,6 +79,7 @@ describe("loadSchedules", () => {
           cycleDays: null,
           proposalKinds: null,
           supportArticles: false,
+          themePlans: false,
           dailyManual: false,
           overview: null,
           stage: null,
@@ -343,6 +345,27 @@ describe("実在の定期実行の定義（ops/schedules）", () => {
       expect(job?.prompt?.split("\n")[0]).toMatch(/`SUPPORT: slug=` で始まる行が無ければ.*止まる/);
       // 支える記事を扱う定義はこの 1 本だけ
       expect(jobs.filter((entry) => entry.supportArticles).map((entry) => entry.id)).toEqual(["cycle-support-article"]);
+    });
+
+    it.skipIf(!root)("cycle-content-plan は毎晩 01:00 に content-planner を起動し、cycle-distributable（01:30）より前に終わる", async () => {
+      const { jobs } = await loadSchedules(root!);
+      const job = jobs.find((entry) => entry.id === "cycle-content-plan");
+      expect(job).toMatchObject({
+        kind: "agent",
+        agent: "content-planner",
+        enabled: true,
+        cron: "0 1 * * *",
+        timeoutSec: 1500,
+        stage: "create",
+        themePlans: true,
+        supportArticles: false,
+        proposalKinds: null,
+        after: [],
+      });
+      expect(jobs.find((entry) => entry.id === "cycle-distributable")?.cron).toBe("30 1 * * *");
+      // 古い監視アプリは theme_plans を知らず、行の無いまま起動する。採用済みの語の経路に進ませない指示を先頭に置く
+      expect(job?.prompt?.split("\n")[0]).toMatch(/`THEME_PLANS:` で始まる行が無ければ.*止まる/);
+      expect(jobs.filter((entry) => entry.themePlans).map((entry) => entry.id)).toEqual(["cycle-content-plan"]);
     });
 
     it.skipIf(!root)("支える記事を選ぶ承認の状態は、起動される側（プロンプトと content-writer の定義）も受け付ける", async () => {

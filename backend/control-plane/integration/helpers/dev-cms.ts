@@ -90,6 +90,48 @@ export async function deleteArticle(documentId: string): Promise<void> {
   expectStatus(res, [200, 204, 404], "記事の削除");
 }
 
+// 記事の企画（E-03）と Keyword（E-01）
+
+const KEYWORD = "api::keyword.keyword";
+const CONTENT_PLAN = "api::content-plan.content-plan";
+
+async function createEntry(type: string, data: Record<string, unknown>, what: string): Promise<string> {
+  const res = await admin<{ data?: { documentId?: string } }>(`/content-manager/collection-types/${type}`, { method: "POST", body: data });
+  expectStatus(res, [200, 201], `${what}の作成`);
+  const documentId = res.json?.data?.documentId;
+  if (!documentId) throw new Error(`Strapi: 作った${what}の documentId が無い`);
+  return documentId;
+}
+
+/** Keyword を作る（content-planner が strapi-prod の create_keyword で行うことの代わり） */
+export const createKeyword = (phrase: string): Promise<string> =>
+  createEntry(KEYWORD, { phrase, adoption_status: "adopted", intent_code: "latent", audience: "welfare_partner", monthly_volume: 90 }, "Keyword");
+
+/** 企画を起案する（content-planner が strapi-prod の create_content-plan で行うことの代わり） */
+export const createContentPlan = (input: { title: string; outline: string; keywordId: string }): Promise<string> =>
+  createEntry(
+    CONTENT_PLAN,
+    { title_draft: input.title, outline: input.outline, plan_state: "drafted", assignee_role: "R2", keyword: { connect: [{ documentId: input.keywordId }] } },
+    "企画",
+  );
+
+/** 企画を更新する（plan_state は人が管理画面で行う承認・差し戻し、article は記事を書いたエージェントの結びつけの代わり） */
+export async function updateContentPlan(documentId: string, input: { title: string; planState: "approved" | "sent_back"; articleId?: string }): Promise<void> {
+  const res = await admin(`/content-manager/collection-types/${CONTENT_PLAN}/${documentId}`, {
+    method: "PUT",
+    body: { title_draft: input.title, plan_state: input.planState, ...(input.articleId ? { article: { connect: [{ documentId: input.articleId }] } } : {}) },
+  });
+  expectStatus(res, [200], "企画の更新");
+}
+
+async function deleteEntry(type: string, documentId: string, what: string): Promise<void> {
+  const res = await admin(`/content-manager/collection-types/${type}/${documentId}`, { method: "DELETE" });
+  expectStatus(res, [200, 204, 404], `${what}の削除`);
+}
+
+export const deleteKeyword = (documentId: string): Promise<void> => deleteEntry(KEYWORD, documentId, "Keyword");
+export const deleteContentPlan = (documentId: string): Promise<void> => deleteEntry(CONTENT_PLAN, documentId, "企画");
+
 /** Content API（読み取り専用トークン）で読んだ記事の cover（無ければ null） */
 export async function articleCover(documentId: string, status: "draft" | "published"): Promise<{ id: number; url: string } | null> {
   const res = await http<{ data?: { cover?: { id: number; url: string } | null } }>(

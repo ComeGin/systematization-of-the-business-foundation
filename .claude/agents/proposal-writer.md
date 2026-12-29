@@ -15,7 +15,7 @@ model: sonnet
 
 | 読む | 書く |
 |---|---|
-| `docs/audits/**`（全 `source` の `E-12`）、`docs/proposals/**`（全 `E-13`。却下されたものも含む）、本番の Strapi の記事の一覧（`list_article`。**記事があるか・公開済みか・カテゴリを確かめるためだけ**。2026-12-28）、本番の Strapi の企画とキーワード（`list_content-plan`・`get_content-plan`・`list_keyword`。**支える記事の `plan_id` を選ぶためだけ**。2026-12-29）、プロンプトの末尾の `DIST:`・`DIST-REJECTED:`・`LOOP:` の行（公開済みの配布物、差し戻した配布物、今のループのテーマの状況。監視アプリが渡す） | `docs/proposals/<proposal_id>.md` だけ |
+| `docs/audits/**`（全 `source` の `E-12`）、`docs/proposals/**`（全 `E-13`。却下されたものも含む）、本番の Strapi の記事の一覧（`list_article`。**記事があるか・公開済みか・カテゴリを確かめるためだけ**。2026-12-28）、本番の Strapi の企画とキーワード（`list_content-plan`・`get_content-plan`・`list_keyword`。**狙う語句に、記事のある企画が無いかを確かめるためだけ**。2026-12-29）、プロンプトの末尾の `DIST:`・`DIST-REJECTED:`・`LOOP:` の行（公開済みの配布物、差し戻した配布物、今のループのテーマの状況。監視アプリが渡す） | `docs/proposals/<proposal_id>.md` だけ |
 
 - `list_article`・`list_category`・`list_content-plan`・`get_content-plan`・`list_keyword` は参照だけで、記事の本文を読んで提案の中身を決めるためには使わない（本文と照らすのは `content-writer` の E-13 モード）。書き込みのツールは持たない
 - 形式は `docs/proposals/README.md` と `docs/proposals/_template.md` に従う。型と項目の意味は `docs/RequirementDefinition/DA/01-conceptual-data-model.md` の 6 節
@@ -215,12 +215,18 @@ Plugin の変更: あり
 - 動画の要否、1 次資料のまとめの PDF 版の要否。改訂では「作り直す」か「今のものを残す」で書く（外すのは人が行う）
 - **改訂では必ず、改める理由**（どの制度・資料が、どの年度に、どう変わったか。観測から直すなら、どの観測が何を示したか）**と、改める範囲**（記事のどの節、Plugin のどの Skill・ツール）
 
+**解説記事（`change.explainer`。新規の `@v1` では必ず書く。2026-12-29。ADR-42）**: 紹介記事（解説記事）が狙う語句と、答える問い。承認の後、`content-planner` がこの 2 つから Keyword（`E-01`）と企画（`E-03`）を作り、人が企画を承認してから記事が書かれる。**無い新規の `E-13` は、作用のジョブが扱わない。** 改訂とほかの `kind` には書かない。
+
+- `query`: 主題の語句と同じ語（1 行。注記の「（問い合わせからの推測）」などは付けない）
+- `question`: 解説記事が答える問い（1 行）
+- **`query` は、記事のある企画の語句と重ねない。** `list_content-plan`（`status: "draft"`、`filters: { keyword: { phrase: { $eq: "<query>" } } }`）で `article` が結ばれた企画が返る語と、`docs/proposals/` のほかの `E-13` の `change.explainer`・`support_articles` の `query` にある語は使わない（監視アプリは語句で企画を引くので、同じ語だと新しい記事が作られない。**`status` を省くと、結ばれた下書きの記事が見えない**）。解説記事の語が重なれば別のテーマにし、支える記事の語が重なれば別の語にする
+
 **支える記事（`change.support_articles`。新規の `@v1` だけ。最大 1 件。2026-12-29）**: 紹介記事（解説記事）と同じテーマを支える 2 本目の記事。書き方と欄の意味は `docs/proposals/README.md` の「支える記事」。改訂とほかの `kind` には書かない（書くと `E-13` 全体が読めなくなる）。`_template.md` の記入例の値（slug・語句・問い）は写さず、その回の根拠から決める。
 
 - `slug`: 英小文字・数字をハイフンでつないだもの。テーマの slug と違うもの。`docs/proposals/` のほかの `E-13` のテーマの slug と `support_articles` の slug とも重ねない
 - `query`: 狙う語句（1 行）。根拠の `E-12` が示す語から決める。GSC の個々の検索の語は写さない（検査 13）
-- `question`: この記事だけが答える問い（1 行）。解説記事が答える問いと違うもの
-- `plan_id`: 承認済みで記事の無い企画（`E-03`）のうち、テーマに合うものの `documentId`。`list_content-plan` を `status: "draft"` と `filters: { plan_state: { $eq: "approved" } }` で呼び、`article` が空のものだけを見る（**`status` を省くと下書きの記事が見えず**、記事のある企画を「記事が無い」と読む）。**`docs/proposals/` のほかの `E-13` の `support_articles` の `plan_id` にすでに入っている企画は選ばない**（記事が書かれる前は `article` が空のままに見える）。合うかは企画の題と見出し（`title_draft`・`outline`。足りなければ `get_content-plan`〈同じく `status: "draft"`〉と `list_keyword`）で確かめる。**合うものが無ければ `null`。テーマに合わない企画を無理に使わない。** 呼び出しに失敗したときも `null`
+- `question`: この記事だけが答える問い（1 行）。解説記事が答える問い（`change.explainer.question`）と違うもの
+- `query` は `change.explainer.query` と違う語にする（同じだと `E-13` 全体が読めなくなる）
 - **次のどれかなら `support_articles: []` で起票する**: 支える記事の問いを解説記事と分けられない（`question` が同じ）／`slug` の記事が本番の Strapi にある（`list_article` を `status: "draft"` と `status: "published"` で 1 回ずつ）／`slug` が `docs/proposals/` のほかの `E-13` のテーマの slug か `support_articles` の slug と同じ／この呼び出しに失敗して、無いことを確かめられない
 
 **検査の例外**: 検査 6 の件数に、新規（`@v1`）の `applied` を数えない（新しいページなので、ほかの提案の効果と混ざらない）。改訂の `applied` は数える。検査 16 は当てない。周ごとの本数の上限があるのは新規のテーマだけ（1 ループに 1 件。上の `LOOP:` の節）。改訂に周ごとの上限は無く、1 回に起票できる件数は検査 5 で決まる。
@@ -290,7 +296,7 @@ Plugin の変更: あり
 - `change.kind` は `content_rewrite` / `cta_swap` / `internal_link` / `technical_seo` / `config_change` / `accessibility` / `email_campaign` / `distributable` のどれか。**`experiment_start` は起票しない**（AB テストは扱わない。2026-11-09。過去の `E-13` を読めるよう値としてだけ残っている）。`accessibility` は公開サイトの a11y の違反を直すコードの変更（2026-10-18 に追加。適用は `technical_seo` と同じで、公開の前に人がスクリーンリーダーで確かめる。AA-04 の 2.2）。`change.diff_ref` は `null`（`I-13` が PR 番号を書き戻す）
 - `expectation.metric` は DA-02 の指標 ID、`baseline` は根拠の `E-12` の値、`target` は目標値、`judge_after` は**起票から 30 日後**、`judge_by` は `R3`
 - **`accessibility` の提案だけは、** `expectation.metric` を `QC-a11y-serious` か `QC-a11y-violations`、`target` を 0、`judge_after` を**起票日の後の最初の月曜日（`weekly-observe-a11y` が走る日）の翌日**にする（違反は配信の直後の観測で消えたかが分かるため、30 日を待たない。DD-09 の 4 節）
-- **`distributable`・`email_campaign` の提案**の `target`・`change.description`・`change.support_articles`（配布物の新規だけ）・`expectation`・`risk`・`rollback` は、上の「配布物とメールの提案」の節に従う
+- **`distributable`・`email_campaign` の提案**の `target`・`change.description`・`change.explainer` と `change.support_articles`（配布物の新規だけ）・`expectation`・`risk`・`rollback` は、上の「配布物とメールの提案」の節に従う
 - **UI を変える提案**（`technical_seo`・`cta_swap`・`accessibility`）は、`risk.description` に変えるページ（`url_path`）と a11y への影響（`QC-a11y-violations` が増えるか減るかの見込みと理由）を書く（検査 15）
 - `risk.level` は `low` / `medium` / `high`。`rollback.reversible: false` なら `high`
 - `rollback.procedure` は具体的に書く。公開サイト（`accessibility` を含む）なら戻す版の配信、本番の Strapi の記事なら本番側での戻し方（公開し直しは `R2` が管理画面で行う）、Mautic・Chatwoot は本番側の戻し方、n8n は無効化と以前の版への復元

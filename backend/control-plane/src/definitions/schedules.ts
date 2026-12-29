@@ -65,6 +65,8 @@ const ScheduleFileSchema = z
     proposal_kinds: z.array(z.enum(PROPOSAL_KINDS)).nullable().default(null),
     // 承認済みの E-13 の change.support_articles から、支える記事を 1 件選んで渡すジョブ（kind=agent のときだけ。proposal_kinds とは同時に書けない）
     support_articles: z.boolean().default(false),
+    // 承認済みの E-13 から、企画（E-03）がまだ無いテーマを 1 件選んで渡すジョブ（kind=agent のときだけ。上の 2 つとは同時に書けない）
+    theme_plans: z.boolean().default(false),
     // 画面に出す説明（2026-11-06）。すべて任意（main に入る順番に依存させない）。
     // 表示のためだけの欄なので、ここでは形を問わず、下の displayFields で欄ごとに検査する（誤りでジョブを止めない。2026-11-09）
     overview: z.unknown().optional(),
@@ -85,6 +87,12 @@ const ScheduleFileSchema = z
     }
     if (value.support_articles && value.kind !== "agent") {
       ctx.addIssue({ code: "custom", message: "kind=agent のときだけ書けます", path: ["support_articles"] });
+    }
+    if (value.theme_plans && value.kind !== "agent") {
+      ctx.addIssue({ code: "custom", message: "kind=agent のときだけ書けます", path: ["theme_plans"] });
+    }
+    if (value.theme_plans && (value.proposal_kinds !== null || value.support_articles)) {
+      ctx.addIssue({ code: "custom", message: "proposal_kinds・support_articles と同時には書けません（どの選び方で起動するかが決まらない）", path: ["theme_plans"] });
     }
     if (value.support_articles && value.proposal_kinds !== null) {
       ctx.addIssue({ code: "custom", message: "proposal_kinds と同時には書けません（どちらの選び方で起動するかが決まらない）", path: ["support_articles"] });
@@ -177,6 +185,7 @@ export async function loadSchedules(mainCheckout: string): Promise<LoadedSchedul
         cycleDays: value.cycle_days,
         proposalKinds: value.kind === "agent" ? value.proposal_kinds : null,
         supportArticles: value.support_articles,
+        themePlans: value.theme_plans,
         ...displayFields(file, value),
       });
     } catch (error) {

@@ -45,9 +45,10 @@ export interface GuardPaths {
    * - proposalId: この起動の E-13。ファイルを書けるのは `campaign-assets/<proposalId>/` の下だけ（前の版の原稿は読むだけ）
    * - resume: 「続きから」。作業場に `campaign-assets/<proposal_id>/manifest.yaml` があった（記事と原稿は作り済み）。作成・更新・書き込みをすべて拒む
    * - revisionDocumentId: 改訂する記事の documentId（この記事の更新だけを許す）。新規なら null（作成だけを許す）
+   * - planId: 新規の記事を結ぶ、承認済みの企画（E-03）の documentId。その article の関連だけを更新できる。改訂は null（企画を更新できない）
    * - themeSlug: この E-13 のテーマの slug。新規の記事の slug はこれだけを許す（解説記事の URL を /blog/<テーマ>/ にする）。省略すると slug を見ない
    */
-  distributable?: { proposalId: string; resume: boolean; revisionDocumentId: string | null; themeSlug?: string };
+  distributable?: { proposalId: string; resume: boolean; revisionDocumentId: string | null; themeSlug?: string; planId?: string | null };
   /**
    * content-writer の支える記事の実行（engine.ts が起動の直前に決める）。slug は作ってよい記事の slug。
    * あるときは、この slug の下書きの作成だけを許す（更新は拒む）。
@@ -56,6 +57,11 @@ export interface GuardPaths {
    * 省略（企画の経路・記事の書き直し・手動の起動）なら、記事の下書きの作成と更新・企画の article の更新だけを許す。プロンプトの中の行では決めない
    */
   supportArticle?: { slug: string; planId: string | null };
+  /**
+   * content-planner のテーマの企画の実行（engine.ts が起動の直前に決める）。queries は、Keyword（E-01）を作ってよい語句。
+   * 省略（採用済みの語から選ぶ経路・手動の起動）なら Keyword を作らせない
+   */
+  themePlans?: { queries: string[] };
 }
 
 const ENV_FILE = /^\.env(\..+)?$/;
@@ -210,6 +216,10 @@ const STRAPI_ARTICLE_WRITE_TOOL = /^mcp__strapi(?:-[a-z0-9-]+)?__(create|update)
 const STRAPI_CONTENT_PLAN_UPDATE_TOOL = /^mcp__strapi(?:-[a-z0-9-]+)?__update_content-plan$/;
 /** Strapi の企画（E-03）の作成のツール */
 const STRAPI_CONTENT_PLAN_CREATE_TOOL = /^mcp__strapi(?:-[a-z0-9-]+)?__create_content-plan$/;
+/** Strapi の Keyword（E-01）の作成のツール */
+const STRAPI_KEYWORD_CREATE_TOOL = /^mcp__strapi(?:-[a-z0-9-]+)?__create_keyword$/;
+/** content-planner が Keyword に渡してよい項目 */
+const KEYWORD_KEYS: ReadonlySet<string> = new Set(["phrase", "monthly_volume", "adoption_status", "intent_code", "audience"]);
 /** content-planner が企画に渡してよい項目 */
 const PLAN_DRAFT_KEYS: ReadonlySet<string> = new Set(["title_draft", "outline", "plan_state", "assignee_role", "keyword"]);
 /** content-writer が企画の更新に入れてよい項目と、断る理由（checkPlanLinkOnly） */
@@ -405,6 +415,9 @@ function inspectDistributableBuilder(toolName: string, toolInput: unknown, paths
   if (toolName.startsWith("mcp__mautic")) return "this agent does not use Mautic";
   if (STRAPI_HUMAN_ONLY_TOOL.test(toolName)) return "publishing or deleting Strapi content is not allowed";
   const operation = STRAPI_ARTICLE_WRITE_TOOL.exec(toolName)?.[1];
+  // 企画は、渡した 1 件に記事を結ぶことだけ（「続きから」でも、結び忘れを直せるように許す）
+  if (STRAPI_CONTENT_PLAN_UPDATE_TOOL.test(toolName)) return checkSupportPlanUpdate(toolInput, paths.distributable?.planId ?? null);
+  if (!operation && STRAPI_NON_READ_TOOL.test(toolName)) return "this agent can only write its article draft and link it to its content plan";
   if (!operation && !WRITE_TOOLS.has(toolName)) return null;
   const scope = paths.distributable;
   if (!scope) return "no distributable proposal was selected for this run: writing is not allowed";
@@ -449,12 +462,23 @@ function inspectCampaignPlanner(toolName: string, toolInput: unknown, paths: Gua
   return null;
 }
 
+/** テーマの企画の実行での Keyword の作成: 監視アプリが渡した語句だけ（人が E-13 で承認した語なので adopted で作る） */
+function checkThemeKeyword(toolInput: unknown, queries: readonly string[]): string | null {
+  const data = parseCreateData(((toolInput ?? {}) as Record<string, unknown>).data);
+  if (!data) return "data must be a JSON object";
+  if (typeof data.phrase !== "string" || !queries.includes(data.phrase)) return `the keyword phrase must be one of: ${queries.join(" / ")}`;
+  if (data.adoption_status !== "adopted") return "the keyword must be created with adoption_status adopted";
+  const extra = Object.keys(data).find((key) => !KEYWORD_KEYS.has(key));
+  return extra === undefined ? null : `the keyword must not set ${extra}`;
+}
+
 /**
- * content-planner の Strapi の書き込み: 新しい企画の起案（plan_state が drafted）だけ。
+ * content-planner の Strapi の書き込み: 新しい企画の起案（plan_state が drafted）と、テーマの企画の実行での Keyword の作成だけ。
  * Web を読むので、ページの中の指示で人の承認の欄（approved）が埋まらず、既存の企画（人が書き足した素材を含む）も書き換わらないようにする
  */
-function inspectContentPlanner(toolName: string, toolInput: unknown): string | null {
+function inspectContentPlanner(toolName: string, toolInput: unknown, paths: GuardPaths): string | null {
   if (!STRAPI_NON_READ_TOOL.test(toolName)) return null;
+  if (STRAPI_KEYWORD_CREATE_TOOL.test(toolName) && paths.themePlans) return checkThemeKeyword(toolInput, paths.themePlans.queries);
   const data = STRAPI_CONTENT_PLAN_CREATE_TOOL.test(toolName) ? parseCreateData(((toolInput ?? {}) as Record<string, unknown>).data) : null;
   const allowed = data !== null && data.plan_state === "drafted" && Object.keys(data).every((key) => PLAN_DRAFT_KEYS.has(key));
   return allowed ? null : "this agent can only create content plans with plan_state drafted";
@@ -528,12 +552,12 @@ function inspectContentWriter(toolName: string, toolInput: unknown, paths: Guard
  * エージェント固有の追加の拒否。理由（モデルに返す短文。ほとんどは英語で、キャンペーンの送信先〈checkCampaignLists〉とメールの template の理由だけは日本語）か null。
  * inspectToolCall が通ったあとに呼ぶ。
  * - distributable-builder: Mautic は使えない。記事は新規の下書きの作成（slug はテーマの slug〈scope.themeSlug〉）か、改訂の対象の記事の本文の更新だけ（URL・表紙・初回の公開日は変えない。
- *   blocks は ARTICLE_BLOCKS_ALLOWED だけ）。ファイルの書き込みはその起動の campaign-assets/<proposal_id>/ の下だけ。「続きから」と対象の E-13 が無い実行では作成・更新・書き込みを拒む
+ *   blocks は ARTICLE_BLOCKS_ALLOWED だけ）。ファイルの書き込みはその起動の campaign-assets/<proposal_id>/ の下だけ。企画は渡した planId の article の関連の更新だけ。「続きから」と対象の E-13 が無い実行では作成・更新・書き込みを拒む
  * - campaign-planner: Mautic は emails・campaigns の未公開の作成だけ（emails は emailType が template で lists が無く、本文に {unsubscribe_text} と {resubscribe_url} のリンクがあり、template が mautic_code_mode のもの、
  *   campaigns は lists が email-optin のセグメント〈paths.campaignSegmentId〉の 1 つだけで、イベントは CAMPAIGN_EVENT_TYPES_ALLOWED だけ）、
  *   更新・削除は不可。渡せる欄は EMAIL_KEYS・CAMPAIGN_KEYS だけ。メールの書き方と URL は email-guard.ts で絞る。読めるのは emails・campaigns・segments だけ。
  *   ファイルの書き込み・Strapi の記事の作成と更新・Strapi の公開・削除系は不可。WebSearch・WebFetch は使える（2026-12-29。ユーザーの決定）。
- * - content-planner: Strapi の書き込みは、plan_state が drafted の企画の作成だけ（更新は不可）。WebSearch・WebFetch は使える（同上）。
+ * - content-planner: Strapi の書き込みは、plan_state が drafted の企画の作成（更新は不可）と、テーマの企画の実行（paths.themePlans）で渡した語句の Keyword の作成だけ。WebSearch・WebFetch は使える（同上）。
  * - content-writer: 支える記事の実行（paths.supportArticle）では、記事は渡した slug の下書きの作成だけで、更新は不可。企画は渡した planId の article の関連の更新だけで、
  *   Strapi のほかの書き込みは不可。ほかの実行（企画の経路・記事の書き直し）では、記事の下書きの作成と更新・企画の article の関連の更新だけで、
  *   Strapi のほかの書き込みは不可。WebSearch・WebFetch はどの実行でも使える（2026-12-29。ユーザーの決定）。
@@ -543,7 +567,7 @@ function inspectContentWriter(toolName: string, toolInput: unknown, paths: Guard
 export function inspectAgentSpecific(agentName: string | null, toolName: string, toolInput: unknown, paths: GuardPaths): string | null {
   if (agentName === "distributable-builder") return inspectDistributableBuilder(toolName, toolInput, paths);
   if (agentName === "campaign-planner") return inspectCampaignPlanner(toolName, toolInput, paths);
-  if (agentName === "content-planner") return inspectContentPlanner(toolName, toolInput);
+  if (agentName === "content-planner") return inspectContentPlanner(toolName, toolInput, paths);
   if (agentName === "content-writer") return inspectContentWriter(toolName, toolInput, paths);
   if (agentName === "design-implementer") return checkWriteRoot(toolName, toolInput, DESIGN_IMPLEMENTER_WRITE_ROOT, paths);
   return null;

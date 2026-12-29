@@ -8,7 +8,7 @@ import { FINGERPRINT_CHANGED } from "../../src/cycle/fingerprint.js";
 import { IntegrationError } from "../../src/integrations/http.js";
 import { MauticReader } from "../../src/integrations/mautic.js";
 import { MauticPublisher } from "../../src/integrations/mautic-publish.js";
-import { StrapiClient } from "../../src/integrations/strapi.js";
+import { type ContentPlan, StrapiClient } from "../../src/integrations/strapi.js";
 import { toIsoJst } from "../../src/time.js";
 import { makeConfig, makeCtx, proposalText, tempDir, writeAt } from "../helpers/runner.js";
 
@@ -560,11 +560,11 @@ const DOC = "doc1";
 
 /** 承認済みの distributable の E-13（支える記事は 1 件まで）を main に置く */
 function writeSupportProposal(id = SUPPORT_PRP, slug = SLUG) {
-  const supports = [{ slug, query: "処遇改善加算 要件", question: `${slug} の問い`, plan_id: null }];
+  const supports = [{ slug, query: "処遇改善加算 要件", question: `${slug} の問い` }];
   const content = proposalText({ id, state: "approved", identifier: `distributable:${THEME}@v1` })
     .replace("kind: technical_seo", "kind: distributable")
     .replace('description: "変更の説明"', `description: ${JSON.stringify("読者: welfare_partner\n版: 新規\nPlugin の変更: あり\n説明")}`)
-    .replace("  diff_ref: null", `  support_articles: ${JSON.stringify(supports)}\n  diff_ref: null`);
+    .replace("  diff_ref: null", `  explainer: { query: 処遇改善加算, question: 何を確かめればよいか }\n  support_articles: ${JSON.stringify(supports)}\n  diff_ref: null`);
   writeAt(`${dir}/main`, `docs/proposals/${id}.md`, content);
 }
 
@@ -828,5 +828,111 @@ describe("cycle-collect の支える記事（異常系）", () => {
     await run(ctx);
     expect(ctx.cycles.getItem(items[failedKind].itemId)!.state).toBe("failed_check");
     expect(ctx.cycles.getItem(items[keptKind].itemId)!.state).toBe("preparing");
+  });
+});
+
+describe("cycle-collect のテーマの記事の企画（ADR-42。2026-12-29）", () => {
+  const plan = (phrase: string, planState: string, overrides: Partial<ContentPlan> = {}): ContentPlan => ({
+    documentId: `plan-${phrase === "処遇改善加算" ? "e" : "s"}`,
+    phrase,
+    monthlyVolume: 320,
+    titleDraft: "題",
+    outline: "構成",
+    planState,
+    articleDocumentId: null,
+    articleSlug: null,
+    updatedAt: "2027-01-12T00:00:00.000Z",
+    ...overrides,
+  });
+  const explainer = (state: string) => plan("処遇改善加算", state);
+  const support = (state: string) => plan("処遇改善加算 要件", state);
+
+  /** 企画の項目を置いて 1 回集める */
+  async function collect(plans: ContentPlan[] | Error, state: CycleItem["state"] = "preparing", before?: (ctx: ReturnType<typeof setup>["ctx"]) => void) {
+    writeSupportProposal();
+    const { ctx, cycleId } = setup({ withRun: false });
+    const item = supportSetupItem(ctx, cycleId, "plan", SUPPORT_PRP, { kind: "pending" }, state);
+    before?.(ctx);
+    const list = vi.spyOn(StrapiClient.prototype, "listContentPlans");
+    if (plans instanceof Error) list.mockRejectedValue(plans);
+    else list.mockResolvedValue(plans);
+    const result = (await run(ctx)) as { outcome: string; summary: string };
+    return { ctx, item, result, list, after: () => ctx.cycles.getItem(item.itemId)! };
+  }
+
+  describe("正常系", () => {
+    it("起案された企画を、語句・状態・構成案・Strapi のリンクと一緒に承認待ちで出す", async () => {
+      const { after, list } = await collect([explainer("drafted"), support("drafted")]);
+      expect(list.mock.calls[0]![0]).toEqual(["処遇改善加算", "処遇改善加算 要件"]);
+      expect(after()).toMatchObject({
+        state: "awaiting_review",
+        stateReason: null,
+        preview: {
+          kind: "plan",
+          plans: [
+            {
+              role: "explainer",
+              query: "処遇改善加算",
+              state: "waiting",
+              outline: "構成",
+              monthlyVolume: 320,
+              adminUrl: "https://cms.example.com/admin/content-manager/collection-types/api::content-plan.content-plan/plan-e",
+            },
+            { role: "support", slug: SLUG, state: "waiting" },
+          ],
+        },
+      });
+    });
+
+    it("人が Strapi で全部を承認したら confirmed にし、反映（公開サイトに出た）とは数えない", async () => {
+      const { after } = await collect([explainer("approved"), support("approved")], "awaiting_review");
+      expect(after()).toMatchObject({ state: "confirmed", reflectedAt: null });
+    });
+
+    it("支える記事だけが差し戻しなら、テーマは解説記事だけで進む", async () => {
+      expect((await collect([explainer("approved"), support("sent_back")])).after().state).toBe("confirmed");
+    });
+
+    it("差し戻した後に直して承認したら、項目も戻る", async () => {
+      expect((await collect([explainer("approved"), support("approved")], "rejected")).after().state).toBe("confirmed");
+    });
+
+    it("変わっていなければ、次の回は項目を書かない", async () => {
+      const { ctx, after } = await collect([explainer("drafted"), support("drafted")]);
+      const before = after();
+      const upsert = vi.spyOn(ctx.cycles, "upsertItem");
+      await run(ctx);
+      expect(upsert).not.toHaveBeenCalled();
+      expect(after()).toEqual(before);
+    });
+
+    it("企画を書いている途中（content-planner が実行中）の項目には触れない", async () => {
+      const { after } = await collect([], "preparing", (ctx) =>
+        ctx.runs.insertRunning({ runId: "01K6PZ3T8Q4M2N7R9S5V1W3X8A", jobId: "cycle-content-plan", agentName: "content-planner", builtin: null, trigger: "proposal", startedAt: toIsoJst() }),
+      );
+      expect(after().state).toBe("preparing");
+    });
+  });
+
+  describe("異常系", () => {
+    it("入力: 解説記事の企画ができていなければ failed_check にして、やり直し方を出す", async () => {
+      const { after } = await collect([support("drafted")]);
+      expect(after().state).toBe("failed_check");
+      expect(after().stateReason).toContain("cycle-content-plan");
+    });
+
+    it("入力: 解説記事の企画が差し戻しなら、テーマを rejected にする", async () => {
+      expect((await collect([explainer("sent_back"), support("approved")])).after().state).toBe("rejected");
+    });
+
+    it("入力: 企画ができないまま人が閉じたテーマは、閉じたままにする", async () => {
+      expect((await collect([], "rejected")).after().state).toBe("rejected");
+    });
+
+    it("サーバ: 企画を読めなければ項目を変えず、要約に残す", async () => {
+      const { after, result } = await collect(new IntegrationError("上流 5xx", "upstream_5xx"), "awaiting_review");
+      expect(after().state).toBe("awaiting_review");
+      expect(result.summary).toContain("記事の企画");
+    });
   });
 });

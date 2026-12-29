@@ -630,7 +630,7 @@ sqlite3 "$D/e15.sqlite" "DELETE FROM kv WHERE key = 'campaign-send:inflight:emai
 1. 費用の出ない builtin: `runlog-flush`・`daily-silence-check`・`daily-miswrite-check`
 2. 観測のエージェント 4 本（`daily-observe-*`）→ 数日 `success` が続いたら `daily-propose`・`daily-i13-file`（起票の PR が出始める）
 3. Lighthouse・a11y（`weekly-lighthouse`・`weekly-observe-lighthouse`・`weekly-a11y`・`weekly-observe-a11y`。a11y はチェックアウトで `pnpm exec playwright install chromium` の後。DD-09 の 7 節）、`weekly-observe-serp-audit`・`published-article-check`
-4. 費用が出る・本番の正本に書くもの（`loop-market-research`〈OpenSEO のクレジット〉・`cycle-distributable`・`cycle-support-article`〈どちらも本番の Strapi に下書き〉・`campaign-video-render`〈Gemini API〉・`campaign-asset-upload`・`monthly-analysis`）。〔2026-12-29 の注記: キーワードの経路の 4 本 `weekly-keyword-research`・`monthly-market-research`・`weekly-content-plan`・`weekly-content-draft` は無効にした。有効に戻さない。ADR-41〕
+4. 費用が出る・本番の正本に書くもの（`loop-market-research`〈OpenSEO のクレジット〉・`cycle-content-plan`〈本番の Strapi に企画〉・`cycle-distributable`・`cycle-support-article`〈どちらも本番の Strapi に下書き〉・`campaign-video-render`〈Gemini API〉・`campaign-asset-upload`・`monthly-analysis`）。〔2026-12-29 の注記: キーワードの経路の 4 本 `weekly-keyword-research`・`monthly-market-research`・`weekly-content-plan`・`weekly-content-draft` は無効にした。有効に戻さない。ADR-41〕
 5. `daily-n8n-export` は、本番の n8n の API キーのスコープを判断してから（`setup/00-setup-overview.md` の 6 節）
 6. **改善の周（2026-11-09。`ops/README.md` の「改善の周」）。** 前提は、`next-js-prod` の周の設定（`agent-worktree`・`cycle`・`strapi-tokens`〈読み取り〉・`deploy-values`）が止まらないこと。周を開くのは `cycle-collect`（毎日 07:00）が行う。順に、数日〜1 周 `success`・`skipped` の理由を見てから次へ:
    1. 費用の出ない周のジョブ: `cycle-open`（月曜・木曜 00:00。無効のままでよい）→ `cycle-collect`（毎日 07:00。**2026-11-20 に有効にした**。周を開く・期間の終わった周を閉じるのも行うので、`cycle-open`・`cycle-close` が無効でも周は回る）→ `cycle-close`（月曜・木曜 00:05。無効のままでよい）。`cycle-open`・`cycle-close` は処理の中で判定する（0 日目でない・閉じる周が無いときは `skipped` で正常）。`published-article-check`（3 で有効にしたもの）も `CONTROL_CYCLE_ANCHOR` と `SITE_URL` が要る
@@ -651,7 +651,8 @@ sqlite3 "$D/e15.sqlite" "DELETE FROM kv WHERE key = 'campaign-send:inflight:emai
 |---|---|---|
 | 毎日 00:00 | `published-article-check` | 記事の一覧が最後に確かめた配信と同じで、`frontend/verdant-virgo` にも変更が無ければ `success`（何もしない）。変わっていれば本番の値でビルドと計測を行い、周の deploy の項目（OK 待ち）が出る（承認前の古い deploy の項目は置き換えられる。公開サイトに関係しないコミットでは作り直さない。OK 済み・実行済み・確かめられなかった〈`failed_check`〉の古い項目があるあいだは `skipped`。`failed_check` は人が差し戻すまで残る。同じ差分を配信し直すなら、差し戻さずに（failed_check のまま）この項目で「実行した」を押し直す。差し戻した場合は、新しい記事の公開か公開サイト（frontend/verdant-virgo）の変更があったときだけ、次の夜に新しい配信の項目が作られる（変更が無いあいだは作られない）。）。`CONTROL_STRAPI_*`・`SITE_URL`・`CONTROL_CYCLE_ANCHOR` が無ければ `skipped`。`timeout_sec` は 1500 |
 | 月曜 00:30〜02:15 | Lighthouse → a11y → 観測 3 本（lighthouse・a11y・SERP 監査） | Lighthouse と a11y は時刻で重ねない。観測は `after` で計測の成功を待つ |
-| 毎日 01:30 | `cycle-distributable`（2026-12-29 から自動。ADR-41） | **本番の Strapi に解説記事の下書きを書く**。承認済みの `distributable` の E-13 が無い・同じテーマの配布物が作業中なら `skipped` |
+| 毎日 01:00 | `cycle-content-plan`（2026-12-29 に追加。ADR-42） | **本番の Strapi に Keyword と企画を書く**（企画は `drafted`）。企画の無いテーマが無ければ `skipped`。監視アプリの読み取りトークンに `content-plan`・`keyword`・`article` の `find` が要る（無いと企画を読めず、配布物と支える記事も見送られる） |
+| 毎日 01:30 | `cycle-distributable`（2026-12-29 から自動。ADR-41） | **本番の Strapi に解説記事の下書きを書く**。承認済みの `distributable` の E-13 が無い・解説記事の企画が承認されていない・同じテーマの配布物が作業中なら `skipped` |
 | 毎日 02:15 | `cycle-support-article`（2026-12-29 に追加） | **本番の Strapi に支える記事の下書きを書く**。作る対象が無ければ `skipped`（待っている E-13 と理由が出る） |
 | 月曜・木曜 02:30 | `loop-market-research`（2026-12-29 に追加） | **OpenSEO の費用が出る**（見積もり 750 クレジット。上限 900）。`docs/audits/market/` に語ごとの E-12 が出たか |
 | 毎日 04:00 | 観測のエージェント 2 本（`daily-observe-seo`・`daily-observe-ops`。会話〈`daily-observe-conversations`〉と集計〈`daily-observe-analytics`〉は 2026-11-25 から手動。本番の Chatwoot・Mautic が 0 時〜7 時 50 分に止まるため、8 時以降に今すぐ実行する） | E-12 が `docs/audits/` に出るか。`success` か `skipped` か |

@@ -93,6 +93,16 @@ function senderText(name: string | null | undefined, address: string | null | un
   return "Mautic の既定の差出人";
 }
 
+type PlanEntry = Extract<CycleItemPreview, { kind: "plan" }>["plans"][number];
+
+const PLAN_ROLE_LABEL: Record<PlanEntry["role"], string> = { explainer: "解説記事", support: "支える記事" };
+const PLAN_STATE_LABEL: Record<PlanEntry["state"], string> = {
+  waiting: "承認待ち",
+  approved: "承認済み",
+  sent_back: "差し戻し（書かない）",
+  used: "承認済み（記事あり）",
+};
+
 type ItemState = Pick<CycleItem, "state" | "stateReason" | "campaignSend">;
 
 /**
@@ -150,6 +160,39 @@ export function ItemPreview({ preview, item }: { preview: CycleItemPreview; item
   switch (preview.kind) {
     case "pending":
       return <StatusIndicator type="loading">作成中（中身はまだ無い）</StatusIndicator>;
+
+    case "plan":
+      return (
+        <SpaceBetween size="m">
+          <Box variant="small" color="text-body-secondary">
+            OK はここでは押さない。Strapi で構成・数字・出典を確かめ、使う企画の plan_state を approved、使わない企画を sent_back にして保存する。承認した企画の記事は次の夜に作られる。この画面の表示は毎朝の
+            cycle-collect で更新される。
+          </Box>
+          {preview.plans.map((plan) => (
+            <SpaceBetween key={plan.documentId} size="xs">
+              <KeyValuePairs
+                columns={2}
+                items={[
+                  { label: PLAN_ROLE_LABEL[plan.role], value: plan.titleDraft },
+                  { label: "状態", value: PLAN_STATE_LABEL[plan.state] },
+                  { label: "狙う語句", value: `${plan.query}（月間検索数 ${plan.monthlyVolume ?? "不明"}）` },
+                  {
+                    label: "承認する所",
+                    value: (
+                      <Link href={plan.adminUrl} external externalIconAriaLabel="（新しいタブで開く）">
+                        Strapi で企画を開く
+                      </Link>
+                    ),
+                  },
+                ]}
+              />
+              <ExpandableSection headerText={`${PLAN_ROLE_LABEL[plan.role]}の構成案`} defaultExpanded>
+                <Markdown>{plan.outline}</Markdown>
+              </ExpandableSection>
+            </SpaceBetween>
+          ))}
+        </SpaceBetween>
+      );
 
     case "distributable":
       return (

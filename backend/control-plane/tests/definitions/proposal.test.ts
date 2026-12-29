@@ -142,7 +142,6 @@ const SUPPORT: Record<string, string> = {
   slug: "care-wage-allowance-requirements",
   query: '"処遇改善加算 要件"',
   question: '"自分の事業所は、どの区分の要件を満たせばよいか"',
-  plan_id: "abcdefghij0123456789",
 };
 
 /** support_articles の 1 件分の YAML。値に null を渡した欄は書かない */
@@ -155,6 +154,9 @@ const support = (overrides: Record<string, string | null> = {}) =>
 const withSupports = (items: string[], front = NEW_DISTRIBUTABLE) =>
   doc(front.replace("  diff_ref: null", `  support_articles:\n${items.join("\n")}\n  diff_ref: null`));
 
+const withExplainer = (query = "処遇改善加算 チェックリスト", front = NEW_DISTRIBUTABLE) =>
+  front.replace("  diff_ref: null", `  explainer: { query: "${query}", question: 何を確かめればよいか }\n  diff_ref: null`);
+
 describe("parseProposal の change.support_articles", () => {
   describe("正常系", () => {
     it("配布物の新規に 1 件書ける", () => {
@@ -164,18 +166,21 @@ describe("parseProposal の change.support_articles", () => {
           slug: "care-wage-allowance-requirements",
           query: "処遇改善加算 要件",
           question: "自分の事業所は、どの区分の要件を満たせばよいか",
-          plan_id: "abcdefghij0123456789",
         },
       ]);
       expect(SUPPORT_ARTICLES_MAX).toBe(1);
     });
 
-    it.each([
-      ["null", "null"],
-      ["省略", null],
-    ])("plan_id が%sなら null になる", (_label, planId) => {
-      const parsed = parseProposal(withSupports([support({ plan_id: planId })]));
-      expect(parsed.ok && parsed.value.change.support_articles[0]?.plan_id).toBeNull();
+    it("廃止した plan_id のある旧い E-13 も読める（欄は捨てる）", () => {
+      const parsed = parseProposal(withSupports([support({ plan_id: "abcdefghij0123456789" })]));
+      expect(parsed.ok && parsed.value.change.support_articles[0]).not.toHaveProperty("plan_id");
+    });
+
+    it("新規の配布物に、解説記事の語句と問い（explainer）を書ける。無い旧い E-13 は null で読める", () => {
+      const parsed = parseProposal(doc(withExplainer()));
+      expect(parsed.ok && parsed.value.change.explainer).toEqual({ query: "処遇改善加算 チェックリスト", question: "何を確かめればよいか" });
+      const old = parseProposal(doc(NEW_DISTRIBUTABLE));
+      expect(old.ok && old.value.change.explainer).toBeNull();
     });
 
     it("欄が無ければ空配列。ほかの欄の読み取りは変わらない", () => {
@@ -184,6 +189,7 @@ describe("parseProposal の change.support_articles", () => {
         kind: "technical_seo",
         description: "何をどう変えるか",
         diff_ref: null,
+        explainer: null,
         support_articles: [],
       });
     });
@@ -214,6 +220,19 @@ describe("parseProposal の change.support_articles", () => {
       rejected(withSupports([support()], front), /change\.support_articles: distributable の新規/);
     });
 
+    it("入力: explainer は、改訂と配布物でない提案には書けない", () => {
+      rejected(doc(withExplainer("語", NEW_DISTRIBUTABLE.replace("@v1", "@v2"))), /change\.explainer/);
+      rejected(doc(withExplainer("語", FRONT)), /change\.explainer/);
+    });
+
+    it("入力: explainer の語句が空なら ok=false", () => {
+      rejected(doc(withExplainer("")), /change\.explainer\.query/);
+    });
+
+    it("入力: 支える記事の語句が解説記事と同じなら ok=false（企画を語句で分けられない）", () => {
+      rejected(withSupports([support()], withExplainer("処遇改善加算 要件")), /change\.support_articles\.0\.query/);
+    });
+
     it("入力: slug がテーマの slug と同じなら ok=false", () => {
       rejected(withSupports([support({ slug: "care-plan" })]), /change\.support_articles\.0\.slug: テーマの slug と違う/);
     });
@@ -232,9 +251,6 @@ describe("parseProposal の change.support_articles", () => {
       ["query に行を分ける文字（U+0085）がある", { query: '"加算\\x85要件"' }, /support_articles\.0\.query/],
       ["question に行を分ける文字（U+2028）がある", { question: '"どの\\u2028区分か"' }, /support_articles\.0\.question/],
       ["question に行を分ける文字（U+2029）がある", { question: '"どの\\u2029区分か"' }, /support_articles\.0\.question/],
-      ["plan_id が短い", { plan_id: "abc123" }, /support_articles\.0\.plan_id/],
-      ["plan_id が長い（33 字）", { plan_id: "a".repeat(33) }, /support_articles\.0\.plan_id/],
-      ["plan_id に大文字がある", { plan_id: "ABCDEFGHIJ0123456789" }, /support_articles\.0\.plan_id/],
     ])("入力: %s なら ok=false", (_label, overrides, reason) => {
       rejected(withSupports([support(overrides)]), reason);
     });
@@ -309,7 +325,9 @@ describe("実在のテンプレート（docs/proposals/_template.md）", () => {
       expect(examples.map((example) => example.change.kind)).toEqual(["distributable", "distributable", "email_campaign"]);
       const [distributable, fresh, email] = examples as [Proposal, Proposal, Proposal];
 
-      // 支える記事の欄は、新規の記入例だけにある
+      // 解説記事と支える記事の欄は、新規の記入例だけにある
+      expect(distributable.change.explainer).toBeNull();
+      expect(fresh.change.explainer?.query).toBe("処遇改善加算 チェックリスト");
       expect(distributable.change.support_articles).toEqual([]);
       expect(parseDistributableHeader(fresh.change.description)).toEqual({ reader: "welfare_partner", edition: "new", pluginChanged: true });
       expect(fresh.change.support_articles.map((support) => support.slug)).toEqual(["care-wage-allowance-requirements"]);

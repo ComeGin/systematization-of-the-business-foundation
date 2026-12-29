@@ -584,3 +584,53 @@ describe("StrapiClient.listDraftArticlesWithoutCover", () => {
     });
   });
 });
+
+describe("StrapiClient.listContentPlans", () => {
+  const row = (overrides: Record<string, unknown> = {}) => ({
+    documentId: "p1",
+    title_draft: "題",
+    outline: "構成",
+    plan_state: "approved",
+    updatedAt: "2026-12-29T00:00:00.000Z",
+    keyword: { documentId: "k1", phrase: "加算 要件", monthly_volume: 320 },
+    article: null,
+    ...overrides,
+  });
+  const page = (data: Record<string, unknown>[]) => json({ data, meta: { pagination: { page: 1, pageCount: 1 } } });
+
+  describe("正常系", () => {
+    it("入力: 語句で絞り、下書きの記事も見える status=draft で読んで、語句・検索ボリューム・結ばれた記事を返す", async () => {
+      fetchMock.mockResolvedValue(page([row(), row({ documentId: "p2", keyword: { phrase: "加算 要件" }, article: { documentId: "a1", slug: "care" } })]));
+      expect(await client().listContentPlans(["加算 要件"], signal())).toEqual([
+        { documentId: "p1", phrase: "加算 要件", monthlyVolume: 320, titleDraft: "題", outline: "構成", planState: "approved", articleDocumentId: null, articleSlug: null, updatedAt: "2026-12-29T00:00:00.000Z" },
+        { documentId: "p2", phrase: "加算 要件", monthlyVolume: null, titleDraft: "題", outline: "構成", planState: "approved", articleDocumentId: "a1", articleSlug: "care", updatedAt: "2026-12-29T00:00:00.000Z" },
+      ]);
+      const url = calls()[0]![0];
+      expect(url).toContain(`${BASE}/api/content-plans?status=draft&`);
+      expect(url).toContain(`filters[keyword][phrase][$in][0]=${encodeURIComponent("加算 要件")}`);
+    });
+
+    it("空入力: 語句が無ければ Strapi を読まない", async () => {
+      expect(await client().listContentPlans([], signal())).toEqual([]);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("入力: 語句が 20 を超えたら、要求を分けて全部読む", async () => {
+      fetchMock.mockImplementation(async () => page([row()]));
+      expect(await client().listContentPlans(Array.from({ length: 21 }, (_, index) => `語 ${index}`), signal())).toHaveLength(2);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("異常系", () => {
+    it.each([
+      ["article のキーが無い（トークンに article の find が無い）", { article: undefined }],
+      ["keyword のキーが無い（トークンに keyword の find が無い）", { keyword: undefined }],
+      ["plan_state が無い", { plan_state: null }],
+      ["keyword に phrase が無い", { keyword: { documentId: "k1" } }],
+    ])("サーバ: %s応答は、企画が無い・記事が無いと読まずに invalid_response", async (_label, overrides) => {
+      fetchMock.mockResolvedValue(page([row(overrides)]));
+      await expect(client().listContentPlans(["加算 要件"], signal())).rejects.toMatchObject({ failureClass: "invalid_response" });
+    });
+  });
+});

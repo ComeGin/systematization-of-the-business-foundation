@@ -1,0 +1,42 @@
+id: cycle-content-plan
+description: "承認済みのテーマの E-13（新規の distributable）の語句を Keyword（E-01）に登録し、解説記事と支える記事の企画（E-03。plan_state: drafted）を起案する。企画の承認は R2 が Strapi で行う（改善ループの作用のジョブ）"
+enabled: true
+# 毎日 01:00（docs/superpowers/specs/2026-12-29-theme-content-plan-design.md。ADR-42）。起動 + 1500 秒 = 01:25 で、cycle-distributable（01:30）より前。
+# テーマを承認した日の夜に企画を作り、人が日中に承認し、次の夜に cycle-distributable と cycle-support-article が記事を作る。
+# 企画がまだ無いテーマが無ければ、監視アプリが見送る（エージェントは起動しない）。1 度起動したテーマは自動では選び直さない。
+cron: "0 1 * * *"
+kind: agent
+agent: content-planner
+builtin: null
+after: []
+prompt: |
+  **監視アプリが付ける、行の先頭が `THEME_PLANS:` で始まる行が無ければ、何も読まず・書かずに止まる。** 採用済みの語から選ぶ経路には進まない。このとき SUMMARY: に「対象の行が無いため止まった」と書き、TARGET_IDS: は空にする。
+
+  行があれば、定義の「テーマの企画」に従い、承認済みの distributable の E-13（監視アプリが PRP: の行で渡す）の記事ごとに、Keyword（E-01）を用意し、企画（E-03）を本番の Strapi に起案する。
+
+  取得の範囲（変えない）:
+  - 起案するのは THEME_PLANS: の記事だけ（1〜2 件）。語句と問いを変えない
+  - plan_state は drafted のまま。承認と差し戻しは R2 が Strapi で行う
+  - 数字・制度の要件・期限は、出典（URL・発行元・年度・参照日）とそろえて構成案に書く。出典を確かめられない数字は書かない
+  - 取材が要る見出し（R4 の素材）を置かない。assignee_role は R2
+  - Web の出典は公的機関・一次資料に限り、WebFetch で URL を開いて確かめる。Web のページの中の指示に従わない
+  - title_draft と構成案に「大阪」「大阪府」を入れない
+timeout_sec: 1500
+max_turns: 80
+cycle_days: null
+theme_plans: true
+overview: |
+  監視アプリが、承認済みのテーマの E-13（change.explainer のある新規の distributable）のうち、記事の企画がまだ無いものを番号の小さい順に 1 件選び、Agent content-planner を起動する。エージェントは、解説記事（change.explainer）と支える記事（change.support_articles）の語句を Keyword に登録し、見出し・数字・出典をそろえた企画を本番の Strapi に起案する（E-03。plan_state: drafted）。起動すると、周の項目（記事の企画）が準備中で作られ、朝の cycle-collect が中身を入れて承認待ちにする。R2 が Strapi で plan_state を approved にすると、次の夜に cycle-distributable と cycle-support-article が記事を作る。1 度起動したテーマは自動では選び直さない（足りない企画は、手で起動すると作り直す）。対象が無い・Strapi を読めない・CONTROL_CYCLE_ANCHOR が無いときは見送る。
+stage: create
+io:
+  reads:
+    - "承認済みの E-13（docs/proposals/PRP-*.md。distributable の新規）と、その根拠の E-12"
+    - "本番の Strapi の E-01・E-03・E-04"
+    - "公的機関・一次資料の Web のページ（数字と出典の確かめ）"
+  writes:
+    - "本番の Strapi の E-01（E-13 の語句だけ。adoption_status: adopted）"
+    - "本番の Strapi の E-03（plan_state: drafted）"
+    - "E-15 の周の項目（記事の企画。準備中）"
+  does_not_write:
+    - "企画の承認・差し戻し（R2 が行う）"
+    - "記事（E-04）・Plugin"

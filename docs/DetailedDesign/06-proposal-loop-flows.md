@@ -57,7 +57,7 @@ AA-04 の安全装置と暴走条件の歯止めは、この 1 表に集約さ�
 - 監視アプリが `agent/proposal-writer` のプロンプトの末尾に `LOOP: id=<周の ID> day=<日目> theme=<none | PRP-…> dropped=<none | PRP-…,…> open_themes=<件数> next_reader=<読者>` の 1 行を渡す（`backend/control-plane/src/cycle/loop-line.ts`）。`theme` は今の周に起票した新規のテーマ（人が却下・差し戻しで捨てたものは除き、番号を `dropped` に出す。同じ周に代わりの 1 件を起票できる）、`open_themes` はまだ公開していない新規のテーマの数（差し戻し・PR を閉じて却下したものは数えない）。
 - **起票するのは、行があり、`theme=none` で、`open_themes` が 1 以下のときだけ。** 周の起点が無い・作業場の `E-13` を読めないときは行を出さず、新規のテーマは起票されない。
 - 読者の配分は福祉 2：ICP 1。直近の 2 件（main の `approved`・`applied`）がどちらも `welfare_partner` なら `midsize_owner`、それ以外は `welfare_partner`。監視アプリが数えて `next_reader` で渡し、エージェントは数えない。
-- テーマには支える記事（`change.support_articles`。最大 1 件）を書ける。`plan_id` は承認済みで記事の無い企画（`E-03`）のうち合うもの、無ければ `null`。
+- テーマには、解説記事の語句と問い（`change.explainer`。新規では必須）と、支える記事（`change.support_articles`。最大 1 件）を書く。企画（`E-03`）は語句で結びつくので、`E-13` に ID は書かない（2026-12-29。ADR-42。`plan_id` は廃止）。`change.explainer` の無い `E-13` は、テーマの数・未公開の数・読者の配分に数えない。
 
 **検査 15 の前半は、a11y の定期実行を有効にすることを、UI を変える提案の自動の起票の前提にする**（2026-10-18 にリードが決定）。`weekly-a11y` と `weekly-observe-a11y` が有効になって `ok` の `E-12` ができるまでは、`technical_seo`・`cta_swap`・`experiment_start` は起票されず、UI を変える提案は `accessibility` だけになる（DD-09 の 7 節）。止めたときの記録は「`QC-a11y-serious` が 0 でない」と「確認できない」を分けて書く（`.claude/agents/proposal-writer.md`）。 一方 1・9・10・12・14 は「起票しない」であり、**提案の内容が変わらない限り通らない**。この違いを実装で区別する（前者は翌日また試す、後者は諦める）。
 
@@ -137,6 +137,7 @@ flowchart TB
 |---|---|---|---|---|
 | `content_rewrite` | `cycle-apply-content`（`content-writer` の E-13 モード。`PRP: <proposal_id>`） | `article` | Strapi の管理画面で公開する | Content API の `publishedAt` |
 | `technical_seo`・`accessibility`・`cta_swap`・`internal_link` | `cycle-apply-code`（`design-implementer`）。作業場の `frontend/verdant-virgo/src` に未コミットの差分があれば見送る | `code` | 表示されたコマンドで測り（`pnpm lh`・`pnpm a11y:ci`）、ブランチを切ってコミットし PR を作る | PR のマージ |
+| `distributable` の新規の企画（2026-12-29。ADR-42） | `cycle-content-plan`（`content-planner`。`THEME_PLANS:` の行）。承認済みの `E-13` のうち、解説記事か支える記事の企画が無いものを、監視アプリが番号順に 1 件選ぶ | `plan`（解説記事と支える記事の企画をまとめて 1 件） | **OK は押さない。** Strapi で `plan_state` を `approved`（書かないものは `sent_back`）にする。企画が `approved` になった次の夜に、下の 2 行のジョブが動く | `cycle-collect` が Strapi の `plan_state` に合わせる（反映には数えない） |
 | `distributable`（2026-12-28。ADR-39。2026-12-29 から毎晩の自動。ADR-41） | `cycle-distributable`（`distributable-builder`）→ `article-cover` → `campaign-video-render` → `campaign-asset-upload`（MCP サーバがあれば、人が束ねてからもう一度） | `distributable`（紹介記事・配布ファイル・動画をまとめて OK。アイキャッチがあり、`manifest.yaml` の配布ファイルがすべて記事に結ばれ、改訂で配布ファイルの種類が減っていないときだけ OK できる。zip を開いて読んだことの確認が必須） | Strapi で記事を公開 →「実行した」→ 配信 | その版を含む `deploy` が確かめ済みで、記事と配布ファイルの URL が 200（**それまで実行済みのまま待つ**） |
 | `distributable` の `change.support_articles`（2026-12-29。ADR-41） | `cycle-support-article`（`content-writer`。`SUPPORT:` の行）。解説記事の下書きができている `E-13` を、監視アプリが番号順に 1 件選ぶ → `article-cover` | `article`（識別子は `<proposal_id>#<slug>`。**解説記事が公開済みで、本文に解説記事へのリンクがあり、アイキャッチがあるときだけ OK できる**。公開とリンクは `cycle-collect` が確かめて中身に入れる） | Strapi の管理画面で公開する（解説記事の後） | Content API の `publishedAt` |
 | `email_campaign`（2026-12-28 に ADR-39 で改めた） | `cycle-campaign`（`campaign-planner`）。紹介する記事が公開済みのときだけ起動する | `campaign`（メールとキャンペーン。キャンペーンが送るメールが作ったメールと一致し、メールの自サイトの記事へのリンクが紹介する記事だけのときに OK できる） | なし（OK が送信の予約。`campaign-send` が送る。ADR-36） | 紹介する記事の URL が 200・Mautic の `isPublished` |

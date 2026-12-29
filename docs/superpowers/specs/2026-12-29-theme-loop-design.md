@@ -4,6 +4,8 @@
 
 2026-12-29。ユーザーとの対話（brainstorming）で決めた。前提は `2026-11-09-improvement-cycle-design.md`（周と承認の画面）、`2026-12-28-distributable-plugins-design.md`（配布物）、`2026-12-25-icp-market-research-design.md`（市場調査）、`2026-12-29-notice-mail-simplification-design.md`（メール）、ADR-05・17・18・36〜40。
 
+> **（2026-12-29 の注記）記事の作り方は `2026-12-29-theme-content-plan-design.md`（ADR-42）で改めた。** 解説記事と支える記事には企画（E-03）を作り、人が承認してから書く。支える記事の `plan_id` は廃止し、`E-13` に `change.explainer` を足した。
+
 〔判断〕と付けた箇所は、ユーザーの言葉ではなく Claude が決めたもの。
 
 ## 1. 意図（なぜ作るか）

@@ -49,7 +49,7 @@ const allItems = (db: DatabaseSync) => db.prepare("SELECT * FROM cycle_items ORD
 
 describe("migrate", () => {
   describe("正常系", () => {
-    it("版 3 の DB は、周の項目の行と索引を保ったまま distributable の項目が入るようになる", () => {
+    it("版 3 の DB は、周の項目の行と索引を保ったまま distributable・plan の項目が入るようになる", () => {
       const db = new DatabaseSync(":memory:");
       db.exec(CYCLE_ITEMS_V3);
       db.exec("PRAGMA user_version = 3");
@@ -59,13 +59,14 @@ describe("migrate", () => {
 
       migrate(db);
 
-      expect(userVersion(db)).toBe(4);
+      expect(userVersion(db)).toBe(5);
       expect(allItems(db)).toEqual(before);
       expect(tables(db)).toEqual(["cycle_items"]);
       expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'cycle_items_cycle'").get()).toEqual({
         name: "cycle_items_cycle",
       });
       expect(() => insertItem(db, "c", "distributable", "PRP-2026-0003")).not.toThrow();
+      expect(() => insertItem(db, "e", "plan", "PRP-2026-0003")).not.toThrow();
       expect(() => insertItem(db, "d", "campaign", "PRP-2026-0001")).toThrow(/UNIQUE/);
     });
 
