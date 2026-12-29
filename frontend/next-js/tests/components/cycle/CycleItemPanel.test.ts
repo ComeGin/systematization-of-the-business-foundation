@@ -20,8 +20,25 @@ vi.mock("@cloudscape-design/components/container", passthrough);
 vi.mock("@cloudscape-design/components/copy-to-clipboard", passthrough);
 vi.mock("@cloudscape-design/components/expandable-section", passthrough);
 vi.mock("@cloudscape-design/components/form-field", passthrough);
-vi.mock("@cloudscape-design/components/header", passthrough);
-vi.mock("@cloudscape-design/components/key-value-pairs", passthrough);
+vi.mock("@cloudscape-design/components/header", async () => {
+  const react = await import("react");
+  return {
+    default: ({ description, actions, children }: { description?: unknown; actions?: unknown; children?: unknown }) =>
+      react.createElement("div", null, react.createElement("p", null, description as never), actions as never, children as never),
+  };
+});
+// 項目の見出しと値を描く（中身のプレビューの行を確かめる）
+vi.mock("@cloudscape-design/components/key-value-pairs", async () => {
+  const react = await import("react");
+  return {
+    default: ({ items }: { items: { label: string; value: unknown }[] }) =>
+      react.createElement(
+        "dl",
+        null,
+        items.map((item) => react.createElement("div", { key: item.label }, react.createElement("dt", null, item.label), react.createElement("dd", null, item.value as never))),
+      ),
+  };
+});
 vi.mock("@cloudscape-design/components/link", passthrough);
 // 開いていないモーダル（OK の確認・差し戻し）は描かない
 vi.mock("@cloudscape-design/components/modal", () => ({ default: () => null }));
@@ -102,6 +119,88 @@ describe("CycleItemPanel の配布物", () => {
       expect(out).not.toContain(OK_BUTTON);
       expect(out).toContain("公開中の記事にあるzip・動画が下書きに無い。");
       expect(out).toContain("いま公開している記事にあるzip・動画が、下書きに無い。");
+    });
+  });
+});
+
+/** OK 待ちの article の項目。sourceRef に # があれば支える記事 */
+function articleHtml(sourceRef: string, explainer?: { published: boolean; linked: boolean }, state = "awaiting_review"): string {
+  const item = {
+    itemId: "01K6PZ3T8Q4M2N7R9S5V1W3X6Y",
+    kind: "article",
+    state,
+    stateReason: null,
+    sourceRef,
+    proposalId: "PRP-2026-0009",
+    title: "記事",
+    summary: "概要",
+    evidence: [],
+    strapiAdminUrl: null,
+    checklist: [{ id: "checked-article", label: "確かめた" }],
+    steps: [],
+    approvals: [],
+    updatedAt: "2027-01-12T10:00:00+09:00",
+    preview:
+      state === "preparing"
+        ? { kind: "pending" }
+        : {
+            kind: "article",
+            documentId: "doc1",
+            slug: "care-wage",
+            titleText: "題",
+            description: "説明",
+            coverUrl: "https://cms.example.com/uploads/cover.png",
+            bodyMarkdown: "本文",
+            ...(explainer ? { explainer: { path: "/blog/care-plan/", ...explainer } } : {}),
+          },
+  } as unknown as Item;
+  return renderToStaticMarkup(createElement(CycleItemPanel, { item }));
+}
+
+const SUPPORT = "PRP-2026-0009#care-wage";
+
+describe("CycleItemPanel の支える記事", () => {
+  describe("正常系", () => {
+    it("解説記事が公開済みでリンクがあれば OK のボタンを出し、状態の行と「PRP-… の支える記事」を出す", () => {
+      const out = articleHtml(SUPPORT, { published: true, linked: true });
+      expect(out).toContain(OK_BUTTON);
+      expect(out).toContain("<dt>解説記事</dt><dd>/blog/care-plan/（公開済み・リンクあり）</dd>");
+      expect(out).toContain("記事 ・ PRP-2026-0009 の支える記事");
+    });
+
+    it("支える記事でない article は、解説記事の行も理由も出さず、OK のボタンを出す", () => {
+      const out = articleHtml("PRP-2026-0009");
+      expect(out).toContain(OK_BUTTON);
+      expect(out).not.toContain("解説記事");
+      expect(out).not.toContain("支える記事");
+    });
+
+    it("作成中の支える記事は、cycle-support-article が作った項目と案内する", () => {
+      const out = articleHtml(SUPPORT, undefined, "preparing");
+      expect(out).toContain("cycle-support-article が起動したときに作った項目");
+      expect(out).not.toContain("cycle-apply-content");
+    });
+  });
+
+  describe("異常系", () => {
+    it("入力: 解説記事が未公開なら、理由を出して OK のボタンを出さない", () => {
+      const out = articleHtml(SUPPORT, { published: false, linked: true });
+      expect(out).not.toContain(OK_BUTTON);
+      expect(out).toContain("<dd>/blog/care-plan/（未公開・リンクあり）</dd>");
+      expect(out).toContain("解説記事（/blog/care-plan/）がまだ公開されていない。先に解説記事を公開し、⑤ の cycle-collect を動かして中身が更新されてから OK を押す。");
+    });
+
+    it("入力: リンクが無ければ、理由を出して OK のボタンを出さない", () => {
+      const out = articleHtml(SUPPORT, { published: true, linked: false });
+      expect(out).not.toContain(OK_BUTTON);
+      expect(out).toContain("<dd>/blog/care-plan/（公開済み・リンクなし）</dd>");
+      expect(out).toContain("本文に解説記事（/blog/care-plan/）へのリンクが無い。Strapi の下書きにリンクを足し、⑤ の cycle-collect を動かして中身が更新されてから OK を押す。");
+    });
+
+    it("空入力: 解説記事の状態が欠けていれば OK のボタンを出さない", () => {
+      const out = articleHtml(SUPPORT);
+      expect(out).not.toContain(OK_BUTTON);
+      expect(out).toContain("解説記事がまだ公開されていない。");
     });
   });
 });

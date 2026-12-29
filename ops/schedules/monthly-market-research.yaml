@@ -1,7 +1,9 @@
 id: monthly-market-research
-description: "月 1 回、ICP（読者 A）と提携先（読者 D）の語の SERP で上位にいる相手を調べ、E-12（source: market）に残す。費用が発生する（1 回 1,650 クレジットの見積もり。上限 2,000）"
+description: "月 1 回、ICP（読者 A）と提携先（読者 D）の語の SERP で上位にいる相手を調べ、E-12（source: market）に残す。費用が発生する（1 回 1,650 クレジットの見積もり。上限 2,000）。2026-12-29 から loop-market-research とテーマの E-13 に置き換えた（設計書 5.3）。手で起動することはできる"
+# 2026-12-29 から `loop-market-research` とテーマの `E-13` に置き換えた（docs/superpowers/specs/2026-12-29-theme-loop-design.md の 5.3）。手で起動することはできる。
 # 2026-12-25 に追加（docs/superpowers/specs/2026-12-25-icp-market-research-design.md の 6.4）。毎月 15 日 03:30 は、02:30・03:00 の実行と重ならず 8 時までに終わる時刻。
-enabled: true
+# 手で起動するときは、月の残りの枠を確かめる（loop-market-research が月に最大 8,100 クレジットを使う）
+enabled: false
 cron: "30 3 15 * *"
 kind: agent
 agent: knowledge-scout
@@ -27,7 +29,7 @@ timeout_sec: 1200
 max_turns: 60
 # 監視アプリに出す説明（2026-11-06。docs/superpowers/specs/2026-11-06-job-agent-info-design.md の 4 節）
 overview: |
-  月に 1 回、Agent knowledge-scout を起動し、ICP（中規模企業の経営者）と提携先（福祉・介護・教育事業者）の語を 1 つずつ選んで、SERP で上位にいる相手を調べる。媒体と業務パッケージ・SaaS の製品サイトを外した事業者を 3 件まで、ドメイン概要と被リンク概要で調べる。提携先の業界の課題は公的な出典から調べる。結果は SERP ごとと競合ドメインごとの E-12（source: market）に書き、次の週のキーワード調査と企画が読む。費用が発生する（見積もり 1,650 クレジット）。
+  定期実行は 2026-12-29 に無効にした。手で起動すると、Agent knowledge-scout が起動し、ICP（中規模企業の経営者）と提携先（福祉・介護・教育事業者）の語を 1 つずつ選んで、SERP で上位にいる相手を調べる。媒体と業務パッケージ・SaaS の製品サイトを外した事業者を 3 件まで、ドメイン概要と被リンク概要で調べる。提携先の業界の課題は公的な出典から調べる。結果は SERP ごとと競合ドメインごとの E-12（source: market）に書き、次の週のキーワード調査と企画が読む。費用が発生する（見積もり 1,650 クレジット）。
 stage: observe
 io:
   reads:

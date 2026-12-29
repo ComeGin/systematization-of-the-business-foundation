@@ -7,7 +7,7 @@ import {
   parseDistributableHeader,
   parseDistributableIdentifier,
 } from "../../src/cycle/distributable.js";
-import { parseProposal, type Proposal, setDiffRef } from "../../src/definitions/proposal.js";
+import { parseProposal, type Proposal, setDiffRef, SUPPORT_ARTICLES_MAX } from "../../src/definitions/proposal.js";
 import { repositoryRoot } from "../helpers/store.js";
 
 const FRONT = `proposal_id: PRP-2026-0001
@@ -132,6 +132,119 @@ describe("parseProposal", () => {
   });
 });
 
+// 支える記事（change.support_articles）を書ける形。配布物の新規（@v1）
+const NEW_DISTRIBUTABLE = FRONT.replace('identifier: "url_path=/"', 'identifier: "distributable:care-plan@v1"').replace(
+  "kind: technical_seo",
+  "kind: distributable",
+);
+
+const SUPPORT: Record<string, string> = {
+  slug: "care-wage-allowance-requirements",
+  query: '"処遇改善加算 要件"',
+  question: '"自分の事業所は、どの区分の要件を満たせばよいか"',
+  plan_id: "abcdefghij0123456789",
+};
+
+/** support_articles の 1 件分の YAML。値に null を渡した欄は書かない */
+const support = (overrides: Record<string, string | null> = {}) =>
+  Object.entries({ ...SUPPORT, ...overrides })
+    .filter(([, value]) => value !== null)
+    .map(([key, value], index) => `${index === 0 ? "    - " : "      "}${key}: ${value}`)
+    .join("\n");
+
+const withSupports = (items: string[], front = NEW_DISTRIBUTABLE) =>
+  doc(front.replace("  diff_ref: null", `  support_articles:\n${items.join("\n")}\n  diff_ref: null`));
+
+describe("parseProposal の change.support_articles", () => {
+  describe("正常系", () => {
+    it("配布物の新規に 1 件書ける", () => {
+      const parsed = parseProposal(withSupports([support()]));
+      expect(parsed.ok && parsed.value.change.support_articles).toEqual([
+        {
+          slug: "care-wage-allowance-requirements",
+          query: "処遇改善加算 要件",
+          question: "自分の事業所は、どの区分の要件を満たせばよいか",
+          plan_id: "abcdefghij0123456789",
+        },
+      ]);
+      expect(SUPPORT_ARTICLES_MAX).toBe(1);
+    });
+
+    it.each([
+      ["null", "null"],
+      ["省略", null],
+    ])("plan_id が%sなら null になる", (_label, planId) => {
+      const parsed = parseProposal(withSupports([support({ plan_id: planId })]));
+      expect(parsed.ok && parsed.value.change.support_articles[0]?.plan_id).toBeNull();
+    });
+
+    it("欄が無ければ空配列。ほかの欄の読み取りは変わらない", () => {
+      const parsed = parseProposal(doc(FRONT));
+      expect(parsed.ok && parsed.value.change).toEqual({
+        kind: "technical_seo",
+        description: "何をどう変えるか",
+        diff_ref: null,
+        support_articles: [],
+      });
+    });
+
+    it("空の配列は、配布物の新規でない提案にも書ける", () => {
+      const parsed = parseProposal(doc(FRONT.replace("  diff_ref: null", "  support_articles: []\n  diff_ref: null")));
+      expect(parsed.ok && parsed.value.change.support_articles).toEqual([]);
+    });
+  });
+
+  describe("異常系", () => {
+    const rejected = (text: string, reason: RegExp) => {
+      const parsed = parseProposal(text);
+      expect(parsed.ok).toBe(false);
+      if (!parsed.ok) expect(parsed.reason).toMatch(reason);
+    };
+
+    it("入力: 上限（1 件）を超えると ok=false", () => {
+      rejected(withSupports([support(), support({ slug: "another-slug" })]), /^change\.support_articles: 支える記事は 1 件まで/);
+    });
+
+    it.each([
+      ["改訂（@v2）", NEW_DISTRIBUTABLE.replace("@v1", "@v2")],
+      ["版が 1 で始まる改訂（@v11）", NEW_DISTRIBUTABLE.replace("@v1", "@v11")],
+      ["識別子の形が違う", NEW_DISTRIBUTABLE.replace("distributable:care-plan@v1", "url_path=/blog/x@v1")],
+      ["配布物でない（content_rewrite）", NEW_DISTRIBUTABLE.replace("kind: distributable", "kind: content_rewrite")],
+    ])("入力: %s には書けない", (_label, front) => {
+      rejected(withSupports([support()], front), /change\.support_articles: distributable の新規/);
+    });
+
+    it("入力: slug がテーマの slug と同じなら ok=false", () => {
+      rejected(withSupports([support({ slug: "care-plan" })]), /change\.support_articles\.0\.slug: テーマの slug と違う/);
+    });
+
+    it.each([
+      ["slug に大文字がある", { slug: "Care-wage" }, /support_articles\.0\.slug/],
+      ["slug の端がハイフン", { slug: "care-wage-" }, /support_articles\.0\.slug/],
+      ["slug が無い", { slug: null }, /support_articles\.0\.slug/],
+      ["query が無い", { query: null }, /support_articles\.0\.query/],
+      ["query が空", { query: '""' }, /support_articles\.0\.query/],
+      ["query に改行がある", { query: '"加算\\n要件"' }, /support_articles\.0\.query/],
+      ["question が空", { question: '""' }, /support_articles\.0\.question/],
+      ["question に改行（CR）がある", { question: '"どの区分か\\r"' }, /support_articles\.0\.question/],
+      ["query が空白だけ", { query: '"   "' }, /support_articles\.0\.query/],
+      ["question が全角の空白だけ", { question: '"\u3000"' }, /support_articles\.0\.question/],
+      ["query に行を分ける文字（U+0085）がある", { query: '"加算\\x85要件"' }, /support_articles\.0\.query/],
+      ["question に行を分ける文字（U+2028）がある", { question: '"どの\\u2028区分か"' }, /support_articles\.0\.question/],
+      ["question に行を分ける文字（U+2029）がある", { question: '"どの\\u2029区分か"' }, /support_articles\.0\.question/],
+      ["plan_id が短い", { plan_id: "abc123" }, /support_articles\.0\.plan_id/],
+      ["plan_id が長い（33 字）", { plan_id: "a".repeat(33) }, /support_articles\.0\.plan_id/],
+      ["plan_id に大文字がある", { plan_id: "ABCDEFGHIJ0123456789" }, /support_articles\.0\.plan_id/],
+    ])("入力: %s なら ok=false", (_label, overrides, reason) => {
+      rejected(withSupports([support(overrides)]), reason);
+    });
+
+    it("入力: 欄だけ書いて値が無い（null）なら ok=false", () => {
+      rejected(doc(NEW_DISTRIBUTABLE.replace("  diff_ref: null", "  support_articles:\n  diff_ref: null")), /change\.support_articles/);
+    });
+  });
+});
+
 describe("setDiffRef", () => {
   describe("正常系", () => {
     it("frontmatter の change.diff_ref の行だけを書き換え、本文と他の行には触れない", () => {
@@ -193,8 +306,13 @@ describe("実在のテンプレート（docs/proposals/_template.md）", () => {
         if (!parsed.ok) throw new Error(parsed.reason);
         return parsed.value;
       });
-      expect(examples.map((example) => example.change.kind)).toEqual(["distributable", "email_campaign"]);
-      const [distributable, email] = examples as [Proposal, Proposal];
+      expect(examples.map((example) => example.change.kind)).toEqual(["distributable", "distributable", "email_campaign"]);
+      const [distributable, fresh, email] = examples as [Proposal, Proposal, Proposal];
+
+      // 支える記事の欄は、新規の記入例だけにある
+      expect(distributable.change.support_articles).toEqual([]);
+      expect(parseDistributableHeader(fresh.change.description)).toEqual({ reader: "welfare_partner", edition: "new", pluginChanged: true });
+      expect(fresh.change.support_articles.map((support) => support.slug)).toEqual(["care-wage-allowance-requirements"]);
 
       const theme = "vendor-estimate-check";
       expect(parseDistributableIdentifier(distributable.target.identifier)).toEqual({ theme, version: 2 });

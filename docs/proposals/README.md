@@ -63,6 +63,37 @@ rollback:
 ---
 ```
 
+### 支える記事（`change.support_articles`）
+
+配布物の紹介記事（解説記事）と同じテーマを支える、2 本目の記事を指定する任意の欄。**省略すると `[]`**。
+
+```yaml
+change:
+  kind: distributable
+  description: |-
+    読者: welfare_partner
+    版: 新規
+    Plugin の変更: あり
+    …
+  support_articles:            # distributable の @v1 だけに書ける。最大 1 件
+    - slug: care-wage-allowance-requirements
+      query: 処遇改善加算 要件      # 狙う語句
+      question: 自分の事業所は、どの区分の要件を満たせばよいか   # この記事だけが答える問い
+      plan_id: <E-03 の documentId か null>
+  diff_ref: null
+```
+
+| 欄 | 意味 | 形 |
+|---|---|---|
+| `slug` | 支える記事の URL（`/blog/<slug>/`） | 英小文字・数字をハイフンでつないだもの。テーマの slug と違うもの |
+| `query` | 狙う語句 | 空でない 1 行 |
+| `question` | この記事だけが答える問い | 空でない 1 行 |
+| `plan_id` | 使う企画（`E-03`）。承認済みで記事の無い企画のうち、テーマに合うもの（ほかの `E-13` の `support_articles` で使っていないもの）。**テーマに合わない企画を無理に使わない**（使われない企画は残るだけで、自動では書かれない） | `documentId`（英小文字・数字 20〜32 字）か `null`（省略は `null`） |
+
+- 起票する側の条件: `question` が解説記事の答える問いと違うこと、`slug` が本番の Strapi に無いこと（`draft`・`published`）、テーマの slug と支える記事の slug が、ほかの `E-13` のテーマの slug と `support_articles` の slug に重ならないこと。支える記事が作れないテーマは `support_articles: []` で起票してよい
+- 件数の上限は監視アプリの定数 `SUPPORT_ARTICLES_MAX`（1）
+- **形が違う・`distributable` の `@v1` でない・上限を超える・slug がテーマの slug と同じ、のどれかに当たる `E-13` は、全体が読めないものとして扱う**（frontmatter のほかの項目の不備と同じ）
+
 ## 変更の種類（`change.kind`）
 
 | 種類 | 変えるもの | 適用の主体 | 起票 |
@@ -73,11 +104,11 @@ rollback:
 | `technical_seo` | 構造化データ・メタ情報などの技術 SEO | エージェントが差分を作り、配信は人 | する |
 | `accessibility` | a11y の違反を直すコード | エージェントが差分を作り、公開の前に人がスクリーンリーダーで確かめる | する |
 | `distributable` | 無料で配る Agent 用の Plugin と、その紹介記事（`target.entity` は `article`、`target.identifier` は `distributable:<テーマの slug>@v<版の番号>`。新規は `@v1`、改訂は同じテーマの最大の番号 + 1〈却下・差し戻しになった番号も数える〉。2026-12-28） | エージェントが記事の下書きと Plugin の原稿を作り、公開は `R2`（人） | する（道具を求める検索か、同じ悩みを繰り返す問い合わせの `E-12` があるとき。改訂は、制度・資料の改定か、直すべき点の観測があるとき）。`change.description` の先頭の 3 行は `読者:`・`版:`・`Plugin の変更:`。配布物の紹介記事は `content_rewrite` で起票せず、この種類の改訂にする |
-| `email_campaign` | **公開済みの記事を紹介する** Mautic のメールとキャンペーン（記事・Plugin・動画は作らない。`target.entity` は `mautic_segment`、`target.identifier` は `segment:email-optin#<紹介する記事の slug>`。送り先は `email-optin` だけ。同じ記事の 2 通目が重複になる） | **エージェントが未公開で作る。改善ループの画面で OK した後、監視アプリが送る**（送信は取り消せない） | する（公開済みで、まだメールで紹介していない記事があるとき。公開の新しい順に 1 通 1 本。承認待ちのメールの提案があるとき・14 日以内に起票しているときは出さない。ADR-40）。`change.description` の先頭の 2 行は `読者:`・`紹介する記事:` |
+| `email_campaign` | **公開済みの記事を紹介する** Mautic のメールとキャンペーン（記事・Plugin・動画は作らない。`target.entity` は `mautic_segment`、`target.identifier` は `segment:email-optin#<紹介する記事の slug>`。送り先は `email-optin` だけ。同じ記事の 2 通目が重複になる） | **エージェントが未公開で作る。改善ループの画面で OK した後、監視アプリが送る**（送信は取り消せない） | する（公開済みで、まだメールで紹介していない記事があるとき。1 通 1 本。反応が一番良かったテーマの紹介記事を選び〈1 日あたりのダウンロード、次に閲覧〉、比べられるテーマが無い・すべて 0 のときは公開の新しい順〈2026-12-29〉。承認待ちのメールの提案があるとき・14 日以内に起票しているときは出さない。ADR-40）。`change.description` の先頭の 2 行は `読者:`・`紹介する記事:` |
 | `config_change` | 安全装置・設定の変更 | 人が手で行う（作用のジョブを作らない。画面では「人が手で行う」項目） | する（安全装置が実際に妨げになった事例があるとき） |
 | `experiment_start` | AB テストの開始 | — | **しない**（AB テストは扱わない。2026-11-09。過去の `E-13` を読めるよう値としてだけ残る） |
 
-`distributable`・`email_campaign` の `change.description` は `|-` で書く。先頭の行（配布物は 3 行、メールは 2 行）は監視アプリと作るエージェントが行の全体の一致で読む（記入例は [`_template.md`](./_template.md) の最後の節）。読者は、配布物の新規では ICP（`midsize_owner`）2：福祉（`welfare_partner`）1 の順、メールでは紹介する記事のカテゴリで決める。起票の条件・検査の例外の正本は `.claude/agents/proposal-writer.md` の「配布物とメールの提案」。
+`distributable`・`email_campaign` の `change.description` は `|-` で書く。先頭の行（配布物は 3 行、メールは 2 行）は監視アプリと作るエージェントが行の全体の一致で読む（記入例は [`_template.md`](./_template.md) の最後の節）。読者は、配布物の新規では福祉（`welfare_partner`）2：ICP（`midsize_owner`）1 で、監視アプリが `LOOP:` の行の `next_reader` で渡す（2026-12-29）、メールでは紹介する記事のカテゴリで決める。起票の条件・検査の例外の正本は `.claude/agents/proposal-writer.md` の「配布物とメールの提案」。
 
 `PRP-2026-0007` は、記事・Plugin・メールを 1 つの `email_campaign` にまとめていたころの旧い形の 1 件で、配布物の側は `distributable:welfare-annual-compliance@v1` とみなす（ファイルは書き換えない）。
 

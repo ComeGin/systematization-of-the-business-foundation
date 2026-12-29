@@ -1,51 +1,53 @@
-# 記事の下書きから公開・配信まで（週 2 本の運用。2026-11-19）
+# 記事の下書きから公開・配信まで（2026-12-29 改訂）
 
-本番の公開サイト（Astro）に、**記事を週 2 本**出すための、毎週の作業の手順。
+本番の公開サイト（Astro）に記事を出すための、人の作業の手順。
 設定（段階 `operate` まで）が済んだ後の**運用**の手順で、設定スクリプトは確かめない。全体の設定の順番は [`00-setup-overview.md`](00-setup-overview.md)。
 
-- 記事を新しく作るのは **キーワードの経路**（以下、経路 B）。観測から始まる改善提案の経路（経路 A。`weekly-lighthouse` → … → `daily-propose` → `daily-i13-file` → 作用のジョブ）は、提案の種類（`change.kind`）が `content_rewrite` のときだけ記事の下書きを作る。種類は proposal-writer が観測から決めるので、記事を作るとは限らない（`accessibility`・`technical_seo` ならコードの差分になる）。週 2 本はこの経路 B で回す
+- **新しい記事は、テーマの `E-13`（新規の配布物）から出る**（2026-12-29。ADR-41）。1 テーマに最大 2 本（Plugin の解説記事と、支える記事）で、周は週 2 回。承認は `E-13` の PR の 1 回だけで、キーワードと企画の承認は要らない
+- **キーワードの経路（調査 → 企画 → 下書き。`weekly-*` の 3 本）は無効にした。** 動くのは手で起動したときだけで、2 節・3 節はそのときの手順
+- 既にある記事の書き直し（`content_rewrite`）は、`docs/runbooks/03-manual-improvement-cycle.md` の 3.1
 - **エージェントは下書きまで。公開（`publishedAt`）と配信は人が行う**（ADR-17・ADR-31）。本番の Strapi の管理画面は、オンプレの機械のブラウザから `http://127.0.0.1:1338/admin` で開く（`127.0.0.1` だけに開いている）
 - 役割: `R2`（SEO ディレクター）がキーワードの採否・企画の承認・記事の公開を決める。`R4`（ライター）は取材の素材を用意する。`R1` は配信のコマンドを実行してよい（`R2` が兼ねてもよい）。役割の正本は `docs/RequirementDefinition/BA/03-roles-and-raci.md`
 
-## 1. 週の流れ
+## 1. 1 周の流れ（週 2 回）
 
-| いつ | 誰が | すること | 週 2 本のために要る量 |
-|---|---|---|---|
-| 月 02:30 | `weekly-keyword-research` | キーワードの候補（E-01。`adoption_status: candidate`）を本番の Strapi に作る。**OpenSEO の費用が出る** | — |
-| 月〜火 | **R2** | キーワードを採否する（2 節） | 週 2 つ以上を `adopted` |
-| 水 02:30 | `weekly-content-plan` | 採用済みで企画の無いキーワードから、企画（E-03。`plan_state: drafted`）を起案する。1 回 3 件まで | — |
-| 水〜翌月 | **R2**（R4 の企画は **R4** の素材の後） | 企画を承認・差し戻す（3 節） | **火・金の 02:30 の前に、承認済みで記事の無い企画が 1 件以上**（在庫は 2 件以上が目安） |
-| **火・金 02:30** | `weekly-content-draft` | 承認済みで記事の無い企画のうち**最も古い 1 件**から、記事の下書き（E-04）を作って企画に結ぶ。1 回 1 本 | 1 本ずつ |
-| 火・金 03:00 | `article-cover` | アイキャッチ（cover）の無い下書きに、OpenAI の Images API で画像を作って結ぶ（1 回 3 枚まで）。**OpenAI の費用が出る**。月曜は動かさない | — |
-| 火・金の日中 | **R2** | 下書きを読んで直し、公開する（4 節） | 2 本 |
-| 公開の翌日 00:00 | `published-article-check` | 公開を見つけ、本番の値でビルドと Lighthouse を行い、周の**配信の項目**（OK 待ち）を作る | — |
-| 公開の翌日 | **R1 / R2** | 監視アプリで配信の項目を OK し、出たコマンドで配信して「実行した」を押す（5 節） | **公開から 48 時間以内** |
+月曜始まりの例。木曜始まりも同じ。詳しい順番とやり直し方は [`docs/runbooks/03-manual-improvement-cycle.md`](../docs/runbooks/03-manual-improvement-cycle.md) の 2。
 
-- 週 2 本の上限は「`weekly-content-draft` が 1 回 1 本 × 火・金」で決まる。1 回止まると、その週は 1 本になる（1 回で 2 本は作らない）。**承認済みの企画の在庫を切らさないこと**が、いちばん効く
-- 配信を週 1 回にまとめたいなら、金曜の分を公開した後にまとめて配信してよい（どちらも 48 時間以内に収まるようにする）
-
-### 1.1 下書きを手で作るとき（火・金を待たない）
-
-下書きを作るのは、改善ループの **③ 下書き** の段階のジョブ `weekly-content-draft`。手で動かす方法は 2 つある。
-
-| 方法 | 動くもの | 向いているとき |
+| いつ | 誰が | すること |
 |---|---|---|
-| **ジョブを 1 本ずつ**（おすすめ）: 監視アプリ → ジョブ → `weekly-content-draft` →「手動で起動」。終わったら `article-cover` も同じく「手動で起動」 | その 2 本だけ | 下書きを 1 本足したいだけのとき |
-| **段階をまとめて**: 改善の周 → ③ 下書き →「この段階を今すぐ実行」 | ③ のジョブ 8 本を順に: `weekly-content-plan` → `weekly-content-draft` → `cycle-apply-content` → `cycle-distributable` → `article-cover` → `campaign-video-render` → `campaign-asset-upload` → `cycle-campaign` | 企画の起案から画像まで一度に進めたいとき |
+| 0 日目（月）02:30〜05:30 | 監視アプリ | 市場調査 → 観測 → テーマの `E-13` の起票 → PR |
+| 0 日目の日中 | **R2** | PR を読み、`approved` に書き換えてマージし、main のチェックアウトを更新する |
+| 1 日目（火）01:30 | `cycle-distributable` | Plugin の原稿と**解説記事**の下書き |
+| 1 日目 02:15 | `cycle-support-article` | **支える記事**の下書き（`E-13` に `support_articles` があるときだけ） |
+| 1 日目 03:00 | `article-cover` | アイキャッチ（cover）の無い下書きに、OpenAI の Images API で画像を作って結ぶ（1 回 3 枚まで）。**OpenAI の費用が出る**。月曜は動かさない |
+| 1 日目の日中 | **R2** | zip と 2 本の記事を読んで OK し、**解説記事 → 支える記事の順に**公開する（4 節） |
+| 2 日目（水）00:00 | `published-article-check` | 公開を見つけ、本番の値でビルドと Lighthouse を行い、周の**配信の項目**（OK 待ち）を作る |
+| 2 日目の日中 | **R1 / R2** | 監視アプリで配信の項目を OK し、出たコマンドで配信して「実行した」を押す（5 節）。**公開から 48 時間以内** |
 
-- どちらも手動の起動なので、定義の `enabled: false` は見ない。段階をまとめて動かすと、無効にしてある `cycle-apply-content`・`cycle-distributable`・`campaign-video-render`・`campaign-asset-upload`・`cycle-campaign` も動く（承認済みの E-13 や、書き出す・上げる原稿が無ければ何もしない）。`weekly-content-plan` は企画を新しく起案する（R2 の承認の手間が増える）
-- 段階をまとめて動かしたとき、前のジョブが失敗・見送りでも次へ進む（止まるのは、待つ時間を過ぎたときと監視アプリの停止だけ）
-- 1 回の起動で作る下書きは 1 本（`weekly-content-draft` の規則）。2 本目は、1 本目が企画に結ばれた後にもう一度起動する
-- `article-cover` は OpenAI の費用が出る。下書きができたのを確かめてから起動する
+- 承認が遅れても、次の夜に作られる（作成のジョブは毎晩起動し、対象が無ければ `skipped`）
+- 終わっていないテーマが 2 件あると、新しいテーマは起票されない。公開 → 配信 →「実行した」→ `cycle-collect` で、配布物の項目が「確かめ済み」になるまで数える（公開しただけでは減らない）。確認をためないことが、いちばん効く
 
-## 2. キーワードを採否する（R2。月〜火）
+### 1.1 キーワードの経路を手で動かすとき
+
+テーマに合わないキーワードの記事を書きたいときだけ使う。監視アプリ → ジョブ → 次の順に「手動で起動」する。前のジョブが終わったのを見てから次を押す。
+
+| 順 | 動かすもの | その後に人がすること |
+|---|---|---|
+| 1 | `weekly-keyword-research`: キーワードの候補（E-01。`candidate`）を作る。**OpenSEO の費用が出る**（1 回 1,200 クレジットまで。月の残りは `ops/README.md`） | 採否する（2 節） |
+| 2 | `weekly-content-plan`: 採用済みで企画の無いキーワードから、企画（E-03。`drafted`）を 3 件まで起案する | 承認する（3 節） |
+| 3 | `weekly-content-draft`: 承認済みで記事の無い企画のうち**最も古い 1 件**から、下書き（E-04）を 1 本作って企画に結ぶ | — |
+| 4 | `article-cover`: アイキャッチを付ける（**OpenAI の費用が出る**） | 読んで公開する（4 節） |
+
+- 承認済みの企画が既にあれば、3 から始めてよい。1 回の起動で作る下書きは 1 本
+- **③ 下書きの「この段階を今すぐ実行」は、キーワードの経路を含まない**（2026-12-29 から）。テーマのジョブ（`cycle-apply-content` → `cycle-distributable` → `cycle-support-article` → `article-cover` → `campaign-video-render` → `campaign-asset-upload` → `cycle-campaign`）が順に動く。手動の起動なので、定義の `enabled: false` は見ない。対象が無いジョブは何もしない
+
+## 2. キーワードを採否する（R2。キーワードの経路を手で動かしたときだけ）
 
 1. 本番の Strapi の管理画面 → Content Manager → **Keyword** で、`adoption_status` が `candidate` のものを見る（検索ボリューム・検索意図はエージェントが書いている）
 2. 書く価値があるものを `adopted`、書かないものを `skipped` にして保存する
    - 読み手は、会社の経営者（主な標的は ICP の中規模企業。`audience` は `midsize_owner`・`small_owner`）・現場の担当者（`field_staff`）と、障害福祉・介護・児童系〈18歳以下の子どもの福祉・教育。障害児支援・放課後児童クラブ・フリースクール・学習塾など。学校と保育所は除く。2026-12-28〉を運営している法人・団体・事業所（`welfare_partner`）。どれにも合わないものは `skipped`
-3. 採用が週 2 つより少ない週が続くと、企画の在庫が減る。候補が足りなければ、次の月曜を待つ
 
-## 3. 企画を承認する（R2。水〜翌月）
+## 3. 企画を承認する（R2。キーワードの経路を手で動かしたときだけ）
 
 1. Content Manager → **Content Plan** で、`plan_state` が `drafted` の企画を開く。`outline`（構成案）と `assignee_role` を見る
 2. `assignee_role` で分ける
@@ -71,11 +73,11 @@ content-planner は、取材が要る見出しに「**R4 の素材が必要**」
 
 - content-writer は、R4 の企画では**書かれた素材だけ**を使って書く。素材の無い箇所を推測で埋めず、体験や実績を作文しない。素材が足りなければ**書かずに止まり**、足りない素材を実行の要約（`SUMMARY:`）に書く
 - 個人情報（氏名・メールアドレス・電話番号）と、会話・フォームの本文は書かない。人や会社は伏せるか、許可を得た範囲で書く
-- **素材を書く前に承認しない。** 下書きのジョブは「承認済みで最も古い企画」を飛ばさずに選ぶので、素材の無い R4 の企画が先頭にあると、火・金のたびにそこで止まり、後ろの企画も進まない
+- **素材を書く前に承認しない。** 下書きのジョブは「承認済みで最も古い企画」を飛ばさずに選ぶので、素材の無い R4 の企画が先頭にあると、起動するたびにそこで止まり、後ろの企画も進まない
 
-## 4. 下書きを確かめて公開する（R2。火・金の日中）
+## 4. 下書きを確かめて公開する（R2。1 日目の日中）
 
-1. Content Manager → **Article** で、その朝に作られた下書き（Draft）を開く。下書きは企画（Content Plan の `article`）に結ばれている。アイキャッチ（`cover`）は 03:00 の `article-cover` が付けている
+1. Content Manager → **Article** で、その朝に作られた下書き（Draft）を開く。**解説記事（配布物の項目）は、先に `/cycle` で zip を開いて中を読む**（`docs/runbooks/03-manual-improvement-cycle.md` の 2 の 6）。企画から書いた下書きは、企画（Content Plan の `article`）に結ばれている。アイキャッチ（`cover`）は 03:00 の `article-cover` が付けている
 2. 次を確かめ、必要なら直す。**承認画面の確認項目（`ops/approval-checklists.yaml` の `article`）と同じ**
 
 | 確認すること | 見るところ |
@@ -99,10 +101,10 @@ content-planner は、取材が要る見出しに「**R4 の素材が必要**」
    - **`first_published_at`**: 触らない（公開のときに空なら Strapi が埋め、公開サイトの公開日になる）
    - **`author`**: 必要なら
    - `slug` が記事の内容に合っているか（URL は `/blog/<slug>/`。公開の後に変えると URL が変わる）
-4. 画面右上の **Publish** で公開する
+4. 画面右上の **Publish** で公開する。**解説記事を先に、支える記事を後に**公開する（支える記事は解説記事へのリンクを持つので、逆にするとリンクが切れる。監視アプリも、解説記事が公開されるまで支える記事の OK を押させない。解説記事を公開したら、`cycle-collect` を今すぐ実行すると OK が押せるようになる）
 5. `cover` が空のまま公開しない。`article-cover` がまだ動いていない・失敗したときは、監視アプリのジョブの画面で `article-cover` を「手動で起動」してから公開する
 
-> 周のジョブ `cycle-collect`（毎日 07:00。2026-11-20 に有効にした）が、この下書きを監視アプリの改善の周の画面に**記事の項目**として出す（③ 下書き。下書きの朝の 07:00 以降）。確認項目を入れて OK → 出てきた手順（Strapi で公開）→「実行した」で、システムが `publishedAt` を確かめる。公開そのものは同じく Strapi の管理画面で行う。項目を使わずに上の手順だけで公開してもよい（その場合、項目は「承認待ち」のまま残るので、公開した後に差し戻すか、OK →「実行した」で閉じる）。
+> 周のジョブ `cycle-collect`（毎日 07:00。2026-11-20 に有効にした）が、この下書きを監視アプリの改善の周の画面に**項目**として出す（③ 下書き。解説記事は配布物の項目、支える記事と企画からの記事は記事の項目。下書きの朝の 07:00 以降）。確認項目を入れて OK → 出てきた手順（Strapi で公開）→「実行した」で、システムが `publishedAt` を確かめる。公開そのものは同じく Strapi の管理画面で行う。企画からの記事は、項目を使わずに上の手順だけで公開してもよい（その場合、項目は「承認待ち」のまま残るので、公開した後に差し戻すか、OK →「実行した」で閉じる）。
 
 ## 5. 配信する（R1 / R2。公開の翌日。48 時間以内）
 
@@ -127,8 +129,12 @@ content-planner は、取材が要る見出しに「**R4 の素材が必要**」
 
 | 症状 | 見るところ | 直し方 |
 |---|---|---|
-| 火・金に下書きが出ない（`weekly-content-draft` が `skipped`） | 監視アプリの実行の要約 | 「承認済みの企画が無い」なら、3 節で企画を承認する（次の火・金に作られる。急ぐなら 1.1 の手順で手で起動） |
-| 下書きが出ない（`success` だが「R4 の素材が無い」「書かずに止まった」） | 実行の要約（足りない素材が書いてある） | R4 が素材を書き足す。急がないなら、その企画を `sent_back` にして、後ろの企画を先に進める |
+| 解説記事の下書きが出ない（`cycle-distributable` が `skipped`） | 監視アプリの実行の要約 | E-13 が `draft` のままマージされている・main のチェックアウトが古い（`docs/runbooks/03-manual-improvement-cycle.md` の 1 の A・B） |
+| 支える記事の下書きが出ない（`cycle-support-article` が `skipped`） | 実行の要約（待っている E-13 と理由） | 解説記事の下書きができるのを待つ。`support_articles` が空の E-13 では作られない（正常） |
+| 支える記事の OK が押せない | 項目の画面の理由 | 解説記事を先に公開する。本文に解説記事へのリンクが無ければ、Strapi で足す。**どちらも、その後に `cycle-collect` を今すぐ実行する**（中身が更新されるまで、画面の理由は変わらない） |
+| テーマが起票されない（`daily-propose` の `SUMMARY:` に `open_themes`） | 実行の要約 | 終わっていないテーマが 2 件ある。公開 → 配信 →「実行した」→ `cycle-collect` と進め、配布物の項目を「確かめ済み」にする。作らないものは、マージ前なら PR を閉じ、下書きの後なら配布物の項目を差し戻す |
+| `weekly-content-draft` を起動したが `skipped` | 実行の要約 | 「承認済みの企画が無い」なら、3 節で企画を承認して、もう一度起動する |
+| `weekly-content-draft` が `success` なのに下書きが無い（「R4 の素材が無い」「書かずに止まった」） | 実行の要約（足りない素材が書いてある） | R4 が素材を書き足す。急がないなら、その企画を `sent_back` にして、後ろの企画を先に進める |
 | アイキャッチが付かない | `article-cover` の実行の要約 | `skipped`（OpenAI のキー・Strapi の書き込みトークンが無い）は設定を確かめる（`onprem/README.md` の `next-js-prod:openai`・`strapi-tokens`）。`permission_denied` は Strapi の書き込みトークンの権限（Upload の `upload` と Article の `update`。`setup/manual-steps.md` の 7.8） |
 | 公開した翌朝に配信の項目が出ない（`published-article-check` が `skipped`） | 実行の要約 | 古い配信の項目（OK 済み・実行済み・`failed_check`）が残っている。その項目を閉じる（5 節の 5） |
 | 配信の項目に手順が出ない | 配信の項目の Lighthouse の値 | SEO が 1.0 未満。記事の `description`・見出しの構造・画像の代替テキストを直して、もう一度公開する（翌日の 00:00 に作り直される） |
@@ -136,7 +142,7 @@ content-planner は、取材が要る見出しに「**R4 の素材が必要**」
 
 ## 7. 関係する定義
 
-- 定期実行の定義: `ops/schedules/weekly-keyword-research.yaml`・`weekly-content-plan.yaml`・`weekly-content-draft.yaml`・`article-cover.yaml`・`published-article-check.yaml`（時刻の表は `ops/README.md`）。**定義は承認済みの main のチェックアウトから読まれる**ので、変えたら PR をマージしてチェックアウトを `checkout --detach origin/main` で合わせる
-- エージェントの定義: `.claude/agents/keyword-researcher.md`・`content-planner.md`・`content-writer.md`
+- 定期実行の定義: `ops/schedules/loop-market-research.yaml`・`daily-propose.yaml`・`cycle-distributable.yaml`・`cycle-support-article.yaml`・`article-cover.yaml`・`published-article-check.yaml`。無効（手で起動するだけ）: `weekly-keyword-research.yaml`・`weekly-content-plan.yaml`・`weekly-content-draft.yaml`（時刻の表は `ops/README.md`）。**定義は承認済みの main のチェックアウトから読まれる**ので、変えたら PR をマージしてチェックアウトを `checkout --detach origin/main` で合わせる
+- エージェントの定義: `.claude/agents/proposal-writer.md`・`distributable-builder.md`・`content-writer.md`（キーワードの経路は `keyword-researcher.md`・`content-planner.md` も）
 - 承認画面の確認項目: `ops/approval-checklists.yaml`
 - 配信のコマンドと配信用の主体: `cloud/README.md` の 4.5.1・4.14、[`00-setup-overview.md`](00-setup-overview.md) の P12

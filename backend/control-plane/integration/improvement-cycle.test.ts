@@ -37,6 +37,7 @@ import {
   buildEnvRecord,
   commitAll,
   correlationIdOf,
+  currentCycle,
   cycleProposalText,
   distributableDraft,
   itemOf,
@@ -86,7 +87,7 @@ vi.mock("@aws-sdk/client-sns", () => import("./helpers/aws-mock.js").then((m) =>
 vi.mock("@anthropic-ai/claude-agent-sdk", () => import("./helpers/agent-sdk.js").then((m) => m.sdkModule));
 vi.mock("openai", () => import("./helpers/openai-mock.js").then((m) => m.openaiModule));
 
-/** 周の起点（今日を含む週の月曜）。今日は周の 0〜6 日目になる */
+/** 周の起点（今日を含む週の月曜）。今日の周の ID は currentCycle(ANCHOR) で取る（2027-01-11 からは木曜始まりの周がある） */
 const ANCHOR = mondayOfThisWeekJst();
 const YEAR = jstYear();
 /** 承認した人（監視アプリにログインした R2 のメール） */
@@ -97,7 +98,7 @@ const AWS_ENV = { AWS_REGION: "ap-northeast-1", RUNLOG_BUCKET: "it-comegin-runlo
 const DEPLOY_ENV = { CONTROL_DEPLOY_BUCKET: "it-comegin-site", CONTROL_DEPLOY_DISTRIBUTION_ID: "EITCYCLE0001", CONTROL_DEPLOY_AWS_PROFILE: "it-deploy" };
 const ALERT_TOPIC = "arn:aws:sns:ap-northeast-1:000000000000:it-comegin-alert";
 const LINK_BASE = "http://127.0.0.1:3200";
-const ZERO_REFLECTION_SUBJECT = "[ComeGin 改善ループ] この周は反映できなかった";
+const ZERO_REFLECTION_SUBJECT = "[ComeGin 改善ループ] 2 ループ続けて反映できなかった";
 
 let fx: Fixture;
 let site: PublicSite;
@@ -372,7 +373,7 @@ describe("改善ループの 1 周（結合）", () => {
           const opened = await runJob("cycle-open");
           expect(opened).toMatchObject({ outcome: "success", builtin: "cycle-open", trigger: "manual" });
           const cycleId = opened.targetIds[0]!;
-          expect(cycleId).toBe(`C-${ANCHOR}`);
+          expect(cycleId).toBe(currentCycle(ANCHOR).cycleId);
           expect(opened.summary).toContain("作業場の合わせは無効");
 
           // ---- ① データ取得: 観測エージェントがシグナルを E-12 にする（GSC の実績と、Chatwoot の問い合わせ） ----
@@ -778,6 +779,17 @@ describe("改善ループの 1 周（結合）", () => {
       return { cycleId, item: itemOf(await plane.getCycle(cycleId), "manual", `PRP-${YEAR}-0101`) };
     }
 
+    /** 直前の周を、反映 0 件のまま開いておく（知らせは 0 件が 2 周続いたときだけ。閉じるのは、次に動く cycle-collect か cycle-close） */
+    async function openPreviousCycle(): Promise<string> {
+      const { startsAt } = currentCycle(ANCHOR);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(Date.parse(startsAt) - 60 * 60_000));
+      const previous = await plane.startCycle(ACTOR);
+      vi.useRealTimers();
+      expect(previous.cycle).toMatchObject({ endsAt: startsAt, closedAt: null });
+      return previous.cycle!.cycleId;
+    }
+
     /** 承認済み main の E-13（作用のジョブが受け取る） */
     function approvedProposal(id: string, kind: CycleProposalOptions["kind"], identifier = "url_path=/", description = `${kind} の改修`): void {
       writeAt(
@@ -811,7 +823,8 @@ describe("改善ループの 1 周（結合）", () => {
       await expectInputError(plane.startCycle(""), /操作した人が空/);
       expect(await plane.listCycles()).toEqual([]);
       // 開いていない周は、画面に理由だけを出す
-      expect(await plane.getCycle(`C-${ANCHOR}`)).toMatchObject({ cycle: null, reason: `C-${ANCHOR} はまだ開かれていない`, items: [] });
+      const { cycleId } = currentCycle(ANCHOR);
+      expect(await plane.getCycle(cycleId)).toMatchObject({ cycle: null, reason: `${cycleId} はまだ開かれていない`, items: [] });
     });
 
     it("入力: 確認項目の不足・重複・定義に無い id、画面で見た後に更新された項目では OK できず、OK 待ちのまま承認の記録も残らない", async () => {
@@ -1120,12 +1133,17 @@ describe("改善ループの 1 周（結合）", () => {
       }
     });
 
-    it("サーバ: 反映 0 件で期間が終わった周は、cycle-close が止まった場所を SNS で知らせて閉じる（期間の途中では閉じない）", async () => {
+    it("サーバ: 反映 0 件の周が 2 つ続くと、cycle-close が止まった場所を SNS で知らせて閉じる（1 つ目は知らせない。期間の途中では閉じない）", async () => {
       const id = `PRP-${YEAR}-0110`;
       writeAt(fx.worktree, `docs/proposals/${id}.md`, cycleProposalText({ id, kind: "technical_seo", identifier: "url_path=/", description: "canonical を直す", evidence: EVIDENCE }));
       openPlane();
-      const cycleId = (await runJob("cycle-collect")).targetIds[0]!;
+      const previousId = await openPreviousCycle();
+      const collected = await runJob("cycle-collect");
+      const cycleId = collected.targetIds[0]!;
       expect(itemOf(await plane.getCycle(cycleId), "proposal", id).state).toBe("awaiting_review");
+      // 1 つ目の 0 件の周は、cycle-collect が知らせずに閉じる
+      expect((await plane.listCycles()).find((row) => row.cycleId === previousId)!.closedAt).not.toBeNull();
+      expect(snsPublishes()).toEqual([]);
 
       // 期間の途中: 手で起動しても閉じない（閉じると取り消せない）
       expect(await runJob("cycle-close")).toMatchObject({ outcome: "skipped" });
@@ -1159,6 +1177,7 @@ describe("改善ループの 1 周（結合）", () => {
         throw awsError("AuthorizationErrorException", 403);
       });
       openPlane();
+      await openPreviousCycle();
       const view = await plane.startCycle(ACTOR);
       const cycleId = view.cycle!.cycleId;
       vi.useFakeTimers({ toFake: ["Date"] });

@@ -1,6 +1,7 @@
 id: weekly-content-plan
-description: "採用済みの E-01 から記事の構成案を作り、E-03（plan_state: drafted）として起案する。企画の採否は R2 が決める"
-enabled: true
+description: "採用済みの E-01 から記事の構成案を作り、E-03（plan_state: drafted）として起案する。企画の採否は R2 が決める。2026-12-29 から loop-market-research とテーマの E-13 に置き換えた（設計書 5.3）。手で起動することはできる"
+# 2026-12-29 から `loop-market-research` とテーマの `E-13` に置き換えた（docs/superpowers/specs/2026-12-29-theme-loop-design.md の 5.3）。手で起動することはできる。
+enabled: false
 cron: "30 2 * * 3"
 kind: agent
 agent: content-planner

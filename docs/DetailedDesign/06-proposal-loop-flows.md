@@ -52,6 +52,13 @@ AA-04 の安全装置と暴走条件の歯止めは、この 1 表に集約さ�
 
 **配布物（`distributable`）と、記事を紹介するメール（`email_campaign`）の起票の条件**（識別子・版の番号・根拠・順番。改訂のお知らせは 2026-12-29 にやめた。ADR-40）は、`.claude/agents/proposal-writer.md` が正本。検査 4・7 は変えていない。版の番号を `target.identifier` に入れてあるので、同じ版の二重の起票だけが止まる。メールの `target.identifier` には紹介する記事の slug が入り、同じ記事の 2 通目が止まる。
 
+**新規のテーマ（新規の配布物。`distributable` の `@v1`）は 1 ループに 1 件まで**（2026-12-29。設計は `docs/superpowers/specs/2026-12-29-theme-loop-design.md` の 5.4・5.5）。16 項目は変えない。候補の順は `LH-seo`、a11y の次で、記事の書き直しより先。
+
+- 監視アプリが `agent/proposal-writer` のプロンプトの末尾に `LOOP: id=<周の ID> day=<日目> theme=<none | PRP-…> open_themes=<件数> next_reader=<読者>` の 1 行を渡す（`backend/control-plane/src/cycle/loop-line.ts`）。`theme` は今の周に起票した新規のテーマ、`open_themes` はまだ公開していない新規のテーマの数（差し戻し・PR を閉じて却下したものは数えない）。
+- **起票するのは、行があり、`theme=none` で、`open_themes` が 1 以下のときだけ。** 周の起点が無い・作業場の `E-13` を読めないときは行を出さず、新規のテーマは起票されない。
+- 読者の配分は福祉 2：ICP 1。直近の 2 件（main の `approved`・`applied`）がどちらも `welfare_partner` なら `midsize_owner`、それ以外は `welfare_partner`。監視アプリが数えて `next_reader` で渡し、エージェントは数えない。
+- テーマには支える記事（`change.support_articles`。最大 1 件）を書ける。`plan_id` は承認済みで記事の無い企画（`E-03`）のうち合うもの、無ければ `null`。
+
 **検査 15 の前半は、a11y の定期実行を有効にすることを、UI を変える提案の自動の起票の前提にする**（2026-10-18 にリードが決定）。`weekly-a11y` と `weekly-observe-a11y` が有効になって `ok` の `E-12` ができるまでは、`technical_seo`・`cta_swap`・`experiment_start` は起票されず、UI を変える提案は `accessibility` だけになる（DD-09 の 7 節）。止めたときの記録は「`QC-a11y-serious` が 0 でない」と「確認できない」を分けて書く（`.claude/agents/proposal-writer.md`）。 一方 1・9・10・12・14 は「起票しない」であり、**提案の内容が変わらない限り通らない**。この違いを実装で区別する（前者は翌日また試す、後者は諦める）。
 
 **止めた事実を残す。** 起票しないことは成果物が生まれないことであり、DD-01 の 9.2 の「沈黙したこと」に見える。stderr に理由つきで記録し、`E-15` に `skipped` として残す。
@@ -130,21 +137,22 @@ flowchart TB
 |---|---|---|---|---|
 | `content_rewrite` | `cycle-apply-content`（`content-writer` の E-13 モード。`PRP: <proposal_id>`） | `article` | Strapi の管理画面で公開する | Content API の `publishedAt` |
 | `technical_seo`・`accessibility`・`cta_swap`・`internal_link` | `cycle-apply-code`（`design-implementer`）。作業場の `frontend/verdant-virgo/src` に未コミットの差分があれば見送る | `code` | 表示されたコマンドで測り（`pnpm lh`・`pnpm a11y:ci`）、ブランチを切ってコミットし PR を作る | PR のマージ |
-| `distributable`（2026-12-28。ADR-39） | `cycle-distributable`（`distributable-builder`）→（MCP サーバがあれば人が束ねる）→ `article-cover` → `campaign-video-render` → `campaign-asset-upload` | `distributable`（紹介記事・配布ファイル・動画をまとめて OK。アイキャッチがあり、`manifest.yaml` の配布ファイルがすべて記事に結ばれ、改訂で配布ファイルの種類が減っていないときだけ OK できる。zip を開いて読んだことの確認が必須） | Strapi で記事を公開 →「実行した」→ 配信 | その版を含む `deploy` が確かめ済みで、記事と配布ファイルの URL が 200（**それまで実行済みのまま待つ**） |
+| `distributable`（2026-12-28。ADR-39。2026-12-29 から毎晩の自動。ADR-41） | `cycle-distributable`（`distributable-builder`）→ `article-cover` → `campaign-video-render` → `campaign-asset-upload`（MCP サーバがあれば、人が束ねてからもう一度） | `distributable`（紹介記事・配布ファイル・動画をまとめて OK。アイキャッチがあり、`manifest.yaml` の配布ファイルがすべて記事に結ばれ、改訂で配布ファイルの種類が減っていないときだけ OK できる。zip を開いて読んだことの確認が必須） | Strapi で記事を公開 →「実行した」→ 配信 | その版を含む `deploy` が確かめ済みで、記事と配布ファイルの URL が 200（**それまで実行済みのまま待つ**） |
+| `distributable` の `change.support_articles`（2026-12-29。ADR-41） | `cycle-support-article`（`content-writer`。`SUPPORT:` の行）。解説記事の下書きができている `E-13` を、監視アプリが番号順に 1 件選ぶ → `article-cover` | `article`（識別子は `<proposal_id>#<slug>`。**解説記事が公開済みで、本文に解説記事へのリンクがあり、アイキャッチがあるときだけ OK できる**。公開とリンクは `cycle-collect` が確かめて中身に入れる） | Strapi の管理画面で公開する（解説記事の後） | Content API の `publishedAt` |
 | `email_campaign`（2026-12-28 に ADR-39 で改めた） | `cycle-campaign`（`campaign-planner`）。紹介する記事が公開済みのときだけ起動する | `campaign`（メールとキャンペーン。キャンペーンが送るメールが作ったメールと一致し、メールの自サイトの記事へのリンクが紹介する記事だけのときに OK できる） | なし（OK が送信の予約。`campaign-send` が送る。ADR-36） | 紹介する記事の URL が 200・Mautic の `isPublished` |
 | `email_campaign` の `PRP-2026-0007` だけ（旧い形） | `cycle-campaign` → `campaign-asset-upload` | `campaign`（1 項目。記事・メール・ファイルをまとめて OK。記事にアイキャッチがあるときだけ OK できる） | 記事の公開 → 配信（送信は `campaign-send`） | 公開サイトの URL が 200・Mautic の `isPublished` |
 | `experiment_start` | なし（**起票しない**。ADR-31） | — | — | — |
 | `config_change` | なし | `manual` | 人が手で行う（反映の数から除く） | — |
 | （すべて。公開サイトに出るもの） | `published-article-check`（決定論的な処理） | `deploy` | `aws sso login`・`s3 sync`・無効化 | 公開サイトの `_build.json` のコミットと URL の 200 |
 
-- **作用のジョブは、1 回の実行で 1 件の `E-13` だけを扱う。** どれを渡すかは監視アプリが決め、エージェントには選ばせない（ADR-05・ADR-17 の理由）。`E-13` が `approved` になる遷移は 1 節のとおり PR レビューだけで、**作用のジョブは承認済み `main` の `E-13` からしか起動しない**（2.1 の担保を崩さない）。
+- **作用のジョブは、1 回の実行で 1 件の `E-13` だけを扱う。** どれを渡すかは監視アプリが決め、エージェントには選ばせない（ADR-05・ADR-17 の理由）。**選んだ `E-13` の全文（承認済みの main のもの）も、プロンプトの `PROPOSAL:` の行の後に付けて渡す**（2026-12-29。作業場の写しは承認の状態が古いことがあるため）。`E-13` が `approved` になる遷移は 1 節のとおり PR レビューだけで、**作用のジョブは承認済み `main` の `E-13` からしか起動しない**（2.1 の担保を崩さない）。
 - **`proposal` の項目（承認前の `E-13`）は、PR の状態を出すだけで OK を押させない。** `E-14` の経路は変えない。
 - **（最終レビュー）作用のジョブは `CONTROL_CYCLE_ANCHOR` が無ければ見送る。作用のジョブが失敗・見送り・成果物の無い partial で終わったら、その項目は `failed_check`（確かめられなかった）になり、差し戻せる。** 差し戻した `E-13` は作用のジョブに選び直されない（準備中のまま止まらない）。
 - **（最終レビュー。Ruling 31）`deploy` の項目は最新の 1 件だけを承認できる。** 新しい項目ができると承認前の古い項目は差し戻され、OK 済み・実行済みの古い項目があるあいだは新しい項目を作らない。含まれる変更（changes）は最後に確かめた配信からの差分。
-- **反映の数え方（ADR-31）。** `E-13` は、結びついた項目がすべて `confirmed` になり、公開サイトに出るもの（`article`・`distributable`・`code`）が確認済みの `deploy` に含まれたときに反映済み（`code` は PR のマージコミットが配信のコミットの祖先か同じ）。メールは `isPublished` が true になったとき。**周をまたいで数える先は、配信・送信が確かめられた日の周**。
+- **反映の数え方（ADR-31）。** `E-13` は、結びついた項目がすべて `confirmed` になり、公開サイトに出るもの（`article`・`distributable`・`code`）が確認済みの `deploy` に含まれたときに反映済み（支える記事のある `E-13` は 2 つの項目で 1 件。`code` は PR のマージコミットが配信のコミットの祖先か同じ）。メールは `isPublished` が true になったとき。**周をまたいで数える先は、配信・送信が確かめられた日の周**。
 - **`applied_at` の記録（1.5）は人が行う。** 配信を確かめた後、画面が「対象の `E-13` のファイルと書く値」を出す。**監視アプリは `E-13` に書かない**（作業場への書き込みは `docs/cycles/` の要約だけ）。反映の数えと `applied_at` は別の仕組みで、後者が 1.4 の検証の起点になる。
 - **差し戻された項目の理由は、作業場の `docs/cycles/<周 ID>.md` に個人情報を含まない要約として書き出す。** 次の周の `agent/proposal-writer`（1.2 の重複の検出）と作用のジョブが読み、同じ案を繰り返さない。
-- **キーワード由来の記事**（`E-13` を経由しない。`content-planner` → 企画の承認〈`R2`〉→ `content-writer`）は、`E-13` を経由しない例外として今までどおり動き、画面には「キーワード由来の記事」として `article` の項目になる。AA-04 の 2.1 の「`E-13` を経由しない変更を作らない」の例外として、AA-04 の 2.1 と ADR-31 に書いた。
+- **キーワード由来の記事**（`E-13` を経由しない。`content-planner` → 企画の承認〈`R2`〉→ `content-writer`）は、`E-13` を経由しない例外として、手で起動したときだけ動き（2026-12-29 から定期実行は無効。ADR-41）、画面には「キーワード由来の記事」として `article` の項目になる。AA-04 の 2.1 の「`E-13` を経由しない変更を作らない」の例外として、AA-04 の 2.1 と ADR-31 に書いた。
 
 ## 2. `I-13` ローカル → GitHub（起票）
 

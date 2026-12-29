@@ -48,6 +48,8 @@ export interface AgentRunInput {
   signal: AbortSignal;
   /** distributable-builder の対象と「続きから」（GuardPaths.distributable。engine.ts が決める）。省略するとフックが作成と書き込みを拒む */
   distributable?: GuardPaths["distributable"];
+  /** content-writer の支える記事の実行（GuardPaths.supportArticle。engine.ts が決める）。省略するとフックが Web のツールを拒む */
+  supportArticle?: GuardPaths["supportArticle"];
 }
 
 const failure = (summary: string, failureClass: FailureClass, extra: Partial<RunResult> = {}): RunResult => ({
@@ -177,6 +179,7 @@ export async function runAgent(input: AgentRunInput): Promise<RunResult> {
                 agentName: definition.name,
                 campaignSegmentId: config.campaignSend.segmentId,
                 distributable: input.distributable,
+                supportArticle: input.supportArticle,
               },
               (tool, reason) => logLine("WARN", "agent", `ツール呼び出しを拒否した: ${tool}: ${reason}`, runId),
             ),

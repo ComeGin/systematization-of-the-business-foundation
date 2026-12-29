@@ -227,11 +227,15 @@ export class CycleStore {
 
   /**
    * 作用の項目に結びついた E-13 の proposal_id すべて（どの周のものも含む。作用のジョブが選び直さないための集合）。
-   * proposal の項目（PR の状態を見せるだけ）は除く。除かないと、起票中に項目を作った E-13 が承認後に作用のジョブに選ばれない
+   * proposal の項目（PR の状態を見せるだけ）は除く。除かないと、起票中に項目を作った E-13 が承認後に作用のジョブに選ばれない。
+   * 支える記事の項目（source_ref が <proposal_id>#<slug>。cycle/support.ts）も数えない。同じ E-13 の配布物とは別の作用なので、
+   * 数えると、支える記事の項目だけがある E-13 の配布物を作用のジョブが選べなくなる
    */
   listProposalIdsWithItems(): Set<string> {
     const rows = this.db
-      .prepare("SELECT DISTINCT proposal_id FROM cycle_items WHERE proposal_id IS NOT NULL AND kind <> 'proposal'")
+      .prepare(
+        "SELECT DISTINCT proposal_id FROM cycle_items WHERE proposal_id IS NOT NULL AND kind <> 'proposal' AND instr(source_ref, '#') = 0",
+      )
       .all() as unknown as { proposal_id: string }[];
     return new Set(rows.map((row) => row.proposal_id));
   }

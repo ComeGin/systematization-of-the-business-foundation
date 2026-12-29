@@ -10,7 +10,7 @@ import { redactSummary } from "../pii.js";
 import type { KvStore } from "../store/kv.js";
 import { toIsoJst } from "../time.js";
 import { ULID_PATTERN } from "../ulid.js";
-import { CYCLE_LENGTH_DAYS, cycleOf } from "./calendar.js";
+import { cycleLengthDays, cycleOf } from "./calendar.js";
 import { type Checklists, ChecklistError, checklistFor, loadChecklists } from "./checklists.js";
 import { CLAIM_TTL_MS, type SendOutcome, sentRecordKey } from "./campaign-send.js";
 import { buildStepsContext, itemStrapiAdminUrl, stepsFor } from "./commands.js";
@@ -20,6 +20,7 @@ import { readProposals } from "./proposals.js";
 import { ITEM_MAKING_JOBS, stageItemBlocked, stageItemSource } from "./stage-guide.js";
 import { type StageRunner, orderStageJobs } from "./stage-runner.js";
 import { countReflection, listRecentItems } from "./reflection.js";
+import { supportBlocked } from "./support.js";
 
 const CYCLE_ID_PATTERN = /^C-\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -42,11 +43,11 @@ export const STAGES: readonly CycleStage[] = ["collect", "propose", "draft", "re
 
 /** 段階ごとの、定期実行のジョブの id の判定（定義に無い id は出さない）。review は人の確認だけでジョブが無い */
 const STAGE_JOB: Record<CycleStage, (jobId: string) => boolean> = {
+  // 市場調査（loop-market-research）は入れない。「今すぐ実行」の 1 回で OpenSEO の 750〜900 クレジットが出て、月の枠を超える（2026-12-29）
   collect: (id) => id.startsWith("daily-observe-"),
   propose: (id) => id === "daily-propose",
   draft: (id) =>
-    id.startsWith("weekly-content-") ||
-    ["cycle-apply-content", "cycle-distributable", "cycle-campaign", "article-cover", "campaign-video-render", "campaign-asset-upload"].includes(id),
+    ["cycle-apply-content", "cycle-distributable", "cycle-support-article", "cycle-campaign", "article-cover", "campaign-video-render", "campaign-asset-upload"].includes(id),
   review: () => false,
   publish: (id) => id === "cycle-collect" || id === "campaign-send",
   evaluate: (id) => ["weekly-lighthouse", "weekly-a11y", "cycle-apply-code"].includes(id),
@@ -55,15 +56,14 @@ const STAGE_JOB: Record<CycleStage, (jobId: string) => boolean> = {
 
 /**
  * 「今すぐ実行」で 1 回で通すときの順（定期実行の時刻の順と違う段階だけ。2026-11-12）。
- * ③: 企画 → 初稿 → 改修案の反映（記事の下書き）→ 配布物（紹介記事と原稿）→ アイキャッチ（できた下書きに付ける）→ 動画の書き出し（2026-12-25）→
+ * ③: 改修案の反映（記事の下書き）→ 配布物（解説記事と原稿）→ 支える記事（2026-12-29）→ アイキャッチ（できた下書きに付ける）→ 動画の書き出し（2026-12-25）→
  *    配布ファイル・アイキャッチ・動画（配布物の記事に結ぶ）→ キャンペーン（公開済みの記事を知らせるメール。2026-12-28）
  */
 const STAGE_ORDER: Partial<Record<CycleStage, readonly string[]>> = {
   draft: [
-    "weekly-content-plan",
-    "weekly-content-draft",
     "cycle-apply-content",
     "cycle-distributable",
+    "cycle-support-article",
     "article-cover",
     "campaign-video-render",
     "campaign-asset-upload",
@@ -354,6 +354,8 @@ export class CycleService {
 
     const blocked = distributableBlocked(item);
     if (blocked !== null) throw new ControlPlaneInputError(`OK できない: ${blocked}`);
+    const waiting = supportBlocked(item);
+    if (waiting !== null) throw new ControlPlaneInputError(`OK できない: ${waiting}`);
 
     let checklists: Checklists;
     try {
@@ -491,7 +493,7 @@ export class CycleService {
     const now = cycleOf(new Date(), config.cycleAnchor);
     // 定期実行の cycle-open と同じく、manual は「起点の日（0 日目）以外に手で開いた」ことの印
     cycles.openCycle(now.cycleId, now.startsAt, now.endsAt, now.day !== 0);
-    logLine("INFO", "cycle", `${now.cycleId} を画面から開いた（周の ${now.day + 1} / ${CYCLE_LENGTH_DAYS} 日目）`);
+    logLine("INFO", "cycle", `${now.cycleId} を画面から開いた（周の ${now.day + 1} / ${cycleLengthDays(now)} 日目）`);
     return this.getCycle(now.cycleId);
   }
 }

@@ -153,3 +153,57 @@ describe("stepsFor の distributable", () => {
     });
   });
 });
+
+describe("stepsFor の支える記事（反映の後）", () => {
+  const item = (sourceRef: string): CycleItem => ({
+    ...campaignItem(),
+    kind: "article",
+    sourceRef,
+    preview: { kind: "article", documentId: "doc1", slug: "care-wage", titleText: "題", description: "説明", coverUrl: null, bodyMarkdown: "本文" },
+    state: "confirmed",
+    reflectedAt: "2027-01-15T09:00:00+09:00",
+  });
+
+  describe("正常系", () => {
+    it("支える記事でない article には applied_at の記録の手順を出す", () => {
+      expect(texts(item("PRP-2026-0003")).some((text) => text.includes("applied_at"))).toBe(true);
+    });
+  });
+
+  describe("異常系", () => {
+    it("入力: 支える記事には applied_at の記録の手順を出さない（解説記事の側で 1 回だけ書く）", () => {
+      const steps = texts(item("PRP-2026-0003#care-wage"));
+      expect(steps.length).toBeGreaterThan(0);
+      expect(steps.some((text) => text.includes("applied_at"))).toBe(false);
+    });
+  });
+});
+
+describe("stepsFor の deploy（含まれる E-13 の番号が無いときの案内）", () => {
+  const deploy: CycleItem = {
+    ...campaignItem(),
+    kind: "deploy",
+    stage: "deploy",
+    sourceRef: "deploy:abc",
+    proposalId: null,
+    preview: {
+      kind: "deploy",
+      commitSha: "abc",
+      distPath: "/srv/dist",
+      lighthouse: { performance: 1, accessibility: 1, bestPractices: 1, seo: 1 },
+      changes: [ARTICLE_URL],
+      blocked: null,
+    },
+    state: "confirmed",
+    stateReason: "確かめた",
+  };
+  const ctx: StepsContext = { ...CTX, deploy: { bucket: "bucket", distributionId: "E123", awsProfile: "site-deploy" } };
+
+  describe("正常系", () => {
+    it("書いてある applied_at は書き換えないことと、支える記事の分は書かないことを添える", () => {
+      expect(stepsFor(deploy, ctx).at(-1)?.text).toMatch(
+        /記録は配信した人。ADR-16）。すでに書いてあるものは書き換えない。支える記事は解説記事の側で書くので、書かない$/,
+      );
+    });
+  });
+});

@@ -260,6 +260,20 @@ describe("runAgent が SDK に渡す安全設定", () => {
       );
       expect(allowed).toEqual({});
     });
+
+    it("content-writer の Web のツールは、supportArticle を渡した実行だけで通す（プロンプトの中の行では開かない）", async () => {
+      const callWeb = async (overrides: Partial<AgentRunInput>) => {
+        await runAgent(input({ definition: definition({ name: "content-writer", tools: ["Read", "WebSearch"] }), ...overrides }));
+        const hook = lastOptions().hooks!.PreToolUse![0]!.hooks[0] as HookCallback;
+        return hook({ hook_event_name: "PreToolUse", tool_name: "WebSearch", tool_input: { query: "x" } } as never, "t", {
+          signal: new AbortController().signal,
+        });
+      };
+      expect(await callWeb({ supportArticle: { slug: "care-wage", planId: null } })).toEqual({});
+      expect(await callWeb({ prompt: "書く\n\nSUPPORT: slug=care-wage plan_id=none explainer=/blog/care-plan/" })).toMatchObject({
+        hookSpecificOutput: { permissionDecision: "deny" },
+      });
+    });
   });
 
   describe("異常系", () => {

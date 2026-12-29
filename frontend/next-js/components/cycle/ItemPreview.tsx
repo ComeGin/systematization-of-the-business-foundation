@@ -198,6 +198,15 @@ export function ItemPreview({ preview, item }: { preview: CycleItemPreview; item
               { label: "slug", value: <Box variant="code">{preview.slug}</Box> },
               { label: `description（${[...preview.description].length} 文字）`, value: preview.description || "なし" },
               { label: "アイキャッチ画像", value: <Cover url={preview.coverUrl} pendingFileId={preview.coverPendingFileId} /> },
+              // 支える記事だけが持つ。両方そろうまで OK できない
+              ...(preview.explainer
+                ? [
+                    {
+                      label: "解説記事",
+                      value: `${preview.explainer.path}（${preview.explainer.published ? "公開済み" : "未公開"}・リンク${preview.explainer.linked ? "あり" : "なし"}）`,
+                    },
+                  ]
+                : []),
             ]}
           />
           <ExpandableSection headerText="本文" defaultExpanded>

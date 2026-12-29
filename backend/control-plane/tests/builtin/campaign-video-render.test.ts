@@ -3,12 +3,13 @@
 // ファイルは一時ディレクトリ（作業場の写し）だけに置く。
 import { EventEmitter } from "node:events";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BuiltinInput } from "../../src/context.js";
 import { IntegrationError } from "../../src/integrations/http.js";
-import { makeConfig, makeCtx, seedBundleItem, tempDir, writeAt } from "../helpers/runner.js";
+import { toIsoJst } from "../../src/time.js";
+import { makeConfig, makeCtx, makeJob, seedBundleItem, tempDir, writeAt } from "../helpers/runner.js";
 
 // ---------- 差し替え ----------
 
@@ -215,6 +216,17 @@ function input(configOverrides: Parameters<typeof makeConfig>[0] = {}, signal = 
   const ctx = makeCtx(makeConfig({ worktree: work.dir, videoRender: dockerOn, ...configOverrides }));
   return { ctx, runId: RUN_ID, signal, timeoutSec: 1800, job: null };
 }
+
+/** 定期実行の入力（job を持ち、runs の行の trigger が schedule）。同じ ctx を使うので、kv の印は前の実行から残る */
+function scheduled(built: BuiltinInput, runId: string): BuiltinInput {
+  built.ctx.runs.insertRunning({ runId, jobId: "campaign-video-render", agentName: null, builtin: "campaign-video-render", trigger: "schedule", startedAt: toIsoJst() });
+  return { ...built, runId, job: makeJob({ id: "campaign-video-render" }) };
+}
+
+const NIGHT_1 = "01K6PZ3T8Q4M2N7R9S5V1W3X71";
+const NIGHT_2 = "01K6PZ3T8Q4M2N7R9S5V1W3X72";
+const BGM_MARK = `campaign-video-render:bgm-attempt:${PRP}`;
+const rateLimited = () => new IntegrationError("rate_limited", "Gemini の音楽生成: rate_limited (HTTP 429)");
 
 const logged = () => stderr.mock.calls.map((call) => String(call[0])).join("\n");
 
@@ -522,6 +534,43 @@ describe("campaignVideoRender", () => {
       expect(result.summary + logged()).not.toContain(GEMINI.apiKey);
     });
 
+    it("入力: BGM を作れたら印は残らない", async () => {
+      project(PRP, { "bgm.prompt.md": "calm" });
+      const built = input({ gemini: GEMINI });
+      await campaignVideoRender(scheduled(built, NIGHT_1));
+      expect(music.generateMusic).toHaveBeenCalledTimes(1);
+      expect(built.ctx.kv.get(BGM_MARK)).toBeNull();
+    });
+
+    it("入力: 生成が失敗した後でも、手で起動すればやり直し、成功で印が消える", async () => {
+      project(PRP, { "bgm.prompt.md": "calm" });
+      const built = input({ gemini: GEMINI });
+      music.generateMusic.mockRejectedValueOnce(rateLimited());
+      await campaignVideoRender(scheduled(built, NIGHT_1));
+      expect(built.ctx.kv.get(BGM_MARK)).not.toBeNull();
+
+      const result = await campaignVideoRender(built);
+      expect(music.generateMusic).toHaveBeenCalledTimes(2);
+      expect(result).toMatchObject({ outcome: "success", model: "lyria-4", targetIds: [`campaign-video:${PRP}`] });
+      expect(built.ctx.kv.get(BGM_MARK)).toBeNull();
+    });
+
+    it("入力: 生成が失敗した後でも、指示文が変われば定期実行で 1 回は試す", async () => {
+      project(PRP, { "bgm.prompt.md": "calm" });
+      const built = input({ gemini: GEMINI });
+      music.generateMusic.mockRejectedValue(rateLimited());
+      await campaignVideoRender(scheduled(built, NIGHT_1));
+      writeAt(videoDir(), "bgm.prompt.md", "bright strings");
+
+      await campaignVideoRender(scheduled(built, NIGHT_2));
+      expect(music.generateMusic).toHaveBeenCalledTimes(2);
+      expect(music.generateMusic).toHaveBeenLastCalledWith(expect.anything(), "bright strings", "lyria-4", expect.any(AbortSignal));
+
+      // 変えた指示文でも失敗したら、次の定期実行は呼ばない
+      await campaignVideoRender(scheduled(built, "01K6PZ3T8Q4M2N7R9S5V1W3X73"));
+      expect(music.generateMusic).toHaveBeenCalledTimes(2);
+    });
+
     it("入力: 差し戻した一式は BGM も動画も作らず、ほかの一式だけを書き出す（外した件数を要約に出す）", async () => {
       project("PRP-2026-0008", { "bgm.prompt.md": "calm" });
       project("PRP-2026-0009");
@@ -641,6 +690,55 @@ describe("campaignVideoRender", () => {
       expect(result.summary + logged()).not.toContain(GEMINI.apiKey);
       expect(existsSync(join(videoDir(), "assets", "bgm.mp3"))).toBe(false);
       expect(state.calls).toEqual([]);
+    });
+
+    it("サーバ: BGM の生成が失敗した後の定期実行は、生成を呼ばずに見送る（手で起動するとやり直すと出す）", async () => {
+      project(PRP, { "bgm.prompt.md": "calm" });
+      const built = input({ gemini: GEMINI });
+      music.generateMusic.mockRejectedValueOnce(rateLimited());
+      const first = await campaignVideoRender(scheduled(built, NIGHT_1));
+      expect(first).toMatchObject({ outcome: "failure", failureClass: "rate_limited" });
+
+      const second = await campaignVideoRender(scheduled(built, NIGHT_2));
+      expect(music.generateMusic).toHaveBeenCalledTimes(1);
+      expect(second).toMatchObject({ outcome: "skipped", failureClass: null, model: null, targetIds: [] });
+      expect(second.skipReason).toContain("BGM の生成が前回できていない");
+      expect(second.summary).toContain(PRP);
+      expect(second.summary).toContain("手で起動するとやり直す");
+      expect(state.calls).toEqual([]);
+    });
+
+    it("サーバ: 生成を呼ぶ前に印を書く（呼び出しの途中でプロセスが落ちても残り、定期実行は呼び直さない）", async () => {
+      project(PRP, { "bgm.prompt.md": "calm" });
+      const built = input({ gemini: GEMINI });
+      let markedDuringCall: string | null = null;
+      music.generateMusic.mockImplementationOnce(async () => {
+        markedDuringCall = built.ctx.kv.get(BGM_MARK);
+        throw new Error("途中で落ちた");
+      });
+      await campaignVideoRender(scheduled(built, NIGHT_1));
+      expect(markedDuringCall).toMatch(/^[0-9a-f]{64}$/);
+      expect(built.ctx.kv.get(BGM_MARK)).toBe(markedDuringCall);
+
+      await campaignVideoRender(scheduled(built, NIGHT_2));
+      expect(music.generateMusic).toHaveBeenCalledTimes(1);
+    });
+
+    it("サーバ: 生成はできたが作業場に置けなかったとき（課金は済み）も、定期実行は呼び直さない", async () => {
+      project(PRP, { "bgm.prompt.md": "calm" });
+      const built = input({ gemini: GEMINI });
+      music.generateMusic.mockImplementationOnce(async () => {
+        // assets がディレクトリでなくファイルになり、bgm.mp3 を置けない
+        writeFileSync(join(videoDir(), "assets"), "x");
+        return Uint8Array.from([0x49, 0x44, 0x33, 0x04, 0, 0, 0, 0]);
+      });
+      const first = await campaignVideoRender(scheduled(built, NIGHT_1));
+      expect(first.outcome).toBe("failure");
+      rmSync(join(videoDir(), "assets"));
+
+      const second = await campaignVideoRender(scheduled(built, NIGHT_2));
+      expect(second.outcome).toBe("skipped");
+      expect(music.generateMusic).toHaveBeenCalledTimes(1);
     });
 
     it("入力: bgm.mp3 の置き場がディレクトリなら失敗", async () => {

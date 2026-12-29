@@ -536,8 +536,27 @@ describe("inspectAgentSpecific（distributable-builder）", () => {
     },
   });
   const check = (tool: string, input: unknown, guard: GuardPaths) => inspectAgentSpecific(BUILDER, tool, input, guard);
+  /** テーマの slug を渡された実行（engine は E-13 の target.identifier から渡す） */
+  const themed = (revisionDocumentId: string | null = null) => ({
+    ...paths,
+    distributable: { proposalId: PRP, resume: false, revisionDocumentId, themeSlug: "care-plan" },
+  });
 
   describe("正常系", () => {
+    it("入力: 新規の create_article は、テーマの slug と同じ slug なら許す（data が JSON の文字列でも）", () => {
+      expect(check(CREATE, { data: { title: "t", slug: "care-plan" } }, themed())).toBeNull();
+      expect(check(CREATE, { data: JSON.stringify({ title: "t", slug: "care-plan" }) }, themed())).toBeNull();
+    });
+
+    it("入力: テーマの slug を渡されない呼び方では、slug を見ない", () => {
+      expect(check(CREATE, { data: { title: "t", slug: "other" } }, asNew())).toBeNull();
+      expect(check(CREATE, { data: { title: "t" } }, asNew())).toBeNull();
+    });
+
+    it("入力: 改訂の update_article は、テーマの slug を渡されても変わらない", () => {
+      expect(check(UPDATE, body(), themed("doc-v1"))).toBeNull();
+    });
+
     it("入力: 新規では下書きの create_article と campaign-assets/<PRP>/ への書き込みを許す", () => {
       expect(check(CREATE, { data: { title: "t", slug: "care-plan", blocks: [] } }, asNew())).toBeNull();
       expect(check(CREATE, { data: JSON.stringify({ title: "t" }) }, asNew())).toBeNull();
@@ -750,9 +769,122 @@ describe("inspectAgentSpecific（distributable-builder）", () => {
       }
     });
 
+    it.each([
+      ["違う slug", { title: "t", slug: "care-plan-2" }],
+      ["slug が無い", { title: "t" }],
+      ["slug が空", { title: "t", slug: "" }],
+      ["slug が配列", { title: "t", slug: ["care-plan"] }],
+      ["data が JSON の文字列で、slug が違う", JSON.stringify({ title: "t", slug: "kaisetsu" })],
+    ])("入力: 新規の create_article は、%sなら拒否する", (_label, data) => {
+      expect(check(CREATE, { data }, themed())).toBe("the article slug must be care-plan");
+    });
+
     it("入力: ほかのエージェントには distributable の指定が効かない", () => {
       expect(inspectAgentSpecific("content-writer", CREATE, { data: { title: "t" } }, resume())).toBeNull();
       expect(inspectAgentSpecific("lead-ops", "Write", { file_path: join(wt, "docs/a.md") }, resume())).toBeNull();
+    });
+  });
+});
+
+describe("inspectAgentSpecific（content-writer。支える記事。2026-12-29）", () => {
+  const SLUG = "care-wage-allowance-requirements";
+  const CREATE = "mcp__strapi-prod__create_article";
+  const UPDATE = "mcp__strapi-prod__update_article";
+  const UPDATE_PLAN = "mcp__strapi-prod__update_content-plan";
+  const PLAN = "abcdefghij0123456789";
+  const draft = { title: "題", slug: SLUG, blocks: [] };
+  const inSupport = (tool: string, input: unknown, planId: string | null = PLAN) =>
+    inspectAgentSpecific("content-writer", tool, input, { ...paths, supportArticle: { slug: SLUG, planId } });
+  const inOthers = (tool: string, input: unknown) => inspectAgentSpecific("content-writer", tool, input, paths);
+
+  describe("正常系", () => {
+    it("支える記事の実行では、渡した slug の下書きの作成を許す（data が JSON の文字列でも）", () => {
+      expect(inSupport(CREATE, { data: draft })).toBeNull();
+      expect(inSupport(CREATE, { data: JSON.stringify(draft) })).toBeNull();
+      expect(inSupport(CREATE, { data: { ...draft, publishedAt: null } })).toBeNull();
+    });
+
+    it.each(["WebSearch", "WebFetch"])("支える記事の実行では %s を許す", (tool) => {
+      expect(inSupport(tool, { query: "処遇改善加算", url: "https://www.mhlw.go.jp/" })).toBeNull();
+    });
+
+    it("支える記事の実行でも、Strapi の読み取りは通す", () => {
+      for (const tool of ["get_article", "list_article", "get_content-plan", "list_content-plan", "get_keyword", "list_category"]) {
+        expect(inSupport(`mcp__strapi-prod__${tool}`, { documentId: "o2rl" }, null)).toBeNull();
+      }
+    });
+
+    it("支える記事の実行では、渡した企画に記事を結ぶ更新だけを許す（data が JSON の文字列でも）", () => {
+      expect(inSupport(UPDATE_PLAN, { documentId: PLAN, data: { article: "a1" } })).toBeNull();
+      expect(inSupport(UPDATE_PLAN, { documentId: PLAN, data: JSON.stringify({ article: { connect: ["a1"] } }) })).toBeNull();
+    });
+
+    it("ほかの実行（企画の経路・記事の書き直し）では、記事の作成と更新を今までどおり通す", () => {
+      expect(inOthers(CREATE, { data: { ...draft, slug: "other" } })).toBeNull();
+      expect(inOthers(UPDATE, { documentId: "a1", data: { title: "題" } })).toBeNull();
+      expect(inOthers(UPDATE_PLAN, { documentId: "p1", data: { article: "a1" } })).toBeNull();
+    });
+  });
+
+  describe("異常系", () => {
+    it.each([
+      ["違う slug", { ...draft, slug: `${SLUG}-2` }],
+      ["slug が無い", { title: "題" }],
+      ["slug が空", { ...draft, slug: "" }],
+      ["slug が配列", { ...draft, slug: [SLUG] }],
+    ])("入力: 支える記事の実行で%sの作成は拒否する", (_label, data) => {
+      expect(inSupport(CREATE, { data })).toBe(`the article slug must be ${SLUG}`);
+    });
+
+    it("空入力: data の形が読めない作成は拒否する", () => {
+      for (const input of [undefined, null, {}, { data: "{" }, { data: [] }]) expect(inSupport(CREATE, input)).toBe("data must be a JSON object");
+    });
+
+    it("入力: slug が合っていても、公開を含む作成は拒否する", () => {
+      expect(inSupport(CREATE, { data: { ...draft, publishedAt: "2027-01-12T00:00:00Z" } })).toBe("Strapi articles must be created as drafts (publishedAt)");
+      expect(inSupport(CREATE, { status: "published", data: draft })).toBe("Strapi articles must be created as drafts (status)");
+    });
+
+    it("入力: 支える記事の実行で update_article は拒否する（同じ slug でも）", () => {
+      expect(inSupport(UPDATE, { documentId: "a1", data: draft })).toBe("a support article run only creates one draft: updating articles is not allowed");
+    });
+
+    it("空入力: 企画の無い支える記事の実行（planId が null）では、企画の更新をすべて拒否する", () => {
+      for (const documentId of [PLAN, null, undefined, "none"]) {
+        expect(inSupport(UPDATE_PLAN, { documentId, data: { article: "a1" } }, null)).toBe("this run has no content plan: updating content plans is not allowed");
+      }
+    });
+
+    it.each(["bbcdefghij0123456789", "", undefined, [PLAN]])("入力: 渡した企画と違う documentId（%j）の更新は拒否する", (documentId) => {
+      expect(inSupport(UPDATE_PLAN, { documentId, data: { article: "a1" } })).toBe(`only the content plan ${PLAN} can be updated in this run`);
+    });
+
+    it.each([
+      ["plan_state を含む", { article: "a1", plan_state: "approved" }],
+      ["outline だけの", { outline: "書き換え" }],
+      ["空の", {}],
+      ["読めない形の", "{"],
+    ])("入力: 渡した企画でも、%s data の更新は拒否する", (_label, data) => {
+      expect(inSupport(UPDATE_PLAN, { documentId: PLAN, data })).toBe("only the article relation of the content plan can be updated");
+    });
+
+    it.each(["create_content-plan", "update_keyword", "create_keyword", "create_category", "publish_article", "delete_article"])(
+      "入力: 支える記事の実行で、ほかの Strapi の書き込み（%s）は拒否する",
+      (tool) => {
+        expect(inSupport(`mcp__strapi-prod__${tool}`, { documentId: PLAN, data: { article: "a1" } })).toBe(
+          "a support article run can only create its draft and link it to its content plan",
+        );
+      },
+    );
+
+    it.each(["WebSearch", "WebFetch"])("入力: 支える記事でない実行で %s は拒否する", (tool) => {
+      expect(inOthers(tool, { query: "x", url: "https://example.com/" })).toBe("this agent does not use the web");
+    });
+
+    it("入力: ほかのエージェントには supportArticle の指定が効かない", () => {
+      const scoped = { ...paths, supportArticle: { slug: SLUG, planId: PLAN } };
+      expect(inspectAgentSpecific("campaign-planner", "WebSearch", {}, scoped)).toBe("this agent does not use the web");
+      expect(inspectAgentSpecific("knowledge-scout", "WebSearch", {}, scoped)).toBeNull();
     });
   });
 });

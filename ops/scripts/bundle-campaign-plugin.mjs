@@ -36,7 +36,7 @@
 // （毎回かける囮の原稿で決まった件数の違反が出ない。2026-12-25。最終レビューの M1）。
 //
 // 子プロセスには PATH・HOME・ロケール・プロキシ・pnpm の置き場の環境変数だけを渡す（秘密値を渡さない）。シェルを通さない。
-// 束ねた後は、監視アプリの「毎日の運用」から campaign-asset-upload を実行し直す（zip にする前に、同じ通信の痕跡の検査がもう一度かかる）。
+// 束ねた後は、監視アプリの /jobs で campaign-asset-upload を今すぐ実行する（しなければ 06:00 に自動で動く。zip にする前に、同じ通信の痕跡の検査がもう一度かかる）。
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
@@ -1002,7 +1002,7 @@ async function main() {
     // 作業場の外に sha256 を記録する（campaign-asset-upload が zip の前に照合する。記録が無い・一致しない dist は配らない）
     const { target: recordPath, record } = await writeBundleRecord(dataDir, realWorktree, proposalId, bundle, template, sources);
     console.log(`束ねの記録: ${recordPath}（sha256 ${record.sha256.slice(0, 12)}…。権限 600）`);
-    console.log("次に、監視アプリの「毎日の運用」から campaign-asset-upload を実行し直す。");
+    console.log("次に、監視アプリの /jobs で campaign-asset-upload を今すぐ実行する（しなければ 06:00 に自動で動く）。");
   } finally {
     await rm(work, { recursive: true, force: true });
   }

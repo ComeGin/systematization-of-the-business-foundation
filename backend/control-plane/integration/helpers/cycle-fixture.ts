@@ -1,4 +1,5 @@
-// 改善ループ（14 日の周）の結合テストの土台。fixtures.ts の一時ディレクトリに、次を git のリポジトリとして作る。
+// 改善ループの周（長さの正本は src/cycle/calendar.ts。2027-01-11 より前は 14 日、以降は月曜からの 3 日と木曜からの 4 日）の結合テストの土台。
+// fixtures.ts の一時ディレクトリに、次を git のリポジトリとして作る。
 //   承認済み main のチェックアウト（CONTROL_MAIN_CHECKOUT）
 //     - ops/approval-checklists.yaml・ops/prompts/article-cover.md・ops/schemas/agent-plugins-1.0.0: リポジトリの本物を写す
 //       （確認項目・画像のプロンプトの雛形・Plugin の検証のスキーマの正本）
@@ -15,6 +16,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CycleView, ProposalKind } from "../../src/contract.js";
 import { AGENT_PLUGINS_MCP_SCHEMA_FILE, AGENT_PLUGINS_SCHEMA_FILE, CAMPAIGN_ASSETS_DIR } from "../../src/constants/paths.js";
+import { type CycleOfDate, cycleOf } from "../../src/cycle/calendar.js";
 import { PIXEL_PNG } from "./dev-cms.js";
 import { CHATWOOT_REGISTRY, type Fixture, writeAgent, writeAt, writeRegistry, writeSchedule } from "./fixtures.js";
 
@@ -184,12 +186,18 @@ export function buildEnvRecord(fx: Fixture): {
 
 export const sha256 = (value: string | Uint8Array): string => createHash("sha256").update(value).digest("hex");
 
-/** 日本時間の、今日を含む週の月曜（YYYY-MM-DD）。CONTROL_CYCLE_ANCHOR にすると、今日はその周の 0〜6 日目になる */
+/**
+ * 日本時間の、今日を含む週の月曜（YYYY-MM-DD）。CONTROL_CYCLE_ANCHOR に使う（起点は月曜でないと起動しない）。
+ * 今日の周がこの日に始まるとは限らない（2027-01-11 からは、木曜〜日曜の周は木曜に始まる）。周の ID と始まりは currentCycle で取る
+ */
 export function mondayOfThisWeekJst(now = new Date()): string {
   const jst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
   const sinceMonday = (jst.getUTCDay() + 6) % 7;
   return new Date(jst.getTime() - sinceMonday * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
+
+/** 今日の周。テスト対象と同じ暦（cycleOf）で求めるので、どの曜日・切り替えの日の前後でも、開かれる周と同じになる */
+export const currentCycle = (anchor: string, now = new Date()): CycleOfDate => cycleOf(now, anchor);
 
 /** 日本時間の今日の年（E-13 の proposal_id の年の部分） */
 export const jstYear = (now = new Date()): string => new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 4);

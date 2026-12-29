@@ -201,7 +201,7 @@ POSTHOG_PROD_PROJECT_ID=
 # ---- 改善の周（prod.conf にだけ書く。--target prod の next-js-prod モジュール。onprem/README.md の「監視アプリ（改善ループ）を本番で動かす」。手順は setup/manual-steps.md の 6.2・7.7〜7.10） ----
 # エージェント専用の作業場（git worktree）の絶対パス（必須）。開発のリポジトリ・CONTROL_MAIN_CHECKOUT とは別の 3 本目。例 /home/<ユーザー>/ComeGin/agent-worktree
 CONTROL_WORKTREE=
-# 周（14 日）の起点。JST の月曜の日付 YYYY-MM-DD（必須。例 2026-11-16）
+# 周の起点。JST の月曜の日付 YYYY-MM-DD（必須。例 2026-11-16）。2027-01-11 より前の周は、ここから 14 日ごと。2027-01-11 からは月曜始まりの 3 日と木曜始まりの 4 日で、計算には使わないが、空にすると周のジョブが skipped になる（ADR-41）
 CONTROL_CYCLE_ANCHOR=
 # 本番の Strapi の API トークン。読み取り（必須。article・category の find・findOne と content-plan・keyword の find）と書き込み（任意。アップロードと article の更新だけ。公開の権限は付けない）。
 # URL は空なら http://127.0.0.1:1338（オンプレの本番の Strapi）

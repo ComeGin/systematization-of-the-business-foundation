@@ -2,8 +2,9 @@
 //   cycle-open:  周の 0 日目に今日の周を開く。期間が終わって閉じていない周があれば数えて閉じる。作業場（CONTROL_WORKTREE）の
 //                変更がエージェントの書く場所の未追跡のファイルだけで、detached HEAD のときだけ origin/main に合わせる
 //                （Ruling 19・34。git はシェルを通さない。名前のあるブランチ＝人の作業ブランチにいるときは動かさない）。
-//   cycle-close: 期間が終わった周（今 >= 周の終わり）を、反映の件数と止まっている場所を数えて閉じる（Ruling 32。月曜 00:05 に動く）。
-//                E-13 由来もキーワード由来も 0 件なら知らせる。期間の途中の周は、手で起動しても閉じない（closeCycle は取り消せない）。
+//   cycle-close: 期間が終わった周（今 >= 周の終わり）を、反映の件数と止まっている場所を数えて閉じる（Ruling 32。月曜と木曜の 00:05 に動く）。
+//                E-13 由来もキーワード由来も 0 件の周が 2 つ続いたら知らせる（1 つ目は知らせない。周が 3〜4 日で、0 件は普通に起きるため）。
+//                期間の途中の周は、手で起動しても閉じない（closeCycle は取り消せない）。
 //                閉じる前に今日の周を開く（冪等。どのジョブも動かなかった周の行を作る。P9）。
 // cycle-open は定期実行のときだけ日を判定する（画面から手で起動したときは日を問わない）。
 // 項目を集める cycle-collect は builtin/cycle-collect.ts（最初に、期間が終わった周を同じ関数で閉じる）。
@@ -11,9 +12,9 @@ import { unlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { BuiltinHandler, BuiltinInput, EngineContext, RunResult } from "../context.js";
 import type { CycleCloseResult, CycleRow } from "../contract.js";
-import { cycleOf } from "../cycle/calendar.js";
+import { cycleLengthDays, cycleOf } from "../cycle/calendar.js";
 import { runGit } from "../cycle/git.js";
-import { countReflection, listRecentItems, markReflections } from "../cycle/reflection.js";
+import { RECENT_CYCLES, countReflection, listRecentItems, markReflections } from "../cycle/reflection.js";
 import { GitHubClient } from "../integrations/github.js";
 import { IntegrationError } from "../integrations/http.js";
 import { logLine } from "../log.js";
@@ -34,7 +35,7 @@ const AGENT_WRITTEN_DIRS = ["docs/audits/", "docs/proposals/", "docs/cycles/"] a
  */
 const PROPOSAL_COPY = /^docs\/proposals\/PRP-\d{4}-\d{4}\.md$/;
 
-const NOTIFY_SUBJECT = "[ComeGin 改善ループ] この周は反映できなかった";
+const NOTIFY_SUBJECT = "[ComeGin 改善ループ] 2 ループ続けて反映できなかった";
 
 const STUCK_LABEL: Record<keyof CycleCloseResult["stuck"], string> = {
   no_proposal: "改修案が出なかった",
@@ -62,9 +63,18 @@ export function describeClose(result: CycleCloseResult): string {
   return `反映 E-13 由来 ${result.reflectedFromProposals}・キーワード由来 ${result.reflectedFromKeywords}${stuck ? `。止まっている場所: ${stuck}` : ""}`;
 }
 
+const reflectedCount = (result: CycleCloseResult): number => result.reflectedFromProposals + result.reflectedFromKeywords;
+
+/** 直前の周（終わりがこの周の始まりと同じ行）も閉じてあって反映が 0 件か。行が無い・閉じていない・結果が読めないときは false */
+function previousAlsoEmpty(ctx: EngineContext, cycle: CycleRow): boolean {
+  const startsAt = Date.parse(cycle.startsAt);
+  const previous = ctx.cycles.listCycles(RECENT_CYCLES).find((row) => Date.parse(row.endsAt) === startsAt);
+  return previous?.closedAt != null && previous.close !== null && reflectedCount(previous.close) === 0;
+}
+
 /**
  * 周を数えて閉じる。既に閉じていれば何もしない（1 回目の結果を変えない）。
- * 両方 0 件なら、設定の状況の知らせ（SNS）があれば 1 通送る。知らせるのは、この呼び出しで実際に閉じたときだけ
+ * この周も直前の周も反映が両方 0 件なら、設定の状況の知らせ（SNS）があれば 1 通送る。知らせるのは、この呼び出しで実際に閉じたときだけ
  * （cycle の行が古くても、closeCycle の戻り値で判定する。別のジョブと二重に知らせない。Ruling 23）。戻り値は要約の文。
  */
 export async function closeCycleAndNotify(ctx: EngineContext, cycle: CycleRow, signal: AbortSignal, runId: string): Promise<string> {
@@ -72,12 +82,14 @@ export async function closeCycleAndNotify(ctx: EngineContext, cycle: CycleRow, s
   const result = countReflection(listRecentItems(ctx.cycles), cycle);
   if (!ctx.cycles.closeCycle(cycle.cycleId, result)) return `${cycle.cycleId} は別の実行が閉じた`;
   const text = `${cycle.cycleId} を閉じた（${describeClose(result)}）`;
-  if (result.reflectedFromProposals + result.reflectedFromKeywords > 0) return text;
+  if (reflectedCount(result) > 0) return text;
+  if (!previousAlsoEmpty(ctx, cycle)) return `${text}。反映 0 件（1 ループ目なので知らせない）`;
 
   const status = ctx.config.status;
   if (!status) return `${text}。反映 0 件だが、知らせの設定が無い（CONTROL_SETUP_STATUS_ENABLED）ため知らせなかった`;
   const lines = [
-    `改善ループの周 ${cycle.cycleId}（${cycle.startsAt.slice(0, 10)} から 14 日）は、公開サイトへの反映が 0 件だった。`,
+    `改善ループは、2 ループ続けて反映が 0 件だった（公開サイトに出たものが無い）。`,
+    `今回の周: ${cycle.cycleId}（${cycle.startsAt.slice(0, 10)} から ${cycleLengthDays(cycle)} 日）`,
     "",
     "止まっている場所:",
     ...Object.entries(result.stuck).map(([key, n]) => `- ${STUCK_LABEL[key as keyof CycleCloseResult["stuck"]]}: ${n}`),
@@ -114,12 +126,13 @@ async function markReflectionsBeforeClose(ctx: EngineContext, signal: AbortSigna
 /**
  * 期間が終わった（now >= endsAt）のに閉じていない周をすべて数えて閉じる（cycle-open・cycle-collect・cycle-close が共通で使う。Ruling 32）。
  * 期間の途中の周は閉じない（周の終わりの日に確かめた反映も、その周に数えるため）。
- * 0 件の周は closeCycleAndNotify が知らせる。戻り値は要約の文の一覧（閉じた周が無ければ空）。
+ * 古い周から閉じる（closeCycleAndNotify が直前の周の結果を読むため）。0 件が続いた周は closeCycleAndNotify が知らせる。戻り値は要約の文の一覧（閉じた周が無ければ空）。
  */
 export async function closeStaleCycles(ctx: EngineContext, signal: AbortSignal, runId: string, now: Date = new Date()): Promise<string[]> {
   const notes: string[] = [];
   const ended = (cycle: CycleRow) => !cycle.closedAt && now.getTime() >= Date.parse(cycle.endsAt);
-  const targets = ctx.cycles.listCycles(20).filter(ended);
+  // listCycles は新しい順
+  const targets = ctx.cycles.listCycles(RECENT_CYCLES).filter(ended).reverse();
   // 周の終わりの前に画面で確かめた配信の反映（cycle-collect がまだ記録していないもの）を、数える前に記録する
   if (targets.length > 0) await markReflectionsBeforeClose(ctx, signal, runId);
   for (const previous of targets) {

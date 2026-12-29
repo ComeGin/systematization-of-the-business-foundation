@@ -313,7 +313,7 @@ node setup/setup.mjs --target prod --phase operate     # frontend.mjs の --phas
 - [ ] **人・端末** `next-js-prod:status-principal` IAM ユーザー `comegin-prod-status-reader`（管理ポリシー `comegin-prod-status-reader` だけ。`comegin-prod-control-plane` とは別のユーザー）を作り、キーを `~/.config/comegin/status-reader/aws-credentials`（600。プロファイル名 `default`）に直接書く。スクリプトはそのキーで `sts get-caller-identity` して主体を確かめる。先に `node cloud/deploy.mjs` で管理ポリシーを作る — cloud 4.5.3
 - [ ] **人・端末** `next-js-prod:status-github` 参照専用の GitHub のトークン（fine-grained PAT。このリポジトリだけ、Contents と Pull requests の Read だけ。I-13 の `GITHUB_TOKEN` とは別）を `~/.config/comegin/status-reader/github-token`（600）に直接書く。スクリプトは fine-grained PAT（`github_pat_` で始まる）で `GET /repos/<リポジトリ>` が 200 で、classic の印（`X-OAuth-Scopes`）が無いことを確かめる。**Contents と Pull requests が Read-only かは機械で確かめられない**ので、人が作るときに選ぶ（トークンは表示しない）— onprem「設定の状況を有効にする」
 - [ ] **人・端末** `next-js-prod:agent-worktree` エージェント専用の作業場を作る（開発のリポジトリ・承認済みの main のチェックアウトとは別の、3 本目の `git worktree`。例 `git -C <開発のリポジトリ> fetch origin && git -C <開発のリポジトリ> worktree add --detach ~/ComeGin/agent-worktree origin/main`）。`prod.conf` の `CONTROL_WORKTREE` をそこに向ける（無いのは周のジョブを 1 本でも有効にした後に止まる。開発のリポジトリ・main のチェックアウトと同じ場所なら常に止まる）。3 つが互いに別の場所かをスクリプトが確かめる（夜中の差分が開発中の変更と混ざらないため。改善の周の設計 4 の 10）— manual 6.2
-- [ ] **人・端末** `next-js-prod:cycle` 改善の周（14 日）の起点を決める。`prod.conf` に `CONTROL_CYCLE_ANCHOR=YYYY-MM-DD`（JST の**月曜**の日付。月曜でないと常に止まる。無いのは周のジョブを有効にした後に止まる。周の ID は `C-<起点の日付>`）— manual 7.10
+- [ ] **人・端末** `next-js-prod:cycle` 改善の周の起点を決める（周は 2027-01-11 から週 2 回。それより前は起点から 14 日ごと。**監視アプリは 2027-01-11 0:00 より前にビルドし直して再起動する**）。`prod.conf` に `CONTROL_CYCLE_ANCHOR=YYYY-MM-DD`（JST の**月曜**の日付。月曜でないと常に止まる。無いのは周のジョブを有効にした後に止まる。周の ID は `C-<始まりの日付>`）— manual 7.10
 - [ ] **人・端末** `next-js-prod:strapi-tokens` 本番の Strapi の API トークンを 2 つ発行して `prod.conf` に書く。読み取り `CONTROL_STRAPI_READ_TOKEN`（周のジョブを有効にするなら必須。`article`・`category` の find・findOne〈下書きを含む〉と、`content-plan`・`keyword` の find）と、書き込み `CONTROL_STRAPI_WRITE_TOKEN`（任意。アップロードと `article` の更新だけ。**公開の権限は付けない**。無ければアイキャッチと配布ファイルのアップロードが skipped）。URL は既定 `http://127.0.0.1:1338`（`CONTROL_STRAPI_URL`）— manual 7.8
 - [ ] **人・端末** `next-js-prod:deploy-values` 配信のコマンドに埋める値を決める。`CONTROL_DEPLOY_AWS_PROFILE`（人の SSO のプロファイル名。周のジョブを有効にするなら必須）を `prod.conf` に書く。バケット名とディストリビューション ID は、書かなければ親スタックの出力 `AstroBucketName`・`DistributionId` から取る（監視アプリはコマンドに埋めるだけで配信しない）— cloud 4.14
 - [ ] 〔警告〕**人・端末** `next-js-prod:openai` OpenAI の API キー `OPENAI_API_KEY` を `prod.conf` に書く（任意。無いとアイキャッチ画像が作られない〈`article-cover` が skipped〉。書くなら Strapi の書き込みトークンも要る。キーの形〈`sk-`〉が違うのは警告。`CONTROL_COVER_MAX_PER_RUN`〈1〜10〉・`CONTROL_OPENAI_IMAGE_SIZE` の形が違うときだけ止まる）— manual 7.7
@@ -429,9 +429,9 @@ node setup/setup.mjs --target prod --phase operate --only livekit-agent         
 - [ ] **人・端末** 7. 使うときだけ SFU を起動する。初めては `livekit-agent:first-call` で止まり、手順が出る: `node cloud/livekit-sfu.mjs start`（SSM の値があるかを先に確かめる。初回は証明書の取得で数分かかる）→ 監視アプリの `/voice` で接続し、接続した直後にブリーフィングが始まれば通っている → yes（状態ファイルに残し、次からは聞かない）。**初回は** `stop` → `start` の後も Elastic IP と証明書がそのままで接続できることも確かめる。失敗したら SSM Session Manager で EC2 に入り、`journalctl -u comegin-livekit-boot -b` を見る — cloud 4.20 の手順 3・5・6
 - [ ] **人・端末** 使い終わったら `node cloud/livekit-sfu.mjs stop` する。起動中かどうかは `livekit-agent.sfu` の項目に出る。3 時間起動したままだと、SNS の `ops` に止め忘れの通知が来る — cloud 4.20 の手順 3
 
-### 運用開始の後: 記事の下書きから公開・配信まで（週 2 本）
+### 運用開始の後: 記事の下書きから公開・配信まで（1 ループ 1 テーマ・週 2 回）
 
-設定の後の毎週の作業（キーワードの採否 → 企画の承認〈R4 の素材〉→ 火・金の下書き → アイキャッチ → 公開 → 配信）は [`10-article-publishing.md`](10-article-publishing.md)。記事を新しく作るのはキーワードの経路で、観測から始まる改善提案の経路は、提案が `content_rewrite` のときだけ記事の下書きを作る（2026-11-19）。
+設定の後の毎回の作業は、1 周の全体（PR の承認 → 確かめ → 公開 → 配信 → メール）が [`docs/runbooks/03-manual-improvement-cycle.md`](../docs/runbooks/03-manual-improvement-cycle.md)、記事の公開と配信の細かい手順が [`10-article-publishing.md`](10-article-publishing.md)。新しい記事はテーマの `E-13` から出る（1 テーマに最大 2 本）。キーワードの経路は、手で起動したときだけ動く（2026-12-29。ADR-41）。
 
 ## 4. 設定スクリプトが確かめる範囲
 

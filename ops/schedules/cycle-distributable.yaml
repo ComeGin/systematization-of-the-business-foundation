@@ -1,13 +1,14 @@
 id: cycle-distributable
 description: "承認済みの distributable の E-13 から、無料で配る Agent 用の Plugin の原稿と、その紹介記事の下書きを作る（新規は記事を新しく作り、改訂は公開済みの記事の下書きを直す）。読み手は E-13 の `読者:` の行の読者（ICP の経営者か、福祉の事業所の経営・管理側）。公開・メールの作成はしない（改善ループの作用のジョブ）"
-enabled: false
-# 日中に毎日の運用から手動で起動する（2026-12-28）。Mautic を使わないので夜間の停止とは関係ないが、続けて人が束ねる・確かめる作業があるため、夜の定期実行にしない。
-daily_manual: true
-# 実行の順（人が手で起動する。after では待たない）:
-#   cycle-distributable（ここ）→ MCP サーバがあれば人が束ねる → article-cover → campaign-video-render（動画があるとき）→ campaign-asset-upload → 人が確かめて記事を公開
+# 2026-12-29 から夜に自動で起動する（docs/superpowers/specs/2026-12-29-theme-loop-design.md の 5.2・5.8）。人は日中に確かめて OK を押す。
+enabled: true
+daily_manual: false
+# 実行の順（after では待たない。対象が有るかは各ジョブが自分で判断し、無ければ見送る）:
+#   cycle-distributable（ここ。01:30）→ cycle-support-article（02:15）→ article-cover（03:00）→ campaign-video-render（03:30）→ campaign-asset-upload（06:00）→ cycle-collect（07:00）
+#   → 日中に人が確かめて記事を公開する（MCP サーバがあれば、人が束ねてから campaign-asset-upload を今すぐ実行する）
 # 公開した記事を紹介するメールは、別の E-13（email_campaign）を cycle-campaign が受け取って作る。
-# 下の cron は定義の形を満たすためだけに置き、使わない（定期実行は無効）。
-cron: "0 4 * * 2"
+# 毎晩 01:30。起動 + 1800 秒 = 02:00 で、8 時より前
+cron: "30 1 * * *"
 kind: agent
 agent: distributable-builder
 builtin: null
@@ -27,7 +28,7 @@ cycle_days: null
 proposal_kinds:
   - distributable
 overview: |
-  日中に毎日の運用から手動で起動する（定期実行は無効。周の何日目でも動く）。Agent distributable-builder を起動し、承認済みの distributable の E-13（1 回の実行で 1 件。監視アプリが PRP: の行で渡す）から、紹介記事の下書き 1 本と、作業場の campaign-assets/<proposal_id>/ の原稿（Agent Plugins の Plugin。E-13 が求めれば動画と PDF 版）を作る。読み手は E-13 の `読者:` の行の読者（ICP の経営者か、福祉の事業所の経営・管理側）。改訂では、監視アプリが確かめ済みの前の版から直す記事を決めて REVISION: の行で渡し、エージェントはその記事の下書きと Plugin の原稿を、E-13 の改める範囲だけ直す（公開中の記事は、人が公開するまで変わらない）。公開はしない（できない）。Mautic のツールは持たない。この後、MCP サーバがあれば人が束ね、article-cover・campaign-video-render・campaign-asset-upload の順に起動する。作業場に campaign-assets/<proposal_id>/manifest.yaml があれば「続きから」で、何も書かずに結果だけを返す（監視アプリのフックが記事の作成・更新とファイルの書き込みを拒む）。承認済みの E-13 が無い・対象の版が合わない・CONTROL_CYCLE_ANCHOR が無いときは見送る。
+  毎晩 01:30 に起動する（周の何日目でも動く。画面の「今すぐ実行」で日中にも動かせる）。Agent distributable-builder を起動し、承認済みの distributable の E-13（1 回の実行で 1 件。監視アプリが PRP: の行で渡す）から、紹介記事の下書き 1 本と、作業場の campaign-assets/<proposal_id>/ の原稿（Agent Plugins の Plugin。E-13 が求めれば動画と PDF 版）を作る。読み手は E-13 の `読者:` の行の読者（ICP の経営者か、福祉の事業所の経営・管理側）。改訂では、監視アプリが確かめ済みの前の版から直す記事を決めて REVISION: の行で渡し、エージェントはその記事の下書きと Plugin の原稿を、E-13 の改める範囲だけ直す（公開中の記事は、人が公開するまで変わらない）。公開はしない（できない）。Mautic のツールは持たない。この後、同じ夜に cycle-support-article・article-cover・campaign-video-render・campaign-asset-upload の順に動く。MCP サーバがあれば、日中に人が束ねてから campaign-asset-upload を今すぐ実行する。作業場に campaign-assets/<proposal_id>/manifest.yaml があれば「続きから」で、何も書かずに結果だけを返す（監視アプリのフックが記事の作成・更新とファイルの書き込みを拒む）。承認済みの E-13 が無い・対象の版が合わない・CONTROL_CYCLE_ANCHOR が無いときは見送る。
 stage: create
 io:
   reads:

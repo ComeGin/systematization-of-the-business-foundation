@@ -1,0 +1,44 @@
+id: loop-market-research
+description: "改善ループの最初（月曜と木曜）に、テーマの候補の語の検索数・KD・SERP を調べ、語ごとの E-12（source: market）に残す。費用が発生する（1 回 750 クレジットの見積もり。上限 900）"
+# 2026-12-29 に追加（docs/superpowers/specs/2026-12-29-theme-loop-design.md の 5.3）。monthly-market-research と weekly-keyword-research の置き換え。
+# 月曜と木曜の 02:30 + 1200 秒 = 02:50 で、04:30 の daily-propose（ここの観測からテーマを起票する）より前に終わる。
+# 費用の月の上限: 月曜と木曜は 1 か月に最大 9 回 × 上限 900 = 8,100。ランク追跡の約 1,100 と合わせて 9,200 で、月の上限 10,000 クレジットに収まる（9 × 900 + 1,100 = 9,200 ≤ 10,000）
+enabled: true
+cron: "30 2 * * 1,4"
+kind: agent
+agent: knowledge-scout
+builtin: null
+after: []
+prompt: |
+  改善ループのテーマを決める市場調査として、福祉と ICP の語の検索数・KD（キーワード難易度）・SERP を調べ、語ごとの E-12（source: market）に書く。定義の「定期実行のとき」の手順を番号の順に行う。
+
+  取得の範囲と費用の上限（変えない）:
+  - 費用: 見積もり 750 クレジット（research_keywords 6 シード 600〈1 回 5 個までなので 2 回〉・get_keyword_metrics 1 回 100・get_serp_results 10 語まで 50）。900 を超える呼び出しはしない。調査系の呼び出しは再試行しない
+  - 市場: 日本・日本語（locationCode と languageCode は渡さず、プロジェクトの既定に任せる）。includeClickstreamData は使わない
+  - find_serp_competitors・get_domain_overview・get_backlinks_overview・get_ranked_keywords は使わない
+  - シードの配分: welfare_partner 4・midsize_owner 2。midsize_owner に使える語が無ければ welfare_partner だけでもよい。道具を求める語（ひな形・テンプレート・チェックリスト・計算など）を優先する
+  - 買い直さない: 直近 30 日の source: market の E-12 の語（outcome が ok・empty_but_ok のもの）と、E-01 にある語は調べない。直近 30 日に使ったシード（E-12 の本文の「シード:」の行）は使わず、E-12 の「(d) 次の週の語の候補」をシードの候補にする
+  - 語に「大阪」「大阪府」を入れない。welfare_partner は事業者の経営・管理側の語だけ（利用者・家族・保護者向けの語は選ばない）
+  - welfare_partner の語は、公的な出典（省庁・公的研究機関・公益法人）を Web（費用なし）で調べ、URL・発行元・年度を本文に書く。業界メディアからの孫引きはしない
+  - 書くのは語ごとの E-12 を 6 ファイルまで（docs/audits/market/。target_ref は "market serp=<語句>"。metrics は MARKET-search-volume・MARKET-kd・MARKET-serp-top-domains。取れなかった値は書かない〈0 にしない〉。本文の先頭の行は「読者: midsize_owner」か「読者: welfare_partner」、2 行目は「シード: この回に使ったシード」）。1 語も書けないときは、定義の「1 語も書けないとき」の記録を 1 つ書く
+
+  書かないもの: docs/knowledge/ の調査メモ、OpenSEO の Context と保存済みのキーワード、E-01。
+timeout_sec: 1200
+max_turns: 60
+# 監視アプリに出す説明（2026-11-06。docs/superpowers/specs/2026-11-06-job-agent-info-design.md の 4 節）
+overview: |
+  月曜と木曜に、Agent knowledge-scout を起動し、福祉・介護・児童系の事業者（提携先）の語を 4、ICP（中規模企業の経営者）の語を 2 の配分で調べる。道具（ひな形・チェックリスト・計算など）を求める語を優先し、直近 30 日に調べた語と E-01 にある語は買い直さない。語ごとに検索数・KD・SERP の上位の顔ぶれを E-12（source: market）に残し、福祉の語は公的な出典を添える。同じ朝の daily-propose がこれを読んでテーマを起票する。費用が発生する（見積もり 750 クレジット。上限 900）。
+stage: observe
+io:
+  reads:
+    - "OpenSEO のキーワード候補・検索ボリューム・KD・SERP（費用が出る）"
+    - "OpenSEO のプロジェクトの説明（get_project_context）"
+    - "本番の Strapi の E-01（買い直さない語の確認。参照だけ）"
+    - "直近 30 日の市場調査の E-12（docs/audits/market/）"
+    - "Web の公的な出典（省庁・公的研究機関・公益法人）"
+  writes:
+    - "E-12（docs/audits/market/。語ごとに 1 ファイル、6 ファイルまで。作業ツリー）"
+  does_not_write:
+    - "OpenSEO の Context と保存済みのキーワード"
+    - "調査メモ（docs/knowledge/）"
+    - "E-01・E-13"

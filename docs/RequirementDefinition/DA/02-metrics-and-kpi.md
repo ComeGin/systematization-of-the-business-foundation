@@ -91,7 +91,7 @@ CVR-assist     = 期間内の Chatwoot の新規会話数 / 期間内の GA4 セ
 | 検索クエリ・検索順位 | Google Search Console（OpenSEO 経由。AA-05 の ADR-06） | `get_search_console_performance` | 変わらない | 未着手 |
 
 - **OpenSEO の GA4 連携を使う**（ADR-09 の「使わない」を ADR-25 で置き換えた）。接続するのは本番のプロパティだけで、OAuth のスコープは `analytics.readonly` だけ。接続は人間（`R1`）が行う。
-- **指標が GA4 と他のツールで重なるときは GA4 を優先する。** **PostHog のページビュー・セッションの数字は報告に使わない**（デバッグと定性確認に限る。3 節）。
+- **指標が GA4 と他のツールで重なるときは GA4 を優先する。** **PostHog のページビュー・セッションの数字は報告に使わない**（デバッグと定性確認に限る。3 節。例外は配布物どうしを比べる `DIST-views`。4.2）。
 - **OpenSEO の GA4 のツールはカスタムイベントの値を読めない**（ADR-25 の帰結 7）。GA4 に独自のイベントを足しても、エージェントからは件数しか見えないため、CTA・フォームのイベントは PostHog のまま（4.4）。
 
 ### 2.2 旧版（ADR-25 より前。GA4 を Umami と PostHog に読み替えていた）
@@ -120,7 +120,7 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 
 - **流入・母数系（セッション・PV・参照元・ランディングページ）の正本は GA4**（旧版は Umami。ADR-25）。
 - **行動・実験系（ファネル通過率・AB テストの結果・エラー率・リプレイ）と、実測の Core Web Vitals の正本は PostHog。**
-- PostHog も「セッション数」「ページビュー」を表示できるが、**報告にも KPI にも使わない**（デバッグと定性確認に限る）。
+- PostHog も「セッション数」「ページビュー」を表示できるが、**報告にも KPI にも使わない**（デバッグと定性確認に限る。例外は配布物どうしを比べる `DIST-views`。4.2）。
 
 理由: **GA4 を正本にしたのはユーザーの決定である**（ADR-25）。重なる指標を GA4 に寄せ、PostHog は GA4 に無い用途（AB テスト・例外の監視・記事のイベント・実測の Core Web Vitals）に限る。
 **旧版の理由（「Umami は cookie を置かず、同意の有無によらず全トラフィックを数えられる。母数を PostHog に置くと同意率の変動で分母が揺れる」）は、GA4 では成り立たない。** GA4 も PostHog も同意した訪問者だけを数えるため、**母数は同意率に左右される**（1.1 の注記）。この欠点は ADR-25 で受け入れた。
@@ -152,6 +152,8 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 | `VIDEO-played-7d`（2026-12-25 に追加。ADR-37） | 直近 7 日の、記事の動画の再生の件数（`video_played`。1 つの動画の表示につき最初の再生で 1 回。4.4）。条件は同上 | PostHog（**本番用のプロジェクト**） | 同上 | 同上 | 実装済み（2026-12-25。未コミット） |
 | `FORM-partnership-7d`（2026-12-25 に追加。ADR-37） | 直近 7 日の、業務提携の相談の送信の件数（`form_submitted` かつ `service` = `partnership`。`/contact/?service=partnership` から来たときだけ `service` が入る）。条件は同上。**CV ではない**（同意した訪問者の分だけ。CV の正本は Mautic のフォーム送信。1.2） | PostHog（**本番用のプロジェクト**） | 同上 | 同上 | 実装済み（2026-12-25。未コミット） |
 | `DIST-downloads`（2026-12-28 に追加） | 公開済みの配布物の紹介記事のページでの、配布ファイルのダウンロードの件数。直近 35 日（終端は 3 日前）。`cta_clicked` かつ `cta_id` が `dl_article_file` か `dl_article_file_box`、`$pathname` が記事のパス。`$host` と同意の条件は `CTA-views-7d` と同じ。テーマ（記事）ごとで、版ごとには分けない。**配布物の提案（`distributable`）の `expectation.metric`** | PostHog（**本番用のプロジェクト**） | `execute-sql` の `count`（`.claude/agents/analytics-reporter.md` の 7。登録の数の `DIST-optins` は 2026-12-29 にやめた。ADR-40）。`E-12` は `source: analytics`・`target_ref: "distributable:<theme>"` | 観測ごと（`daily-observe-analytics`。監視アプリが `DIST:` の行を渡したテーマだけ。1 回 20 テーマまで） | 実装済み（2026-12-28。未コミット） |
+| `DIST-views`（2026-12-29 に追加） | 配布物の紹介記事のページの閲覧の件数（`$pageview`）。期間・`$pathname`・`$host` の条件は `DIST-downloads` と同じで、**同意した訪問者だけ**。版ごとには分けられない。メールで紹介するテーマを選ぶときに、`DIST-days` で割って使う（流入・ページの数の正本は GA4 のままで、KPI にはしない） | PostHog（**本番用のプロジェクト**） | `DIST-downloads` と同じ SQL の `countIf`。同じ `E-12` | `DIST-downloads` と同じ | 定義済み（2026-12-29。本番の実行は未確認） |
+| `DIST-days`（2026-12-29 に追加） | `DIST-downloads` の期間（35 日）のうち、記事を公開していた日数。公開日は、そのテーマの版のうち最も古い確かめ済みの日付（改訂しても戻さない）。期間の始まりと公開日の遅いほうから終端まで（両端を含む。公開が終端より後なら 0）。7 未満のテーマはメールの比較に入れない。公開日は、人が配信を確かめた日（`confirmed_at`）の近似で、確かめが遅れると短く出る | 監視アプリの `DIST:` の行の `confirmed_at` | `.claude/agents/analytics-reporter.md` の 7 の数え方。同じ `E-12` | `DIST-downloads` と同じ | 定義済み（2026-12-29。本番の実行は未確認） |
 | `FORM-abandon` | 1 − （フォーム送信の成功数 / フォームの入力開始数）。`form_key` = `consult` だけを数える | PostHog | カスタムイベント（`form_submitted` / `form_started`。4.4） | 週次 | 未着手 |
 | `PAGE-views`（2026-10-06 に `PAGE-sessions` を置き換え。ADR-25） | ページ別の views、上位 100 件 | GA4 | OpenSEO の `get_google_analytics_page_performance`（`channel: all`） | 週次 | 未配線 |
 | `REFERRER-sessions`（2026-10-06 に追加） | 参照元（source / medium）別のセッション、上位 100 件 | GA4 | OpenSEO の `get_google_analytics_traffic_acquisition`（`breakdown: source_medium`） | 週次 | 未配線 |
@@ -283,6 +285,18 @@ GA4 を導入する計画も、実装も存在しない（`frontend/verdant-virg
 
 - **KPI ツリー（BA-01）には入れない。** 対話の量と失敗を見るための運用の指標である。数値の正本は `gsc`・`analytics` の `E-12` のままで、`voice` の `E-12` の結論の数値は再掲にすぎない（DA-01 の 4.1）。
 - `VOICE-tool-errors` が続いて多いときは、OpenSEO・GSC・GA4 の接続を疑う（TA-05 の項目 9・10・21）。
+
+### 4.7 市場調査の指標（2026-12-29 に追加）
+
+`agent/knowledge-scout` が語ごとの `E-12`（`source: market`・`target_ref: "market serp=<語句>"`）の `metrics` に書く（定期実行の `loop-market-research`。月曜と木曜）。同じ朝の `proposal-writer` がテーマの根拠にする。
+
+| 指標 ID | 定義 | 集計元 | 粒度 | 状態 |
+|---|---|---|---|---|
+| `MARKET-search-volume` | 語の月間の検索数（日本・日本語） | OpenSEO の `get_keyword_metrics`（無ければ `research_keywords`） | 語ごと・観測ごと | 定義済み（2026-12-29。本番の実行は未確認） |
+| `MARKET-kd` | 語のキーワード難易度（KD） | 同上 | 同上 | 同上 |
+
+- **取れなかった値は書かない。** 0 は「0 件だった」という観測で、取得できなかったことと取り違えない。
+- **KPI ツリー（BA-01）には入れない。** テーマを選ぶための外部の値で、`E-13` の `expectation.metric` にも使わない。ほかの `MARKET-*`（SERP とドメインの値）の定義は `.claude/agents/knowledge-scout.md` の「市場データの E-12」。
 
 ## 5. データ契約（エージェントが観測データを読むときの約束）
 

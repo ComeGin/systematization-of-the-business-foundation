@@ -107,8 +107,8 @@ export function distributionHref(media: { url: string; name: string | null; mime
   return `/files/${hash}/${name}`;
 }
 
-/** 下書きの blocks から、画面に出す本文（Markdown）を組み立てる */
-function bodyOf(article: StrapiArticle, strapiBaseUrl: string): string {
+/** 下書きの blocks から、本文（Markdown）を組み立てる。伏せ字と切り詰めの前の全文（支える記事のリンクの確かめに使う） */
+export function markdownOf(article: StrapiArticle, strapiBaseUrl: string): string {
   const parts: string[] = [];
   for (const block of article.blocks) {
     const component = str(block.__component);
@@ -137,7 +137,12 @@ function bodyOf(article: StrapiArticle, strapiBaseUrl: string): string {
       parts.push(lines.join("\n\n"));
     }
   }
-  const text = parts.join("\n\n");
+  return parts.join("\n\n");
+}
+
+/** 画面に出す本文。伏せ字にして、長ければ切る */
+function bodyOf(article: StrapiArticle, strapiBaseUrl: string): string {
+  const text = markdownOf(article, strapiBaseUrl);
   return redactPii(text.length > BODY_MARKDOWN_MAX ? `${text.slice(0, BODY_MARKDOWN_MAX - 1)}…` : text).text;
 }
 

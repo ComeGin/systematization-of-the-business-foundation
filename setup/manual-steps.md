@@ -330,8 +330,8 @@ OpenSEO は**オンプレの道具**（TA-07 の 3.7。正本のデータは持�
 |---|---|---|---|
 | `seo-auditor` | `daily-observe-seo`（毎日 04:00）・`weekly-observe-serp-audit`（月曜 02:00） | Search Console の実績・URL 検査・保存済みの順位計測とサイト監査 | 出ない |
 | `analytics-reporter` | `daily-observe-analytics`（2026-11-25 から手動。8 時以降に今すぐ実行） | GA4（本番のプロパティ。5 本だけ） | 出ない |
-| `keyword-researcher` | `weekly-keyword-research`（月曜 02:30） | キーワード調査（DataForSEO） | **出る**（1 回の見積もり 1,200 クレジットまで。2026-12-25 に 2,000 から下げた） |
-| `knowledge-scout` | `monthly-market-research`（毎月 15 日 03:30。2026-12-25 に追加）。ほかは手で起動 | 競合ドメインと SERP の競合の市場データ（DataForSEO） | **出る**（1 回の見積もり 2,000 クレジットまで。月次は 1,650） |
+| `keyword-researcher` | なし（`weekly-keyword-research` は 2026-12-29 から無効。手で起動） | キーワード調査（DataForSEO） | **出る**（1 回の見積もり 1,200 クレジットまで。2026-12-25 に 2,000 から下げた） |
+| `knowledge-scout` | `loop-market-research`（月曜・木曜 02:30。2026-12-29 に追加。ADR-41）。`monthly-market-research` は無効で、ほかは手で起動 | 語の検索数・KD・SERP。手で起動したときは競合ドメインも（DataForSEO） | **出る**（定期実行は 1 回の見積もり 750・上限 900 クレジット。手で起動したときは 2,000 まで。月の合計は `ops/README.md` の「定期実行に載せていないエージェント」） |
 
 どのツールを使えるかは、エージェント定義（`.claude/agents/*.md`）の `tools` の許可リストで決まる（`openseo` の登録には `ACCESS_LEVEL` が無い。`ops/README.md` の MCP の表）。
 
@@ -467,12 +467,32 @@ docker inspect -f '{{.State.Status}} {{.HostConfig.RestartPolicy.Name}}' open-se
 
 ### 7.10 改善の周の起点（`CONTROL_CYCLE_ANCHOR`）
 
-改善ループの周は 14 日で、その**起点の日付**を `prod.conf` の `CONTROL_CYCLE_ANCHOR` に `YYYY-MM-DD` で書く（周の ID は `C-<起点の日付>`、周の何日目かは 0〜13）。
+改善ループの周は、**2027-01-11（月曜）から週 2 回**になる（月曜 0:00 からの 3 日と、木曜 0:00 からの 4 日。周の ID は `C-<始まりの日付>`、周の何日目かは 0〜3。ADR-41）。それより前の周は、`prod.conf` の `CONTROL_CYCLE_ANCHOR` に `YYYY-MM-DD` で書いた**起点の日付**から 14 日ごと。
 
-- **必ず月曜**にする（JST。`cycle-open` が月曜 00:00 に起動し、周の 0 日目に周を開くため。月曜でないと、周のジョブが無効でもスクリプトが止める。値が無いだけなら、周のジョブを 1 本でも有効にした後に止まる）。例: 2026-11-16（月）
-- 決め方: 定期実行を有効にし始める週の月曜か、その次の月曜（周の途中から始めない）。**2 週間ごとに周が替わる**ので、いつの周が奇数・偶数かはこの日で決まる（`cycle-campaign` は周の 8 日目の火曜に動く）
-- 後から変えない（変えると周の ID と日が変わり、E-15 の周と項目がずれる）。やり直すなら、周が閉じた後の月曜に決め直す
+- **切り替えの後も、起点を消さない。** 周の計算には使わないが、無いと周のジョブが `skipped` になる
+- **必ず月曜**にする（JST。月曜でないと、周のジョブが無効でもスクリプトが止める。値が無いだけなら、周のジョブを 1 本でも有効にした後に止まる）。例: 2026-11-16（月）
+- 決め方: 新しく設定するなら、定期実行を有効にし始める週の月曜
+- 2027-01-11 より前に始まる周があるあいだは、後から変えない（変えると周の ID と日が変わり、E-15 の周と項目がずれる）
 - 無いと、`cycle-open`・`cycle-collect`・`cycle-close`・`published-article-check` は `skipped`（理由に変数名だけが出る）
+
+#### 週 2 回の周に切り替える（期限: 2027-01-11 0:00 より前）
+
+**ADR-41 の PR をマージしたら、2027-01-11（月曜）0:00 になる前に、監視アプリをビルドし直して再起動する。** 周の長さは監視アプリのコードが決めるので、古いまま 0:00 を過ぎると、`C-2027-01-11` が 14 日の周として記録される。後からビルドし直しても、その記録は残り、次の `C-2027-01-14` と期間が重なる。
+
+**main のチェックアウトの更新と、監視アプリのビルド・再起動は、同じ日の日中に続けて行う。** `/runs` で動いているジョブが無いことを見てから始める。
+
+```bash
+cd ~/ComeGin/systematization-of-the-business-foundation && git fetch origin
+git -C ~/ComeGin/main-checkout checkout --detach origin/main
+node ~/ComeGin/main-checkout/onprem/build.mjs control
+sudo systemctl restart comegin-control
+```
+
+- **間に夜を挟まない。** エージェントの定義とジョブは更新した時点で新しくなり、監視アプリはビルドするまで古い。そのまま夜になると、古い監視アプリが新しい定義の `cycle-distributable`（毎晩 01:30）を起動し、**承認したばかりの E-13 が、中身の無いまま使い切られることがある**（周の項目だけが残り、選び直されない）。直すには、`cycle_items` の行を消してやり直す（`docs/runbooks/03-manual-improvement-cycle.md` の 5.4）。新しいテーマの起票と支える記事も、ビルドするまで動かない（`LOOP:`・`SUPPORT:` の行が渡らないため）
+- 確かめる: `/setup-status` に、監視アプリのビルドと起動し直しの「更新が必要」が出ない。`/jobs` に `loop-market-research`・`cycle-support-article` が出る。2027-01-11 の 07:00 より後に、`/cycle` の周が `C-2027-01-11`（1/11〜1/13）になっている
+- 切り替えるまでの周は `C-2026-12-28`（2027-01-11 に終わる）のまま。次の新しいテーマが起票されるのは 2027-01-11 から
+- 動画を夜に自動で書き出すなら、`CONTROL_VIDEO_RENDER_DOCKER=true` が要る（7.13）。`false` なら、人が端末で書き出す
+- 市場調査は OpenSEO を使う。**月に最大 8,100 クレジットが出る**（1 回の上限 900 × 9 回）ので、DataForSEO の残高を確かめておく
 
 ### 7.11 PostHog（本番のプロジェクトだけ。2026-12-24）
 
@@ -508,7 +528,7 @@ PostHog の用途は 4 つ（AB テスト・例外の監視・記事のイベン
 
 ### 7.12 Gemini API のキー（キャンペーンの動画の BGM。2026-12-25）
 
-キャンペーンの動画を作る builtin `campaign-video-render` が、BGM を Gemini API の Lyria で作るのに使う。**任意**（無ければ BGM が作られず、`campaign-video-render` は `skipped`。ほかの周のジョブは動く）。**1 回ごとに課金される**（失敗しても再試行しない。やり直しは人が手動の実行で行う）ので、上限を決めてから発行する。
+キャンペーンの動画を作る builtin `campaign-video-render` が、BGM を Gemini API の Lyria で作るのに使う。**任意**（無ければ BGM が作られず、`campaign-video-render` は `skipped`。ほかの周のジョブは動く）。**1 回ごとに課金される**（失敗しても再試行しない。**生成に失敗した一式は、次の夜からの定期実行ではやり直さず、BGM と書き出しを見送る。** 原因を確かめて、人が `/jobs` から手で起動したときだけやり直す。指示文 `video/bgm.prompt.md` が変われば、定期実行でも 1 回だけ試す。2026-12-29）ので、上限を決めてから発行する。
 
 1. Google AI Studio（https://aistudio.google.com/apikey）で、このプロジェクト専用の Google Cloud のプロジェクトに API キーを作る（名前は `comegin-control-prod` など）。キーは `AIza` で始まる。Google Cloud のコンソールの「API とサービス → 認証情報」で、キーの制限を **Generative Language API だけ**にし、課金のアカウントに予算のアラートを付ける
 2. `prod.conf` に `GEMINI_API_KEY=AIza…` を書く（エディタで。画面・履歴に出さない。chmod 600）。モデルは既定の `lyria-4` でよい。**モデルは監視アプリの「実行モデル」（`/models`）の「Google（キャンペーンの動画の BGM）」で選ぶ**（Gemini API の一覧から。選んだ値が優先し、すぐ次の実行から効く。2026-12-27）。`CONTROL_MUSIC_MODEL` は画面で選ぶ前の初期値で、変えるときだけ書く（英小文字・数字・ピリオド・ハイフン）
@@ -563,7 +583,7 @@ PostHog の用途は 4 つ（AB テスト・例外の監視・記事のイベン
 
 **先に決める: プライバシーポリシーの最終改定日。** 取得する情報と利用目的の文が変わるので、公開する日を最終改定日にする。`frontend/verdant-virgo/src/modules/legal/privacy.ts` の `dates` は、公開サイトのビルドに入るコードなので、**1 でマージする PR に含めておく**（含めなければ、3 の前にもう 1 つ PR が要る）。
 
-**先に確かめる: 本番の Strapi に、公開済みの記事が 1 本以上あること。** 0 本だと、4 のビルド（`pnpm lh`・`node cloud/build-site.mjs`）が「公開済みの記事が 0 件です」で意図して止まる。管理画面（`http://127.0.0.1:1338/admin`）の記事の一覧で見る。無ければ、`docs/runbooks/03-manual-improvement-cycle.md` の 4a で下書きを作って公開してから **3 へ進む**（0〜2 は先に進めてよい）。
+**先に確かめる: 本番の Strapi に、公開済みの記事が 1 本以上あること。** 0 本だと、4 のビルド（`pnpm lh`・`node cloud/build-site.mjs`）が「公開済みの記事が 0 件です」で意図して止まる。管理画面（`http://127.0.0.1:1338/admin`）の記事の一覧で見る。無ければ、`docs/runbooks/03-manual-improvement-cycle.md` の 2（テーマの記事）か 3.2（キーワードの経路）で下書きを作って公開してから **3 へ進む**（0〜2 は先に進めてよい）。
 
 #### 0. 監視アプリを止め、記録（E-15 の SQLite）の写しを取る
 
@@ -607,7 +627,7 @@ sudo systemctl start comegin-control
 
 **間を空けない。** エージェントの定義・確認項目（`ops/approval-checklists.yaml`）・定期実行の定義は main のチェックアウトから、フックと画面は監視アプリのビルドから読まれる。片方だけが新しいと、OK が押せない・ジョブが起動しない・フックがエージェントの書き込みを拒む、のどれかになる（0 で止めておくのは、このずれた状態で動かさないため）。
 
-確かめる: `/jobs` に `cycle-distributable` が「毎日の運用」として出る。`/cycle` が開く。
+確かめる: `/jobs` に `cycle-distributable` が出る（ADR-39・40 の版では「毎日の運用」、2026-12-29 の ADR-41 からは毎日 01:30 の定期実行）。`/cycle` が開く。
 
 #### 2. 本番の Mautic に、フォーム・自動返信・停止と再開の文を反映する
 

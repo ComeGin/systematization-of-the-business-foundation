@@ -92,7 +92,7 @@ export type BuiltinJob =
   | "campaign-send"
   | "backup";
 
-/** 改善ループの周の ID（C-<起点の日付>。例 C-2026-11-16。周は 14 日） */
+/** 改善ループの周の ID（C-<起点の日付>。例 C-2026-11-16。周の長さは cycle/calendar.ts） */
 export type CycleId = string;
 
 /** E-13 の change.kind（docs/proposals/README.md）。実体の一覧は definitions/proposal.ts の PROPOSAL_KINDS */
@@ -132,10 +132,15 @@ export interface JobDefinition {
   maxTurns: number | null;
   /** kind=agent のときの Agent への指示（画面に出す）。builtin では null */
   prompt: string | null;
-  /** 周の何日目（0〜13）に起動するか。null なら周を見ない。定期実行のときだけ見る（手動は見ない） */
+  /** 周の何日目（0〜3）に起動するか。null なら周を見ない。定期実行のときだけ見る（手動は見ない） */
   cycleDays: number[] | null;
   /** kind=agent のとき、起票してよい E-13 の change.kind。null なら制限しない */
   proposalKinds: ProposalKind[] | null;
+  /**
+   * 支える記事を作るジョブか（yaml の support_articles。2026-12-29）。true なら、承認済みの E-13 の change.support_articles から
+   * まだ作っていない記事を監視アプリが 1 件選び、エージェントに渡す。kind=agent だけで、proposalKinds とは同時に使わない
+   */
+  supportArticles: boolean;
   /** 処理の概要（2〜4 文）。書かれていなければ null */
   overview: string | null;
   stage: JobStage | null;
@@ -337,7 +342,7 @@ export interface SetupDocSection {
   markdown: string;
 }
 
-// ---- 改善ループ（14 日の周）の項目と承認 ----
+// ---- 改善ループ（周）の項目と承認 ----
 
 /** 周の項目の種類。manual は config_change（人が行う作業。spec 5.11 の 4）。distributable は配布物（Agent 用の Plugin とその紹介記事） */
 export type CycleItemKind = "article" | "campaign" | "distributable" | "code" | "deploy" | "proposal" | "manual";
@@ -373,6 +378,11 @@ export type CycleItemPreview =
       coverPendingFileId?: number | null;
       /** 中身を作ったときの下書きの updatedAt（公開の確認と反映の基準。Ruling 35）。この欄を足す前に作った項目では欠ける */
       draftUpdatedAt?: string;
+      /**
+       * 支える記事（sourceRef が <proposal_id>#<slug>）だけが持つ、解説記事の状態（cycle/support.ts。2026-12-29）。
+       * path は解説記事のパス、published は Strapi で公開済みか、linked は本文にそのパスへのリンクがあるか。両方が真になるまで OK できない
+       */
+      explainer?: { path: string; published: boolean; linked: boolean };
     }
   | {
       kind: "campaign";

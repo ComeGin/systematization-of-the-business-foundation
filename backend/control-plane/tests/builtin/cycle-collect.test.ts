@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cycleCollect } from "../../src/builtin/cycle-collect.js";
+import { actionRefOf, cycleCollect } from "../../src/builtin/cycle-collect.js";
 import { itemSnapshotKey } from "../../src/builtin/published-article-check.js";
 import type { BuiltinInput } from "../../src/context.js";
-import type { CycleItem, CycleItemPreview } from "../../src/contract.js";
+import type { CycleItem, CycleItemKind, CycleItemPreview, RunRecord } from "../../src/contract.js";
 import { cycleOf } from "../../src/cycle/calendar.js";
 import { FINGERPRINT_CHANGED } from "../../src/cycle/fingerprint.js";
 import { IntegrationError } from "../../src/integrations/http.js";
@@ -549,5 +549,284 @@ describe("cycle-collect の公開済みの記事を紹介する campaign（正�
     expect(after.state).toBe("awaiting_review");
     expect(after.preview).toMatchObject({ kind: "campaign", introduces: true, articleDocumentId: "doc9", emailSubject: "OK の後に変えた件名", assets: [] });
     expect(StrapiClient.prototype.getArticle).not.toHaveBeenCalled();
+  });
+});
+
+const SUPPORT_PRP = "PRP-2026-0009";
+const SLUG = "care-wage";
+const THEME = "care-plan";
+const SUPPORT_REF = `${SUPPORT_PRP}#${SLUG}`;
+const DOC = "doc1";
+
+/** 承認済みの distributable の E-13（支える記事は 1 件まで）を main に置く */
+function writeSupportProposal(id = SUPPORT_PRP, slug = SLUG) {
+  const supports = [{ slug, query: "処遇改善加算 要件", question: `${slug} の問い`, plan_id: null }];
+  const content = proposalText({ id, state: "approved", identifier: `distributable:${THEME}@v1` })
+    .replace("kind: technical_seo", "kind: distributable")
+    .replace('description: "変更の説明"', `description: ${JSON.stringify("読者: welfare_partner\n版: 新規\nPlugin の変更: あり\n説明")}`)
+    .replace("  diff_ref: null", `  support_articles: ${JSON.stringify(supports)}\n  diff_ref: null`);
+  writeAt(`${dir}/main`, `docs/proposals/${id}.md`, content);
+}
+
+/** 支える記事の下書き。body を本文にする */
+function draftArticle(body: string) {
+  vi.mocked(StrapiClient.prototype.getArticle).mockResolvedValue({
+    documentId: DOC,
+    slug: SLUG,
+    title: "支える記事",
+    description: "説明",
+    publishedAt: null,
+    updatedAt: "2027-01-12T10:00:00.000Z",
+    cover: { id: 1, url: "/uploads/cover.png" },
+    blocks: [{ __component: "shared.rich-text", body }],
+  });
+}
+
+const publishedSlugs = (slugs: string[]) =>
+  vi
+    .spyOn(StrapiClient.prototype, "listPublishedArticles")
+    .mockResolvedValue(slugs.map((slug) => ({ documentId: `d-${slug}`, slug, publishedAt: "2027-01-12T00:00:00.000Z", updatedAt: "2027-01-12T00:00:00.000Z" })));
+
+let runSeq = 0;
+/** 終わった作用の実行を記録する */
+function actionRun(ctx: ReturnType<typeof setup>["ctx"], agentName: string, targetIds: string[], outcome: NonNullable<RunRecord["outcome"]> = "success") {
+  const runId = `01K6PZ3T8Q4M2N7R9S5V1W40${String(++runSeq).padStart(2, "0")}`;
+  ctx.runs.insertRunning({ runId, jobId: "cycle-support-article", agentName, builtin: null, trigger: "proposal", startedAt: toIsoJst() });
+  ctx.runs.finish(runId, {
+    finishedAt: toIsoJst(),
+    outcome,
+    summary: "作った",
+    summaryRedacted: false,
+    targetIds,
+    skipReason: null,
+    failureClass: null,
+    sdkSubtype: null,
+    costUsd: null,
+  });
+}
+
+function supportSetupItem(
+  ctx: ReturnType<typeof setup>["ctx"],
+  cycleId: string,
+  kind: CycleItemKind,
+  sourceRef: string,
+  preview: CycleItemPreview = { kind: "pending" },
+  state: CycleItem["state"] = "preparing",
+): CycleItem {
+  return ctx.cycles.upsertItem({ cycleId, kind, stage: "draft", sourceRef, proposalId: sourceRef.split("#")[0]!, title: "項目", summary: "項目", evidence: [], preview, state });
+}
+
+const waitingPreview = (documentId = DOC): CycleItemPreview => ({
+  kind: "article",
+  documentId,
+  slug: SLUG,
+  titleText: "支える記事",
+  description: "説明",
+  coverUrl: "https://cms.example.com/uploads/cover.png",
+  bodyMarkdown: "本文",
+  explainer: { path: `/blog/${THEME}/`, published: false, linked: true },
+});
+
+const SUPPORT_TARGETS = [SUPPORT_PRP, `support:${SLUG}`, `created:article=${DOC}`];
+const LINKED_BODY = `詳しくは [解説](/blog/${THEME}/) を参照。`;
+
+describe("actionRefOf", () => {
+  const run = (targetIds: string[]) => ({ targetIds, startedAt: toIsoJst() }) as RunRecord;
+
+  describe("正常系", () => {
+    it("support:<slug> のある実行は <proposal_id>#<slug>", () => {
+      expect(actionRefOf(run([SUPPORT_PRP, "support:x"]), "article", [])).toEqual({ proposalId: SUPPORT_PRP, sourceRef: `${SUPPORT_PRP}#x` });
+    });
+
+    it("support: の無い実行は proposal_id", () => {
+      expect(actionRefOf(run([SUPPORT_PRP]), "article", [])).toEqual({ proposalId: SUPPORT_PRP, sourceRef: SUPPORT_PRP });
+    });
+  });
+
+  describe("異常系", () => {
+    it("空入力: targetIds が空なら、同じ時刻に作られた同じ種類の項目の sourceRef を返す", () => {
+      const { ctx, cycleId } = setup({ withRun: false });
+      const distributable = supportSetupItem(ctx, cycleId, "distributable", SUPPORT_PRP);
+      const support = supportSetupItem(ctx, cycleId, "article", SUPPORT_REF);
+      expect(actionRefOf(run([]), "article", [distributable, support])).toEqual({ proposalId: SUPPORT_PRP, sourceRef: SUPPORT_REF });
+      expect(actionRefOf(run([]), "distributable", [support, distributable])).toEqual({ proposalId: SUPPORT_PRP, sourceRef: SUPPORT_PRP });
+    });
+
+    it.each([
+      ["改修案の反映", "2027-01-12T02:15:00+09:00", "PRP-2026-0008"],
+      ["支える記事", "2027-01-12T02:15:20+09:00", SUPPORT_REF],
+    ])("空入力: targetIds が空で 60 秒以内に article が 2 件あれば、開始にいちばん近い%sの項目を選ぶ", (_label, startedAt, expected) => {
+      const item = (sourceRef: string, createdAt: string) =>
+        ({ kind: "article", sourceRef, proposalId: sourceRef.split("#")[0]!, createdAt }) as CycleItem;
+      const items = [item("PRP-2026-0008", "2027-01-12T02:15:00+09:00"), item(SUPPORT_REF, "2027-01-12T02:15:20+09:00")];
+      for (const recent of [items, [...items].reverse()]) {
+        expect(actionRefOf({ targetIds: [], startedAt } as unknown as RunRecord, "article", recent)?.sourceRef).toBe(expected);
+      }
+    });
+
+    it("空入力: targetIds が空で、同じ時刻の項目が無ければ null", () => {
+      expect(actionRefOf(run([]), "article", [])).toBeNull();
+    });
+  });
+});
+
+describe("cycle-collect の支える記事（正常系）", () => {
+  it("支える記事の実行は <proposal_id>#<slug> の項目を awaiting_review にし、解説記事の状態を入れる（配布物の項目は変えない）", async () => {
+    draftArticle(LINKED_BODY);
+    publishedSlugs([]);
+    const { ctx, cycleId } = setup({ withRun: false });
+    writeSupportProposal();
+    const distributable = supportSetupItem(ctx, cycleId, "distributable", SUPPORT_PRP);
+    const support = supportSetupItem(ctx, cycleId, "article", SUPPORT_REF);
+    actionRun(ctx, "content-writer", SUPPORT_TARGETS);
+    await run(ctx);
+    const after = ctx.cycles.getItem(support.itemId)!;
+    expect(after.state).toBe("awaiting_review");
+    expect(after.preview).toMatchObject({ kind: "article", documentId: DOC, explainer: { path: `/blog/${THEME}/`, published: false, linked: true } });
+    expect(ctx.cycles.getItem(distributable.itemId)).toMatchObject({ state: "preparing", updatedAt: distributable.updatedAt });
+  });
+
+  it("項目が無ければ article・draft で作る（配布物の E-13 の支える記事）", async () => {
+    draftArticle("本文だけ");
+    publishedSlugs([THEME]);
+    const { ctx, cycleId } = setup({ withRun: false });
+    writeSupportProposal();
+    actionRun(ctx, "content-writer", SUPPORT_TARGETS);
+    await run(ctx);
+    expect(ctx.cycles.findItem("article", SUPPORT_REF)).toMatchObject({
+      cycleId,
+      stage: "draft",
+      proposalId: SUPPORT_PRP,
+      title: `${SUPPORT_PRP} の支える記事: ${SLUG} の問い`,
+      state: "awaiting_review",
+      preview: { explainer: { published: true, linked: false } },
+    });
+    expect(ctx.cycles.findItem("article", SUPPORT_PRP)).toBeNull();
+  });
+
+  it("解説記事の公開は、作った実行が対象の期間から外れた後の cycle-collect でも中身に反映する", async () => {
+    draftArticle(LINKED_BODY);
+    publishedSlugs([THEME]);
+    const { ctx, cycleId } = setup({ withRun: false });
+    writeSupportProposal();
+    const support = supportSetupItem(ctx, cycleId, "article", SUPPORT_REF, waitingPreview(), "awaiting_review");
+    await run(ctx);
+    const after = ctx.cycles.getItem(support.itemId)!;
+    expect(after.state).toBe("awaiting_review");
+    expect(after.preview).toMatchObject({ explainer: { published: true, linked: true } });
+    expect(StrapiClient.prototype.getArticle).toHaveBeenCalledWith(DOC, "draft", expect.anything());
+  });
+
+  it("公開済みの記事の一覧は、1 回の実行で 1 度だけ読む（実行のある項目は 1 回だけ中身を作る）", async () => {
+    draftArticle(LINKED_BODY);
+    const list = publishedSlugs([THEME]);
+    const { ctx, cycleId } = setup({ withRun: false });
+    writeSupportProposal();
+    writeSupportProposal("PRP-2026-0010", "second-article");
+    supportSetupItem(ctx, cycleId, "article", SUPPORT_REF);
+    const second = supportSetupItem(ctx, cycleId, "article", "PRP-2026-0010#second-article", waitingPreview("doc2"), "awaiting_review");
+    actionRun(ctx, "content-writer", SUPPORT_TARGETS);
+    await run(ctx);
+    expect(list).toHaveBeenCalledOnce();
+    expect(StrapiClient.prototype.getArticle).toHaveBeenCalledTimes(2);
+    expect(ctx.cycles.getItem(second.itemId)!.preview).toMatchObject({ explainer: { published: true } });
+  });
+});
+
+describe("cycle-collect の支える記事（異常系）", () => {
+  it("サーバ: 公開済みの記事の一覧を読めなければ中身を作らず、準備中にして理由を残す。次の実行で作り直す", async () => {
+    draftArticle(LINKED_BODY);
+    const list = publishedSlugs([THEME]);
+    list.mockRejectedValue(new IntegrationError("unreachable", "Strapi: 届かない"));
+    const { ctx, cycleId } = setup({ withRun: false });
+    writeSupportProposal();
+    const support = supportSetupItem(ctx, cycleId, "article", SUPPORT_REF, waitingPreview(), "awaiting_review");
+    const result = (await run(ctx)) as { outcome: string; summary: string };
+    const failed = ctx.cycles.getItem(support.itemId)!;
+    expect(failed).toMatchObject({ state: "preparing", preview: waitingPreview() });
+    expect(failed.stateReason).toContain("公開済みの記事の一覧を読めない");
+    expect(result.outcome).toBe("partial");
+    expect(result.summary).toContain("公開済みの記事の一覧を読めない");
+
+    list.mockResolvedValue([{ documentId: "d", slug: THEME, publishedAt: "2027-01-12T00:00:00.000Z", updatedAt: "2027-01-12T00:00:00.000Z" }]);
+    await run(ctx);
+    // 承認待ちに戻ったら、読めなかったときの理由は残さない
+    expect(ctx.cycles.getItem(support.itemId)).toMatchObject({ state: "awaiting_review", stateReason: null, preview: { explainer: { published: true } } });
+  });
+
+  it("入力: 作用の実行から中身を入れて承認待ちに戻すときも、準備中の理由を消す", async () => {
+    draftArticle(LINKED_BODY);
+    publishedSlugs([THEME]);
+    const { ctx, cycleId } = setup({ withRun: false });
+    writeSupportProposal();
+    const support = supportSetupItem(ctx, cycleId, "article", SUPPORT_REF);
+    ctx.cycles.transition(support.itemId, ["preparing"], "preparing", "公開済みの記事の一覧を読めないため、解説記事の公開を確かめられない");
+    actionRun(ctx, "content-writer", SUPPORT_TARGETS);
+    await run(ctx);
+    expect(ctx.cycles.getItem(support.itemId)).toMatchObject({ state: "awaiting_review", stateReason: null });
+  });
+
+  it("入力: 差し戻した支える記事の理由は消さない", async () => {
+    draftArticle(LINKED_BODY);
+    publishedSlugs([THEME]);
+    const { ctx, cycleId } = setup({ withRun: false });
+    writeSupportProposal();
+    const support = supportSetupItem(ctx, cycleId, "article", SUPPORT_REF, waitingPreview(), "awaiting_review");
+    ctx.cycles.transition(support.itemId, ["awaiting_review"], "rejected", "内容が違う");
+    actionRun(ctx, "content-writer", SUPPORT_TARGETS);
+    await run(ctx);
+    expect(ctx.cycles.getItem(support.itemId)).toMatchObject({ state: "rejected", stateReason: "内容が違う" });
+  });
+
+  it("入力: E-13 が main に無ければ、解説記事を確かめられないので準備中にする", async () => {
+    draftArticle(LINKED_BODY);
+    publishedSlugs([THEME]);
+    const { ctx, cycleId } = setup({ withRun: false });
+    const support = supportSetupItem(ctx, cycleId, "article", SUPPORT_REF, waitingPreview(), "awaiting_review");
+    await run(ctx);
+    const after = ctx.cycles.getItem(support.itemId)!;
+    expect(after.state).toBe("preparing");
+    expect(after.stateReason).toContain("E-13");
+  });
+
+  it("入力: 直近の実行の結果に記事の ID が無くて準備中にした項目は、同じ実行で作り直して承認待ちに戻さない", async () => {
+    draftArticle(LINKED_BODY);
+    publishedSlugs([THEME]);
+    const { ctx, cycleId } = setup({ withRun: false });
+    writeSupportProposal();
+    const item = supportSetupItem(ctx, cycleId, "article", SUPPORT_REF, waitingPreview(), "awaiting_review");
+    // 成果物はあるが記事の ID が無い（成果物が 1 つも無い実行は「失敗」で、OK 待ちの項目には触れない）
+    actionRun(ctx, "content-writer", [SUPPORT_PRP, `support:${SLUG}`, "created:file=a.md"]);
+    await run(ctx);
+    expect(ctx.cycles.getItem(item.itemId)).toMatchObject({ state: "preparing" });
+    expect(ctx.cycles.getItem(item.itemId)!.stateReason).toContain("記事の ID");
+  });
+
+  it("入力: OK 済みの支える記事は作り直さない", async () => {
+    draftArticle(LINKED_BODY);
+    publishedSlugs([THEME]);
+    const { ctx, cycleId } = setup({ withRun: false });
+    writeSupportProposal();
+    const item = supportSetupItem(ctx, cycleId, "article", SUPPORT_REF, waitingPreview(), "awaiting_review");
+    ctx.cycles.transition(item.itemId, ["awaiting_review"], "approved", null);
+    const before = ctx.cycles.getItem(item.itemId)!;
+    await run(ctx);
+    expect(ctx.cycles.getItem(item.itemId)).toMatchObject({ state: "approved", updatedAt: before.updatedAt, preview: waitingPreview() });
+  });
+
+  it.each([
+    ["content-writer", "article", "distributable"],
+    ["distributable-builder", "distributable", "article"],
+  ] as const)("空入力: targetIds が空の %s の失敗は、%s の項目だけを failed_check にする", async (agent, failedKind, keptKind) => {
+    const { ctx, cycleId } = setup({ withRun: false });
+    writeSupportProposal();
+    const items = {
+      distributable: supportSetupItem(ctx, cycleId, "distributable", SUPPORT_PRP),
+      article: supportSetupItem(ctx, cycleId, "article", SUPPORT_REF),
+    };
+    actionRun(ctx, agent, [], "failure");
+    await run(ctx);
+    expect(ctx.cycles.getItem(items[failedKind].itemId)!.state).toBe("failed_check");
+    expect(ctx.cycles.getItem(items[keptKind].itemId)!.state).toBe("preparing");
   });
 });
