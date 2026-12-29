@@ -15,25 +15,24 @@ test.describe("定期実行のジョブ", () => {
       await expect(table.getByRole("row").filter({ hasText: JOBS.heartbeat })).toContainText("*/5 * * * *");
     });
 
-    test("ジョブの詳細から手動で起動すると、その定義を選んだ状態で起動でき、見送りの理由が実行の詳細とジョブの記録に出る", async ({ page }) => {
+    test("ジョブの詳細から手動で起動すると、同じ画面の記録に実行が増え、見送りの理由が実行の詳細に出る", async ({ page }) => {
       await openHydrated(page, "/jobs");
       await page.getByRole("link", { name: JOBS.published, exact: true }).click();
       await expect(page.getByRole("heading", { level: 1, name: JOBS.published })).toBeVisible();
 
-      await page.getByRole("link", { name: "手動で起動" }).click();
-      await expect(page).toHaveURL(new RegExp(`/runs/new\\?jobId=${JOBS.published}$`));
-      await openHydrated(page);
-      await page.getByRole("button", { name: "起動する" }).click();
+      await page.getByRole("button", { name: `${JOBS.published} を手動で起動` }).click();
+      const [response] = await Promise.all([
+        page.waitForResponse((res) => res.url().endsWith("/api/runs") && res.request().method() === "POST"),
+        page.getByRole("button", { name: "起動する" }).click(),
+      ]);
+      const { runId } = (await response.json()) as { runId: string };
 
+      // 画面はそのままで、起動した実行が記録に増える
+      await page.getByRole("link", { name: runId }).first().click();
+      await expect(page).toHaveURL(new RegExp(`/runs/${runId}$`));
       // published-article-check は未実装の雛形で、実行すると見送り（skipped）で終わる
-      await expect(page).toHaveURL(/\/runs\/[0-9A-HJKMNP-TV-Z]{26}$/);
       await expect(page.getByText("見送り").first()).toBeVisible();
       await expect(page.getByText("公開された記事の確認は未実装のため見送った").first()).toBeVisible();
-      const runId = page.url().split("/").at(-1)!;
-
-      await page.getByRole("link", { name: new RegExp(`^${JOBS.published}`) }).first().click();
-      await expect(page).toHaveURL(new RegExp(`/jobs/${JOBS.published}$`));
-      await expect(page.getByRole("link", { name: runId })).toBeVisible();
     });
   });
 
@@ -62,8 +61,11 @@ test.describe("定期実行のジョブ", () => {
 
   test.describe("異常系", () => {
     test("入力: 起動の前に必要な設定（AWS）が無いジョブは、起動せずに見送りの記録を残し、足りない変数の名前を出す", async ({ page }) => {
-      await openHydrated(page, `/runs/new?jobId=${JOBS.heartbeat}`);
+      await openHydrated(page, `/jobs/${JOBS.heartbeat}`);
+      await page.getByRole("button", { name: `${JOBS.heartbeat} を手動で起動` }).click();
       await page.getByRole("button", { name: "起動する" }).click();
+      await expect(page.getByText("起動を見送りました")).toBeVisible();
+      await page.getByRole("link", { name: "実行の詳細" }).click();
       await expect(page).toHaveURL(/\/runs\/[0-9A-HJKMNP-TV-Z]{26}$/);
       await expect(page.getByText("設定が無いため見送った（AWS_REGION, RUNLOG_BUCKET）").first()).toBeVisible();
     });

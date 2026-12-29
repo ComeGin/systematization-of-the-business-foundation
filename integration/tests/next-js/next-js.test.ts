@@ -21,7 +21,7 @@ const RUN_ID = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const FORGED_SESSION_COOKIE = "__Secure-better-auth.session_token=it-forged.signature; better-auth.session_token=it-forged.signature";
 
 const API_PATHS = ["/api/runs", "/api/jobs", "/api/miswrite-candidates", `/api/runs/${RUN_ID}`];
-const CONSOLE_PAGES = ["/runs", "/runs/new", `/runs/${RUN_ID}`, "/jobs", "/jobs/it-unknown-job", "/miswrite-candidates"];
+const CONSOLE_PAGES = ["/runs", `/runs/${RUN_ID}`, "/jobs", "/jobs/it-unknown-job"];
 
 interface ErrorBody {
   error?: string;

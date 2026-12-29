@@ -118,7 +118,6 @@ export function RunDetailView({
         />
 
         <CandidatesTable
-          variant="container"
           candidates={candidates}
           header={
             <Header variant="h2" counter={`(${candidates.length})`} description="送信時刻の前後でこの実行が見つかった候補">

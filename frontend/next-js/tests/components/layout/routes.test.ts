@@ -28,15 +28,6 @@ describe("resolveRoute", () => {
       });
     });
 
-    it("/runs/new は手動の起動（フォーム）で、ナビゲーションは「手動の起動」を選ぶ", () => {
-      expect(resolveRoute("/runs/new")).toEqual({
-        breadcrumbs: [ROOT, RUNS, { text: "手動の起動", href: "/runs/new" }],
-        activeHref: "/runs/new",
-        help: "runs-new",
-        contentType: "form",
-      });
-    });
-
     it("/runs/<run_id> は実行の詳細で、パンくずの末尾は run_id、ナビゲーションは一覧を選ぶ", () => {
       expect(resolveRoute(`/runs/${SAMPLE_RUN_ID}`)).toEqual({
         breadcrumbs: [ROOT, RUNS, { text: SAMPLE_RUN_ID, href: `/runs/${SAMPLE_RUN_ID}` }],
@@ -76,17 +67,6 @@ describe("resolveRoute", () => {
         help: "agent-detail",
         contentType: "default",
       });
-    });
-
-    it("/miswrite-candidates は誤った書き込みの候補の一覧（表）。下の階層があっても一覧として扱う", () => {
-      const expected = {
-        breadcrumbs: [ROOT, { text: "誤った書き込みの候補", href: "/miswrite-candidates" }],
-        activeHref: "/miswrite-candidates",
-        help: "miswrite-candidates",
-        contentType: "table",
-      };
-      expect(resolveRoute("/miswrite-candidates")).toEqual(expected);
-      expect(resolveRoute("/miswrite-candidates/x")).toEqual(expected);
     });
 
     it("/voice は音声 BI。説明は画面のヘッダーにあるので、ヘルプ（Tools）は出さない", () => {
@@ -134,20 +114,18 @@ describe("resolveRoute", () => {
 
 describe("NAVIGATION_ITEMS", () => {
   describe("正常系", () => {
-    it("サイドのナビゲーションはホームの音声 BI を先頭に、改善ループ・設定の状況・実行記録・手動の起動・ジョブ・Agent・実行モデル・候補の順で、すべてアプリ内のパス", () => {
+    it("サイドのナビゲーションはホームの音声 BI を先頭に、改善ループ・設定の状況・実行記録・ジョブ・Agent・実行モデルの順で、すべてアプリ内のパス", () => {
       expect(NAVIGATION_ITEMS.map((item) => item.href)).toEqual([
         "/voice",
         "/cycle",
         "/setup-status",
         "/runs",
-        "/runs/new",
         "/jobs",
         "/agents",
         "/models",
-        "/miswrite-candidates",
       ]);
       expect(NAVIGATION_ITEMS[0]!.text).toBe("音声 BI");
-      expect(NAVIGATION_ITEMS[6]!.text).toBe("Agent");
+      expect(NAVIGATION_ITEMS[5]!.text).toBe("Agent");
       for (const item of NAVIGATION_ITEMS) expect(item.text).not.toBe("");
     });
 

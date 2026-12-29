@@ -12,7 +12,7 @@ export function AgentsListHelp() {
       </Box>
       <h3>使うジョブ</h3>
       <Box variant="p">
-        「なし（手動だけ）」の Agent は、定期実行に載っていません。管理者が「手動の起動」から指示を書いて起動します。
+        「なし」の Agent は、定期実行に載っていません。画面からは起動できません（ops/schedules に定義を足すと、ジョブの画面から起動できます）。
       </Box>
     </HelpPanel>
   );

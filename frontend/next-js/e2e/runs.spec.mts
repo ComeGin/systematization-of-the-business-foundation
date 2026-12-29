@@ -8,18 +8,13 @@ import { ADMIN_EMAIL, AGENT, auditIdFor, JOBS, writeObservation } from "./suppor
 
 test.use(asAdmin);
 
-const RUN_URL = /\/runs\/[0-9A-HJKMNP-TV-Z]{26}$/;
-
 test.describe("実行記録と手動の起動", () => {
   test.describe("正常系", () => {
-    test("エージェントとプロンプトを指定して起動すると、実行の詳細へ移り、起動の種類と見送りの理由を出す", async ({ page }) => {
-      await openHydrated(page, "/runs/new");
-      await page.getByRole("textbox", { name: "エージェント名" }).fill(AGENT);
-      await page.getByRole("textbox", { name: "プロンプト" }).fill("E2E の確認です。何もしないでください。");
-      await page.getByRole("button", { name: "起動する" }).click();
-
-      await expect(page).toHaveURL(RUN_URL);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText(page.url().split("/").at(-1)!);
+    test("エージェントとプロンプトを指定して起動した実行（API）の詳細に、起動の種類と見送りの理由を出す", async ({ page, request }) => {
+      const cookie = cookieHeader(await createSession(ADMIN_EMAIL));
+      const run = await runToCompletion(request, cookie, { kind: "agent", agent: AGENT, prompt: "E2E の確認です。何もしないでください。" });
+      await page.goto(`/runs/${run.runId}`);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(run.runId);
       await expect(page.getByText(`agent/${AGENT}`).first()).toBeVisible();
       await expect(page.getByText("設定が無いため見送った（ANTHROPIC_API_KEY）").first()).toBeVisible();
       await expect(page.getByText("手動", { exact: true })).toBeVisible();
@@ -114,16 +109,6 @@ test.describe("実行記録と手動の起動", () => {
   });
 
   test.describe("異常系", () => {
-    test("空入力: エージェント名かプロンプトが空のあいだは「起動する」を押せない", async ({ page }) => {
-      await openHydrated(page, "/runs/new");
-      const submit = page.getByRole("button", { name: "起動する" });
-      await expect(submit).toBeDisabled();
-      await page.getByRole("textbox", { name: "エージェント名" }).fill(AGENT);
-      await expect(submit).toBeDisabled();
-      await page.getByRole("textbox", { name: "プロンプト" }).fill("   ");
-      await expect(submit).toBeDisabled();
-    });
-
     test("入力: 形は正しいが存在しない相関 ID と、形の違う相関 ID の詳細は 404 になる", async ({ page }) => {
       expect((await page.goto("/runs/01K00000000000000000000000"))?.status()).toBe(404);
       expect((await page.goto("/runs/e2e-not-a-ulid"))?.status()).toBe(404);

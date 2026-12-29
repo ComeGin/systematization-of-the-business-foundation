@@ -10,10 +10,9 @@ import { AgentDetailHelp, AgentsListHelp } from "@/components/agents/help";
 import { useFollow } from "@/components/common/navigation";
 import { CycleHelp } from "@/components/cycle/help";
 import { JobDetailHelp, JobsListHelp } from "@/components/jobs/help";
-import { MiswriteCandidatesHelp } from "@/components/miswrite-candidates/help";
 import { ModelsHelp } from "@/components/models/help";
 import { SetupStatusHelp } from "@/components/setup-status/help";
-import { RunDetailHelp, RunsListHelp, RunsNewHelp } from "@/components/runs/help";
+import { RunDetailHelp, RunsListHelp } from "@/components/runs/help";
 import { authClient } from "@/lib/auth-client";
 import { APP_LAYOUT_LABELS } from "./labels";
 import { NAVIGATION_ITEMS, resolveRoute, type HelpId } from "./routes";
@@ -21,13 +20,11 @@ import { ToolsContext } from "./tools-context";
 
 const HELP: Record<HelpId, React.ReactNode> = {
   "runs-list": <RunsListHelp />,
-  "runs-new": <RunsNewHelp />,
   "run-detail": <RunDetailHelp />,
   "jobs-list": <JobsListHelp />,
   "job-detail": <JobDetailHelp />,
   "agents-list": <AgentsListHelp />,
   "agent-detail": <AgentDetailHelp />,
-  "miswrite-candidates": <MiswriteCandidatesHelp />,
   "setup-status": <SetupStatusHelp />,
   cycle: <CycleHelp />,
   models: <ModelsHelp />,

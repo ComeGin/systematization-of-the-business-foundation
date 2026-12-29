@@ -1,6 +1,6 @@
 # 監視アプリ（next-js）
 
-エージェントの定期実行・手動の指示・実行記録（E-15）・誤った書き込みの候補・本番の設定の状況（`/setup-status`）を扱う、オンプレの管理画面。Next.js 16（App Router）に、サーバー側のライブラリ [`backend/control-plane`](../../backend/control-plane/README.md) を取り込み、**1 プロセス**で動かす。設計は `docs/RequirementDefinition/TA/07-onprem-control-plane.md`。
+エージェントの定期実行・手動の起動・実行記録（E-15）・本番の設定の状況（`/setup-status`）を扱う、オンプレの管理画面。Next.js 16（App Router）に、サーバー側のライブラリ [`backend/control-plane`](../../backend/control-plane/README.md) を取り込み、**1 プロセス**で動かす。設計は `docs/RequirementDefinition/TA/07-onprem-control-plane.md`。
 
 - **`127.0.0.1:3200` にだけバインドする**（`dev` / `start` が `-p 3200 -H 127.0.0.1`）。開発では ngrok で外から開いてよい（ADR-23。`BETTER_AUTH_URL` をその URL にすると、`next.config.ts` がそのホストを `allowedDevOrigins` に入れる）。**本番の常駐（`comegin-control`）は `http://127.0.0.1:3200` で開き、ngrok で外に出さない**（ブラウザで開く URL と `BETTER_AUTH_URL` が違うと `403 Invalid origin`。手順は `onprem/README.md` の「開く（監視アプリ）」）。Next.js の既定の 3000 は以前 Umami と衝突していたため 3200 を使う（Umami は ADR-25 で廃止したが、ポートは変えない）。
 - **ログインは Google（Workspace）だけ**（Better Auth の Google プロバイダー。ADR-23）。メールとパスワードのログインは持たない。通すのは `hd`（`GOOGLE_HOSTED_DOMAIN`。既定 `comegin.com`）の ID トークンで、`email_verified` が true、かつ許可リスト `CONTROL_ADMIN_EMAILS`（カンマ区切り）にあるメールだけ。ユーザーは初回のログインで作られる。許可リストは要求ごと（API・コンソールのページ）にも確かめ、外したメールのセッションは次の要求で失効させる（API は 401、ページは `/login` へ）。Google の OAuth クライアントの作り方は `setup/manual-steps.md` の 7.2（承認済みのリダイレクト URI は `<BETTER_AUTH_URL>/api/auth/callback/google`）。
@@ -50,6 +50,7 @@ lib/session.ts            ログイン確認。ページは requirePageSession�
 lib/api.ts                Route Handler の共通処理（ログイン → control-plane → 例外の整理）
 app/api/auth/[...all]     Better Auth
 app/api/runs              GET 一覧 / POST 手動の起動
+app/api/runs/events       GET 実行記録が変わった合図（SSE。中身は載せない。lib/run-events.ts）
 app/api/runs/[runId]      GET 1 件
 app/api/jobs              GET ジョブ一覧
 app/api/miswrite-candidates  GET 誤った書き込みの候補
@@ -60,7 +61,7 @@ app/login                 ログイン前の画面（components/layout/PublicLay
 app/(console)/layout.tsx  ログイン後の外枠（components/layout/ConsoleLayout = AppLayoutToolbar）
 app/(console)/<モジュール>/  画面（Server Component。データを読み、components/<モジュール>/ の View に渡す）
 components/layout/        外枠・パンくず・ナビゲーション・Tools（routes.ts がパスから決める）
-components/<モジュール>/   runs・jobs・miswrite-candidates・setup-status。一覧・詳細・新規の View と、Tools に出す help.tsx
+components/<モジュール>/   runs・jobs・miswrite-candidates（実行の詳細の表だけ）・setup-status。一覧・詳細の View と、Tools に出す help.tsx
 components/voice/         音声 BI（LiveKit Components React。ブラウザだけで描く〈VoiceLoader の ssr: false〉）
 lib/livekit/              カードの型と検証（cards.ts。エージェントの visual_output/cards.py と同じ形）・LIVEKIT_* の読み取り（server-config.ts）
 components/{common,auth}/ モジュールをまたぐ部品（自動の読み直し・設定エラー・遷移）とログイン
@@ -92,17 +93,16 @@ App layout（AppLayoutToolbar。TopNavigation・SideNavigation・パンくず）
 |---|---|---|
 | `/` | - | `/runs` へ移る |
 | `/setup-status` | 地図＋詳細 | 設定の状況（本番の設定の手順 P1〜P16・R1 が済んでいるか）。上に**実行の順番**（`setup/README.md` の「本番の段階」のコマンドの並び。行ごとに進める段階の状態と、更新が必要か確かめられない段階がある最初の行に「次に行う」。2026-11-09）、左に段階の地図（段階ごとの印）、右に選んだ段階の**コマンドと止まったときの操作**（終了コード 3 は同じコマンドを再実行・1 は `--from`）と項目（状態・だれが・止まる id・根拠。止まる id の項目は `setup/manual-steps.md` の早見表の行を出し、「更新が必要」なら最初から開く）。実行の順番・段階のコマンドはカタログ（`setup/status/steps.mjs` の `RUN_ORDER`・`commands`）、早見表は承認済み main から見るたびに読む（保存しない）。項目を開くと正本の手順書の節をその場で読んで描く（`react-markdown` ＋ `remark-gfm`。生の HTML は描かず、相対パスのリンクは文字で出す）。選んだ段階は `?step=P12`（無い・不正なら、更新が必要 → 警告 → 確かめられない → P1 の順で既定）。「今すぐ確かめる」は POST で、確認中は押せず、結果が入れ替わるまで自動で読み直す。`CONTROL_SETUP_STATUS_ENABLED` が `true` でない監視アプリ（開発）では理由の表示だけ |
-| `/runs` | 一覧 | 実行記録（E-15）。新しい順に 50 件ずつ、`?outcome=` で絞り込み、`?before=<run_id>` でさかのぼる。最新のページで実行中があれば自動で読み直す。「中身」の列は、その実行が書いた観測（E-12）の取得の結果（下の注記） |
-| `/runs/new` | 新規 | 手動の起動（エージェント＋プロンプト、または定期実行の定義）。受け付けたら（見送りでも）その実行の詳細へ移る。`?jobId=` で定義を選んだ状態で開く |
+| `/runs` | 一覧 | 実行記録（E-15）。新しい順に 50 件ずつ、`?outcome=` で絞り込み、`?before=<run_id>` でさかのぼる。最新のページの上に「毎日の運用」（`daily_manual: true` のジョブの今日の実行と「手動で起動」）が出て、実行記録が変わるたびに自動で新しくなる（下の注記）。「中身」の列は、その実行が書いた観測（E-12）の取得の結果（下の注記） |
 | `/runs/[runId]` | 詳細 | 実行 1 件（概要・中身・要約）。子リソースは、この実行が書いた観測・対象にした（読んだ）観測（取得の結果・意味・Agent が書いた理由）、対象の ID、この実行に近い誤った書き込みの候補 |
-| `/jobs` | 一覧 | 定期実行のジョブ。説明・段階（`stage`）・直近の中身 |
-| `/jobs/[jobId]` | 詳細 | 定義 1 件（画面からは変えない。ADR-18）。① 処理の概要（`overview`・段階）② 入出力（`io`・待つ／待たれるジョブ）・定義（Agent への指示 `prompt` を折りたたみで）③ Agent（役割の一文と Agent の画面へのリンク）④ 直近の結果と理由（中身・観測ごとの理由）。子リソースはこのジョブの実行記録（50 件） |
-| `/agents` | 一覧 | Agent（承認済み main の `.claude/agents/*.md`）。役割の一文と使うジョブの数（0 は「なし（手動だけ）」）。読めない定義は理由を上に出す |
+| `/jobs` | 一覧 | 定期実行のジョブ。説明・段階（`stage`）・直近の中身。上に `/runs` と同じ「毎日の運用」 |
+| `/jobs/[jobId]` | 詳細 | 定義 1 件（画面からは変えない。ADR-18）。① 処理の概要（`overview`・段階）② 入出力（`io`・待つ／待たれるジョブ）・定義（Agent への指示 `prompt` を折りたたみで）③ Agent（役割の一文と Agent の画面へのリンク）④ 直近の結果と理由（中身・観測ごとの理由）。子リソースはこのジョブの実行記録（50 件）。「手動で起動」は確認を出してからその場で起動する |
+| `/agents` | 一覧 | Agent（承認済み main の `.claude/agents/*.md`）。役割の一文と使うジョブの数（0 は「なし」。画面からは起動できない）。読めない定義は理由を上に出す |
 | `/agents/[name]` | 詳細 | Agent 1 件。役割・モデル・接続先ごとのツール（参照／書き込み／不明。書き込みは赤）・使うジョブ・直近の実行（新しい 50 件の中の最大 5 件と中身）・手順（本文を `react-markdown` で） |
-| `/miswrite-candidates` | 一覧 | 誤った書き込みの候補 |
 | `/voice` | 対話 | 音声 BI（2026-11-21）。オンプレの SEO の BI のエージェント（`backend/livekit-agent`）と声・チャットで話す。「開始」で接続し（自動では始めない）、接続直後に GSC・GA4 の要点のブリーフィング、そのあとは質疑。エージェントの状態と声の波形・マイク／カメラ／画面共有のボタン・文字起こしとチャット欄（`lk.chat`）・BI のカード（topic `comegin.bi.card`。表と Cloudscape のグラフ。数値はすべてツールの結果）。下の「音声 BI」 |
 | `/login` | - | Google でのログイン（失敗すると `?error=` 付きで戻り、理由の種類はサーバーのログ `[auth] login refused: …` に残る） |
 
+- **「毎日の運用」と一覧は、実行記録（E-15）が変わると自動で新しくなる**（2026-12-29）。control-plane が行の追加と確定を `subscribeRuns()` で知らせ、`GET /api/runs/events`（SSE）がブラウザに「変わった」とだけ送り、画面が読み直す（`components/common/RunEvents.tsx`）。定期実行・別のタブ・改善ループの画面からの起動も反映する。0:00（今日が変わる）と 8:00（夜間が終わる）にも読み直す。監視アプリの停止のときは、開いている接続をサーバーが閉じる（閉じないと `next start` が止まらない。`lib/run-events.ts`）
 - **「中身」は、その実行が書いた観測（`fetch.correlation_id` が実行の相関 ID と一致する E-12）だけで決める**（2026-11-06。設計は `docs/superpowers/specs/2026-11-06-job-agent-info-design.md`）。実行が「成功」でも、取得に失敗した観測があれば「取得に失敗 M / N 件」と赤く出す。読んだだけの観測（`targetIds` にあるもの）は数えない。観測の理由（`fetch.note`）と要約はエージェントが書いた文なので、文字のまま出す（HTML・Markdown として解釈しない。500 文字を超えると折りたたむ。`components/common/AgentText.tsx`）
 - **ジョブの説明（`overview`・`stage`・`io`）は `ops/schedules/*.yaml` の任意の欄**（`ops/README.md` の表）。書かれていなければ「（定義に書かれていない）」と出す
 - **編集の画面は無い。** 境界の型（`backend/control-plane/src/contract.ts`）に更新の API が無く、ジョブの定義は承認済みの `main` から読むだけのため。更新の API ができたら `app/(console)/<モジュール>/[id]/edit/` に足す。

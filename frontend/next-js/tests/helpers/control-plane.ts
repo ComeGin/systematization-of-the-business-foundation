@@ -43,6 +43,7 @@ export function createFakePlane() {
     listRuns: vi.fn<ControlPlane["listRuns"]>(async () => []),
     getRun: vi.fn<ControlPlane["getRun"]>(async () => null),
     listJobs: vi.fn<ControlPlane["listJobs"]>(async () => []),
+    subscribeRuns: vi.fn<ControlPlane["subscribeRuns"]>(() => () => {}),
     listRunObservations: vi.fn<ControlPlane["listRunObservations"]>(async () => []),
     listAgents: vi.fn<ControlPlane["listAgents"]>(async () => ({ agents: [], errors: [] })),
     getAgent: vi.fn<ControlPlane["getAgent"]>(async () => null),

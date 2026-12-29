@@ -97,7 +97,7 @@ export function AgentDetailView({
           }
           items={jobs}
           trackBy={(job) => job.definition.id}
-          empty={<Box color="text-body-secondary">なし（手動の起動だけで使う）</Box>}
+          empty={<Box color="text-body-secondary">なし（画面からは起動できない）</Box>}
           columnDefinitions={[
             {
               id: "id",

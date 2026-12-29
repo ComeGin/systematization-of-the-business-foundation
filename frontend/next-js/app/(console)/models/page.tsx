@@ -3,7 +3,7 @@ import { ModelsView } from "@/components/models/ModelsView";
 import { getControlPlaneState } from "@/lib/control-plane";
 import { requirePageSession } from "@/lib/session";
 
-// 実行モデル: Anthropic（エージェント）・OpenAI（アイキャッチ画像）・Gemini（キャンペーンの動画の BGM）・音声 BI のモデルを選ぶ。選べる一覧は各社の API から読む
+// 実行モデル: Anthropic（エージェント）・OpenAI（アイキャッチ画像）・Google（キャンペーンの動画の BGM）・音声 BI のモデルを選ぶ。選べる一覧は各社の API から読む
 export default async function ModelsPage() {
   await requirePageSession();
   const state = getControlPlaneState();

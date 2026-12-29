@@ -25,6 +25,7 @@ import type {
   VoiceAttachmentUploadRequest,
   ModelSettingTarget,
   ModelSettingsView,
+  RunEvent,
   RunObservations,
   MiswriteCandidate,
   RunRecord,
@@ -238,6 +239,10 @@ class ControlPlaneImpl implements ControlPlane {
       nextRunAt: this.config.schedulerEnabled && definition.enabled ? nextRunAt(definition) : null,
       lastRun: this.ctx.runs.latestByJob(definition.id),
     }));
+  }
+
+  subscribeRuns(listener: (event: RunEvent) => void): () => void {
+    return this.ctx.runs.subscribe(listener);
   }
 
   async listRunObservations(runIds: Ulid[]): Promise<RunObservations[]> {

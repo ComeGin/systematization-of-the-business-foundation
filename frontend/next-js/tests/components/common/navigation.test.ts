@@ -33,10 +33,10 @@ beforeEach(() => {
 describe("useFollow", () => {
   describe("正常系", () => {
     it("アプリ内のパスは既定の遷移を止め、Next.js のクライアント遷移にする", () => {
-      const event = followEvent({ href: "/runs/new?jobId=daily-seo" });
+      const event = followEvent({ href: "/runs?outcome=skipped" });
       renderFollow()(event);
       expect(event.defaultPrevented).toBe(true);
-      expect(mocks.push).toHaveBeenCalledWith("/runs/new?jobId=daily-seo");
+      expect(mocks.push).toHaveBeenCalledWith("/runs?outcome=skipped");
     });
 
     it("外部リンク（external=true）はブラウザに任せる", () => {

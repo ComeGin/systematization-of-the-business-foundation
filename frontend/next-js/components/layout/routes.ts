@@ -5,13 +5,11 @@ import type { BreadcrumbGroupProps } from "@cloudscape-design/components/breadcr
 
 export type HelpId =
   | "runs-list"
-  | "runs-new"
   | "run-detail"
   | "jobs-list"
   | "job-detail"
   | "agents-list"
   | "agent-detail"
-  | "miswrite-candidates"
   | "setup-status"
   | "cycle"
   | "models";
@@ -30,12 +28,11 @@ const JOBS: BreadcrumbGroupProps.Item = { text: "定期実行のジョブ", href
 const AGENTS: BreadcrumbGroupProps.Item = { text: "Agent", href: "/agents" };
 const CYCLE: BreadcrumbGroupProps.Item = { text: "改善ループ", href: "/cycle" };
 const SETUP_STATUS: BreadcrumbGroupProps.Item = { text: "設定の状況", href: "/setup-status" };
-const CANDIDATES: BreadcrumbGroupProps.Item = { text: "誤った書き込みの候補", href: "/miswrite-candidates" };
 const MODELS: BreadcrumbGroupProps.Item = { text: "実行モデル", href: "/models" };
 const VOICE: BreadcrumbGroupProps.Item = { text: "音声 BI", href: "/voice" };
 
 /** サイドのナビゲーションに出すモジュール。先頭はホームの音声 BI（/ はここへ移る） */
-export const NAVIGATION_ITEMS = [VOICE, CYCLE, SETUP_STATUS, RUNS, { text: "手動の起動", href: "/runs/new" }, JOBS, AGENTS, MODELS, CANDIDATES] as const;
+export const NAVIGATION_ITEMS = [VOICE, CYCLE, SETUP_STATUS, RUNS, JOBS, AGENTS, MODELS] as const;
 
 export function resolveRoute(pathname: string): RouteMeta {
   const [module, id] = pathname.split("/").filter(Boolean).map((segment) => decodeURIComponent(segment));
@@ -50,9 +47,6 @@ export function resolveRoute(pathname: string): RouteMeta {
   }
   if (module === "runs") {
     if (id === undefined) return { breadcrumbs: [ROOT, RUNS], activeHref: "/runs", help: "runs-list", contentType: "table" };
-    if (id === "new") {
-      return { breadcrumbs: [ROOT, RUNS, self("手動の起動")], activeHref: "/runs/new", help: "runs-new", contentType: "form" };
-    }
     return { breadcrumbs: [ROOT, RUNS, self(id)], activeHref: "/runs", help: "run-detail", contentType: "default" };
   }
   if (module === "jobs") {
@@ -69,14 +63,6 @@ export function resolveRoute(pathname: string): RouteMeta {
   if (module === "voice") {
     // ヘルプ（Tools）は持たない。説明は画面のヘッダーに書いてある
     return { breadcrumbs: [ROOT, VOICE], activeHref: "/voice", help: null, contentType: "default" };
-  }
-  if (module === "miswrite-candidates") {
-    return {
-      breadcrumbs: [ROOT, CANDIDATES],
-      activeHref: "/miswrite-candidates",
-      help: "miswrite-candidates",
-      contentType: "table",
-    };
   }
   return { breadcrumbs: [ROOT], activeHref: pathname, help: null, contentType: "default" };
 }
