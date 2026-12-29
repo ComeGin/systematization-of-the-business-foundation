@@ -355,6 +355,16 @@ describe("実在の定期実行の定義（ops/schedules）", () => {
       for (const state of SUPPORT_APPROVAL_STATES) expect(mode).toContain(`\`${state}\``);
     });
 
+    it.skipIf(!root)("記事の書き直しとコードの改善は毎晩の自動で、集約（07:00）の前に終わる", async () => {
+      const { jobs } = await loadSchedules(root!);
+      for (const [id, cron] of [["cycle-apply-code", "0 5 * * *"], ["cycle-apply-content", "30 6 * * *"]] as const) {
+        const job = jobs.find((entry) => entry.id === id);
+        expect({ id, enabled: job?.enabled, cron: job?.cron, after: job?.after }).toEqual({ id, enabled: true, cron, after: [] });
+        const [minute, hour] = cron.split(" ").map(Number);
+        expect(hour! * 60 + minute! + job!.timeoutSec / 60).toBeLessThanOrEqual(7 * 60);
+      }
+    });
+
     it.skipIf(!root)("市場調査と置き換えたキーワードの経路の 4 本は無効で、手で起動できる定義は残っている", async () => {
       const { jobs } = await loadSchedules(root!);
       for (const id of ["weekly-keyword-research", "monthly-market-research", "weekly-content-plan", "weekly-content-draft"]) {

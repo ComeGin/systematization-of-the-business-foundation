@@ -1,9 +1,10 @@
 id: cycle-apply-code
 description: "承認済みのコードの差分の E-13（technical_seo・accessibility・cta_swap・internal_link）から、frontend/verdant-virgo/src/ の差分を作業場に作る。コミット・PR は人（改善ループの作用のジョブ）"
-enabled: false
-# 火〜土の 05:00。起動 + 1500 秒 = 05:25 で、8 時より前。daily-i13-file（05:30）の前に終わる。
+# 2026-12-29 に有効にした（ユーザーの指示。夜に止まる Chatwoot・Mautic を使わないものは自動にする。ADR-41 の決定 6）
+enabled: true
+# 毎日 05:00（2026-12-29 に火〜土から広げた。周が月曜始まりと木曜始まりになり、承認の翌晩に動かすため）。起動 + 1500 秒 = 05:25 で、8 時より前。daily-i13-file（05:30）の前に終わる。
 # 05:00 台は、毎月 1 日の monthly-analysis（proposal-writer。05:00〜05:15）が動く日がある。書き先が別（こちらは frontend/verdant-virgo/src/、あちらは docs/proposals・docs/audits）なので重なってよいが、重ねたくなければ作る人がずらす
-cron: "0 5 * * 2-6"
+cron: "0 5 * * *"
 kind: agent
 agent: design-implementer
 builtin: null

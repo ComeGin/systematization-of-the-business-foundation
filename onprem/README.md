@@ -634,7 +634,7 @@ sqlite3 "$D/e15.sqlite" "DELETE FROM kv WHERE key = 'campaign-send:inflight:emai
 5. `daily-n8n-export` は、本番の n8n の API キーのスコープを判断してから（`setup/00-setup-overview.md` の 6 節）
 6. **改善の周（2026-11-09。`ops/README.md` の「改善の周」）。** 前提は、`next-js-prod` の周の設定（`agent-worktree`・`cycle`・`strapi-tokens`〈読み取り〉・`deploy-values`）が止まらないこと。周を開くのは `cycle-collect`（毎日 07:00）が行う。順に、数日〜1 周 `success`・`skipped` の理由を見てから次へ:
    1. 費用の出ない周のジョブ: `cycle-open`（月曜・木曜 00:00。無効のままでよい）→ `cycle-collect`（毎日 07:00。**2026-11-20 に有効にした**。周を開く・期間の終わった周を閉じるのも行うので、`cycle-open`・`cycle-close` が無効でも周は回る）→ `cycle-close`（月曜・木曜 00:05。無効のままでよい）。`cycle-open`・`cycle-close` は処理の中で判定する（0 日目でない・閉じる周が無いときは `skipped` で正常）。`published-article-check`（3 で有効にしたもの）も `CONTROL_CYCLE_ANCHOR` と `SITE_URL` が要る
-   2. 承認済みの E-13 から作る作用のジョブ（本番の正本・作業場に書く）: `cycle-apply-content`（本番の Strapi に下書き）・`cycle-apply-code`（作業場にコードの差分）。**2 本とも無効のままで、承認済みの E-13 があるときに手で起動する**（定義の cron は毎日 06:30 と火〜土 05:00）。承認済みで未実行の E-13 が無ければ `skipped`
+   2. 承認済みの E-13 から作る作用のジョブ（本番の正本・作業場に書く）: `cycle-apply-content`（本番の Strapi に下書き）・`cycle-apply-code`（作業場にコードの差分）。**2026-12-29 に 2 本とも有効にした**（毎日 06:30 と毎日 05:00。承認した翌晩に自動で動く）。承認済みで未実行の E-13 が無ければ `skipped`
    3. **費用が出る**: `article-cover`（月曜以外の 03:00。OpenAI。`OPENAI_API_KEY`・Strapi の書き込みトークンが要る。無ければ費用を出す前に `skipped`）。最初は `CONTROL_COVER_MAX_PER_RUN` を既定の 3 のままにする
    4. キャンペーン: `cycle-campaign`（公開済みの記事を紹介するメールを作る。ADR-39）と `campaign-send` は、**定期実行を有効にしない**。日中に「毎日の運用」から手動で起動する（本番の Mautic が 0:00〜7:50 に止まるため。`ops/README.md`。`campaign-send` は上の「キャンペーンの自動送信の運用」）。配布物の `cycle-distributable`・`campaign-video-render`・`campaign-asset-upload` は、2026-12-29 から夜の定期実行（この節の 4。ADR-41）。順番は `docs/runbooks/03-manual-improvement-cycle.md`。前提は、送信先のセグメントが Mautic に先に作ってあること（エージェントは作れない）・`SITE_URL`・Strapi の書き込みトークン・**本番の Strapi を `application/zip` の許可で再起動済みであること**（上の「2. Strapi」）
    - 公開・送信・配信・コミットは、どのジョブも行わない（人が画面の手順で行う）。〔2026-12-24 の注記: キャンペーンの送信だけは、人の OK の後に `campaign-send` が行う（ADR-36）〕
@@ -661,9 +661,9 @@ sqlite3 "$D/e15.sqlite" "DELETE FROM kv WHERE key = 'campaign-send:inflight:emai
 | 日・火〜土 03:00 | `article-cover` | **OpenAI の費用が出る**。月曜は動かさない（保守の窓）。cover の無い下書きが無ければ何もしない。公開版に cover があり下書きの cover だけが空の記事は、画像を作らず公開版の cover を結ぶだけ（費用なし） |
 | 毎日 03:30 | `campaign-video-render`（2026-12-29 から自動） | **Gemini API の費用が出る**（BGM。一式ごとに 1 回）。`CONTROL_VIDEO_RENDER_DOCKER=true` でなければ `skipped` でコマンドが出るので、人が端末で書き出す |
 | 日中（手動。2026-12-24 まで火曜 04:00） | `cycle-campaign` | 承認済みの `email_campaign` の E-13 が無い・紹介する記事が公開されていないなら `skipped` |
-| **無効。手で起動**（定義の cron は火〜土 05:00） | `cycle-apply-code` | 承認済みのコードの差分の E-13 が無い・作業場の `frontend/verdant-virgo/src` に未コミットの差分があるときは `skipped`（人がコミットするか、code の項目を差し戻して差分を捨てる〈手順は差し戻した項目の画面〉と、次に進む） |
+| 毎日 05:00（2026-12-29 から自動） | `cycle-apply-code` | 承認済みのコードの差分の E-13 が無い・作業場の `frontend/verdant-virgo/src` に未コミットの差分があるときは `skipped`（人がコミットするか、code の項目を差し戻して差分を捨てる〈手順は差し戻した項目の画面〉と、次に進む） |
 | 毎日 06:00 | `campaign-asset-upload`（2026-12-29 から自動） | 結び終えていない配布物の原稿が無ければ何もしない（`success`）。「束ね待ち」が出たら、人が束ねてからもう一度起動する |
-| **無効。手で起動**（定義の cron は毎日 06:30） | `cycle-apply-content` | 承認済みの `content_rewrite` の E-13 が無ければ `skipped` |
+| 毎日 06:30（2026-12-29 から自動） | `cycle-apply-content` | 承認済みの `content_rewrite` の E-13 が無ければ `skipped` |
 | 毎日 07:00 | `cycle-collect` | 周を開く・閉じる。周の項目を集める。`CONTROL_CYCLE_ANCHOR` が無ければ `skipped` |
 | 毎月 1 日 05:00 | `monthly-analysis` | — |
 | 毎日 05:30〜06:15 | `daily-i13-file`・`daily-silence-check`・`daily-n8n-export`（`daily-miswrite-check` は 2026-11-25 から手動） | builtin。i13 と n8n-export は GitHub に PR を作ることがある |
