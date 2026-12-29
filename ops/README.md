@@ -49,7 +49,7 @@ ops/
 | `daily-observe-ops` | agent | 毎日 04:00 | `ops-watcher`。直近 24 時間の例外 |
 | `daily-propose` | agent | 毎日 04:30 | `proposal-writer`。**観測 2 本（seo・ops）を `after` で待つ**（2026-11-25 から。会話と集計は手動なので外した）。起票前チェック 16 項目を通したものだけ起票。**新しいテーマ（新規の配布物）は 1 ループに 1 件まで**で、監視アプリが渡す `LOOP:` の行に従う（2026-12-29。ADR-41。DD-06 の 1.2） |
 | `monthly-analysis` | agent | 毎月 1 日 05:00 | `proposal-writer`。順位・流入・CVR の月次の判断（`after` は `daily-observe-seo` だけ。2026-11-25 から集計は手動なので外した） |
-| `loop-market-research` | agent | 毎週月曜・木曜 02:30 | `knowledge-scout`。ループの最初の市場調査。テーマの候補の語（福祉 4・ICP 2 のシード）の検索数・KD・SERP を、語ごとの `E-12`（`source: market`。1 回 6 ファイルまで）に残し、その日の `daily-propose` が根拠に使う。**費用が発生する**（見積もり 750・上限 900 クレジット。2026-12-29 に追加。ADR-41） |
+| `loop-market-research` | agent | 毎週月曜・木曜 02:30 | `knowledge-scout`。ループの最初の市場調査。テーマの候補の語（福祉 4・ICP 2 のシード）の検索数・KD・SERP を、語ごとの `E-12`（`source: market`。1 回 6 ファイルまで）に残し、その日の `daily-propose` が根拠に使う。1 テーマに 1 ファイルで、支える記事に使える同じテーマの語も本文の `(e)` に書く。**費用が発生する**（見積もり 750・上限 900 クレジット。2026-12-29 に追加。ADR-41） |
 | `monthly-market-research` | agent | **2026-12-29 から無効**（手で起動できる。定義の cron は毎月 15 日 03:30） | `knowledge-scout`。競合ドメインと SERP の競合を調べる。`loop-market-research` に置き換えた。**費用が発生する**（見積もり 1,650 クレジット） |
 | `weekly-lighthouse` | builtin | 毎週月曜 00:30 | `pnpm lh`（`lighthouse`）。**本番の Strapi の公開記事が 0 件なら、ビルドの前に `skipped`（`no published articles`）**（公開サイトのビルドは記事 0 件で止まる〈DD-05 の 1.2〉。記事を作り直している間を失敗にしない。2026-12-27。`CONTROL_STRAPI_*` が無い・届かないときは数えずにビルドに任せる。`weekly-a11y`・`published-article-check` も同じ） |
 | `weekly-observe-lighthouse` | agent | 毎週月曜 01:45 | `seo-auditor`。計測の完了を `after` で待ち、`source: lighthouse` に正規化 |
