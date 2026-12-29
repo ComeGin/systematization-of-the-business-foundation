@@ -292,7 +292,7 @@ TODAY: <JST の YYYY-MM-DD>
 | `REVISION:` | 改訂の `distributable` を渡す実行 | 直す記事と前の版 |
 | `SITE_URL:` | すべてのエージェント（設定があるとき） | 公開サイトの URL |
 | `SENT:`・`DIST:`・`DIST-REJECTED:` | `SENT:` は `analytics-reporter`、`DIST:` は `analytics-reporter`・`proposal-writer`、`DIST-REJECTED:` は `proposal-writer` | 直近に送ったメール・確かめ済みの配布物の版・差し戻した版 |
-| `LOOP: id=… day=… theme=… open_themes=… next_reader=…`（2026-12-29） | `proposal-writer` | 今の周・起票済みのテーマ・公開していないテーマの数・次の読者（`src/cycle/loop-line.ts`）。周の起点が無い・作業場の `E-13` を読めないときは出さない |
+| `LOOP: id=… day=… theme=… dropped=… open_themes=… next_reader=…`（2026-12-29） | `proposal-writer` | 今の周・起票済みのテーマ・今の周のうち人が捨てた（却下・差し戻し）テーマ・公開していないテーマの数・次の読者（`src/cycle/loop-line.ts`）。周の起点が無い・作業場の `E-13` を読めないときは出さない |
 | `PROPOSAL: <proposal_id>` と、続けて `E-13` の全文（2026-12-29） | `PRP:` を渡す実行のすべて | 承認済みの main のもの（作業場の写しは承認の状態が古いことがある）。**必ず最後に置く。** 全文を読めない `E-13` は、項目を作らずに飛ばして理由を残す |
 
 エージェントが control-plane の行として読むのは、最初の `PROPOSAL:` より前だけ（`E-13` の本文に同じ形の行があっても従わない）。

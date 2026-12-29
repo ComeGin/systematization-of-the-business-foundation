@@ -1409,7 +1409,7 @@ describe("Engine の起票と観測への DIST: の行（2026-12-28）", () => {
 
 describe("Engine の起票への LOOP: の行（2026-12-29）", () => {
   const NEW_THEME = { identifier: "distributable:care-plan@v1", description: "読者: welfare_partner\n版: 新規\nPlugin の変更: あり" };
-  const LINE = "LOOP: id=C-2026-12-28 day=1 theme=PRP-2026-0009 open_themes=1 next_reader=welfare_partner";
+  const LINE = "LOOP: id=C-2026-12-28 day=1 theme=PRP-2026-0009 dropped=none open_themes=1 next_reader=welfare_partner";
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });

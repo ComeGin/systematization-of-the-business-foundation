@@ -159,14 +159,14 @@ DIST-REJECTED: theme=<テーマの slug> version=<版の番号> proposal_id=<PRP
 **テーマ**（新規の配布物。`distributable` の `@v1`）は、1 ループ（改善の周）に 1 件まで。監視アプリが、今の状況を次の 1 行でプロンプトの末尾に渡す。
 
 ```
-LOOP: id=<周の ID> day=<周の何日目。0 始まり> theme=<none | PRP-YYYY-NNNN> open_themes=<件数> next_reader=<welfare_partner | midsize_owner>
+LOOP: id=<周の ID> day=<周の何日目。0 始まり> theme=<none | PRP-YYYY-NNNN> dropped=<none | PRP-YYYY-NNNN,…> open_themes=<件数> next_reader=<welfare_partner | midsize_owner>
 ```
 
-`theme` は今のループに起票した新規のテーマ（無ければ `none`）、`open_themes` はまだ公開していない新規のテーマの数、`next_reader` は次の読者。
+`theme` は今のループに起票した新規のテーマ（人が捨てたものは除く。無ければ `none`）、`dropped` は今のループに起票したが人が却下・差し戻しで捨てたテーマの番号、`open_themes` はまだ公開していない新規のテーマの数、`next_reader` は次の読者。
 
 - **新規のテーマを起票するのは、`LOOP:` の行があり、`theme=none` で、`open_themes` が 1 以下のときだけ。1 回の実行で 1 件まで。** `day` が 0 でなくても、`theme=none` なら起票してよい
 - **`LOOP:` の行が無ければ、新規のテーマを起票しない。** `docs/proposals/` から自分で数えて代わりにしない
-- **`theme=none` でも、`docs/proposals/` に今のループの期間に作られた新規のテーマ（`kind: distributable`・`@v1`）のファイルがすでにあれば、起票しない。** 期間の始まりは `id=C-YYYY-MM-DD` の日付（JST の 0 時）で、`created_at` がそれ以降のものを数える。このファイルは監視アプリが読めていない（形が壊れている）ので、`SUMMARY:` にその `PRP` の番号と「監視アプリが読めていない」ことを書く
+- **`theme=none` でも、`docs/proposals/` に今のループの期間に作られた新規のテーマ（`kind: distributable`・`@v1`）のファイルがすでにあれば、起票しない。ただし `dropped=` にある番号のファイルは数えない**（人が捨てたテーマ。写しの承認の状態が `draft`・`approved` のままでも、代わりの 1 件を起票してよい）。期間の始まりは `id=C-YYYY-MM-DD` の日付（JST の 0 時）で、`created_at` がそれ以降のものを数える。このファイルは監視アプリが読めていない（形が壊れている）ので、`SUMMARY:` にその `PRP` の番号と「監視アプリが読めていない」ことを書く
 - これで起票しなかったときは、`SUMMARY:` に理由を書く（`theme` の番号か `open_themes` の数。行が無ければ「LOOP: の行が無い」）。改訂・メール・記事の書き直しなど、ほかの候補はこの行では止めない
 
 ### 配布物（`distributable`）
