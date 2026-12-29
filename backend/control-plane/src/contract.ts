@@ -210,6 +210,14 @@ export interface JobStatus {
   lastRun: RunRecord | null;
 }
 
+/** 実行記録（E-15）が変わったことの知らせ。中身（要約など）は載せない。受け取った側が listRuns・listJobs で読み直す（2026-12-29） */
+export interface RunEvent {
+  runId: Ulid;
+  jobId: string | null;
+  /** running は起動した、finished は結果が確定した（見送りは両方が続けて届く） */
+  status: RunRecord["status"];
+}
+
 /** 誤った書き込みの候補（エージェント専用ユーザーの送信のうち、どの E-13 にも対応しないもの）。 */
 export interface MiswriteCandidate {
   /** Chatwoot の会話の display_id。 */
@@ -727,6 +735,11 @@ export interface ControlPlane {
   listRuns(query?: ListRunsQuery): Promise<RunRecord[]>;
   getRun(runId: Ulid): Promise<RunRecord | null>;
   listJobs(): Promise<JobStatus[]>;
+  /**
+   * 実行記録（E-15）の変化を受け取る（2026-12-29）。このプロセスが書いた分だけ（E-15 に書くのは監視アプリだけ）。
+   * 返り値を呼ぶと受け取りをやめる。listener の例外は実行に影響しない
+   */
+  subscribeRuns(listener: (event: RunEvent) => void): () => void;
   /** 実行ごとの観測。入力の順。ULID でない id・E-15 に無い run は含めない。先頭の 200 件まで。 */
   listRunObservations(runIds: Ulid[]): Promise<RunObservations[]>;
   /** Agent の定義の一覧（承認済み main）。 */

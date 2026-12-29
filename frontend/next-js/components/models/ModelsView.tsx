@@ -31,7 +31,7 @@ const SOURCE_LABEL: Record<AgentRow["source"], string> = {
 const SCOPE_LABEL = (scope: string): string => {
   if (scope === "anthropic:default") return "Anthropic・全体の既定";
   if (scope === "openai:image") return "OpenAI・アイキャッチ画像";
-  if (scope === "gemini:music") return "Gemini・キャンペーンの動画の BGM";
+  if (scope === "gemini:music") return "Google・キャンペーンの動画の BGM";
   if (scope.startsWith("livekit:")) {
     const use = scope.slice("livekit:".length);
     return `音声 BI・${LIVEKIT_USE_LABEL[use as keyof typeof LIVEKIT_USE_LABEL] ?? use}`;
@@ -41,7 +41,7 @@ const SCOPE_LABEL = (scope: string): string => {
 
 /**
  * 実行モデル（2026-11-12）。Anthropic は全体の既定と Agent ごとの上書き、OpenAI はアイキャッチ画像のモデル、
- * Gemini はキャンペーンの動画の BGM のモデル（2026-12-27）。
+ * Google（Gemini API）はキャンペーンの動画の BGM のモデル（2026-12-27）。
  * 選ぶとすぐ保存し、次の実行から効く（実行中のものは変わらない）。画面の選択は承認済み main の定義の model より優先する。
  */
 export function ModelsView({ initial }: { initial: ModelSettingsView }) {
@@ -85,7 +85,7 @@ export function ModelsView({ initial }: { initial: ModelSettingsView }) {
   return (
     <ContentLayout
       header={
-        <Header variant="h1" info={<InfoLink />} description="エージェント（Anthropic）・アイキャッチ画像（OpenAI）・キャンペーンの動画の BGM（Gemini）・音声 BI のエージェント（LiveKit。OpenAI）で使うモデルを選びます。選ぶとすぐ保存され、次の実行（音声 BI は次のセッション）から使われます。">
+        <Header variant="h1" info={<InfoLink />} description="エージェント（Anthropic）・アイキャッチ画像（OpenAI）・キャンペーンの動画の BGM（Google）・音声 BI のエージェント（LiveKit。OpenAI）で使うモデルを選びます。選ぶとすぐ保存され、次の実行（音声 BI は次のセッション）から使われます。">
           実行モデル
         </Header>
       }
@@ -208,9 +208,9 @@ export function ModelsView({ initial }: { initial: ModelSettingsView }) {
           </SpaceBetween>
         </Container>
 
-        <Container header={<Header variant="h2" description="builtin の campaign-video-render が、キャンペーンの動画の BGM（instrumental）を作るときに使います">Gemini（キャンペーンの動画の BGM）</Header>}>
+        <Container header={<Header variant="h2" description="builtin の campaign-video-render が、キャンペーンの動画の BGM（instrumental）を作るときに使います">Google（キャンペーンの動画の BGM）</Header>}>
           <SpaceBetween size="m">
-            <AvailabilityAlert provider="Gemini" configured={gemini.configured} available={gemini.available} keyName="GEMINI_API_KEY" />
+            <AvailabilityAlert provider="Google" configured={gemini.configured} available={gemini.available} keyName="GEMINI_API_KEY" />
             <FormField
               label="音楽のモデル"
               description="選ばないときは、環境変数 CONTROL_MUSIC_MODEL（無ければ既定 lyria-4）を使います。BGM は 1 曲ごとに課金され、再試行はしません。モデルによって曲の長さ（Lyria 3 Clip は 30 秒で、90 秒の動画には足りません）と費用が違います。"

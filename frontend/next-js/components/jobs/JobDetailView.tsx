@@ -2,7 +2,6 @@
 
 import Badge from "@cloudscape-design/components/badge";
 import Box from "@cloudscape-design/components/box";
-import Button from "@cloudscape-design/components/button";
 import Container from "@cloudscape-design/components/container";
 import ContentLayout from "@cloudscape-design/components/content-layout";
 import ExpandableSection from "@cloudscape-design/components/expandable-section";
@@ -21,8 +20,9 @@ import { ContentStatus } from "@/components/runs/ContentStatus";
 import { ObservationsTable } from "@/components/runs/ObservationsTable";
 import { RunStatus } from "@/components/runs/RunStatus";
 import { RunsTable } from "@/components/runs/RunsTable";
-import { DailyOpsJobAlert } from "./DailyOpsPanel";
+import { DailyOpsJobAlert, DailyOpsLive } from "./DailyOpsPanel";
 import { dependentsOf, EnabledStatus, ioItems, jobKindLabel, NOT_WRITTEN, STAGES, stageLabel } from "./job-format";
+import { RunJobButton } from "./RunJobButton";
 
 function Lines({ value }: { value: ReturnType<typeof ioItems> }) {
   if (value.kind === "notWritten") return <span>{NOT_WRITTEN}</span>;
@@ -92,16 +92,13 @@ export function JobDetailView({
           variant="h1"
           info={<InfoLink />}
           description={definition.description}
-          actions={
-            <Button variant="primary" href={`/runs/new?jobId=${encodeURIComponent(definition.id)}`} onFollow={follow}>
-              手動で起動
-            </Button>
-          }
+          actions={<RunJobButton job={job} variant="primary" />}
         >
           {definition.id}
         </Header>
       }
     >
+      <DailyOpsLive now={now} />
       <AutoRefresh active={runs.some((run) => run.status === "running")} />
       <SpaceBetween size="l">
         <DailyOpsJobAlert job={job} now={now} />

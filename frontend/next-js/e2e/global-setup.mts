@@ -42,7 +42,7 @@ async function warmUp(state: ReturnType<typeof storageStateOf>) {
       const page = await context.newPage();
       page.setDefaultTimeout(180_000);
       const paths = storageState
-        ? ["/runs", "/runs/new", `/runs/new?jobId=${JOBS.published}`, "/jobs", `/jobs/${JOBS.published}`, "/miswrite-candidates", "/runs/01K00000000000000000000000"]
+        ? ["/runs", "/jobs", `/jobs/${JOBS.published}`, "/runs/01K00000000000000000000000"]
         : ["/login"];
       for (const path of paths) {
         await page.goto(path);

@@ -58,7 +58,7 @@ export function AgentsListView({ listing }: { listing: AgentListing }) {
           {
             id: "jobs",
             header: "使うジョブ",
-            cell: (agent) => (agent.jobIds.length === 0 ? "なし（手動だけ）" : `${agent.jobIds.length} 本`),
+            cell: (agent) => (agent.jobIds.length === 0 ? "なし" : `${agent.jobIds.length} 本`),
           },
         ]}
       />

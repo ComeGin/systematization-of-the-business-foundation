@@ -1,30 +1,27 @@
 "use client";
 
 import Link from "@cloudscape-design/components/link";
-import Table, { type TableProps } from "@cloudscape-design/components/table";
+import Table from "@cloudscape-design/components/table";
 import type { MiswriteCandidate } from "control-plane";
 import { formatTime, useFollow } from "@/components/common/navigation";
 
 /**
- * 誤った書き込みの候補の表。一覧の画面（full-page）と、実行の詳細の子リソース（container）で使う。
+ * 誤った書き込みの候補の表。実行の詳細の子リソースで使う（一覧の画面は 2026-12-29 に無くした）。
  * メッセージの本文は保存していない。ID から Chatwoot の管理画面で確かめる。
  */
 export function CandidatesTable({
   candidates,
   header,
-  variant,
-  empty = "候補はありません",
+  empty,
 }: {
   candidates: MiswriteCandidate[];
   header: React.ReactNode;
-  variant: TableProps.Variant;
-  empty?: React.ReactNode;
+  empty: React.ReactNode;
 }) {
   const follow = useFollow();
   return (
     <Table
-      variant={variant}
-      stickyHeader={variant === "full-page"}
+      variant="container"
       header={header}
       items={candidates}
       trackBy="messageId"

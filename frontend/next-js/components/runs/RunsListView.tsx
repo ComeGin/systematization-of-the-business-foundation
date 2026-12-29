@@ -89,9 +89,6 @@ export function RunsListView({
                 >
                   さらに古い記録
                 </Button>
-                <Button variant="primary" href="/runs/new" onFollow={follow}>
-                  手動で起動
-                </Button>
               </SpaceBetween>
             }
           >

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { BuiltinJob, FailureClass, ListRunsQuery, RunOutcome, RunRecord, RunTrigger } from "../contract.js";
+import type { BuiltinJob, FailureClass, ListRunsQuery, RunEvent, RunOutcome, RunRecord, RunTrigger } from "../contract.js";
+import { logLine } from "../log.js";
 
 interface RunRow {
   run_id: string;
@@ -77,7 +78,26 @@ const DEFAULT_LIST_LIMIT = 50;
 
 /** E-15 AgentRun の読み書き。書くのは監視アプリのサーバー側だけ（エージェントには書かせない）。 */
 export class RunStore {
+  private readonly listeners = new Set<(event: RunEvent) => void>();
+
   constructor(private readonly db: DatabaseSync) {}
+
+  /** 行の追加と確定を受け取る（画面の更新用。2026-12-29）。返り値を呼ぶとやめる */
+  subscribe(listener: (event: RunEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+
+  /** 書き込みの後に呼ぶ。受け取る側の失敗で、記録と実行を止めない */
+  private notify(event: RunEvent): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(event);
+      } catch (error) {
+        logLine("WARN", "runs", `変化の通知に失敗: ${error instanceof Error ? error.name : "不明"}`, event.runId);
+      }
+    }
+  }
 
   insertRunning(run: NewRun): void {
     this.db
@@ -86,6 +106,7 @@ export class RunStore {
          VALUES (?, ?, ?, ?, ?, 'running', ?)`,
       )
       .run(run.runId, run.jobId, run.agentName, run.builtin, run.trigger, run.startedAt);
+    this.notify({ runId: run.runId, jobId: run.jobId, status: "running" });
   }
 
   /**
@@ -132,6 +153,7 @@ export class RunStore {
       );
     // 0 件 = 既に確定済み（status が running でない）。引数で組み立てた記録は DB と食い違うので返さない
     if (Number(updated.changes) === 0) return this.get(runId) ?? current;
+    this.notify({ runId, jobId: current.jobId, status: "finished" });
     return finished;
   }
 
