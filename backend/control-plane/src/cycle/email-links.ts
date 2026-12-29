@@ -17,7 +17,7 @@ const CHARACTER_REFERENCE = /&(?:amp|#(\d+)|#[xX]([0-9A-Fa-f]+));/g;
 const BLOG_PATHNAME = /^\/blog(?:\/|$)/i;
 
 /** `&amp;` と数値の文字参照だけを戻す */
-function decode(value: string): string {
+export function decode(value: string): string {
   return value.replace(CHARACTER_REFERENCE, (reference, decimal: string | undefined, hex: string | undefined) => {
     if (decimal === undefined && hex === undefined) return "&";
     const code = decimal !== undefined ? Number(decimal) : Number.parseInt(hex!, 16);
@@ -40,7 +40,7 @@ function anchorHrefsOf(html: string): string[] {
 }
 
 /** 元の HTML のすべての href の値（コメントの中・`a` 以外の要素も含む） */
-const everyHrefOf = (html: string): string[] => [...html.matchAll(ANY_HREF)].map(([, value]) => decode(value!.replace(/^["']|["']$/g, "")).trim());
+export const everyHrefOf = (html: string): string[] => [...html.matchAll(ANY_HREF)].map(([, value]) => decode(value!.replace(/^["']|["']$/g, "")).trim());
 
 /** 比べるためのホストとパス（ホストの末尾のドット・ASCII のパーセント符号化・続く / を揃える） */
 function placeOf(url: URL): { host: string; path: string } {

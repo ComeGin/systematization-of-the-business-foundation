@@ -4,7 +4,9 @@
 //      main のチェックアウトが古い）では進めず、承認待ちのまま理由を付ける（作用のジョブは main の approval.state だけを見るため）
 //   2. main の承認済みで未適用（applied_at が null）の config_change を manual の項目に
 //   3. 作用のジョブの E-15（trigger が proposal）の CREATED: と targetIds から、article・campaign・code の中身を埋めて awaiting_review に。
-//      失敗・見送り・成果物の無い partial／success で終わった実行の準備中の項目は failed_check に（差し戻せる。I2）
+//      失敗・見送り・成果物の無い partial／success で終わった実行の準備中の項目は failed_check に（差し戻せる。I2）。
+//      支える記事（targetIds に support:<slug>。項目の sourceRef は <proposal_id>#<slug>）の article には、解説記事の公開とリンクの状態を足す。
+//      OK を待つ支える記事は、作った実行が対象の期間から外れた後も、項目の記事の ID から中身を作り直す（解説記事の公開はいつになるか分からないため）
 //   4. キーワードの経路の下書き（content-writer の通常の実行）を article の項目に（sourceRef は strapi:article:<documentId>）
 //   5. article-cover の cover-pending・campaign-asset-upload の asset の印を、項目の中身（手順の元）に入れる
 //   6. executed の項目を確かめ（confirmed／failed_check）、確かめ済みの article・distributable・code が配信に含まれたら反映を記録する
@@ -24,7 +26,7 @@ import { cycleOf } from "../cycle/calendar.js";
 import { buildConfirmDeps, confirmExecutedItem } from "../cycle/confirm.js";
 import { withoutSystemRejections, writeCycleDoc } from "../cycle/cycle-doc.js";
 import { sentRecordKey } from "../cycle/campaign-send.js";
-import { introducedSlugOf, linkedSlugOf } from "../cycle/distributable.js";
+import { introducedSlugOf, linkedSlugOf, parseDistributableIdentifier } from "../cycle/distributable.js";
 import { FINGERPRINT_CHANGED } from "../cycle/fingerprint.js";
 import {
   type PreviewOutcome,
@@ -34,11 +36,13 @@ import {
   codePreview,
   createdOf,
   distributablePreview,
+  markdownOf,
   segmentNameOf,
 } from "../cycle/previews.js";
 import { evidenceOf, proposalItemInput, titleOf } from "../cycle/proposal-item.js";
 import { itemShapeOf, readProposals } from "../cycle/proposals.js";
 import { listRecentItems, markReflections } from "../cycle/reflection.js";
+import { explainerStateOf, isSupportRef, SUPPORT_TARGET_PREFIX, supportRef } from "../cycle/support.js";
 import type { Proposal } from "../definitions/proposal.js";
 import { GitHubClient } from "../integrations/github.js";
 import { IntegrationError } from "../integrations/http.js";
@@ -89,6 +93,25 @@ class Collector {
     readonly cycleId: string,
     readonly runId: string,
   ) {}
+
+  /** この実行の作用の実行で扱った項目の sourceRef。支える記事の作り直しで、もう一度扱わない（準備中にした項目を承認待ちに戻さない） */
+  readonly handled = new Set<string>();
+  private published: Promise<ReadonlySet<string> | null> | null = null;
+
+  /** 公開済みの記事の slug。1 回の実行で 1 度だけ読む。読めなければ null（実行は partial にする） */
+  publishedSlugs(strapi: StrapiClient, signal: AbortSignal): Promise<ReadonlySet<string> | null> {
+    this.published ??= strapi.listPublishedArticles(signal).then(
+      (articles) => new Set(articles.map((article) => article.slug)),
+      (error: unknown) => {
+        if (!(error instanceof IntegrationError)) throw error;
+        this.failed = true;
+        this.failureClass ??= error.failureClass;
+        logLine("WARN", "cycle-collect", `公開済みの記事の一覧: ${error.message}`, this.runId);
+        return null;
+      },
+    );
+    return this.published;
+  }
 
   /** 1 つの段・項目の失敗を記録して続ける（外部の失敗以外は内部エラーとして上に返す） */
   async step(label: string, fn: () => Promise<void>): Promise<void> {
@@ -199,13 +222,22 @@ function collectManual(c: Collector, mainProposals: Proposal[]): void {
   }
 }
 
-/** 作用の実行の E-13。targetIds の proposal_id、無ければ実行の開始と同じ時刻に作られた準備中の項目 */
-function proposalIdOfRun(run: RunRecord, kind: CycleItemKind, recent: CycleItem[]): string | null {
-  const fromIds = run.targetIds.find((id) => PROPOSAL_ID.test(id));
-  if (fromIds) return fromIds;
+/**
+ * 作用の実行の E-13 と、項目の sourceRef。targetIds の proposal_id（支える記事は support:<slug> の印も。sourceRef は <proposal_id>#<slug>）。
+ * targetIds が無い（内部エラー）ときは、実行の開始と同じ時刻に作られた同じ種類の項目。
+ * 配布物と支える記事は種類が違うので取り違えない
+ */
+export function actionRefOf(run: RunRecord, kind: CycleItemKind, recent: CycleItem[]): { proposalId: string; sourceRef: string } | null {
+  const proposalId = run.targetIds.find((id) => PROPOSAL_ID.test(id));
+  if (proposalId) {
+    const support = run.targetIds.find((id) => id.startsWith(SUPPORT_TARGET_PREFIX));
+    return { proposalId, sourceRef: support ? supportRef(proposalId, support.slice(SUPPORT_TARGET_PREFIX.length)) : proposalId };
+  }
   const started = Date.parse(run.startedAt);
-  const match = recent.find((item) => item.kind === kind && item.proposalId && Math.abs(Date.parse(item.createdAt) - started) < 60_000);
-  return match?.proposalId ?? null;
+  // 改修案の反映と支える記事（どちらも article）が続けて落ちることがあるので、開始にいちばん近い項目を選ぶ
+  const distance = (item: CycleItem) => Math.abs(Date.parse(item.createdAt) - started);
+  const [match] = recent.filter((item) => item.kind === kind && item.proposalId && distance(item) < 60_000).sort((a, b) => distance(a) - distance(b));
+  return match?.proposalId ? { proposalId: match.proposalId, sourceRef: match.sourceRef } : null;
 }
 
 /** 作用の実行が成果物を残したか（CREATED: の行。code は targetIds の公開サイトのファイルも数える） */
@@ -232,6 +264,73 @@ function markActionFailed(c: Collector, item: CycleItem, run: RunRecord): void {
   }
 }
 
+/** article の中身。支える記事には、解説記事の状態を足す（確かめられなければ中身を作らない） */
+async function articleItemPreview(
+  c: Collector,
+  sourceRef: string,
+  documentId: string,
+  proposal: Proposal | undefined,
+  src: PreviewSources,
+): Promise<PreviewOutcome<CycleItem["preview"]>> {
+  const outcome = await articlePreview(documentId, src);
+  if ("note" in outcome || !isSupportRef(sourceRef)) return outcome;
+  const theme = proposal ? parseDistributableIdentifier(proposal.target.identifier)?.theme : undefined;
+  if (!theme) return { note: "E-13 が承認済み main に無いか、識別子からテーマを読めないため、解説記事を確かめられない" };
+  // articlePreview が中身を返したので、Strapi の設定はある
+  const published = await c.publishedSlugs(src.strapi!, src.signal);
+  if (!published) return { note: "公開済みの記事の一覧を読めないため、解説記事の公開を確かめられない" };
+  const explainer = explainerStateOf(markdownOf(outcome.article!, src.strapiBaseUrl!), theme, published, src.siteUrl);
+  return { preview: { ...outcome.preview, explainer } };
+}
+
+/** 作った中身を項目に入れて承認待ちにする。作れなければ準備中にして理由を出す。source は理由に添える実行 */
+function applyPreview(c: Collector, item: CycleItem, outcome: PreviewOutcome<CycleItem["preview"]>, source = ""): void {
+  if ("note" in outcome) {
+    // 中身を作れない。準備中に戻して理由を出す（作用のジョブが止まった理由は E-15 の要約にある）。
+    // OK 待ちの項目も準備中に戻す（今の中身を作れないのに、前に作った中身のまま OK を出させない。I4）
+    c.ctx.cycles.transition(item.itemId, [...OPEN_STATES], "preparing", `${outcome.note}${source}`);
+    c.notes.push(`${item.sourceRef}: ${outcome.note}`);
+    return;
+  }
+  c.upsertIfOpen({
+    kind: item.kind,
+    stage: item.stage,
+    sourceRef: item.sourceRef,
+    proposalId: item.proposalId,
+    title: item.title,
+    summary: item.summary,
+    evidence: item.evidence,
+    preview: outcome.preview,
+    state: "awaiting_review",
+  });
+  // 支える記事は、中身を作れなかったときの理由（一覧を読めないなど）を、承認待ちに戻した後に残さない
+  if (item.state === "preparing" && isSupportRef(item.sourceRef)) {
+    c.ctx.cycles.transition(item.itemId, ["awaiting_review"], "awaiting_review", null);
+  }
+  c.counts.filled++;
+}
+
+/** 起点が無いまま起動して準備中の項目が作られなかった実行。E-13 から形を決めて作る。作れないときは null */
+function createActionItem(c: Collector, kind: CycleItemKind, proposalId: string, sourceRef: string, proposal: Proposal | undefined): CycleItem | null {
+  if (!proposal) return null;
+  const support = isSupportRef(sourceRef);
+  const shape = support ? ({ kind: "article", stage: "draft" } as const) : itemShapeOf(proposal.change.kind);
+  if (!shape || shape.kind !== kind) return null;
+  const question = proposal.change.support_articles.find(({ slug }) => supportRef(proposalId, slug) === sourceRef)?.question;
+  const title = titleOf(support ? `${proposalId} の支える記事: ${question ?? sourceRef}` : proposal.change.description);
+  return c.ctx.cycles.upsertItem({
+    cycleId: c.cycleId,
+    kind,
+    stage: shape.stage,
+    sourceRef,
+    proposalId,
+    title,
+    summary: title,
+    evidence: evidenceOf(proposal),
+    preview: { kind: "pending" },
+  });
+}
+
 /** 3. 作用のジョブの成果物から、article・campaign・distributable・code の中身を埋める */
 async function collectActionRuns(
   c: Collector,
@@ -242,14 +341,15 @@ async function collectActionRuns(
 ): Promise<void> {
   const { cycles } = c.ctx;
   const seen = new Set<string>();
-  // 新しい実行を先に見る（同じ E-13 は、いちばん新しい終わった実行の 1 回だけ）
+  // 新しい実行を先に見る（同じ項目〈種類と sourceRef〉は、いちばん新しい終わった実行の 1 回だけ）
   for (const run of [...runs].reverse()) {
     if (run.trigger !== "proposal" || run.status !== "finished" || !run.agentName) continue;
     const kind = AGENT_KIND[run.agentName];
     if (!kind) continue;
-    const proposalId = proposalIdOfRun(run, kind, recent);
-    if (!proposalId || seen.has(`${kind}:${proposalId}`)) continue;
-    seen.add(`${kind}:${proposalId}`);
+    const ref = actionRefOf(run, kind, recent);
+    if (!ref || seen.has(`${kind}:${ref.sourceRef}`)) continue;
+    seen.add(`${kind}:${ref.sourceRef}`);
+    const { proposalId, sourceRef } = ref;
 
     // 作用のジョブが失敗・見送り・成果物の無い partial／success で終わったら、準備中の項目を failed_check にする（I2。準備中のまま止めない）。
     // 差し戻せる。差し戻しても E-13 は項目を持つので、作用のジョブに選び直されない。
@@ -260,37 +360,24 @@ async function collectActionRuns(
       run.outcome === "skipped" ||
       ((run.outcome === "partial" || run.outcome === "success") && !hasArtifacts(run, kind));
     if (failed) {
-      const item = cycles.findItem(kind, proposalId);
+      const item = cycles.findItem(kind, sourceRef);
       if (item?.state === "preparing") markActionFailed(c, item, run);
       continue;
     }
 
-    await c.step(proposalId, async () => {
+    await c.step(sourceRef, async () => {
       const proposal = mainById.get(proposalId);
-      let item = cycles.findItem(kind, proposalId);
-      if (!item) {
-        // 起点が無いまま起動して準備中の項目が作られなかった実行。E-13 から形を決めて作る
-        const shape = proposal ? itemShapeOf(proposal.change.kind) : null;
-        if (!proposal || !shape || shape.kind !== kind) return;
-        item = cycles.upsertItem({
-          cycleId: c.cycleId,
-          kind,
-          stage: shape.stage,
-          sourceRef: proposalId,
-          proposalId,
-          title: titleOf(proposal.change.description),
-          summary: titleOf(proposal.change.description),
-          evidence: evidenceOf(proposal),
-          preview: { kind: "pending" },
-        });
-      }
-      if (!OPEN_STATES.includes(item.state)) return;
+      const item = cycles.findItem(kind, sourceRef) ?? createActionItem(c, kind, proposalId, sourceRef, proposal);
+      if (!item || !OPEN_STATES.includes(item.state)) return;
+      c.handled.add(sourceRef);
 
       const created = createdOf(run);
       let outcome: PreviewOutcome<CycleItem["preview"]>;
       if (kind === "article") {
         const documentId = created.get("article")?.[0];
-        outcome = documentId ? await articlePreview(documentId, src) : { note: "作用のジョブの結果に記事の ID（CREATED: article=）が無い" };
+        outcome = documentId
+          ? await articleItemPreview(c, sourceRef, documentId, proposal, src)
+          : { note: "作用のジョブの結果に記事の ID（CREATED: article=）が無い" };
       } else if (kind === "campaign") {
         const segment = proposal ? segmentNameOf(proposal.target.identifier) : null;
         outcome = await campaignPreview(proposalId, created, segment, src, proposal ? introducedSlugOf(proposal.change.description) : null);
@@ -304,25 +391,23 @@ async function collectActionRuns(
         outcome = await codePreview(proposalId, files, src.worktree, src.signal);
       }
 
-      if ("note" in outcome) {
-        // 中身を作れない。準備中に戻して理由を出す（作用のジョブが止まった理由は E-15 の要約にある）。
-        // OK 待ちの項目も準備中に戻す（今の中身を作れないのに、前に作った中身のまま OK を出させない。I4）
-        cycles.transition(item.itemId, [...OPEN_STATES], "preparing", `${outcome.note}（実行 ${run.runId}）`);
-        c.notes.push(`${proposalId}: ${outcome.note}`);
-        return;
-      }
-      c.upsertIfOpen({
-        kind,
-        stage: item.stage,
-        sourceRef: proposalId,
-        proposalId,
-        title: item.title,
-        summary: item.summary,
-        evidence: item.evidence,
-        preview: outcome.preview,
-        state: "awaiting_review",
-      });
-      c.counts.filled++;
+      applyPreview(c, item, outcome, `（実行 ${run.runId}）`);
+    });
+  }
+}
+
+/**
+ * OK を待つ支える記事のうち、作用の実行で扱っていないものを、項目の記事の ID から作り直す（実行の記録は使わない）。
+ * 解説記事の公開は、支える記事を作った実行が対象の期間（RUN_LOOKBACK_DAYS）から外れた後のこともあり、作り直さないと OK を押せないままになる
+ */
+async function refreshSupportItems(c: Collector, src: PreviewSources, mainById: Map<string, Proposal>): Promise<void> {
+  for (const item of c.ctx.cycles.listItemsByKind("article", [...OPEN_STATES])) {
+    if (src.signal.aborted) return;
+    const preview = item.preview;
+    if (!isSupportRef(item.sourceRef) || c.handled.has(item.sourceRef) || preview.kind !== "article") continue;
+    await c.step(item.sourceRef, async () => {
+      const proposal = item.proposalId ? mainById.get(item.proposalId) : undefined;
+      applyPreview(c, item, await articleItemPreview(c, item.sourceRef, preview.documentId, proposal, src));
     });
   }
 }
@@ -529,6 +614,7 @@ export const cycleCollect: BuiltinHandler = async ({ ctx, runId, signal }): Prom
   await collectProposals(c, github, config.github?.repository ?? null, worktreeProposals, mainById, listRecentItems(cycles));
   collectManual(c, mainProposals);
   if (!signal.aborted) await collectActionRuns(c, runs, src, mainById, listRecentItems(cycles));
+  if (!signal.aborted) await refreshSupportItems(c, src, mainById);
   if (!signal.aborted) await collectKeywordDrafts(c, runs, src);
   if (!signal.aborted) await rebuildChangedCampaigns(c, src, mainById);
   if (!signal.aborted) await confirmAndReflect(c, signal);

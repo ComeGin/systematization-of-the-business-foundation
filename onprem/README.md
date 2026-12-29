@@ -257,11 +257,11 @@ node setup/setup.mjs --target prod --phase operate           # 止まったら�
 - 動かすのは**承認済みの main のチェックアウト**（`CONTROL_MAIN_CHECKOUT`。空なら `SITE_BUILD_CHECKOUT`）の `frontend/next-js`。作業ツリーで `pnpm dev` したものを本番の起動元にしない（ADR-18。作業ツリーの未承認の変更が管制のコードに効いてしまう。定期実行の定義とエージェント定義をそのチェックアウトから読むのと同じ考え方）。チェックアウトの `.env` は `next-js-prod` が書き、作業ツリーの `.env`（開発のモジュールが書く）とは別のファイル
 - 秘密値（AWS のキー・`GITHUB_TOKEN`・`MISWRITE_*`・`CONTROL_N8N_EXPORT_API_KEY`）は監視アプリのサーバー側だけに置き、エージェントの子プロセスには渡らない（許可リストの `env`。`backend/control-plane/README.md`）。**Claude Code に `.env` や資格情報ファイルを書かせない・読ませない**
 - AWS のキーは、監視アプリ専用の資格情報ファイル（既定 `~/.config/comegin/control-plane/aws-credentials`。600）にだけ置く。`~/.aws/credentials`（管理者のキーと混ざる）や作業ツリーの中（エージェントの cwd）に置かない（`cloud/README.md` の 4.5.2）
-- `ops/schedules/*.yaml` は**すべて `enabled: false`** で、`CONTROL_SCHEDULER_ENABLED=true` にしただけでは定期実行は 1 本も動かない。有効にするのは人が PR で行う（下の手順 5。`ops/README.md`）
+- **`CONTROL_SCHEDULER_ENABLED=true` にすると、`ops/schedules/*.yaml` のうち `enabled: true` のジョブ（2026-12-29 の時点で 36 本中 22 本。費用の出るものを含む）が、その日の夜から動く。** 有効・無効を変えるのは人が PR で行う（下の手順 5。一覧は `ops/README.md`）
 
 ### ビルドする（監視アプリ）
 
-**ビルドは生の `pnpm build` ではなく、承認済みの main のチェックアウトにある包みで `node <チェックアウト>/onprem/build.mjs control` と行う**（2026-11-12。Strapi・n8n の `node onprem/build.mjs <名前>` と同じ考え方）。包みは、自分のファイルの場所のリポジトリをビルドするので、**作業ツリーの `onprem/build.mjs` を実行しない**（作業ツリーをビルドしてしまう）。中で行うこと:
+**ビルドは生の `pnpm build` ではなく、承認済みの main のチェックアウトにある包みで `node <チェックアウト>/onprem/build.mjs control` と行う**（2026-11-12。Strapi・n8n の `node onprem/build.mjs <名前>` と同じ考え方）。包みは、自分のファイルの場所のリポジトリをビルドするので、**作業ツリーの `onprem/build.mjs` を実行しない**（作業ツリーをビルドしてしまう）。**チェックアウトの更新・ビルド・再起動は、同じ日の日中に続けて行う**（間に夜を挟まない）。ADR-41（週 2 回の周）の分は **2027-01-11 0:00 より前**に行う（理由と手順は [`setup/manual-steps.md` の 7.10](../setup/manual-steps.md)）。中で行うこと:
 
 1. `backend/control-plane`・`frontend/next-js` に未コミットの変更があれば止まる（HEAD のコミットの名前で記録するため）
 2. HEAD が `origin/main` の履歴に無ければ警告だけ出す（設定の状況で ! になる）
@@ -303,14 +303,14 @@ node setup/setup.mjs --target prod --phase operate           # 止まったら�
 |---|---|---|
 | `BETTER_AUTH_URL`・`GOOGLE_CLIENT_*`・`CONTROL_ADMIN_EMAILS` | `BETTER_AUTH_URL` は `prod.conf` の `CONTROL_PUBLIC_URL`、**無ければ `http://127.0.0.1:3200`**（作業ツリーの `.env` からは引き継がない。手元以外の URL なら警告。下の「開く（監視アプリ）」）。`GOOGLE_CLIENT_*`・`CONTROL_ADMIN_EMAILS` は `prod.conf` の `CONTROL_GOOGLE_CLIENT_*`・`CONTROL_ADMIN_EMAILS`、無ければ今の監視アプリ（作業ツリーの `.env`）の値を引き継ぐ。Google のクライアントの Authorized redirect URIs に `<BETTER_AUTH_URL>/api/auth/callback/google` があること | `setup/manual-steps.md` の 7.2 |
 | `CONTROL_MAIN_CHECKOUT`・`CONTROL_WORKTREE` | 承認済み main のチェックアウトと、**エージェント専用の作業場**（開発のリポジトリとは別の 3 本目の `git worktree`。周のジョブを有効にするなら必須。3 つは互いに別の場所）の絶対パス（`CONTROL_DATA_DIR`・`CONTROL_AGENT_HOME` は `prod.conf` にあれば）。`CONTROL_WORKTREE_SYNC`（任意。空なら `true`）は、周の始まりに作業場を `origin/main` に合わせるか | `setup/manual-steps.md` の 6・6.2 節 |
-| `CONTROL_CYCLE_ANCHOR` | **周のジョブを有効にするなら必須**（すべて無効なら無くても警告だけ）。改善の周（14 日）の起点。JST の月曜の日付 `YYYY-MM-DD`。周の ID は `C-<起点の日付>` | `setup/manual-steps.md` の 7.10 |
+| `CONTROL_CYCLE_ANCHOR` | **周のジョブを有効にするなら必須**（すべて無効なら無くても警告だけ）。改善の周の起点。JST の月曜の日付 `YYYY-MM-DD`。周の ID は `C-<始まりの日付>`。2027-01-11 からの週 2 回の周では計算に使わないが、消さない（無いと `skipped`） | `setup/manual-steps.md` の 7.10 |
 | `CONTROL_STRAPI_URL`・`CONTROL_STRAPI_READ_TOKEN`・`CONTROL_STRAPI_WRITE_TOKEN` | URL は `prod.conf` の `CONTROL_STRAPI_URL`、空なら `http://127.0.0.1:1338`（オンプレの本番の Strapi）。**読み取りトークンは周のジョブを有効にするなら必須**（`article`・`category` の find・findOne〈下書きを含む〉と `content-plan`・`keyword` の find。配信用のビルドの `STRAPI_API_TOKEN` にもなる）。書き込みトークンは任意（アップロードと `article` の更新だけ。公開の権限なし。無ければ `article-cover`・`campaign-asset-upload` が `skipped`）。URL と読み取りは 2 つで 1 組 | `setup/manual-steps.md` の 7.8 |
 | `CONTROL_DEPLOY_BUCKET`・`CONTROL_DEPLOY_DISTRIBUTION_ID`・`CONTROL_DEPLOY_AWS_PROFILE` | **周のジョブを有効にするなら必須**（3 つで 1 組）。画面に出す配信のコマンドに埋める値。バケット・ディストリビューション ID は `prod.conf` に無ければスタックの出力 `AstroBucketName`・`DistributionId`。プロファイル名は `prod.conf` の `CONTROL_DEPLOY_AWS_PROFILE`（人の SSO のプロファイル名）。監視アプリは値を埋めるだけで、配信しない・AWS を呼ばない | `cloud/README.md` の 4.14 |
 | `OPENAI_API_KEY`・`CONTROL_OPENAI_IMAGE_MODEL`・`CONTROL_OPENAI_IMAGE_SIZE`・`CONTROL_COVER_MAX_PER_RUN` | 任意（アイキャッチ画像用。`OPENAI_API_KEY` が無ければ `article-cover` は `skipped`）。**モデルは監視アプリの「実行モデル」（`/models`）で選ぶ**（2026-11-12。選ぶとすぐ次の実行から効き、起動し直しは要らない）。`CONTROL_OPENAI_IMAGE_MODEL` は、画面でまだ選んでいないときの初期値。モデル・サイズは空なら既定（`gpt-image-2.5-sunburst`・`1536x1024`）、枚数の上限は 1〜10（既定 3）。**上げるなら `ops/schedules/article-cover.yaml` の `timeout_sec` も上げる**。費用が出る | `setup/manual-steps.md` の 7.7 |
 | `GEMINI_API_KEY`・`CONTROL_MUSIC_MODEL` | 任意（キャンペーンの動画の BGM。2026-12-25。Gemini API の Lyria）。キーが無ければ BGM が作られず、`campaign-video-render` は `skipped`。モデルは監視アプリの「実行モデル」（`/models`）の選択が優先し、選んでいなければこの値、空なら既定 `lyria-4`（2026-12-27）。1 回ごとに費用が出る（再試行はしない）。キーは監視アプリのプロセスだけが持ち、エージェントにも書き出しのコンテナにも渡さない | `setup/manual-steps.md` の 7.12 |
 | `CONTROL_VIDEO_RENDER_DOCKER`・`CONTROL_VIDEO_RENDER_IMAGE`・`CONTROL_VIDEO_MAX_BITRATE` | 任意（動画の書き出しの方式。2026-12-25）。**書き出しは docker の `--network none` でしか行わない**（エージェントが書いた HTML と JS を Chrome で動かすため）。既定の `false` では監視アプリは書き出さず、人が端末で実行するコマンドを結果に出す。`true` にすると監視アプリが自分で `docker run` する（ユニットの `User` を docker グループに入れることになり、docker グループは root 相当）。イメージは空なら `comegin-video-render:0.10.59`（`video-render/` の派生。hyperframes の CLI の版と合わせる）、映像のビットレートの上限は空なら `4M`（50 MB に収めるため） | `setup/manual-steps.md` の 7.13 |
 | `CONTROL_MAUTIC_URL`・`CONTROL_MAUTIC_CLIENT_ID`・`CONTROL_MAUTIC_CLIENT_SECRET` | 任意（3 つで 1 組。無ければ `cycle-collect` が campaign の項目の中身を埋めず、送信の開始を確かめない）。control-plane 用に別に発行した、Mautic の参照用の API 認証情報。URL は空なら `MAUTIC_BASE_URL`、無ければ `https://mkt.comegin.com` | `setup/manual-steps.md` の 7.9 |
-| `CONTROL_SCHEDULER_ENABLED` | `true`（`enabled: false` のジョブは登録されないので、手順 5 の PR より前に `true` でよい） | — |
+| `CONTROL_SCHEDULER_ENABLED` | `true`（`enabled: true` のジョブがその日の夜から動く。`enabled: false` のジョブは登録されない） | — |
 | `ANTHROPIC_API_KEY` | **必須**。本番の運用に使う API キー（費用はここに付く） | `setup/manual-steps.md` の 7.3 |
 | `SITE_URL` | `prod.conf` の `PUBLIC_SITE_URL`（`weekly-lighthouse` の計測対象） | — |
 | `AWS_REGION`・`AWS_PROFILE`・`AWS_SHARED_CREDENTIALS_FILE`・`RUNLOG_BUCKET` | `ap-northeast-1`・`comegin-prod-control-plane`・資格情報ファイルの絶対パス・スタックの出力 `RunLogBucketName` | `cloud/README.md` の 4.5.2 |
@@ -329,7 +329,7 @@ node setup/setup.mjs --target prod --phase operate           # 止まったら�
 | `<CONTROL_WORKTREE>` | エージェント専用の作業場。`campaign-assets/<PRP>/plugin/` があり、束ねた `dist/server.mjs` はここに書かれる | `prod.conf` の `CONTROL_WORKTREE`（例 `/home/<ユーザー>/ComeGin/agent-worktree`。開発のリポジトリ・main のチェックアウトとは別の 3 本目） |
 | `<監視アプリのデータディレクトリ>` | 監視アプリの E-15 の SQLite（`e15.sqlite`）と束ねの記録（`plugin-bundles/`）の置き場 | 監視アプリの `.env` の `CONTROL_DATA_DIR`（`prod.conf` から写る）。空なら `~/.local/share/comegin-control`。確かめ方: `grep '^CONTROL_DATA_DIR=' <CONTROL_MAIN_CHECKOUT>/frontend/next-js/.env` で何も出ないか空なら既定、値があればその場所。そのディレクトリに `e15.sqlite` があること。**監視アプリと違う場所を渡すと、`campaign-asset-upload` が記録を見つけられず「束ね直しが要る」のまま進まない** |
 
-スクリプトは作業場に `plugin/dist/server.mjs` だけを書き、その sha256（と PRP・束ねた時刻・雛形の版）を**作業場の外**の `<データディレクトリ>/plugin-bundles/<PRP>.json`（ディレクトリ 700・ファイル 600）に記録する。データディレクトリは `--data-dir`、無ければ `CONTROL_DATA_DIR`、無ければ `~/.local/share/comegin-control`（監視アプリの E-15 の SQLite と同じ所。エージェントは読み書きできない）。作業場の中を指すと束ねる前に止まる。`campaign-asset-upload` は zip の前に作業場の dist とこの記録を照合し、**記録が無い・一致しない dist は「束ね直しが要る」として zip だけを次回に回す**（エージェントが束ねを経ずに dist を書いても配られない）。束ねた後に毎日の運用から `campaign-asset-upload` をもう一度起動する。記録には `server/src` の各ファイルの sha256 も入り、束ねた後に原稿が書き換えられたときも「束ね直しが要る」になる。記録は E-15 と同じく人が消さない（消すと束ね直しが要るだけで、ほかに影響は無い）。スクリプトが終了コード 3 で止まったときは構文木の検査そのものが働いていない（雛形の `typescript` の版を変えた後など）ので、検査を直すまで束ねない。**記事を公開する前に、人が Strapi に上げた zip を開き、中の `server/src` と `skills/` を読む**（作業場ではなく配るもの）。配る MCP サーバは Node の permission model（`--permission`）で起動するので、使う人の Node は 22.13 以上が要る
+スクリプトは作業場に `plugin/dist/server.mjs` だけを書き、その sha256（と PRP・束ねた時刻・雛形の版）を**作業場の外**の `<データディレクトリ>/plugin-bundles/<PRP>.json`（ディレクトリ 700・ファイル 600）に記録する。データディレクトリは `--data-dir`、無ければ `CONTROL_DATA_DIR`、無ければ `~/.local/share/comegin-control`（監視アプリの E-15 の SQLite と同じ所。エージェントは読み書きできない）。作業場の中を指すと束ねる前に止まる。`campaign-asset-upload` は zip の前に作業場の dist とこの記録を照合し、**記録が無い・一致しない dist は「束ね直しが要る」として zip だけを次回に回す**（エージェントが束ねを経ずに dist を書いても配られない）。束ねた後に、監視アプリの `/jobs` で `campaign-asset-upload` を今すぐ実行する（しなければ、次の 06:00 に自動で動く）。記録には `server/src` の各ファイルの sha256 も入り、束ねた後に原稿が書き換えられたときも「束ね直しが要る」になる。記録は E-15 と同じく人が消さない（消すと束ね直しが要るだけで、ほかに影響は無い）。スクリプトが終了コード 3 で止まったときは構文木の検査そのものが働いていない（雛形の `typescript` の版を変えた後など）ので、検査を直すまで束ねない。**記事を公開する前に、人が Strapi に上げた zip を開き、中の `server/src` と `skills/` を読む**（作業場ではなく配るもの）。配る MCP サーバは Node の permission model（`--permission`）で起動するので、使う人の Node は 22.13 以上が要る
 
 ### 常駐させる（監視アプリ）
 
@@ -630,42 +630,42 @@ sqlite3 "$D/e15.sqlite" "DELETE FROM kv WHERE key = 'campaign-send:inflight:emai
 1. 費用の出ない builtin: `runlog-flush`・`daily-silence-check`・`daily-miswrite-check`
 2. 観測のエージェント 4 本（`daily-observe-*`）→ 数日 `success` が続いたら `daily-propose`・`daily-i13-file`（起票の PR が出始める）
 3. Lighthouse・a11y（`weekly-lighthouse`・`weekly-observe-lighthouse`・`weekly-a11y`・`weekly-observe-a11y`。a11y はチェックアウトで `pnpm exec playwright install chromium` の後。DD-09 の 7 節）、`weekly-observe-serp-audit`・`published-article-check`
-4. 費用が出る・本番の正本に書くもの（`weekly-keyword-research`〈OpenSEO のクレジット〉・`monthly-market-research`〈OpenSEO のクレジット。2026-12-25 に追加〉・`weekly-content-plan`・`weekly-content-draft`〈本番の Strapi に下書き〉・`monthly-analysis`）
+4. 費用が出る・本番の正本に書くもの（`loop-market-research`〈OpenSEO のクレジット〉・`cycle-distributable`・`cycle-support-article`〈どちらも本番の Strapi に下書き〉・`campaign-video-render`〈Gemini API〉・`campaign-asset-upload`・`monthly-analysis`）。〔2026-12-29 の注記: キーワードの経路の 4 本 `weekly-keyword-research`・`monthly-market-research`・`weekly-content-plan`・`weekly-content-draft` は無効にした。有効に戻さない。ADR-41〕
 5. `daily-n8n-export` は、本番の n8n の API キーのスコープを判断してから（`setup/00-setup-overview.md` の 6 節）
-6. **改善の周（2026-11-09。`ops/README.md` の「改善の周」）。** 前提は、`next-js-prod` の周の設定（`agent-worktree`・`cycle`・`strapi-tokens`〈読み取り〉・`deploy-values`）が止まらないこと。`CONTROL_CYCLE_ANCHOR` の**月曜より前に**有効にする（`cycle-open` が周の 0 日目に周を開くため）。順に、数日〜1 周 `success`・`skipped` の理由を見てから次へ:
-   1. 費用の出ない周のジョブ: `cycle-open`（月曜 00:00）→ `cycle-collect`（毎日 07:00。**2026-11-20 に有効にした**。周を開く・期間の終わった周を閉じるのも行うので、`cycle-open`・`cycle-close` が無効でも周は回る）→ `cycle-close`（月曜 00:05）。`cycle-open`・`cycle-close` は毎週起動して処理の中で判定する（`cycle-open` は 0 日目でない週に `skipped`〈「周の <n> 日目」〉、`cycle-close` は期間が終わって閉じていない周が無い週〈周の途中・`cycle-open` が先に閉じた週〉に `skipped` で正常）。`published-article-check`（3 で有効にしたもの）も `CONTROL_CYCLE_ANCHOR` と `SITE_URL` が要る
-   2. 承認済みの E-13 から作る作用のジョブ（本番の正本・作業場に書く）: `cycle-apply-content`（06:30。本番の Strapi に下書き）・`cycle-apply-code`（火〜土 05:00。作業場にコードの差分）。承認済みで未実行の E-13 が無ければ `skipped`
+6. **改善の周（2026-11-09。`ops/README.md` の「改善の周」）。** 前提は、`next-js-prod` の周の設定（`agent-worktree`・`cycle`・`strapi-tokens`〈読み取り〉・`deploy-values`）が止まらないこと。周を開くのは `cycle-collect`（毎日 07:00）が行う。順に、数日〜1 周 `success`・`skipped` の理由を見てから次へ:
+   1. 費用の出ない周のジョブ: `cycle-open`（月曜・木曜 00:00。無効のままでよい）→ `cycle-collect`（毎日 07:00。**2026-11-20 に有効にした**。周を開く・期間の終わった周を閉じるのも行うので、`cycle-open`・`cycle-close` が無効でも周は回る）→ `cycle-close`（月曜・木曜 00:05。無効のままでよい）。`cycle-open`・`cycle-close` は処理の中で判定する（0 日目でない・閉じる周が無いときは `skipped` で正常）。`published-article-check`（3 で有効にしたもの）も `CONTROL_CYCLE_ANCHOR` と `SITE_URL` が要る
+   2. 承認済みの E-13 から作る作用のジョブ（本番の正本・作業場に書く）: `cycle-apply-content`（本番の Strapi に下書き）・`cycle-apply-code`（作業場にコードの差分）。**2 本とも無効のままで、承認済みの E-13 があるときに手で起動する**（定義の cron は毎日 06:30 と火〜土 05:00）。承認済みで未実行の E-13 が無ければ `skipped`
    3. **費用が出る**: `article-cover`（月曜以外の 03:00。OpenAI。`OPENAI_API_KEY`・Strapi の書き込みトークンが要る。無ければ費用を出す前に `skipped`）。最初は `CONTROL_COVER_MAX_PER_RUN` を既定の 3 のままにする
-   4. キャンペーン: `cycle-campaign`（周の 8 日目の火曜 04:00）と `campaign-asset-upload`（毎日 06:00。対象が無ければ何もしない。失敗した分を翌日に再試行する）を**一緒に**有効にする。〔2026-12-24 の注記: この 2 本と `campaign-send` は、定期実行を無効のまま、日中に「毎日の運用」から手動で起動する形に改めた（本番の Mautic が 0:00〜7:50 に止まるため。`ops/README.md`）。`campaign-send` は上の「キャンペーンの自動送信の運用」〕〔2026-12-28 の注記: 記事と配布ファイルは `cycle-distributable`〈これも手動〉が作り、`cycle-campaign` は公開済みの記事を紹介するメールだけを作る。ADR-39。順番は `docs/runbooks/03-manual-improvement-cycle.md`〕前提は、送信先のセグメントが Mautic に先に作ってあること（エージェントは作れない）・`SITE_URL`・Strapi の書き込みトークン・**本番の Strapi を `application/zip` の許可で再起動済みであること**（上の「2. Strapi」）
+   4. キャンペーン: `cycle-campaign`（公開済みの記事を紹介するメールを作る。ADR-39）と `campaign-send` は、**定期実行を有効にしない**。日中に「毎日の運用」から手動で起動する（本番の Mautic が 0:00〜7:50 に止まるため。`ops/README.md`。`campaign-send` は上の「キャンペーンの自動送信の運用」）。配布物の `cycle-distributable`・`campaign-video-render`・`campaign-asset-upload` は、2026-12-29 から夜の定期実行（この節の 4。ADR-41）。順番は `docs/runbooks/03-manual-improvement-cycle.md`。前提は、送信先のセグメントが Mautic に先に作ってあること（エージェントは作れない）・`SITE_URL`・Strapi の書き込みトークン・**本番の Strapi を `application/zip` の許可で再起動済みであること**（上の「2. Strapi」）
    - 公開・送信・配信・コミットは、どのジョブも行わない（人が画面の手順で行う）。〔2026-12-24 の注記: キャンペーンの送信だけは、人の OK の後に `campaign-send` が行う（ADR-36）〕
 
-- **チェックアウトを動かしたら、アプリのコードが変わっていなくても `backend/control-plane` → `frontend/next-js` の順にビルドし直し、`sudo systemctl restart comegin-control` する。** `next-js-prod:build` は、ビルドとチェックアウトの移動を日時で比べる。定義（yaml）だけの PR でも、ビルドし直すまで「まだ」と出る。
+- **定義（`ops/schedules/`・`.claude/agents/`）だけの PR なら、チェックアウトの更新だけでよい。** ビルドは要らない。エージェントの定義は起動のたびに、定期実行の定義は 1 時間ごとに読み直す（`cron`・`enabled` の変更をすぐ効かせたいときは `sudo systemctl restart comegin-control`）。
+- **監視アプリのコード（`backend/control-plane`・`frontend/next-js`）が変わった PR なら、上の「ビルドする（監視アプリ）」の `onprem/build.mjs control` でビルドし、`sudo systemctl restart comegin-control` する。** `next-js-prod:build` は、ビルドしたコミットから `origin/main` までにこの 2 つのコードが変わったかを見る（2026-11-12 から。それまでは日時で比べていた）。**チェックアウトの更新・ビルド・再起動は、同じ日の日中に続けて行う。ADR-41 の分は 2027-01-11 0:00 より前**（[`setup/manual-steps.md` の 7.10](../setup/manual-steps.md)）。
 - **`heartbeat.yaml` は有効にしない**（上の「常駐させる」）。一度にまとめて有効にするときも外す。
 
 **2026-11-02 の例**: PR #56 で 21 本を一度に `enabled: true` にした。その中に `heartbeat.yaml` も入っていて、`next-js-prod` が二重送信を警告した。PR #58 で `heartbeat.yaml` だけを `false` に戻し、チェックアウトを合わせてビルドし直し、restart した。これで段階 `operate` はすべて ✓ になった。残りの 20 本は有効のままなので、最初の実行は時刻ごとに分けて見る。
 
-**2026-11-03 に、定期実行をすべて 0〜8 時（JST）に移した**（ユーザーの指示。時刻の決め方と終わりの上限は `ops/README.md` の「時刻の決め方」）。**PR が main に入ったら、上と同じくチェックアウトを合わせ、ビルドし直して restart する**（スケジューラは定義を読み直すが、`next-js-prod:build` の日時の比べで「まだ」と出るため）。
+**2026-11-03 に、定期実行をすべて 0〜8 時（JST）に移した**（ユーザーの指示。時刻の決め方と終わりの上限は `ops/README.md` の「時刻の決め方」）。**PR が main に入ったら、上と同じくチェックアウトを合わせ、ビルドし直して restart する**（スケジューラは定義を読み直すが、`next-js-prod:build` の日時の比べで「まだ」と出るため）。〔2026-11-12 からは日時で比べないので、定義だけの PR ならビルドは要らない。上の項目〕
 
 | 実行（JST） | 動くもの | 見ること |
 |---|---|---|
 | 毎日 00:00 | `published-article-check` | 記事の一覧が最後に確かめた配信と同じで、`frontend/verdant-virgo` にも変更が無ければ `success`（何もしない）。変わっていれば本番の値でビルドと計測を行い、周の deploy の項目（OK 待ち）が出る（承認前の古い deploy の項目は置き換えられる。公開サイトに関係しないコミットでは作り直さない。OK 済み・実行済み・確かめられなかった〈`failed_check`〉の古い項目があるあいだは `skipped`。`failed_check` は人が差し戻すまで残る。同じ差分を配信し直すなら、差し戻さずに（failed_check のまま）この項目で「実行した」を押し直す。差し戻した場合は、新しい記事の公開か公開サイト（frontend/verdant-virgo）の変更があったときだけ、次の夜に新しい配信の項目が作られる（変更が無いあいだは作られない）。）。`CONTROL_STRAPI_*`・`SITE_URL`・`CONTROL_CYCLE_ANCHOR` が無ければ `skipped`。`timeout_sec` は 1500 |
 | 月曜 00:30〜02:15 | Lighthouse → a11y → 観測 3 本（lighthouse・a11y・SERP 監査） | Lighthouse と a11y は時刻で重ねない。観測は `after` で計測の成功を待つ |
-| 月曜 02:30 | `weekly-keyword-research` | **OpenSEO の費用が出る**（1 回の見積もりの上限は 1,200 クレジット。2026-12-25 に 2,000 から下げた）。`SUMMARY` の読者ごとの件数と空いた枠 |
-| 火曜・金曜 02:30 | `weekly-content-draft` | **本番の Strapi に下書きを書く**（1 回 1 本・週 2 本）。承認済みの企画（E-03）が無ければ `skipped` |
-| 水曜 02:30 | `weekly-content-plan` | 採用済みの E-01 が無ければ `skipped` |
+| 毎日 01:30 | `cycle-distributable`（2026-12-29 から自動。ADR-41） | **本番の Strapi に解説記事の下書きを書く**。承認済みの `distributable` の E-13 が無い・同じテーマの配布物が作業中なら `skipped` |
+| 毎日 02:15 | `cycle-support-article`（2026-12-29 に追加） | **本番の Strapi に支える記事の下書きを書く**。作る対象が無ければ `skipped`（待っている E-13 と理由が出る） |
+| 月曜・木曜 02:30 | `loop-market-research`（2026-12-29 に追加） | **OpenSEO の費用が出る**（見積もり 750 クレジット。上限 900）。`docs/audits/market/` に語ごとの E-12 が出たか |
 | 毎日 04:00 | 観測のエージェント 2 本（`daily-observe-seo`・`daily-observe-ops`。会話〈`daily-observe-conversations`〉と集計〈`daily-observe-analytics`〉は 2026-11-25 から手動。本番の Chatwoot・Mautic が 0 時〜7 時 50 分に止まるため、8 時以降に今すぐ実行する） | E-12 が `docs/audits/` に出るか。`success` か `skipped` か |
-| 毎日 04:30 | `daily-propose` | 起票前チェックを通った E-13 が draft で出るか（根拠が少なければ出なくて正常） |
-| 月曜 00:00 | `cycle-open` | 周の 0 日目（起点の月曜）だけ周を開く。それ以外の月曜は `skipped`（「周の <n> 日目」）で正常 |
-| 月曜 00:05 | `cycle-close` | 期間が終わった周だけ閉じる。閉じる周が無い週（周の途中・`cycle-open` が先に閉じた週）は `skipped` で正常。閉じる前に今日の周を開く（冪等） |
+| 毎日 04:30 | `daily-propose` | 起票前チェックを通った E-13 が draft で出るか（根拠が少なければ出なくて正常）。新しいテーマは 1 ループに 1 件まで |
+| 月曜・木曜 00:00（無効） | `cycle-open` | 周の 0 日目だけ周を開く。それ以外は `skipped`（「周の <n> 日目」）で正常 |
+| 月曜・木曜 00:05（無効） | `cycle-close` | 期間が終わった周だけ閉じる。閉じる周が無ければ `skipped` で正常。閉じる前に今日の周を開く（冪等） |
 | 日・火〜土 03:00 | `article-cover` | **OpenAI の費用が出る**。月曜は動かさない（保守の窓）。cover の無い下書きが無ければ何もしない。公開版に cover があり下書きの cover だけが空の記事は、画像を作らず公開版の cover を結ぶだけ（費用なし） |
-| 日中（手動） | `cycle-distributable` | 承認済みの `distributable` の E-13 が無い・同じテーマの配布物が作業中なら `skipped`（2026-12-28） |
+| 毎日 03:30 | `campaign-video-render`（2026-12-29 から自動） | **Gemini API の費用が出る**（BGM。一式ごとに 1 回）。`CONTROL_VIDEO_RENDER_DOCKER=true` でなければ `skipped` でコマンドが出るので、人が端末で書き出す |
 | 日中（手動。2026-12-24 まで火曜 04:00） | `cycle-campaign` | 承認済みの `email_campaign` の E-13 が無い・紹介する記事が公開されていないなら `skipped` |
-| 火〜土 05:00 | `cycle-apply-code` | 承認済みのコードの差分の E-13 が無い・作業場の `frontend/verdant-virgo/src` に未コミットの差分があるときは `skipped`（人がコミットするか、code の項目を差し戻して差分を捨てる〈手順は差し戻した項目の画面〉と、次に進む） |
-| 毎日 06:00 | `campaign-asset-upload` | 結び終えていない配布物の原稿が無ければ何もしない（`success`） |
-| 毎日 06:30 | `cycle-apply-content` | 承認済みの `content_rewrite` の E-13 が無ければ `skipped` |
-| 毎日 07:00 | `cycle-collect` | 周の項目を集める。`CONTROL_CYCLE_ANCHOR` が無ければ `skipped` |
+| **無効。手で起動**（定義の cron は火〜土 05:00） | `cycle-apply-code` | 承認済みのコードの差分の E-13 が無い・作業場の `frontend/verdant-virgo/src` に未コミットの差分があるときは `skipped`（人がコミットするか、code の項目を差し戻して差分を捨てる〈手順は差し戻した項目の画面〉と、次に進む） |
+| 毎日 06:00 | `campaign-asset-upload`（2026-12-29 から自動） | 結び終えていない配布物の原稿が無ければ何もしない（`success`）。「束ね待ち」が出たら、人が束ねてからもう一度起動する |
+| **無効。手で起動**（定義の cron は毎日 06:30） | `cycle-apply-content` | 承認済みの `content_rewrite` の E-13 が無ければ `skipped` |
+| 毎日 07:00 | `cycle-collect` | 周を開く・閉じる。周の項目を集める。`CONTROL_CYCLE_ANCHOR` が無ければ `skipped` |
 | 毎月 1 日 05:00 | `monthly-analysis` | — |
-| 毎月 15 日 03:30 | `monthly-market-research` | **OpenSEO の費用が出る**（見積もり 1,650 クレジット。上限 2,000）。`docs/audits/market/` に SERP ごとの E-12 が 2 つあること |
 | 毎日 05:30〜06:15 | `daily-i13-file`・`daily-silence-check`・`daily-n8n-export`（`daily-miswrite-check` は 2026-11-25 から手動） | builtin。i13 と n8n-export は GitHub に PR を作ることがある |
 
 **オンプレのマシンは夜（0〜8 時）も動かしておく。** スケジューラは監視アプリのプロセスの中にあり（cron 式は Asia/Tokyo）、マシンが止まっていた時刻の実行は、起動した後に取り戻さない。2026-11-03 は、マシン（VirtualBox の VM）が 11:28 に起動したため、最初の夜の実行（00:00〜06:15）は 1 本も動かなかった。VM の中のアイドル時の休止は無効（`gsettings get org.gnome.settings-daemon.plugins.power sleep-inactive-ac-timeout` が `0`）でも、ホストの電源・休止と VM の自動起動はホスト側で設定する（VM の中からは確かめられない）。翌朝に `journalctl -u comegin-control --since "<その日> 00:00" | grep -a 'engine 起動'` で、0〜6 時の実行が出ていることを確かめる。

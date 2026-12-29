@@ -1,7 +1,8 @@
-import { mkdirSync, readdirSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SCHEDULES_DIR } from "../../src/constants/paths.js";
+import { SUPPORT_APPROVAL_STATES } from "../../src/cycle/support.js";
 import { loadAgentDefinition } from "../../src/definitions/agent-def.js";
 import { loadSchedules } from "../../src/definitions/schedules.js";
 import { makeTempDir, putFile, repositoryRoot } from "../helpers/store.js";
@@ -56,6 +57,7 @@ describe("loadSchedules", () => {
           prompt: "観測する",
           cycleDays: null,
           proposalKinds: null,
+          supportArticles: false,
           dailyManual: false,
           overview: null,
           stage: null,
@@ -75,6 +77,7 @@ describe("loadSchedules", () => {
           prompt: null,
           cycleDays: null,
           proposalKinds: null,
+          supportArticles: false,
           dailyManual: false,
           overview: null,
           stage: null,
@@ -148,6 +151,15 @@ describe("loadSchedules", () => {
       expect(jobs[0]?.stage).toBe(stage);
     });
 
+    it("support_articles を supportArticles として読む。false は書いていないのと同じで、builtin でも読める", async () => {
+      putSchedule("a.yaml", agent("a", "support_articles: true\n"));
+      putSchedule("b.yaml", agent("b", "support_articles: false\nproposal_kinds: [distributable]\n"));
+      putSchedule("c.yaml", builtin("c", "support_articles: false\n"));
+      const { jobs, errors } = await loadSchedules(temp.dir);
+      expect(errors).toEqual([]);
+      expect(jobs.map((job) => job.supportArticles)).toEqual([true, false, false]);
+    });
+
     it("kind=agent では builtin を書いてあっても捨てる", async () => {
       putSchedule("a.yaml", agent("a", "builtin: heartbeat\n"));
       const [job] = (await loadSchedules(temp.dir)).jobs;
@@ -156,6 +168,14 @@ describe("loadSchedules", () => {
   });
 
   describe("異常系", () => {
+    it("入力: cycle_days の 4 以上は errors に入れる（周の長さは最長で 4 日）", async () => {
+      putSchedule("a.yaml", agent("a", "cycle_days: [4]\n"));
+      putSchedule("b.yaml", agent("b", "cycle_days: [0, 3]\n"));
+      const { jobs, errors } = await loadSchedules(temp.dir);
+      expect(jobs.map((job) => job.id)).toEqual(["b"]);
+      expect(errors).toHaveLength(1);
+    });
+
     it.each([
       ["8 値以外の stage", "stage: watch\n", { stage: null }],
       ["文字列でない io.reads の要素", "io:\n  reads: [1]\n", { io: null }],
@@ -192,6 +212,9 @@ describe("loadSchedules", () => {
       ["空文字の cron", "id: a\ncron: ''\nkind: builtin\nbuiltin: heartbeat\n", /cron: 5 フィールド/],
       ["kebab-case でない id", "id: A_job\ncron: '0 6 * * *'\nkind: builtin\nbuiltin: heartbeat\n", /id: kebab-case/],
       ["負の timeout_sec", "id: a\ncron: '0 6 * * *'\nkind: builtin\nbuiltin: heartbeat\ntimeout_sec: -1\n", /timeout_sec/],
+      ["builtin の support_articles", builtin("a", "support_articles: true\n"), /support_articles: kind=agent のときだけ書けます/],
+      ["proposal_kinds と同時の support_articles", agent("a", "support_articles: true\nproposal_kinds: [distributable]\n"), /support_articles: proposal_kinds と同時には書けません/],
+      ["真偽でない support_articles", agent("a", "support_articles: 'yes'\n"), /^support_articles:/],
       ["文字列の enabled", "id: a\ncron: '0 6 * * *'\nkind: builtin\nbuiltin: heartbeat\nenabled: 'yes'\n", /enabled/],
     ])("入力: %s は errors に入れ、jobs に入れない", async (_label, yaml, reason) => {
       putSchedule("a.yaml", yaml);
@@ -243,18 +266,101 @@ describe("実在の定期実行の定義（ops/schedules）", () => {
       }
     });
 
-    it.skipIf(!root)("入力: cycle-distributable は distributable の E-13 だけを distributable-builder に渡し、人が「毎日の運用」から起動する", async () => {
+    it.skipIf(!root)("入力: cycle-distributable は distributable の E-13 だけを distributable-builder に渡し、毎晩 01:30 に起動する", async () => {
       const { jobs } = await loadSchedules(root!);
       expect(jobs.find((job) => job.id === "cycle-distributable")).toMatchObject({
         kind: "agent",
         agent: "distributable-builder",
         proposalKinds: ["distributable"],
-        enabled: false,
-        dailyManual: true,
+        enabled: true,
+        dailyManual: false,
+        cron: "30 1 * * *",
+        timeoutSec: 1800,
         stage: "create",
       });
       // メールの E-13 は今までどおり campaign-planner だけが受け取る
       expect(jobs.find((job) => job.id === "cycle-campaign")).toMatchObject({ agent: "campaign-planner", proposalKinds: ["email_campaign"] });
+    });
+
+    it.skipIf(!root)("動画の書き出しは 03:30、配布ファイルのアップロードは 06:00 に自動で起動する", async () => {
+      const { jobs } = await loadSchedules(root!);
+      expect(jobs.find((job) => job.id === "campaign-video-render")).toMatchObject({ enabled: true, dailyManual: false, cron: "30 3 * * *", timeoutSec: 1800 });
+      expect(jobs.find((job) => job.id === "campaign-asset-upload")).toMatchObject({ enabled: true, dailyManual: false, cron: "0 6 * * *", timeoutSec: 600 });
+    });
+
+    it.skipIf(!root)("毎日の運用（人が日中に起動する）は、観測 2 本・誤った書き込みの突き合わせ・メールの作成と送信の 5 本だけ", async () => {
+      const { jobs } = await loadSchedules(root!);
+      expect(jobs.filter((job) => job.dailyManual).map((job) => job.id).sort()).toEqual(
+        ["daily-observe-conversations", "daily-observe-analytics", "daily-miswrite-check", "cycle-campaign", "campaign-send"].sort(),
+      );
+    });
+
+    it.skipIf(!root)("作る夜のジョブは順番どおりで、前の上限の終わりが次の起動より前になり、すべて 8 時より前に終わる", async () => {
+      const { jobs } = await loadSchedules(root!);
+      const window = (id: string) => {
+        const job = jobs.find((entry) => entry.id === id)!;
+        const [minute, hour] = job.cron.split(" ");
+        const startsAt = Number(hour) * 3600 + Number(minute) * 60;
+        return { id, startsAt, endsAt: startsAt + job.timeoutSec };
+      };
+      const night = ["cycle-distributable", "cycle-support-article", "article-cover", "campaign-video-render", "campaign-asset-upload", "cycle-collect"].map(window);
+      expect(night.filter((job, index) => index > 0 && night[index - 1]!.endsAt >= job.startsAt).map((job) => job.id)).toEqual([]);
+      expect(night.filter((job) => job.endsAt >= 8 * 3600).map((job) => job.id)).toEqual([]);
+    });
+
+    it.skipIf(!root)("loop-market-research は月曜と木曜の 02:30 に knowledge-scout を起動する", async () => {
+      const { jobs } = await loadSchedules(root!);
+      expect(jobs.find((job) => job.id === "loop-market-research")).toMatchObject({
+        kind: "agent",
+        agent: "knowledge-scout",
+        enabled: true,
+        cron: "30 2 * * 1,4",
+        timeoutSec: 1200,
+        maxTurns: 60,
+        stage: "observe",
+        after: [],
+      });
+    });
+
+    it.skipIf(!root)("cycle-support-article は毎晩 02:15 に content-writer を起動し、article-cover（03:00）より前に終わる", async () => {
+      const { jobs } = await loadSchedules(root!);
+      const job = jobs.find((entry) => entry.id === "cycle-support-article");
+      expect(job).toMatchObject({
+        kind: "agent",
+        agent: "content-writer",
+        enabled: true,
+        cron: "15 2 * * *",
+        timeoutSec: 1800,
+        maxTurns: 80,
+        stage: "create",
+        supportArticles: true,
+        proposalKinds: null,
+        cycleDays: null,
+        after: [],
+        dailyManual: false,
+      });
+      // 古い監視アプリは support_articles を知らず、SUPPORT: の行の無いまま毎晩起動する。企画の経路に進ませない指示を先頭に置く
+      expect(job?.prompt?.split("\n")[0]).toMatch(/`SUPPORT: slug=` で始まる行が無ければ.*止まる/);
+      // 支える記事を扱う定義はこの 1 本だけ
+      expect(jobs.filter((entry) => entry.supportArticles).map((entry) => entry.id)).toEqual(["cycle-support-article"]);
+    });
+
+    it.skipIf(!root)("支える記事を選ぶ承認の状態は、起動される側（プロンプトと content-writer の定義）も受け付ける", async () => {
+      // 選ぶ側だけが状態を増やすと、エージェントが書かずに止まり、項目だけが残って選び直されない
+      const { jobs } = await loadSchedules(root!);
+      const prompt = jobs.find((entry) => entry.id === "cycle-support-article")?.prompt ?? "";
+      const agent = readFileSync(join(root!, ".claude/agents/content-writer.md"), "utf8");
+      const mode = agent.split("\n").find((line) => line.includes("`change.support_articles` に `SUPPORT:` の `slug` と同じものが無い")) ?? "";
+      expect(prompt).toContain(`approval.state が ${SUPPORT_APPROVAL_STATES.join(" か ")}`);
+      for (const state of SUPPORT_APPROVAL_STATES) expect(mode).toContain(`\`${state}\``);
+    });
+
+    it.skipIf(!root)("市場調査と置き換えたキーワードの経路の 4 本は無効で、手で起動できる定義は残っている", async () => {
+      const { jobs } = await loadSchedules(root!);
+      for (const id of ["weekly-keyword-research", "monthly-market-research", "weekly-content-plan", "weekly-content-draft"]) {
+        const job = jobs.find((entry) => entry.id === id);
+        expect({ id, enabled: job?.enabled, kind: job?.kind, hasPrompt: Boolean(job?.prompt) }).toEqual({ id, enabled: false, kind: "agent", hasPrompt: true });
+      }
     });
   });
 });

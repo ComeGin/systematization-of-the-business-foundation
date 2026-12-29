@@ -59,10 +59,12 @@ const ScheduleFileSchema = z
     prompt: z.string().nullable().default(null),
     timeout_sec: z.number().int().positive().default(900),
     max_turns: z.number().int().positive().nullable().default(null),
-    // 周の何日目（0〜13）に起動するか。無ければ周を見ない（定期実行のときだけ。手動の起動は見ない）
-    cycle_days: z.array(z.number().int().min(0).max(13)).nullable().default(null),
+    // 周の何日目（0〜3）に起動するか。無ければ周を見ない（定期実行のときだけ。手動の起動は見ない）
+    cycle_days: z.array(z.number().int().min(0).max(3)).nullable().default(null),
     // 起票してよい E-13 の change.kind（kind=agent のときだけ）
     proposal_kinds: z.array(z.enum(PROPOSAL_KINDS)).nullable().default(null),
+    // 承認済みの E-13 の change.support_articles から、支える記事を 1 件選んで渡すジョブ（kind=agent のときだけ。proposal_kinds とは同時に書けない）
+    support_articles: z.boolean().default(false),
     // 画面に出す説明（2026-11-06）。すべて任意（main に入る順番に依存させない）。
     // 表示のためだけの欄なので、ここでは形を問わず、下の displayFields で欄ごとに検査する（誤りでジョブを止めない。2026-11-09）
     overview: z.unknown().optional(),
@@ -80,6 +82,12 @@ const ScheduleFileSchema = z
     }
     if (value.kind !== "agent" && value.proposal_kinds !== null) {
       ctx.addIssue({ code: "custom", message: "kind=agent のときだけ書けます", path: ["proposal_kinds"] });
+    }
+    if (value.support_articles && value.kind !== "agent") {
+      ctx.addIssue({ code: "custom", message: "kind=agent のときだけ書けます", path: ["support_articles"] });
+    }
+    if (value.support_articles && value.proposal_kinds !== null) {
+      ctx.addIssue({ code: "custom", message: "proposal_kinds と同時には書けません（どちらの選び方で起動するかが決まらない）", path: ["support_articles"] });
     }
   });
 
@@ -168,6 +176,7 @@ export async function loadSchedules(mainCheckout: string): Promise<LoadedSchedul
         prompt: value.kind === "agent" ? value.prompt : null,
         cycleDays: value.cycle_days,
         proposalKinds: value.kind === "agent" ? value.proposal_kinds : null,
+        supportArticles: value.support_articles,
         ...displayFields(file, value),
       });
     } catch (error) {

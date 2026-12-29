@@ -82,14 +82,14 @@ function introducingPreview(): CycleItemPreview {
   return { ...(campaignPreview("a".repeat(64)) as Extract<CycleItemPreview, { kind: "campaign" }>), introduces: true, coverUrl: null };
 }
 
-function setup(preview: CycleItemPreview, kind: "campaign" | "distributable" = "campaign") {
+function setup(preview: CycleItemPreview, kind: "campaign" | "distributable" | "article" = "campaign", sourceRef = "PRP-2026-0003") {
   const ctx = makeCtx(makeConfig({ mainCheckout, cycleAnchor: "2026-12-21" }));
   ctx.cycles.openCycle("C-2026-12-21", "2026-12-21T00:00:00+09:00", "2027-01-04T00:00:00+09:00", false);
   const item = ctx.cycles.upsertItem({
     cycleId: "C-2026-12-21",
     kind,
     stage: "draft",
-    sourceRef: "PRP-2026-0003",
+    sourceRef,
     proposalId: "PRP-2026-0003",
     title: "キャンペーン",
     summary: "キャンペーン",
@@ -164,6 +164,50 @@ describe("approveCycleItem の distributable（異常系）", () => {
     const { result, state } = await approve(distributableItemPreview(), ["checked-distributable"]);
     await expect(result).rejects.toThrow("確認項目が足りない（残り 1 件）");
     expect(state()).toBe("awaiting_review");
+  });
+});
+
+describe("approveCycleItem の支える記事", () => {
+  const preview = (explainer?: { published: boolean; linked: boolean }): CycleItemPreview => ({
+    kind: "article",
+    documentId: "doc1",
+    slug: "care-wage",
+    titleText: "題",
+    description: "説明",
+    coverUrl: "https://cms.example.com/uploads/cover.png",
+    bodyMarkdown: "本文",
+    ...(explainer ? { explainer: { path: "/blog/care-plan/", ...explainer } } : {}),
+  });
+  const approve = (value: CycleItemPreview, sourceRef = "PRP-2026-0003#care-wage") => {
+    const { ctx, item, service } = setup(value, "article", sourceRef);
+    const result = service.approveCycleItem(item.itemId, ["checked-article"], "kamegin", item.updatedAt);
+    return { result, state: () => ctx.cycles.getItem(item.itemId)?.state };
+  };
+
+  describe("正常系", () => {
+    it("解説記事が公開済みでリンクがあれば OK できる", async () => {
+      const { result, state } = approve(preview({ published: true, linked: true }));
+      await result;
+      expect(state()).toBe("approved");
+    });
+
+    it("支える記事でない article は、解説記事の状態が無くても OK できる", async () => {
+      const { result, state } = approve(preview(), "PRP-2026-0003");
+      await result;
+      expect(state()).toBe("approved");
+    });
+  });
+
+  describe("異常系", () => {
+    it.each([
+      ["未公開", preview({ published: false, linked: true }), "OK できない: 解説記事（/blog/care-plan/）がまだ公開されていない。"],
+      ["リンクが無い", preview({ published: true, linked: false }), "OK できない: 本文に解説記事（/blog/care-plan/）へのリンクが無い。"],
+      ["状態が欠けている", preview(), "OK できない: 解説記事がまだ公開されていない。"],
+    ])("入力: 解説記事が%sなら OK を拒む", async (_label, value, message) => {
+      const { result, state } = approve(value);
+      await expect(result).rejects.toThrow(message);
+      expect(state()).toBe("awaiting_review");
+    });
   });
 });
 

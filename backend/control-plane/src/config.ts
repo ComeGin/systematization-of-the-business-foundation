@@ -34,7 +34,7 @@ const RawSchema = z.object({
   CONTROL_WORKTREE: requiredPath,
   CONTROL_SCHEDULER_ENABLED: z.preprocess(emptyToUndefined, z.enum(["true", "false"]).default("false")),
   CONTROL_AGENT_HOME: optionalPath,
-  // 改善ループの周（14 日）の起点。JST の月曜の日付（YYYY-MM-DD）。未設定なら cycle_days のジョブは skipped
+  // 改善ループの周の起点（2027-01-11 より前の 14 日の周を区切る。以後は曜日で決まる）。JST の月曜の日付（YYYY-MM-DD）。未設定なら cycle_days のジョブは skipped
   CONTROL_CYCLE_ANCHOR: optionalString,
   // エージェントに渡す唯一の秘密値
   ANTHROPIC_API_KEY: optionalString,

@@ -55,12 +55,29 @@ function distributableBlocked(item: Item): string | null {
   return null;
 }
 
+/** 支える記事の項目の sourceRef（PRP-YYYY-NNNN#<slug>。control-plane の cycle/support.ts と同じ形） */
+const SUPPORT_REF = /^PRP-\d{4}-\d{4}#[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** 支える記事で OK を出せない理由（解説記事が未公開・本文にリンクが無い。control-plane の cycle/support.ts の supportBlocked と同じ条件と文言）。無ければ null */
+function supportBlocked(item: Item): string | null {
+  if (!SUPPORT_REF.test(item.sourceRef)) return null;
+  const explainer = item.preview.kind === "article" ? item.preview.explainer : undefined;
+  const name = explainer ? `解説記事（${explainer.path}）` : "解説記事";
+  if (!explainer?.published) {
+    return `${name}がまだ公開されていない。先に解説記事を公開し、⑤ の cycle-collect を動かして中身が更新されてから OK を押す。`;
+  }
+  if (!explainer.linked) {
+    return `本文に${name}へのリンクが無い。Strapi の下書きにリンクを足し、⑤ の cycle-collect を動かして中身が更新されてから OK を押す。`;
+  }
+  return null;
+}
+
 /** OK を押せる項目か。proposal は PR の承認で進む・配信できない deploy・中身がまだ無い・アイキャッチの無い項目は押させない */
 function canApprove(item: Item): boolean {
   if (item.state !== "awaiting_review" || item.kind === "proposal") return false;
   if (item.preview.kind === "pending") return false;
   if (item.preview.kind === "deploy" && item.preview.blocked) return false;
-  if (coverMissing(item) || distributableBlocked(item) !== null) return false;
+  if (coverMissing(item) || distributableBlocked(item) !== null || supportBlocked(item) !== null) return false;
   return true;
 }
 
@@ -69,7 +86,7 @@ function notApprovableReason(item: Item): string {
   if (coverMissing(item)) {
     return "アイキャッチ画像がまだ無い。表紙に結ぶまで待つ（結んだ後、次の cycle-collect で中身が更新されると OK を出せる）。";
   }
-  const blocked = distributableBlocked(item);
+  const blocked = distributableBlocked(item) ?? supportBlocked(item);
   if (blocked !== null) return blocked;
   return "この項目には OK を出せない（中身がまだ無いか、配信の条件を満たしていない）。";
 }
@@ -84,7 +101,7 @@ const PREPARING_JOB: Partial<Record<Item["kind"], string>> = {
 
 /** 「作成中」の項目が、次に何で進むか（cycle-collect が無効なら進まないことも書く） */
 function preparingNote(item: Item, collectBlocked: boolean): string {
-  const job = PREPARING_JOB[item.kind] ?? "作用のジョブ";
+  const job = SUPPORT_REF.test(item.sourceRef) ? "cycle-support-article" : (PREPARING_JOB[item.kind] ?? "作用のジョブ");
   const flow =
     `${job} が起動したときに作った項目。${job} が終わった後、cycle-collect が次に動いたときに中身を入れて「承認待ち」にする` +
     "（成果物が無い・失敗・見送りなら「確認できなかった」にする）。";
@@ -188,7 +205,7 @@ export function CycleItemPanel({ item, collectBlocked = false }: { item: Item; c
       header={
         <Header
           variant="h2"
-          description={`${CYCLE_ITEM_KIND_LABEL[item.kind]} ・ ${item.sourceRef}`}
+          description={`${CYCLE_ITEM_KIND_LABEL[item.kind]} ・ ${SUPPORT_REF.test(item.sourceRef) ? `${item.proposalId} の支える記事` : item.sourceRef}`}
           actions={<StatusIndicator type={CYCLE_ITEM_STATE_TYPE[item.state]}>{stateLabel}</StatusIndicator>}
         >
           {item.title}

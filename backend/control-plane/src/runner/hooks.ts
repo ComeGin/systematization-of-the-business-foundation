@@ -5,7 +5,7 @@
 //   2. そのうえで、内側にあっても秘匿ファイルと .git を拒否する。
 //   3. 書き込み系ツールは、さらに「実行される・実行条件を決める」場所（package.json・*rc.js・*.config.*・dev/*.sh・
 //      Dockerfile・compose・node_modules・.claude・ops・cloud など）も拒否する（constants/write-denylist.ts）。
-//   4. エージェント固有の守り（inspectAgentSpecific。改善の周の distributable-builder・campaign-planner・design-implementer）。
+//   4. エージェント固有の守り（inspectAgentSpecific。改善の周の distributable-builder・campaign-planner・content-planner・content-writer・design-implementer）。
 //      定義の tools の許可リストに加えた 2 重目で、公開・送信の手段を入力の中身まで見て塞ぐ。
 // 限界（README にも書く）: Grep が作業ツリーの中を再帰的に読むとき、秘匿ファイルを避けるのは ripgrep が
 // .gitignore を尊重することに頼る。直接のパス指定はここで必ず拒否する。
@@ -21,6 +21,7 @@ import {
   WRITE_DENY_SEGMENTS,
   WRITE_TOOLS,
 } from "../constants/write-denylist.js";
+import { RESUBSCRIBE_URL_TOKEN, UNSUBSCRIBE_TEXT_TOKEN, checkEmailContent } from "./email-guard.js";
 
 export interface GuardPaths {
   worktree: string;
@@ -37,13 +38,24 @@ export interface GuardPaths {
    * campaign-planner がキャンペーンを作るとき、lists がこの 1 つだけかを見る。設定に無ければ null で、キャンペーンを作らせない
    */
   campaignSegmentId: number | null;
+  /** 公開サイトのベース URL（config.siteUrl）。campaign-planner のメールに書ける URL を、この下の記事だけにする。設定に無ければ null で、メールを作らせない */
+  siteUrl: string | null;
   /**
    * distributable-builder の実行の対象（engine.ts が起動の直前に決める）。省略（対象の E-13 が無い起動）なら記事の作成・更新とファイルの書き込みを拒む。
    * - proposalId: この起動の E-13。ファイルを書けるのは `campaign-assets/<proposalId>/` の下だけ（前の版の原稿は読むだけ）
    * - resume: 「続きから」。作業場に `campaign-assets/<proposal_id>/manifest.yaml` があった（記事と原稿は作り済み）。作成・更新・書き込みをすべて拒む
    * - revisionDocumentId: 改訂する記事の documentId（この記事の更新だけを許す）。新規なら null（作成だけを許す）
+   * - themeSlug: この E-13 のテーマの slug。新規の記事の slug はこれだけを許す（解説記事の URL を /blog/<テーマ>/ にする）。省略すると slug を見ない
    */
-  distributable?: { proposalId: string; resume: boolean; revisionDocumentId: string | null };
+  distributable?: { proposalId: string; resume: boolean; revisionDocumentId: string | null; themeSlug?: string };
+  /**
+   * content-writer の支える記事の実行（engine.ts が起動の直前に決める）。slug は作ってよい記事の slug。
+   * あるときは、この slug の下書きの作成だけを許す（更新は拒む）。
+   * planId は記事を結ぶ企画（E-03）の documentId で、その article の関連だけを更新できる。null なら企画の更新をすべて拒む
+   * （Web のページの中の指示に従っても、人の承認欄 plan_state やほかの企画を書き換えられないようにする）。
+   * 省略（企画の経路・記事の書き直し・手動の起動）なら、記事の下書きの作成と更新・企画の article の更新だけを許す。プロンプトの中の行では決めない
+   */
+  supportArticle?: { slug: string; planId: string | null };
 }
 
 const ENV_FILE = /^\.env(\..+)?$/;
@@ -174,6 +186,13 @@ const CAMPAIGN_PLANNER_MAUTIC_RESOURCES: ReadonlySet<string> = new Set(["emails"
  * 「公開後すぐに送る」は triggerMode: immediate の `email.send` だけで足りるため、許す型はこれ 1 つだけにする。
  */
 export const CAMPAIGN_EVENT_TYPES_ALLOWED: ReadonlySet<string> = new Set(["email.send"]);
+/** campaign-planner がメールに渡してよい欄（bccAddress・headers など、送り先や中身を増やせる欄を渡せないようにする） */
+const EMAIL_KEYS: ReadonlySet<string> = new Set(["name", "subject", "emailType", "template", "isPublished", "customHtml", "lists"]);
+/** campaign-planner がキャンペーンに渡してよい欄。forms を渡すと、お知らせを希望していないフォームの送信者にも届く */
+const CAMPAIGN_KEYS: ReadonlySet<string> = new Set(["name", "isPublished", "lists", "events", "canvasSettings"]);
+/** campaign-planner が読んでよい Mautic のツールとリソース（Web を読む実行に、個人の情報を渡さない） */
+const CAMPAIGN_PLANNER_MAUTIC_READ_TOOL = /^mcp__mautic(?:-[a-z0-9-]+)?__mautic_(?:list_records|get_record)$/;
+const CAMPAIGN_PLANNER_MAUTIC_READS: ReadonlySet<string> = new Set(["emails", "campaigns", "segments"]);
 /** Mautic の作成・更新・削除のツール（mautic / mautic-prod など、サーバー名によらず） */
 const MAUTIC_RECORD_WRITE_TOOL = /^mcp__mautic(?:-[a-z0-9-]+)?__mautic_(create|update|delete)_record$/;
 /** Strapi の公開・非公開化・削除・下書きの破棄（定義に無くても念のため） */
@@ -181,16 +200,24 @@ const STRAPI_HUMAN_ONLY_TOOL = /^mcp__strapi(?:-[a-z0-9-]+)?__(publish|unpublish
 
 /** 提案の番号の形（書き込み先のディレクトリの名前になる） */
 const PROPOSAL_ID = /^PRP-\d{4}-\d{4}$/;
-/** distributable-builder が改訂で変えてよくない記事の項目（URL・表紙・初回の公開日。指定そのものを拒む） */
+/** 更新で変えてよくない記事の項目（distributable-builder の改訂と content-writer。URL・表紙・初回の公開日。指定そのものを拒む） */
 const ARTICLE_KEYS_NOT_UPDATABLE = ["slug", "cover", "first_published_at"] as const;
 /** distributable-builder が改訂で blocks に書いてよい部品（配布ファイル・動画は監視アプリの処理が結ぶ） */
 const ARTICLE_BLOCKS_ALLOWED: ReadonlySet<string> = new Set(["shared.rich-text", "shared.quote"]);
 /** Strapi の記事の作成・更新のツール（strapi / strapi-prod など、サーバー名によらず） */
 const STRAPI_ARTICLE_WRITE_TOOL = /^mcp__strapi(?:-[a-z0-9-]+)?__(create|update)_article$/;
-/** campaign-planner のメールの本文に必ず入れる、配信停止の文言のトークン（Mautic の設定の「Text for the {unsubscribe_text} token」に置き換わる） */
-export const UNSUBSCRIBE_TEXT_TOKEN = "{unsubscribe_text}";
-/** campaign-planner のメールの本文に必ず入れる、配信を再開するリンクのトークン（停止した人が、受け取ったメールから再開できるようにする。ADR-40） */
-export const RESUBSCRIBE_URL_TOKEN = "{resubscribe_url}";
+/** Strapi の企画（E-03）の更新のツール */
+const STRAPI_CONTENT_PLAN_UPDATE_TOOL = /^mcp__strapi(?:-[a-z0-9-]+)?__update_content-plan$/;
+/** Strapi の企画（E-03）の作成のツール */
+const STRAPI_CONTENT_PLAN_CREATE_TOOL = /^mcp__strapi(?:-[a-z0-9-]+)?__create_content-plan$/;
+/** content-planner が企画に渡してよい項目 */
+const PLAN_DRAFT_KEYS: ReadonlySet<string> = new Set(["title_draft", "outline", "plan_state", "assignee_role", "keyword"]);
+/** content-writer が企画の更新に入れてよい項目と、断る理由（checkPlanLinkOnly） */
+const PLAN_LINK_KEYS: ReadonlySet<string> = new Set(["article", "title_draft", "plan_state"]);
+const PLAN_LINK_REASON =
+  "a content plan can only be linked to its article: send article (documentId) with the current title_draft and plan_state approved, and nothing else";
+/** Strapi の読み取り（list_・get_）以外のツール */
+const STRAPI_NON_READ_TOOL = /^mcp__strapi(?:-[a-z0-9-]+)?__(?!list_|get_)/;
 /** campaign-planner のメールの template の値（Mautic の「Code Mode」） */
 const EMAIL_TEMPLATE_CODE_MODE = "mautic_code_mode";
 /** design-implementer の書き込み先 */
@@ -293,8 +320,9 @@ function checkCampaignLists(lists: unknown, segmentId: number | null): string | 
  * 無いと List-Unsubscribe の見出しも付けない（MailHelper::isUnsubscribeHeadersRequired）。文言は本番の Mautic の設定にあり、
  * 0〜8 時は Mautic が止まっていること・メールで配信停止を受け付けることを書いてある（cloud/README.md の 4.11）。
  * 配信を再開するリンク {resubscribe_url} も必ず入れる（2026-12-29。ADR-40。停止と再開の両方を、受け取ったメールからできるようにする）
+ * 本文と件名の書き方・URL は checkEmailContent が見る（2026-12-29。Web を読めるようにした代わり）
  */
-function checkTemplateEmail(data: Record<string, unknown>): string | null {
+function checkTemplateEmail(data: Record<string, unknown>, siteUrl: string | null): string | null {
   if (data.emailType !== "template") return "Mautic emails must be created with emailType template";
   if (data.lists !== undefined && !(Array.isArray(data.lists) && data.lists.length === 0)) return "Mautic emails must not have lists";
   if (typeof data.customHtml !== "string" || !data.customHtml.includes(UNSUBSCRIBE_TEXT_TOKEN)) {
@@ -306,7 +334,9 @@ function checkTemplateEmail(data: Record<string, unknown>): string | null {
   if (data.template !== EMAIL_TEMPLATE_CODE_MODE) {
     return `メールの template は ${EMAIL_TEMPLATE_CODE_MODE} にする（空だと、配信停止の後の再購読の画面がエラーになる）`;
   }
-  return null;
+  if (siteUrl === null) return "公開サイトの URL（SITE_URL）が設定に無い";
+  if (typeof data.subject !== "string") return "subject must be a string";
+  return checkEmailContent(data.customHtml, data.subject, siteUrl);
 }
 
 /** Strapi の記事の作成が公開を含んでいないか。publishedAt（null 以外）・status が published は、入力の最上位と data の中の両方を見る。 */
@@ -355,6 +385,7 @@ function checkDistributableArticle(operation: string, toolInput: unknown, scope:
   if (operation === "create") {
     if (scope.revisionDocumentId !== null) return "a revision run updates the existing article: creating articles is not allowed";
     if (!data) return "data must be a JSON object";
+    if (scope.themeSlug !== undefined && data.slug !== scope.themeSlug) return `the article slug must be ${scope.themeSlug}`;
     return checkStrapiDraftOnly(toolInput);
   }
   if (scope.revisionDocumentId === null || input.documentId !== scope.revisionDocumentId) {
@@ -391,10 +422,9 @@ function inspectDistributableBuilder(toolName: string, toolInput: unknown, paths
 
 function inspectCampaignPlanner(toolName: string, toolInput: unknown, paths: GuardPaths): string | null {
   if (STRAPI_HUMAN_ONLY_TOOL.test(toolName)) return "publishing or deleting Strapi content is not allowed";
-  // 記事と配布ファイルは distributable-builder が作る。メールのエージェントは記事を書かず、ファイルを書かず、Web を読まない
+  // 記事と配布ファイルは distributable-builder が作る。メールのエージェントは記事もファイルも書かない（Web は読める。2026-12-29 のユーザーの決定）
   if (STRAPI_ARTICLE_WRITE_TOOL.test(toolName)) return "this agent does not create or update Strapi articles";
   if (WRITE_TOOLS.has(toolName)) return "this agent does not write files";
-  if (toolName === "WebSearch" || toolName === "WebFetch") return "this agent does not use the web";
   if (MAUTIC_RECORD_WRITE_TOOL.test(toolName)) {
     if (!toolName.endsWith("_create_record")) return "only creating Mautic records is allowed";
     const input = (toolInput ?? {}) as Record<string, unknown>;
@@ -405,26 +435,116 @@ function inspectCampaignPlanner(toolName: string, toolInput: unknown, paths: Gua
     const data = parseCreateData(input.data);
     if (!data) return "data must be a JSON object";
     if (!isExplicitlyUnpublished(data.isPublished)) return "Mautic records must be created with isPublished false";
+    const keys = resource === "campaigns" ? CAMPAIGN_KEYS : EMAIL_KEYS;
+    const extra = Object.keys(data).find((key) => !keys.has(key));
+    if (extra !== undefined) return `Mautic ${resource} must not set ${extra}`;
     if (resource === "campaigns") return checkCampaignLists(data.lists, paths.campaignSegmentId) ?? checkCampaignEvents(data.events);
-    return checkTemplateEmail(data);
+    return checkTemplateEmail(data, paths.siteUrl);
+  }
+  if (toolName.startsWith("mcp__mautic")) {
+    const resource = ((toolInput ?? {}) as Record<string, unknown>).resource;
+    const readable = CAMPAIGN_PLANNER_MAUTIC_READ_TOOL.test(toolName) && typeof resource === "string" && CAMPAIGN_PLANNER_MAUTIC_READS.has(resource);
+    return readable ? null : "this agent can only read emails, campaigns and segments in Mautic";
   }
   return null;
 }
 
 /**
+ * content-planner の Strapi の書き込み: 新しい企画の起案（plan_state が drafted）だけ。
+ * Web を読むので、ページの中の指示で人の承認の欄（approved）が埋まらず、既存の企画（人が書き足した素材を含む）も書き換わらないようにする
+ */
+function inspectContentPlanner(toolName: string, toolInput: unknown): string | null {
+  if (!STRAPI_NON_READ_TOOL.test(toolName)) return null;
+  const data = STRAPI_CONTENT_PLAN_CREATE_TOOL.test(toolName) ? parseCreateData(((toolInput ?? {}) as Record<string, unknown>).data) : null;
+  const allowed = data !== null && data.plan_state === "drafted" && Object.keys(data).every((key) => PLAN_DRAFT_KEYS.has(key));
+  return allowed ? null : "this agent can only create content plans with plan_state drafted";
+}
+
+/**
+ * content-writer の企画の更新: 記事を結ぶことだけ。
+ * Strapi の MCP は更新でも必須の title_draft・plan_state を求める（article だけでは拒まれる）ので、この 2 つも通す。
+ * ただし article は必ず空でない値、plan_state は approved だけにする。記事の結ばれた企画は二度と執筆に選ばれないため、
+ * 未承認の企画を approved にされても、そこから記事は作られない。結びつきを外す（null）と二重作成になるので拒む
+ */
+function checkPlanLinkOnly(toolInput: unknown): string | null {
+  const data = parseCreateData(((toolInput ?? {}) as Record<string, unknown>).data) ?? {};
+  const allowed =
+    Object.keys(data).every((key) => PLAN_LINK_KEYS.has(key)) &&
+    isDocumentRef(data.article) &&
+    (data.plan_state === undefined || data.plan_state === "approved") &&
+    (data.title_draft === undefined || isFilled(data.title_draft));
+  return allowed ? null : PLAN_LINK_REASON;
+}
+
+const isFilled = (value: unknown): boolean => typeof value === "string" && value.trim() !== "";
+
+/** 関連の値が、1 件の documentId を指すか（文字列か { documentId }） */
+const isDocumentRef = (value: unknown): boolean =>
+  isFilled(value) || (value !== null && typeof value === "object" && isFilled((value as Record<string, unknown>).documentId));
+
+/** content-writer の記事の書き込み: 下書きだけ。表紙・初回の公開日は渡せず、更新では slug も変えられない（公開したときに URL と公開日が変わる） */
+function checkWriterArticle(operation: string, toolInput: unknown): string | null {
+  const data = parseCreateData(((toolInput ?? {}) as Record<string, unknown>).data);
+  if (!data) return "data must be a JSON object";
+  const key = ARTICLE_KEYS_NOT_UPDATABLE.find((name) => Object.hasOwn(data, name) && !(operation === "create" && name === "slug"));
+  return key ? `setting the article ${key} is not allowed` : checkStrapiDraftOnly(toolInput);
+}
+
+/** 支える記事の実行での企画の更新: 渡した企画の article の関連だけ */
+function checkSupportPlanUpdate(toolInput: unknown, planId: string | null): string | null {
+  if (planId === null) return "this run has no content plan: updating content plans is not allowed";
+  if (((toolInput ?? {}) as Record<string, unknown>).documentId !== planId) return `only the content plan ${planId} can be updated in this run`;
+  return checkPlanLinkOnly(toolInput);
+}
+
+/**
+ * 支える記事でない実行（企画の経路・記事の書き直し・手動の起動）の書き込み: 記事の下書きの作成と更新・企画に記事を結ぶことだけ。
+ * この実行も Web を読むので、ページの中の指示が人の承認の欄（plan_state）や、ほかの種類のデータに届かないようにする。
+ * どの記事・企画を触るかは起動のときに決まらない（エージェントが選ぶ）ため、ここでは絞れない
+ */
+function checkContentWriterWrite(toolName: string, toolInput: unknown): string | null {
+  const operation = STRAPI_ARTICLE_WRITE_TOOL.exec(toolName)?.[1];
+  if (operation) return checkWriterArticle(operation, toolInput);
+  if (STRAPI_CONTENT_PLAN_UPDATE_TOOL.test(toolName)) return checkPlanLinkOnly(toolInput);
+  return STRAPI_NON_READ_TOOL.test(toolName) ? "this agent can only write article drafts and link them to their content plan" : null;
+}
+
+function inspectContentWriter(toolName: string, toolInput: unknown, paths: GuardPaths): string | null {
+  const support = paths.supportArticle;
+  if (!support) return checkContentWriterWrite(toolName, toolInput);
+  const operation = STRAPI_ARTICLE_WRITE_TOOL.exec(toolName)?.[1];
+  if (!operation) {
+    if (STRAPI_CONTENT_PLAN_UPDATE_TOOL.test(toolName)) return checkSupportPlanUpdate(toolInput, support.planId);
+    return STRAPI_NON_READ_TOOL.test(toolName) ? "a support article run can only create its draft and link it to its content plan" : null;
+  }
+  if (operation === "update") return "a support article run only creates one draft: updating articles is not allowed";
+  const data = parseCreateData(((toolInput ?? {}) as Record<string, unknown>).data);
+  if (!data) return "data must be a JSON object";
+  if (data.slug !== support.slug) return `the article slug must be ${support.slug}`;
+  return checkWriterArticle(operation, toolInput);
+}
+
+/**
  * エージェント固有の追加の拒否。理由（モデルに返す短文。ほとんどは英語で、キャンペーンの送信先〈checkCampaignLists〉とメールの template の理由だけは日本語）か null。
  * inspectToolCall が通ったあとに呼ぶ。
- * - distributable-builder: Mautic は使えない。記事は新規の下書きの作成か、改訂の対象の記事の本文の更新だけ（URL・表紙・初回の公開日は変えない。
+ * - distributable-builder: Mautic は使えない。記事は新規の下書きの作成（slug はテーマの slug〈scope.themeSlug〉）か、改訂の対象の記事の本文の更新だけ（URL・表紙・初回の公開日は変えない。
  *   blocks は ARTICLE_BLOCKS_ALLOWED だけ）。ファイルの書き込みはその起動の campaign-assets/<proposal_id>/ の下だけ。「続きから」と対象の E-13 が無い実行では作成・更新・書き込みを拒む
  * - campaign-planner: Mautic は emails・campaigns の未公開の作成だけ（emails は emailType が template で lists が無く、本文に {unsubscribe_text} と {resubscribe_url} のリンクがあり、template が mautic_code_mode のもの、
  *   campaigns は lists が email-optin のセグメント〈paths.campaignSegmentId〉の 1 つだけで、イベントは CAMPAIGN_EVENT_TYPES_ALLOWED だけ）、
- *   更新・削除は不可。ファイルの書き込み・Strapi の記事の作成と更新・WebSearch・WebFetch は不可。Strapi の公開・削除系は不可。
+ *   更新・削除は不可。渡せる欄は EMAIL_KEYS・CAMPAIGN_KEYS だけ。メールの書き方と URL は email-guard.ts で絞る。読めるのは emails・campaigns・segments だけ。
+ *   ファイルの書き込み・Strapi の記事の作成と更新・Strapi の公開・削除系は不可。WebSearch・WebFetch は使える（2026-12-29。ユーザーの決定）。
+ * - content-planner: Strapi の書き込みは、plan_state が drafted の企画の作成だけ（更新は不可）。WebSearch・WebFetch は使える（同上）。
+ * - content-writer: 支える記事の実行（paths.supportArticle）では、記事は渡した slug の下書きの作成だけで、更新は不可。企画は渡した planId の article の関連の更新だけで、
+ *   Strapi のほかの書き込みは不可。ほかの実行（企画の経路・記事の書き直し）では、記事の下書きの作成と更新・企画の article の関連の更新だけで、
+ *   Strapi のほかの書き込みは不可。WebSearch・WebFetch はどの実行でも使える（2026-12-29。ユーザーの決定）。
  * - design-implementer: ファイルの書き込みは frontend/verdant-virgo/src/ の下だけ。
  * - それ以外のエージェントは従来どおり（null）。
  */
 export function inspectAgentSpecific(agentName: string | null, toolName: string, toolInput: unknown, paths: GuardPaths): string | null {
   if (agentName === "distributable-builder") return inspectDistributableBuilder(toolName, toolInput, paths);
   if (agentName === "campaign-planner") return inspectCampaignPlanner(toolName, toolInput, paths);
+  if (agentName === "content-planner") return inspectContentPlanner(toolName, toolInput);
+  if (agentName === "content-writer") return inspectContentWriter(toolName, toolInput, paths);
   if (agentName === "design-implementer") return checkWriteRoot(toolName, toolInput, DESIGN_IMPLEMENTER_WRITE_ROOT, paths);
   return null;
 }

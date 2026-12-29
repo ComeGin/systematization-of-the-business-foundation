@@ -354,9 +354,10 @@ rollback:
 | `target.entity` | 必須 | 変更対象の E-ID | どの正本を触るかが不明なまま適用され、権限の検査ができない |
 | `target.identifier` | 必須 | 対象の具体的な識別子（`documentId` / `url_path` / `cta_id` など） | 適用対象を機械的に特定できない |
 | `target.also_affects[]` | 任意 | 波及する E-ID | 検証範囲を見落とす |
-| `change.kind` | 必須 | 変更の種別（`content_rewrite` / `cta_swap` / `internal_link` / `technical_seo` / `accessibility` / `experiment_start` / `config_change`。**`accessibility` は 2026-10-18 に ADR-27 で追加**〈公開サイトの a11y の修正。AA-04 の 2.2・3.8〉） | 種別ごとの適用手順・承認権限を割り当てられない |
+| `change.kind` | 必須 | 変更の種別（`content_rewrite` / `cta_swap` / `internal_link` / `technical_seo` / `accessibility` / `experiment_start` / `config_change` / `email_campaign` / `distributable`。**`accessibility` は 2026-10-18 に ADR-27 で追加**〈公開サイトの a11y の修正。AA-04 の 2.2・3.8〉。**`email_campaign` は 2026-11-09 に ADR-32、`distributable` は 2026-12-28 に ADR-39 で追加**〈AA-04 の 2.2〉） | 種別ごとの適用手順・承認権限を割り当てられない |
 | `change.description` | 必須 | 変更内容（何を、どう変えるか） | 承認が形骸化する |
 | `change.diff_ref` | 適用時に必須 | 実際の差分への参照（PR 番号 / Strapi の版） | 提案と実物の対応が切れる |
+| `change.support_articles[]` | 任意（省略は `[]`。`distributable` の新規〈`@v1`〉だけ。最大 1 件） | 配布物の紹介記事と同じテーマを支える 2 本目の記事。各件は `slug`（テーマの slug と違うもの）・`query`（狙う語句）・`question`（この記事だけが答える問い）・`plan_id`（使う企画 `E-03` の `documentId` か `null`）。条件に合わない `E-13` は全体を読めないものとして扱う。書き方は `docs/proposals/README.md` の「支える記事」 | 承認した 1 本目のほかに何を作るのかが、承認の対象に入らない |
 | `expectation.metric` | 必須 | 判定に使う指標（DA-02 の指標一覧の ID） | 効果を測れず、成功の定義が無い |
 | `expectation.baseline` / `target` | 必須 | 適用前の値と目標値 | 「良くなった」を主観で判定することになる |
 | `expectation.judge_after` | 必須 | 判定を行う日（データが溜まるまでの期間を明示する） | 早すぎる判定でノイズを効果と誤認する |

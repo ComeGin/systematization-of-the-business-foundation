@@ -7,6 +7,8 @@ import { CYCLES_DOC_DIR } from "../constants/paths.js";
 import type { CycleItem, CycleItemKind, CycleItemState, CycleRow } from "../contract.js";
 import { redactSummary } from "../pii.js";
 import type { CycleStore } from "../store/cycles.js";
+import { cycleLengthDays } from "./calendar.js";
+import { isSupportRef } from "./support.js";
 
 /** システム（定期実行のジョブ）が行った状態の変更の actor（cycle_approvals に残る）。人の差し戻しと区別する */
 export const SYSTEM_ACTOR = "system";
@@ -48,6 +50,11 @@ function cell(text: string): string {
   return redactSummary(text).text.replace(/\|/g, "\\|");
 }
 
+/** 改修案の呼び方。支える記事は、同じ E-13 の配布物と見分ける。改修案に結びつかない項目は null */
+function proposalLabel(item: CycleItem): string | null {
+  return isSupportRef(item.sourceRef) ? `${item.proposalId} の支える記事` : item.proposalId;
+}
+
 /**
  * items は「この周に作られた項目」の表に、updatedInCycle は「差し戻し・確かめられなかった」の節に使う。
  * 項目の cycleId は最初の周のまま変わらないので、周をまたいで差し戻された項目は updatedInCycle（updatedAt がこの周の期間）で拾う
@@ -57,7 +64,7 @@ export function renderCycleDoc(cycle: CycleRow, items: readonly CycleItem[], upd
   const lines = [
     `# 改善ループの周 ${cycle.cycleId}`,
     "",
-    `- 期間: ${cycle.startsAt.slice(0, 10)} から 14 日（JST。終わりは ${cycle.endsAt.slice(0, 10)} の 0 時）`,
+    `- 期間: ${cycle.startsAt.slice(0, 10)} から ${cycleLengthDays(cycle)} 日（JST。終わりは ${cycle.endsAt.slice(0, 10)} の 0 時）`,
     "- 監視アプリの cycle-collect が書き出す（手で直さない。次の実行で書き直される）。個人情報を含まない要約だけを書く",
     "- 次の周の proposal-writer と作用のジョブは、差し戻しの理由を読んで同じ案を繰り返さない",
     "",
@@ -70,7 +77,7 @@ export function renderCycleDoc(cycle: CycleRow, items: readonly CycleItem[], upd
     lines.push("| 種類 | 改修案 | 題 | 状態 | 反映 |", "|---|---|---|---|---|");
     for (const item of own) {
       lines.push(
-        `| ${KIND_LABEL[item.kind]} | ${item.proposalId ?? "—"} | ${cell(item.title)} | ${STATE_LABEL[item.state]} | ${item.reflectedAt ? item.reflectedAt.slice(0, 10) : "—"} |`,
+        `| ${KIND_LABEL[item.kind]} | ${proposalLabel(item) ?? "—"} | ${cell(item.title)} | ${STATE_LABEL[item.state]} | ${item.reflectedAt ? item.reflectedAt.slice(0, 10) : "—"} |`,
       );
     }
   }
@@ -82,7 +89,7 @@ export function renderCycleDoc(cycle: CycleRow, items: readonly CycleItem[], upd
     for (const item of rejected) {
       const reason = item.stateReason ? redactSummary(item.stateReason).text : "（理由の記録なし）";
       const origin = item.cycleId === cycle.cycleId ? "" : `・${item.cycleId} に作成`;
-      lines.push(`- ${item.proposalId ?? KIND_LABEL[item.kind]}（${KIND_LABEL[item.kind]}・${STATE_LABEL[item.state]}${origin}）: ${reason}`);
+      lines.push(`- ${proposalLabel(item) ?? KIND_LABEL[item.kind]}（${KIND_LABEL[item.kind]}・${STATE_LABEL[item.state]}${origin}）: ${reason}`);
     }
   }
   return `${lines.join("\n")}\n`;

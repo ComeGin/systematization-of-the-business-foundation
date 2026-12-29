@@ -14,9 +14,10 @@ import type { GitHubClient } from "../integrations/github.js";
 import type { CycleStore } from "../store/cycles.js";
 import type { KvStore } from "../store/kv.js";
 import { articleBaseTime, isAtOrAfterBase, itemArticleUrl } from "./urls.js";
+import { isSupportRef } from "./support.js";
 
-/** 反映と止まっている場所を見る周の数（今の周を含む。周をまたいで進む項目を取りこぼさないため） */
-export const RECENT_CYCLES = 6;
+/** 反映と止まっている場所を見る周の数（今の周を含む。周をまたいで進む項目を取りこぼさないため。3 日・4 日の周の 24 個で約 84 日） */
+export const RECENT_CYCLES = 24;
 
 /** 新しい周から RECENT_CYCLES 件の項目すべて */
 export function listRecentItems(cycles: CycleStore, count: number = RECENT_CYCLES): CycleItem[] {
@@ -144,7 +145,8 @@ export async function markReflections(
   const byDeploy = new Map<string, string[]>();
   const record = (item: CycleItem, deploy: CycleItem) => {
     cycles.setReflected(item.itemId, deploy.updatedAt);
-    if (item.proposalId) byDeploy.set(deploy.itemId, [...(byDeploy.get(deploy.itemId) ?? []), item.proposalId]);
+    // 支える記事の E-13 の applied_at は解説記事（配布物）の配信で 1 回だけ書くので、支える記事の配信では案内に足さない
+    if (item.proposalId && !isSupportRef(item.sourceRef)) byDeploy.set(deploy.itemId, [...(byDeploy.get(deploy.itemId) ?? []), item.proposalId]);
   };
 
   for (const item of items) {

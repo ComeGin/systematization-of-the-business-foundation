@@ -89,6 +89,34 @@ change:
   diff_ref: null
 ```
 
+配布物の新規（`@v1`）で、支える記事（同じテーマの 2 本目の記事）を書くとき。`support_articles` は `distributable` の新規だけに書ける任意の欄で、最大 1 件。支える記事が作れないテーマは省略する（`[]` と同じ）。改訂とほかの `kind` には書かない（書くと `E-13` 全体が読めない）。欄の意味は [README.md](./README.md) の「支える記事」。
+
+```yaml
+target:
+  entity: article
+  identifier: "distributable:care-wage-allowance-check@v1"
+  also_affects: []
+change:
+  kind: distributable
+  description: |-
+    読者: welfare_partner
+    版: 新規
+    Plugin の変更: あり
+    テーマ: 処遇改善加算の要件の点検表
+    読み手の課題: 区分ごとの要件が多く、自分の事業所が満たしているか確かめられない
+    主題の語句: 処遇改善加算 チェックリスト
+    KD: 未確認
+    Plugin でできること: 区分ごとの要件を観点の表に当てはめ、抜けと確かめる資料を出す。Skill 1 本。MCP サーバは要らない
+    動画: 作る
+    PDF 版: 作る
+  support_articles:
+    - slug: care-wage-allowance-requirements
+      query: 処遇改善加算 要件
+      question: 自分の事業所は、どの区分の要件を満たせばよいか
+      plan_id: null          # 承認済みで記事の無い企画（E-03）の documentId。合うものが無ければ null
+  diff_ref: null
+```
+
 記事を紹介するメール（`email_campaign`）。紹介する記事は公開済みで、まだメールで紹介していないもの。識別子の `#` の後ろは、紹介する記事の slug と同じにする。
 
 ```yaml

@@ -1,8 +1,11 @@
-// キャンペーンの動画の書き出し（builtin `campaign-video-render`。2026-12-25。手動の実行の前提〈daily_manual〉）。
+// キャンペーンの動画の書き出し（builtin `campaign-video-render`。2026-12-25。2026-12-29 から夜に自動で起動する。画面の「今すぐ実行」でも動く）。
 //
 // 作業場の `campaign-assets/<proposal_id>/video/`（hyperframes のプロジェクト。index.html があるもの）を対象に:
 //   (a) `video/bgm.prompt.md` があり `video/assets/bgm.mp3` が無ければ、Gemini の Lyria で BGM（instrumental）を作って置く（既にあれば作らない）。
 //       GEMINI_API_KEY が無ければ、その一式は BGM も書き出しも見送る（BGM の無い動画を作らない）。
+//       生成は 1 回ごとに課金されるので、呼ぶ前に kv に印（proposal の ID と指示文のハッシュ）を書き、BGM を置けたら消す。
+//       印が残っている（前回の生成が失敗したか、途中で落ちた）ものは、定期実行では呼ばずに見送る。手の起動はやり直す。
+//       指示文を変えれば、定期実行でも 1 回は試す（2026-12-29。夜の自動にしても、失敗した生成を毎晩くり返さないため）。
 //   (b) `video/` を一時ディレクトリに写し（シンボリックリンク・公開してはいけない名前・特殊ファイルは拒む。renders/ と、
 //       hyperframes のプレビュー・検査が自動で作るキャッシュ〈.hyperframes/ など。TOOL_OWNED_DIRS〉は写さない）、
 //       外部への参照（`http://`・`https://`・`ws(s)://`・引用符や `(`・`=` の直後の `//`）が無いことを確かめてから、
@@ -35,6 +38,7 @@
 //   - video.mp4 が video/ のどのファイルより新しければ作り直さない。poster.jpg は video.mp4 より新しければ作り直さない。
 //     作り直した動画を Strapi に上げ直すのは campaign-asset-upload の kv の印を消してから（人の判断）。
 import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { chmod, lstat, mkdir, mkdtemp, open, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -47,6 +51,7 @@ import { IntegrationError } from "../integrations/http.js";
 import { MAX_MUSIC_PROMPT_CHARS, createGeminiClient, generateMusic } from "../integrations/gemini-music.js";
 import { resolveMusicModel } from "../models/service.js";
 import { logLine } from "../log.js";
+import { isManualRun } from "./cycle.js";
 import {
   AssetError,
   MAX_IMAGE_BYTES,
@@ -66,6 +71,8 @@ const INDEX_FILE = "index.html";
 const BGM_PROMPT_FILE = "bgm.prompt.md";
 const BGM_DIR = "assets";
 const BGM_FILE = "bgm.mp3";
+/** BGM の生成を始めて、まだ置けていないことの kv の印（値は指示文の SHA-256） */
+const bgmAttemptKey = (proposalId: string) => `${TAG}:bgm-attempt:${proposalId}`;
 /**
  * video/ の直下の、原稿ではないディレクトリ。写さず、検査にも新しさの比較にも入れない（人のコマンドでも消す）。
  *   - renders: hyperframes の書き出しの既定の置き場（古い書き出しを中に入れない）
@@ -642,8 +649,10 @@ function failureClassOf(error: unknown): FailureClass {
   return error instanceof IntegrationError ? error.failureClass : "invalid_response";
 }
 
-export const campaignVideoRender: BuiltinHandler = async ({ ctx, runId, signal, timeoutSec }): Promise<RunResult> => {
+export const campaignVideoRender: BuiltinHandler = async (input): Promise<RunResult> => {
+  const { ctx, runId, signal, timeoutSec } = input;
   const { config } = ctx;
+  const manual = isManualRun(input);
   const started = Date.now();
   const deadline = started + timeoutSec * 1000 - RENDER_MARGIN_MS;
   const root = join(config.worktree, CAMPAIGN_ASSETS_DIR);
@@ -670,6 +679,7 @@ export const campaignVideoRender: BuiltinHandler = async ({ ctx, runId, signal, 
   // 1 回の実行の途中で画面の選択が変わっても、同じ回の一式はすべて同じモデルで作る（最初に 1 回だけ決める）
   const musicModel = config.gemini ? (resolveMusicModel(ctx.models, config) ?? config.gemini.musicModel) : null;
   let musicGenerated = false;
+  let bgmHeld = false;
   let firstFailureClass: FailureClass | null = null;
   let dockerChecked: string | null | undefined;
 
@@ -710,13 +720,25 @@ export const campaignVideoRender: BuiltinHandler = async ({ ctx, runId, signal, 
       try {
         const { data } = await readRegular(join(videoDir, BGM_PROMPT_FILE), BGM_PROMPT_FILE, MAX_MUSIC_PROMPT_CHARS * 4);
         const prompt = new TextDecoder("utf-8").decode(data);
+        const promptHash = createHash("sha256").update(prompt.trim()).digest("hex");
+        if (!manual && ctx.kv.get(bgmAttemptKey(proposalId)) === promptHash) {
+          waiting++;
+          bgmHeld = true;
+          notes.push(
+            `${proposalId}: BGM の生成が前回できていないため、定期実行では呼ばずに BGM と書き出しを見送った（生成は 1 回ごとに課金される）。原因を確かめて、手で起動するとやり直す（${BGM_PROMPT_FILE} を変えれば、次の定期実行でも 1 回試す）`,
+          );
+          continue;
+        }
         const client = createGeminiClient(config.gemini.apiKey);
         musicGenerated = true;
+        // 呼ぶ前に印を書く（途中で落ちても、定期実行が呼び直さない）
+        ctx.kv.set(bgmAttemptKey(proposalId), promptHash);
         const music = await generateMusic(client, prompt, musicModel, signal);
         const assetsKind = await kindOf(bgmDir);
         if (assetsKind === null) await mkdir(bgmDir);
         else if (assetsKind !== "dir") throw new AssetError(`video/${BGM_DIR} がディレクトリでない`);
         await writeIntoWorktree(bgmDir, BGM_FILE, music, runId);
+        ctx.kv.delete(bgmAttemptKey(proposalId));
         notes.push(`${proposalId}: BGM を作った（${musicModel}・${Math.round(music.length / 1024)} KB）`);
       } catch (error) {
         fail(proposalId, `BGM を作れなかった（${error instanceof IntegrationError ? error.message : errorText(error)}）`, failureClassOf(error));
@@ -929,7 +951,9 @@ export const campaignVideoRender: BuiltinHandler = async ({ ctx, runId, signal, 
     outcome,
     summary,
     targetIds,
-    ...(outcome === "skipped" ? { skipReason: dockerChecked ?? "BGM の設定（GEMINI_API_KEY）が無い" } : {}),
+    ...(outcome === "skipped"
+      ? { skipReason: dockerChecked ?? (bgmHeld ? "BGM の生成が前回できていない（手で起動するとやり直す）" : "BGM の設定（GEMINI_API_KEY）が無い") }
+      : {}),
     failureClass: failed > 0 ? firstFailureClass : aborted ? "timeout" : null,
     model: musicGenerated ? musicModel : null,
   };

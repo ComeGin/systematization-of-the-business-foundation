@@ -8,6 +8,7 @@ import { type Proposal, parseProposal } from "../definitions/proposal.js";
 import { logLine } from "../log.js";
 
 const PROPOSAL_FILE = /^PRP-\d{4}-\d{4}\.md$/;
+const PROPOSAL_ID = /^PRP-\d{4}-\d{4}$/;
 
 /**
  * チェックアウト（main か作業ツリー）の docs/proposals の E-13 すべて（状態を問わない）。proposal_id の昇順。
@@ -44,6 +45,20 @@ export async function readProposals(checkout: string): Promise<Proposal[]> {
     proposals.push(parsed.value);
   }
   return proposals.sort((a, b) => (a.proposal_id < b.proposal_id ? -1 : a.proposal_id > b.proposal_id ? 1 : 0));
+}
+
+/**
+ * チェックアウトの 1 件の E-13 のファイルの全文（frontmatter と本文）。
+ * ID の形が違う（置き場の外を読ませない）・ファイルが無いときは null。ほかの読み込みの失敗は投げる。
+ */
+export async function readProposalText(checkout: string, proposalId: string): Promise<string | null> {
+  if (!PROPOSAL_ID.test(proposalId)) return null;
+  try {
+    return await readFile(join(checkout, PROPOSALS_DIR, `${proposalId}.md`), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
 }
 
 /**

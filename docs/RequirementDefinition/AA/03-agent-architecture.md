@@ -17,9 +17,9 @@ BA-02 が内製化の対象とした 6 種の外部サービスのうち、**AA 
 | エージェント | 担う Capability | 責務 | 入力（E-ID / 手段） | 出力（E-ID） |
 |---|---|---|---|---|
 | `agent/keyword-researcher` | `CAP-02` | キーワード候補の抽出と検索意図の 3 分類（潜在 / 準顕在 / 顕在・指名）の割り当て。**検索ボリュームと SERP を根拠に付ける** | **OpenSEO**（キーワード調査・キーワード指標・SERP・GSC の実績）／ 既存の `E-01` | `E-01`（候補。`adoption_status: 候補`。`monthly_volume` を埋める） |
-| `agent/knowledge-scout` | `CAP-16` | SEO・BtoB マーケティングの外部知見の調査と要約。**競合ドメインの把握**。採否は `R2` が決める | Web 調査 / **OpenSEO**（SERP 上の競合・ドメイン概要・順位キーワード・被リンク概要）／ `E-12` | 調査メモ（`docs/knowledge/` の Markdown）／ `E-12`（`source: market`） |
+| `agent/knowledge-scout` | `CAP-16` | SEO・BtoB マーケティングの外部知見の調査と要約。**競合ドメインの把握**。**ループの最初に、テーマの候補の語の市場データを集める**（2026-12-29。ADR-41）。採否は `R2` が決める | Web 調査 / **OpenSEO**（SERP 上の競合・ドメイン概要・順位キーワード・被リンク概要）／ `E-12` | 調査メモ（`docs/knowledge/` の Markdown）／ `E-12`（`source: market`） |
 | `agent/content-planner` | `CAP-03` | 採用済み `E-01` から構成案を作る | `E-01`（`adoption_status: 採用`）／ `E-12` | `E-03`（`plan_state: 起案`） |
-| `agent/content-writer` | `CAP-04` | 承認済み企画から記事の初稿を書く。**取材が必要な一次情報は扱わない**（`R4` が素材を用意する） | `E-03`（`plan_state: 承認済`） | `E-04`（`publishedAt` を設定しない下書き。本番は `strapi-prod` のトークンに公開の権限が無い。ADR-17） |
+| `agent/content-writer` | `CAP-04` | 承認済み企画から記事の初稿を書く。**取材が必要な一次情報は扱わない**（`R4` が素材を用意する）。**2026-12-29 から、テーマを支える 2 本目の記事も書く**（ADR-41） | `E-03`（`plan_state: 承認済`）／ 承認済みの `E-13`（`content_rewrite`・`change.support_articles`） | `E-04`（`publishedAt` を設定しない下書き。本番は `strapi-prod` のトークンに公開の権限が無い。ADR-17） |
 | `agent/quality-checker` | `CAP-06` | 機械チェック（BA-04 の 3a）。リンク切れ・表記ゆれ・構造化データ・Lighthouse のしきい値 | `E-04`（下書き）／ `E-12`（`source: lighthouse`） | 指摘一覧（`E-12` として `docs/audits/quality/` に記録） |
 | `agent/design-implementer` | `CAP-05` | shadcn/ui と Tailwind のトークンに沿った UI コンポーネントの実装。**デザインの正本はコード側**（BA-02 の内製化方針） | `E-03` `E-06`（表示定義）／ `components.json` | 作業ツリー上のコード差分（コミットはしない） |
 | `agent/seo-auditor` | `CAP-09` | Lighthouse CI の結果と、**OpenSEO 経由の GSC の実績・URL 検査・順位計測・サイト監査の結果**を `E-12` に正規化し、劣化を検出する | `.lighthouse/` の JSON ／ **OpenSEO の MCP（参照のみ）** | `E-12`（`source: lighthouse` / `gsc` / `serp` / `site_audit`） |
@@ -33,14 +33,14 @@ BA-02 が内製化の対象とした 6 種の外部サービスのうち、**AA 
 
 **起動元は監視アプリに一本化されている**（ADR-17）。管理者の手動の指示に加えて、**観測の日次バッチなどエージェントを使う定期処理も監視アプリが起動する**（TA-07 の 3.5）。ADR-05 は日次のスケジュール起動を n8n に置いていたが、ADR-16 で n8n が AWS に移り、ローカルの Claude Code を起動できなくなったため置き換えた。本番の n8n に残るのは Webhook の受け口と、エージェントを使わない決定論的な定期処理である。
 
-> **（2026-12-28）この一覧の後に足した、キャンペーンと配布物のエージェントが 2 本ある**（定義は `.claude/agents/`。合わせて 14 本。ADR-32・ADR-39）。2 本に分けているのは、**外部の Web を読む道具と、送信につながる Mautic の道具を、同じエージェントに持たせないため**である。
+> **（2026-12-28）この一覧の後に足した、キャンペーンと配布物のエージェントが 2 本ある**（定義は `.claude/agents/`。合わせて 14 本。ADR-32・ADR-39）。2 本に分けたのは、外部の Web を読む道具と、送信につながる Mautic の道具を、同じエージェントに持たせないためだった。**2026-12-29 のユーザーの決定で、`campaign-planner` も Web を読めるようにした**（ADR-41 の決定 7）。代わりに、フックがメールの欄と URL・Mautic の読み取りの範囲を絞る。
 >
 > | エージェント | 責務 | 入力 | 出力 | 書ける所 | 持たない道具 |
 > |---|---|---|---|---|---|
 > | `agent/distributable-builder`（2026-12-28 に追加） | 無料で配る Agent 用の Plugin の原稿と、その紹介記事の下書きを作る。改訂では公開済みの記事の下書きを直す | 承認済みの `distributable` の `E-13` 1 件・根拠の `E-12`・Web の一次資料 | `E-04` の下書き、`campaign-assets/<proposal_id>/` | `strapi-prod` の記事の下書き（改訂では対象の 1 本だけ）・その実行の `campaign-assets/<proposal_id>/` | Mautic・Chatwoot・公開・Bash |
-> | `agent/campaign-planner`（2026-11-09 に追加。2026-12-28 に役割を狭めた） | 公開済みの記事を紹介するメール 1 通とキャンペーン 1 つを未公開で作る | 承認済みの `email_campaign` の `E-13` 1 件・公開済みの記事 | Mautic の未公開のメールとキャンペーン | `mautic-prod` の `emails`・`campaigns` の新規作成だけ | Web・ファイルの書き込み・記事の作成と更新・公開・セグメントの作成 |
+> | `agent/campaign-planner`（2026-11-09 に追加。2026-12-28 に役割を狭めた） | 公開済みの記事を紹介するメール 1 通とキャンペーン 1 つを未公開で作る | 承認済みの `email_campaign` の `E-13` 1 件・公開済みの記事 | Mautic の未公開のメールとキャンペーン | `mautic-prod` の `emails`・`campaigns` の新規作成だけ | ファイルの書き込み・記事の作成と更新・公開・セグメントの作成 |
 >
-> どちらも PreToolUse フック（`backend/control-plane/src/runner/hooks.ts`）が、定義の `tools` とは別に同じ境界を守る。下の 2.1・2.2 の本数の数え方（12 本）は、この 2 本を含まない。
+> どちらも PreToolUse フック（`backend/control-plane/src/runner/hooks.ts`）が、定義の `tools` とは別に同じ境界を守る。**同じフックが、`content-writer` の書き込みも守る**（2026-12-29。ADR-41）: `content-writer` はどの実行でも `WebSearch`・`WebFetch` を使える（公的機関・一次資料に限る）ので、書ける所を絞る。支える記事を書く実行では、渡された slug の下書きの作成と、渡された企画の `article` に結ぶことだけ。企画の経路と記事の書き直しでは、記事の下書きの作成と更新・企画の `article` に結ぶことだけ（`plan_state` などほかの書き込みは拒む）。`content-planner` も同じ日から Web を読め、フックが書き込みを `plan_state: drafted` の新しい企画だけに絞る。下の 2.1・2.2 の本数の数え方（12 本）は、この 2 本を含まない。
 
 > **（2026-11-21）この一覧の外に、OpenSEO を読む常駐のエージェントが 1 つある**（音声 SEO BI。`backend/livekit-agent`。AA-05 の ADR-33）。Claude Code のエージェント定義ではなく、運用者が監視アプリの `/voice` で接続したときだけ動く。出力は `E-12`（`source: voice`。`created_by: agent/voice-seo-bi`）で、`E-13` は起票しない。OpenSEO の許可リストは 2.4.1。
 
@@ -62,9 +62,9 @@ BA-02 が内製化の対象とした 6 種の外部サービスのうち、**AA 
 | エージェント | 接続する MCP | `CHATWOOT_ACCESS_LEVEL` | `MAUTIC_ACCESS_LEVEL` | Strapi 側の権限 | 承認が必要な操作 |
 |---|---|---|---|---|---|
 | `agent/keyword-researcher` | strapi-mcp（本番は `strapi-prod`）／ **OpenSEO**（2.4） | **接続しない** | **接続しない** | `E-01` の作成・更新（`api::keyword.keyword`） | `E-01` の `adoption_status` を `採用` にする（`R2`）／ **見積もり 1,200 クレジット（2026-12-25 に 2,000 から下げた）超の調査**（`R2`） |
-| `agent/knowledge-scout` | **OpenSEO**（2.4）／ strapi-mcp（本番は `strapi-prod`。2026-12-25 に追加） | **接続しない** | **接続しない** | `E-01` の**参照だけ**（`list_keyword`・`get_keyword`。月次の市場調査で読者の付いた語を選ぶため） | 知見の採用（`R2`）／ **見積もり 2,000 クレジット超の調査**（`R2`） |
-| `agent/content-planner` | strapi-mcp（本番は `strapi-prod`） | **接続しない** | **接続しない** | `E-03` の作成・更新 | 企画の採否決定（`R2`。BA-04 のステップ 1） |
-| `agent/content-writer` | strapi-mcp（本番は `strapi-prod`） | **接続しない** | **接続しない** | `E-04` の**下書きのみ**（`publishedAt` を設定する権限を与えない。本番は `strapi-prod` のトークンに公開・非公開化・削除の権限が無い。ADR-17） | なし（**記事の公開・公開済み記事への更新の反映・削除は `R2` が本番の管理画面で自ら行う**。ADR-17。このエージェントには実行手段が無い） |
+| `agent/knowledge-scout` | **OpenSEO**（2.4）／ strapi-mcp（本番は `strapi-prod`。2026-12-25 に追加） | **接続しない** | **接続しない** | `E-01` の**参照だけ**（`list_keyword`・`get_keyword`。市場調査で、既に調べた語を買い直さないため） | 知見の採用（`R2`）／ **見積もり 2,000 クレジット（定期実行は 900）超の調査**（`R2`） |
+| `agent/content-planner` | strapi-mcp（本番は `strapi-prod`） | **接続しない** | **接続しない** | `E-03` の作成（2026-12-29 に更新を外した。Web を読めるようにしたため） | 企画の採否決定（`R2`。BA-04 のステップ 1） |
+| `agent/content-writer` | strapi-mcp（本番は `strapi-prod`） | **接続しない** | **接続しない** | `E-04` の**下書きのみ**（支える記事の実行では、渡された slug の作成だけ。`publishedAt` を設定する権限を与えない。本番は `strapi-prod` のトークンに公開・非公開化・削除の権限が無い。ADR-17） | なし（**記事の公開・公開済み記事への更新の反映・削除は `R2` が本番の管理画面で自ら行う**。ADR-17。このエージェントには実行手段が無い） |
 | `agent/quality-checker` | なし（ファイル読み取りのみ） | **接続しない** | **接続しない** | `E-04` の参照のみ | なし（`自律`） |
 | `agent/design-implementer` | なし | **接続しない** | **接続しない** | なし | main へのマージ（`R1`）・デプロイ（`R1`） |
 | `agent/seo-auditor` | **OpenSEO（費用の発生しない参照系のみ。2.4）**と `.lighthouse/` の読み取り | **接続しない** | **接続しない** | なし | なし（`自律`） |
@@ -72,7 +72,7 @@ BA-02 が内製化の対象とした 6 種の外部サービスのうち、**AA 
 | `agent/lead-ops` | mautic-mcp | **接続しない** | **`read_write`** | なし | メール送信・キャンペーン開始（`R3`）／レコード削除（`R1`） |
 | `agent/conversation-triage` | chatwoot-mcp（**社内メモだけを使う。`chatwoot_send_message` を許可リストに載せない**。ADR-17） | **`read_write`** | `read_only` | なし | レコード削除（`R1`）。**顧客への返信（`private=false`。`R3`）はこのエージェントに持たせない**（ADR-17。社内メモのつもりの呼び出しが顧客に届く経路を無くすため） |
 | `agent/ops-watcher` | なし（PostHog） | **接続しない** | **接続しない** | なし | なし（`自律`） |
-| `agent/proposal-writer` | `strapi-prod` の `list_article`・`list_category` だけ（記事があるかとカテゴリの参照。2026-12-28。`list_category` は 2026-12-29 に追加〈`list_article` の応答にカテゴリの slug が無いため〉。記事の作り直しで消えた URL を書き直しの候補にしないため）。ほかは `E-12` のファイル読み取り | **接続しない** | **接続しない** | `E-04` の参照のみ（一覧だけ） | 提案の採用と適用（`R2`。BA-05） |
+| `agent/proposal-writer` | `strapi-prod` の `list_article`・`list_category` だけ（記事があるかとカテゴリの参照。2026-12-28。`list_category` は 2026-12-29 に追加〈`list_article` の応答にカテゴリの slug が無いため〉。同日、支える記事に使う企画を選ぶため `list_content-plan`・`get_content-plan`・`list_keyword` の参照も足した〈ADR-41〉。記事の作り直しで消えた URL を書き直しの候補にしないため）。ほかは `E-12` のファイル読み取り | **接続しない** | **接続しない** | `E-04` の参照のみ（一覧だけ） | 提案の採用と適用（`R2`。BA-05） |
 
 ### 2.2 この表の読み方
 
@@ -111,7 +111,7 @@ OpenSEO の MCP は `ACCESS_LEVEL` を持たず、Streamable HTTP の 1 プロ�
 | 3 本に共通（`seo-auditor` / `keyword-researcher` / `knowledge-scout`） | `whoami` / `list_projects` / `get_project_context` | 発生しない |
 | `agent/seo-auditor` | `get_search_console_performance` / `inspect_urls` / `get_rank_tracker` / `get_audit_status` / `get_audit_issues` / `get_audit_pages` | **発生しない**（GSC は自分の Google アカウントのデータであり計量されない。他は保存済みの結果を読むだけ） |
 | `agent/keyword-researcher` | `research_keywords` / `get_keyword_metrics` / `get_serp_results` / `search_serp_locations` / `get_search_console_performance` / `list_saved_keywords` / `save_keywords` | **発生する**（キーワード調査は 1 シードあたり約 30〜100 クレジット、SERP は 1 キーワードあたり約 5） |
-| `agent/knowledge-scout` | `find_serp_competitors` / `get_domain_overview` / `get_ranked_keywords` / `get_backlinks_overview` / `get_serp_results` / `list_saved_keywords`（OpenSEO 以外に `strapi-prod` の `list_keyword`・`get_keyword`。2026-12-25） | **発生する**（ドメイン概要は約 100〜300 クレジット、被リンク概要は約 50） |
+| `agent/knowledge-scout` | `research_keywords` / `get_keyword_metrics`（2 つは 2026-12-29 に追加。ADR-41） / `find_serp_competitors` / `get_domain_overview` / `get_ranked_keywords` / `get_backlinks_overview` / `get_serp_results` / `list_saved_keywords`（OpenSEO 以外に `strapi-prod` の `list_keyword`・`get_keyword`。2026-12-25） | **発生する**（ドメイン概要は約 100〜300 クレジット、被リンク概要は約 50） |
 | **`agent/analytics-reporter`**（2026-10-06 に追加。ADR-25。`.claude/agents/analytics-reporter.md` の `tools` と同じ） | `list_projects` / `get_project_context` / `get_google_analytics_traffic_acquisition` / `get_google_analytics_page_performance` / `get_google_analytics_organic_landing_pages` / `get_google_analytics_organic_overview` / `get_google_analytics_measurement_health` | **発生しない**（GA4 のレポートは OpenSEO のクレジットを使わない。`middleware/open-seo-main/specs/0007-google-analytics-mcp-integration.md`。GA4 の Data API のクォータは使う） |
 
 **どのエージェントにも許可しないツール**と、その理由。
@@ -186,8 +186,8 @@ DA-02 の 5 節が定義したデータ契約を、エージェント別に割�
 | エージェント | 取得範囲 | 上限 | 根拠 |
 |---|---|---|---|
 | `agent/seo-auditor` | `.lighthouse/` の最新ビルド結果 ／ GSC は**直近 35 日のうち 3 日前までの確定データ**（OpenSEO の `get_search_console_performance`。ページ単位） | GSC は 1 回 1,000 行まで（OpenSEO の上限）。`hasMore` が真なら `startRow` で続きを取る | GSC のデータは 2〜3 日遅れて確定する（AA-02 の 3.5） |
-| `agent/keyword-researcher` | 1 回の実行で**シード 10 個まで**（読者の枠 A 4・B 2・C 2・D 2。2026-12-25）。市場は日本（日本語）に固定する | 見積もり **1,200** クレジットまで（2026-12-25 に 2,000 から下げた。`get_domain_keyword_suggestions` を許可リストから外した。`docs/superpowers/specs/2026-12-25-icp-market-research-design.md` の 6.3）。超えるなら `R2` の承認 | 月次予算 10 USD（ADR-10）を週次の実行で割った値 |
-| `agent/knowledge-scout` | 1 回の実行で**競合ドメイン 5 件まで**（月次の定期実行 `monthly-market-research` は SERP 2 語・ドメイン 3 件・見積もり 1,650。2026-12-25） | 見積もり 2,000 クレジットまで。超えるなら `R2` の承認 | 同上 |
+| `agent/keyword-researcher` | 1 回の実行で**シード 10 個まで**（読者の枠 A 4・B 2・C 2・D 2。2026-12-25）。市場は日本（日本語）に固定する | 見積もり **1,200** クレジットまで（2026-12-25 に 2,000 から下げた。`get_domain_keyword_suggestions` を許可リストから外した。`docs/superpowers/specs/2026-12-25-icp-market-research-design.md` の 6.3）。超えるなら `R2` の承認 | 月次予算 10 USD（ADR-10）を週次の実行で割った値。**2026-12-29 から定期実行は無効**（手で起動。ADR-41） |
+| `agent/knowledge-scout` | **定期実行（`loop-market-research`。月・木）はシード 6 個（福祉 4・ICP 2）・SERP 10 語まで・`E-12` 6 ファイルまで**（2026-12-29。ADR-41）。手で起動したときは競合ドメイン 5 件まで | 定期実行は見積もり 750・上限 **900** クレジット。手で起動したときは 2,000 まで。超えるなら `R2` の承認 | 月に最大 9 回で 8,100。ランク追跡の約 1,100 と合わせて月 10,000 に収める |
 | `agent/analytics-reporter` | **GA4・Mautic・PostHog とも直近 35 日、終端は 3 日前の終わり（JST）**（2026-10-06 に ADR-25 で変えた。旧版は Umami で、終端は昨日）・ランキングは上位 100 件／ GA4 は `E-12` を 2 件（流入・ページ）に分け、PostHog の `$web_vitals`（p75）は別の `E-12` にする（DA-02 の 5.1）／ Mautic はフォーム送信の集計のみ。**GA4 が未接続なら `auth_failed`** | `truncation_message` を見たら期間を狭めて取り直す。GA4 の `hasMore` が残ったまま全件が要る指標（`PAGEVIEW-count`）は書かない。**しきい値で欠けた値を 0 で埋めない** | 前月比較が取れる最小期間（DA-02 の 5.1）。終端の 3 日は GA4 の反映の遅れ（24〜48 時間） |
 | `agent/conversation-triage` | **直近の未解決の会話に限定。最大 4 ページ**（会話 25 件／ページのサーバ固定） | 4 ページ | 件数ではなくページ数で上限を書く（Chatwoot のページ件数がサーバ固定のため） |
 | `agent/lead-ops` | トスアップ対象の `E-09` のみ（`dateAdded` で絞る） | 一覧の 1 ページ分ずつ | 定期的に全件を舐めない（固定ページ件数のためリクエストが件数に比例する） |

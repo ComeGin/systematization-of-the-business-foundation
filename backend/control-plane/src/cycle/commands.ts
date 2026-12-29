@@ -2,6 +2,7 @@
 // 出すだけで、control-plane は実行しない（aws sso login はブラウザでの人の操作が要り、配信は人が行う。spec 5.6）。
 // 値は設定（CONTROL_DEPLOY_*）と dist のパスで、シェルに渡る文字列なので、安全な文字だけを許す。
 import type { CycleItem } from "../contract.js";
+import { isSupportRef } from "./support.js";
 import { articlePublicUrl, withoutQuery } from "./urls.js";
 
 export interface DeployCommandsInput {
@@ -145,7 +146,8 @@ function publishSteps(preview: { documentId: string; slug: string; coverPendingF
 
 function articleSteps(item: CycleItem, ctx: StepsContext): CycleStep[] {
   if (item.preview.kind !== "article") return [];
-  return [...publishSteps(item.preview, ctx), ...appliedAtSteps(item)];
+  // 支える記事の E-13 の applied_at は、解説記事（配布物）の側で 1 回だけ書く
+  return [...publishSteps(item.preview, ctx), ...(isSupportRef(item.sourceRef) ? [] : appliedAtSteps(item))];
 }
 
 function distributableSteps(item: CycleItem, ctx: StepsContext): CycleStep[] {
@@ -278,7 +280,7 @@ function deployStepsBody(item: CycleItem, ctx: StepsContext): CycleStep[] {
     text:
       included.length > 0
         ? `配信を確かめた後、含まれる E-13 の applied_at を記録する: ${included.map((id) => `docs/proposals/${id}.md`).join("・")} の applied_at に "${item.updatedAt}" を書き、PR で残す（記録は配信した人。ADR-16）`
-        : "配信を確かめた後、この配信で反映済みになった E-13（画面の各項目に出る）の docs/proposals/<proposal_id>.md の applied_at に配信を確かめた時刻を書き、PR で残す（記録は配信した人。ADR-16）",
+        : "配信を確かめた後、この配信で反映済みになった E-13（画面の各項目に出る）の docs/proposals/<proposal_id>.md の applied_at に配信を確かめた時刻を書き、PR で残す（記録は配信した人。ADR-16）。すでに書いてあるものは書き換えない。支える記事は解説記事の側で書くので、書かない",
     command: null,
   });
   return steps;

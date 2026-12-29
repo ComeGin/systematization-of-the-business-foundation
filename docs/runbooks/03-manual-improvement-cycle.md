@@ -1,8 +1,8 @@
-# 改善ループを手動で 1 周回す（2026-12-28）
+# 改善ループを 1 周回す（人の手順。2026-12-29 改訂）
 
-改善ループ（観測 → 起票 → 承認 → 作成 → OK → 公開 → 配信 → 送信 → 観測）を、監視アプリの「毎日の運用」と各段階の「今すぐ実行」から人が順に押して 1 周回す手順。周は **14 日**（`CONTROL_CYCLE_ANCHOR` から 2 週ごとの月曜）で、1 週で終える必要はない。
+改善ループ（市場調査と観測 → テーマの起票 → 承認 → 作成 → OK → 公開 → 配信 → メール）の 1 周で、**人が日中に行うこと**の手順。**1 周に新しいテーマは 1 件、周は週 2 回**（月曜 0:00 からの 3 日と、木曜 0:00 からの 4 日。2027-01-11 から。ADR-41）。作成は夜に自動で進み、対象が無い夜は `skipped` になる。人の作業が次の周にずれても、項目はそのまま続く。
 
-この手順は人（`R1`・`R2`）が行う。設計の全体は `docs/superpowers/specs/2026-11-09-improvement-cycle-design.md`（周と承認の画面）と `docs/superpowers/specs/2026-12-24-campaign-auto-send-design.md`（キャンペーンの自動送信）、`docs/superpowers/specs/2026-12-28-distributable-plugins-design.md`（配布物）。ジョブの一覧と時刻の正本は `ops/README.md` と `ops/schedules/*.yaml`。この文書と食い違ったら、そちらを正とする。
+この手順は人（`R1`・`R2`）が行う。設計の全体は `docs/superpowers/specs/2026-11-09-improvement-cycle-design.md`（周と承認の画面）と `docs/superpowers/specs/2026-12-24-campaign-auto-send-design.md`（キャンペーンの自動送信）、`docs/superpowers/specs/2026-12-28-distributable-plugins-design.md`（配布物）、`docs/superpowers/specs/2026-12-29-theme-loop-design.md`（1 ループ 1 テーマ）。ジョブの一覧と時刻の正本は `ops/README.md` と `ops/schedules/*.yaml`。この文書と食い違ったら、そちらを正とする。
 
 ## 0. 前提（毎朝 8:00 以降に始める）
 
@@ -12,10 +12,15 @@
 | 時刻 | ジョブ | 見るところ |
 |---|---|---|
 | 00:00 | `published-article-check` | 配信の項目が作られたか（公開・main の更新があった日だけ） |
+| 01:30 | `cycle-distributable` | 承認したテーマの Plugin の原稿と、解説記事の下書きができたか |
+| 02:15 | `cycle-support-article` | 支える記事の下書きができたか。`skipped` なら、待っている E-13 の番号と理由 |
+| 02:30（月・木） | `loop-market-research` | 語ごとの E-12 が書かれたか、使ったクレジット |
 | 03:00（月曜以外） | `article-cover` | アイキャッチの無い下書きに画像が付いたか |
+| 03:30 | `campaign-video-render` | 動画が書き出されたか。`skipped` でコマンドが出ていれば、人が端末で書き出す（2 の 5） |
 | 04:00 | `daily-observe-seo`・`daily-observe-ops` | E-12 が書かれたか |
-| 04:30 | `daily-propose` | 起票したか、見送った理由（`SUMMARY:`） |
+| 04:30 | `daily-propose` | テーマを起票したか、見送った理由（`SUMMARY:`） |
 | 05:30 | `daily-i13-file` | E-13 の PR ができたか |
+| 06:00 | `campaign-asset-upload` | zip・PDF・動画が記事に結ばれたか。「束ね待ち」なら人が束ねる（2 の 5） |
 | 07:00 | `cycle-collect` | 7:00 は Mautic が止まっているので、キャンペーンの項目は失敗して飛ばされる。キャンペーンの項目がある日は、8 時以降に今すぐ実行し直す |
 
 ## 1. 止まりやすい所（先に読む）
@@ -48,50 +53,67 @@ git -C ~/ComeGin/main-checkout checkout --detach origin/main
 - これをしないと、③⑥ のジョブが承認済みの E-13 を見つけられない。
 - `published-article-check` は main の HEAD を前回の配信と比べるので、コードの PR がマージされたことにも気づかない。
 - Plugin の束ね（`ops/scripts/bundle-campaign-plugin.mjs`）も、更新した main のチェックアウトから動かす（`onprem/README.md` の「Plugin の MCP サーバの束ね」）。
-- 監視アプリ自身のコード（`frontend/next-js`・`backend/control-plane`）が変わったマージでは、ビルドと再起動も要る（`/setup-status` の起動し直しの検知に出る）。
+- 監視アプリ自身のコード（`frontend/next-js`・`backend/control-plane`）が変わったマージでは、ビルドと再起動も要る（`/setup-status` に「更新が必要」と出る）。**このときは、チェックアウトの更新・ビルド・再起動を同じ日の日中に続けて行う**（間に夜を挟むと、古い監視アプリが新しい定義のジョブを動かし、承認した E-13 が中身の無いまま使い切られることがある）。**ADR-41 の分は、2027-01-11 0:00 より前に行う。** 手順は [`setup/manual-steps.md` の 7.10](../../setup/manual-steps.md)。
 
-### C. キーワード由来の記事には、Strapi での承認が 2 回要る
+### C. 承認が遅れても、次の夜に進む。確認がたまると、次のテーマは起票されない
 
-- `weekly-keyword-research`（月曜 02:30・自動）が書いた E-01 は `adoption_status: candidate`。人（`R2`）が Strapi で `adopted` にしないと、`weekly-content-plan` は企画を作らない。
-- `weekly-content-plan` が作った企画（E-03）は `plan_state: drafted`。人が Strapi で `approved` にしないと、`weekly-content-draft` は下書きを作らない。
+- 作成のジョブは毎晩起動する。PR のマージと 1 の B が夜の 01:30 までに済めば、その夜に作られる。
+- **まだ公開していないテーマが 2 件あると、`daily-propose` は新しいテーマを起票しない**（`SUMMARY:` に `open_themes` の数が出る）。**記事を公開しただけでは減らない。** 公開 → 配信 → 配信の項目の「実行した」→ `cycle-collect` と進み、配布物の項目が「確かめ済み」になるまで数える。作らないテーマは、マージ前なら PR を閉じ（次の `cycle-collect` で外れる）、下書きの後なら配布物の項目を差し戻す。解説記事（配布物の項目）を差し戻し、作り直さないときは、支える記事の項目も差し戻す。
 
 ## 2. 1 周の手順
 
-前のジョブが終わったのを実行記録で見てから、次を押す（手動のジョブは `after` で待たない）。
+月曜始まりの例。木曜始まりも同じ（0 日目が木曜）。
 
-| # | 段階 | 操作 | 誰が・どこで |
-|---|---|---|---|
-| 1 | ① 観測 | `daily-observe-conversations` → `daily-observe-analytics` →（任意）`daily-miswrite-check` | 人。「毎日の運用」 |
-| 1' | ② 起票（任意） | 今日の観測を今日の提案に使いたいときだけ、`daily-propose` → `daily-i13-file` を手で起動する。押さなければ、翌朝 04:30 の起票の根拠になる（手動の E-12 は 14 日以内なら使われる）。毎月 1 日の 05:00〜05:15 は `monthly-analysis`（同じ `proposal-writer`）と重ねない | 人。ジョブの「手動で起動」 |
-| 2 | ② 承認 | E-13 の PR をレビューし、**1 の A の書き換えをしてから**マージする → **1 の B で main のチェックアウトを更新する** | 人。GitHub と端末 |
-| 3 | ⑤ 集約 | `cycle-collect` を今すぐ実行し、PR のマージを周の項目に反映する（作用のジョブは main を直接読むので、必須ではない） | 人。⑤ の「今すぐ実行」 |
-| 4a | ③ キーワード由来 | Strapi で E-01 を `adopted` にする → `weekly-content-plan` → Strapi で E-03 を `approved` にする → `weekly-content-draft`（1 回で 1 本。承認した企画の数だけ押す） | 人。Strapi と ③ の「今すぐ実行」 |
-| 4b | ③ E-13 由来 | `cycle-apply-content`（`content_rewrite`。1 回で 1 件）→ `cycle-distributable`（`distributable`。1 回で 1 件。配布物の注意は 5） | 人。③ の「今すぐ実行」 |
-| 4c | ③ 配布物の仕上げ | Plugin に MCP サーバ（`plugin/server/src/`）があるときだけ、端末で `node ~/ComeGin/main-checkout/ops/scripts/bundle-campaign-plugin.mjs --worktree <CONTROL_WORKTREE> --data-dir <監視アプリのデータディレクトリ> <PRP-YYYY-NNNN>` を実行して束ねる → `article-cover`（1 回で最大 3 枚）→ `campaign-video-render`（`skipped` なら端末で書き出してから次へ）→ `campaign-asset-upload` | 人。端末と「毎日の運用」。`article-cover` だけは「毎日の運用」に無く、ジョブの画面か ③ から起動する（月曜以外の 03:00 にも自動で動く） |
-| 4d | ③ メール | `cycle-campaign`（`email_campaign`。1 回で 1 件。手動では `cycle_days` を見ない）。**公開済みの記事を紹介するメールだけを作る**ので、紹介する記事が公開されていない E-13 は見送られる。公開した記事のメールは、`daily-propose` が別の E-13 で起票する（5.2） | 人。③ の「今すぐ実行」 |
-| 5 | ⑥ 差分 | `cycle-apply-code`（`technical_seo`・`accessibility`・`cta_swap`・`internal_link`。1 回で 1 件。`frontend/verdant-virgo/src` に未コミットの差分が残っていると見送る） | 人。⑥ の「今すぐ実行」 |
-| 6 | ⑤ 集約 | もう一度 `cycle-collect` を実行し、「作成中」の項目を「承認待ち」にする | 人 |
-| 7 | ④ OK | `/cycle` で各項目を開き、確認項目をすべて入れて OK か差し戻しを選ぶ。配布物の OK は、アイキャッチがあり、配布ファイルがすべて記事に結ばれ、改訂で配布ファイルの種類が減っていないときだけ押せる。**配布物は、OK の前に、Strapi に上げた zip を開き、中の `server/src` と `skills/` を読む**（通信・ファイルの読み書きが無いこと。確認項目にある）。キャンペーンの OK は**送信の予約**になる（キャンペーンが送るメールが作ったメールと一致し、本文の自サイトの記事へのリンクが紹介する記事だけのときに押せる） | 人。`/cycle` |
-| 8 | ⑤ 公開 | 記事を Strapi の管理画面で Publish し、項目の「実行した」を押す。配布物の項目は、「実行した」の後も配信（10）が確かめられるまで「実行済み」のまま待つ。`config_change` は「人の作業」の項目として出る | 人。Strapi |
-| 9 | ⑥ コード | `cycle-apply-code` の差分を、画面のコマンドでコミットして PR にする → マージする → **1 の B で main のチェックアウトを更新する**。計測（`weekly-lighthouse`・`weekly-a11y`）は月曜の夜に動き、手でも動かせる | 人と夜のジョブ |
-| 10 | ⑦ 配信 | `published-article-check`（00:00。手でも可）が配信の項目を作る → OK → 画面のコマンドでビルドと配信 → 「実行した」。含まれる配布物も、ここで確かめ済みになる。公開した記事は、翌日以降の `daily-propose` がメールで紹介する候補にする（5.2） | 人 |
-| 11 | 送信 | OK 済みのキャンペーンを `campaign-send` が送る（配信の確かめの直後にも判定する。8:00〜23:00・1 回 1 件・同じセグメントには 14 日に 1 回）。OK の後に配信の予定が無いとき・夜に確かめが済んだときは、朝 8 時以降に「毎日の運用」から `campaign-send` を押す。人は Mautic で公開しない | 監視アプリ |
-| 12 | 周の締め | 14 日が過ぎると、`cycle-collect` が周を閉じる（`cycle-close`・`cycle-open` は無効のまま）。反映が 0 件なら SNS で知らせる。起点を待たずに始めるときは、`/cycle` の「この周を始める」 | 自動 |
+| いつ | 夜に自動で済んでいること | 人がすること（日中） |
+|---|---|---|
+| 前日まで | — | 1. データの収集 |
+| 0 日目（月） | 市場調査 → 観測 → テーマの起票 → PR | 2. PR の承認とマージ → 3. main のチェックアウトの更新 |
+| 1 日目（火） | Plugin と解説記事 → 支える記事 → アイキャッチ → 動画 → アップロード → 集約 | 4. 項目を見る → 5. 束ね・動画（要るときだけ）→ 6. 読んで OK → 7. 公開 |
+| 2 日目（水） | 配信の項目 | 8. 配信 → 9. メール |
 
-## 3. 日程の例（2 週間）
+| # | 操作 | どこで |
+|---|---|---|
+| 1 | 「毎日の運用」から `daily-observe-conversations` → `daily-observe-analytics` →（任意）`daily-miswrite-check`。ここで書いた E-12 は 14 日以内なら起票の根拠になる。**メールで紹介するテーマの反応（ダウンロードと閲覧）も `daily-observe-analytics` が測る**ので、14 日以上あけない | 監視アプリ |
+| 2 | テーマの E-13 の PR をレビューする。見るのは、読者・Plugin が解く課題・根拠の E-12・**支える記事（`change.support_articles`）の問いが解説記事と違うこと**。**1 の A の書き換えをしてから**マージする。ここの 1 回の承認で、Plugin・解説記事・動画・支える記事を作ることが決まる | GitHub |
+| 3 | **1 の B で main のチェックアウトを更新する** | 端末 |
+| 4 | `/cycle` で、テーマの項目（配布物）と「PRP-… の支える記事」が「承認待ち」になっているかを見る。急いで日中に作ったときは、先に `cycle-collect` を今すぐ実行する | 監視アプリ |
+| 5 | **要るときだけ。** Plugin に MCP サーバ（`plugin/server/src/`）があれば、端末で `node ~/ComeGin/main-checkout/ops/scripts/bundle-campaign-plugin.mjs --worktree <CONTROL_WORKTREE> --data-dir <監視アプリのデータディレクトリ> <PRP-YYYY-NNNN>` を実行して束ねる。`campaign-video-render` が `skipped` でコマンドを出していれば、端末で書き出す。どちらかを行ったら `campaign-asset-upload` → `cycle-collect` を手で起動する | 端末と監視アプリ |
+| 6 | 配布物の項目を開き、**Strapi に上げた zip を開いて、中の `server/src` と `skills/` を読む**（通信・ファイルの読み書きが無いこと。確認項目にある）。解説記事と動画も見て、確認項目をすべて入れて OK か差し戻しを選ぶ。OK は、アイキャッチがあり、配布ファイルがすべて記事に結ばれ、改訂で配布ファイルの種類が減っていないときだけ押せる | `/cycle` |
+| 7 | 解説記事を Strapi で Publish し、項目の「実行した」を押す。**続けて `cycle-collect` を今すぐ実行し、終わってから支える記事を開いて OK → Publish →「実行した」。** `cycle-collect` が解説記事の公開とリンクを確かめ直すまで、支える記事の OK は押せない（待てば翌朝の 07:00 にも確かめ直す）。支える記事の OK は、解説記事が公開済みで、本文に解説記事へのリンクがあり、アイキャッチがあるときだけ押せる。配布物の項目は、「実行した」の後も配信（8）が確かめられるまで「実行済み」のまま待つ | Strapi と `/cycle` |
+| 8 | `published-article-check`（00:00。手でも可）が作った配信の項目を OK → 画面のコマンドで配信 →「実行した」。2 本を同じ日に公開しておくと、配信が 1 回で済む | `/cycle` と端末 |
+| 9 | 承認済みの `email_campaign` の E-13 があれば、`cycle-campaign` → `cycle-collect` → `/cycle` で OK。**OK は送信の予約**になり、`campaign-send` が送る（配信の確かめの直後にも判定する。8:00〜23:00・1 回 1 件・同じセグメントには 14 日に 1 通）。送られていなければ、朝 8 時以降に「毎日の運用」から `campaign-send` を押す。人は Mautic で公開しない。**メールは 14 日に 1 通なので、無い周のほうが多い**（5.2） | 監視アプリ |
 
-| いつ | やること |
-|---|---|
-| 1 日目（月） | 1 → 2 → 3 → 4a（E-01 の採用まで）→ 4b → 4c → 4d → 5 → 6 → 7 |
-| 2〜3 日目 | 4a の続き（企画の承認 → 下書き）→ `article-cover` → 6 → 7 → 8 → 9 |
-| その翌日の 00:00 以降 | 10 → 11。送信の結果は、翌日以降の `daily-observe-analytics`（1）で E-12 になり、次の起票の根拠と歯止め（起票前チェックの 16）に入る |
-| 2 週目 | 毎朝 1 と 2 だけ回し、新しい E-13 があれば 3〜11 を繰り返す。キャンペーンは同じセグメントに 14 日に 1 回なので、**1 周に 1 通**と考える |
+- **周の締めは自動。** 期間が過ぎると `cycle-collect` が周を閉じ、次の周を開く（`cycle-close`・`cycle-open` は無効のまま）。反映が 0 件の周は画面に出る。**2 周続けて 0 件のときだけ**、SNS で知らせる。
+- **日中に急いで進めたいとき**は、③ の順に 1 本ずつ手で起動する: `cycle-distributable` →（束ね）→ `cycle-support-article` → `article-cover` → `campaign-video-render` → `campaign-asset-upload` → `cycle-collect`。前のジョブが終わったのを実行記録で見てから、次を押す（`after` では待たない）。
+- **今日の観測を今日の起票に使いたいとき**は、`daily-propose` → `daily-i13-file` を手で起動する。毎月 1 日の 05:00〜05:15 は `monthly-analysis`（同じ `proposal-writer`）と重ねない。
+
+## 3. テーマのほかに、手で動かすもの
+
+### 3.1 記事の書き直しとコードの改善
+
+テーマとは別の E-13 で進む。承認（1 の A・B）までは同じ。
+
+| E-13 の種類 | 手で起動するジョブ | その後 |
+|---|---|---|
+| `content_rewrite` | `cycle-apply-content`（1 回で 1 件） | `cycle-collect` → OK → Strapi で公開 →「実行した」→ 配信（2 の 8） |
+| `technical_seo`・`accessibility`・`cta_swap`・`internal_link` | `cycle-apply-code`（1 回で 1 件。`frontend/verdant-virgo/src` に未コミットの差分が残っていると見送る） | `cycle-collect` → OK → 画面のコマンドでコミットして PR → マージ → **1 の B** → 配信（2 の 8）。計測（`weekly-lighthouse`・`weekly-a11y`）は月曜の夜に動き、手でも動かせる |
+| `config_change` | なし | 「人の作業」の項目として出る |
+
+### 3.2 キーワードの経路（2026-12-29 から無効。手で起動したときだけ）
+
+テーマに合わないキーワードの記事を書きたいときに使う。Strapi での承認が 2 回要る。手順は `setup/10-article-publishing.md`。
+
+1. `weekly-keyword-research` を手で起動する（**費用が出る。1 回 1,200 クレジットまで。月の残りは `ops/README.md` の「定期実行に載せていないエージェント」で確かめる**）→ 書かれた E-01（`adoption_status: candidate`）を、人（`R2`）が Strapi で `adopted` にする
+2. `weekly-content-plan` → 作られた企画 E-03（`plan_state: drafted`）を、人が `approved` にする
+3. `weekly-content-draft`（1 回で 1 本）→ `article-cover` → `cycle-collect` → OK → 公開 → 配信
 
 ## 4. SEO・GTM の観点で意識すること
 
-- **観測から作用までを短くする。** 1' を押すと、当日の Chatwoot・GA4・Mautic の数字がその日の提案に入る。問い合わせの中身（会話）は記事の主題の一次情報なので、ここが遅れると提案が GSC の数字に偏る。
+- **観測から作用までを短くする。** `daily-propose` を手で起動すると、当日の Chatwoot・GA4・Mautic の数字がその日の提案に入る。問い合わせの中身（会話）は記事の主題の一次情報なので、ここが遅れると提案が GSC の数字に偏る。
 - **計測と配信の順をそろえる。** 判定は `verification.judge_after`（反映から約 30 日）で行う。月曜の夜の `weekly-lighthouse`・`weekly-a11y` より前に配信を寄せると、前後の比較が取りやすい。
-- **読み手を記事とメールでそろえる。** 配布物の読み手は ICP（`midsize_owner`）2：福祉（`welfare_partner`）1 の順で回す。メールの読み手は、紹介する記事のカテゴリで決まる（ADR-40）。記事を公開する順が、そのままメールで紹介する順になるので、広げたい読み手の記事を後に公開すると、先に紹介される。
+- **読み手を記事とメールでそろえる。** テーマの読み手は**福祉（`welfare_partner`）2：ICP（`midsize_owner`）1** で回す（監視アプリが数えて `daily-propose` に渡す。ADR-41）。メールの読み手は、紹介する記事のカテゴリで決まる（ADR-40）。
+- **3 週間（6 ループ）で、まだ公開していないテーマが 2 件に張り付いていないかを見る。** 張り付くなら、人の確認が追いついていない。週 1 回に戻すか、確認の手順を減らすことを決める。
+- **支える記事が、解説記事の言い換えになっていないかを見る。** 答える問いが同じなら、公開せずに差し戻す。
 
 ## 5. 配布物（Plugin）の運用の注意とやり直し方（2026-12-28）
 
@@ -108,10 +130,12 @@ git -C ~/ComeGin/main-checkout checkout --detach origin/main
 - **「確かめられなかった」（`failed_check`）の配布物を残さない。** 残っているあいだ、同じテーマの次の版は起動しない。公開の確かめで止まったなら、直して「実行した」を押し直す。作成のジョブの失敗で止まったなら、5.4 でやり直すか、差し戻す。
 - **新しい版が確かめ済みになったら、古い版はやり直さない。** 起動しても見送られる。直したいことは、次の版の E-13 にする。
 
-### 5.2 お知らせのメール（2026-12-29 に改めた。ADR-40）
+### 5.2 お知らせのメール（2026-12-29 に改めた。ADR-40・ADR-41）
 
 - **対象は、無料相談のフォームで「ComeGin からのお知らせメールを受け取る」にチェックした方だけ**（Mautic のセグメント `email-optin`）。
-- **`daily-propose` が、公開済みでまだメールで紹介していない記事を、新しい順に 1 通 1 本で起票する。** 配布物の紹介記事も同じ扱い。新しい版が出ても、改訂のお知らせは送らない。
+- **`daily-propose` が、公開済みでまだメールで紹介していない記事を、1 通 1 本で起票する。選ぶのは、反応が一番良かったテーマの解説記事**（2026-12-29。ADR-41）。新しい版が出ても、改訂のお知らせは送らない。
+  - 反応は、**1 日あたりのダウンロード → 同じなら 1 日あたりの閲覧 → 同じなら新しいほう**の順で比べる。公開から 7 日たっていないテーマは比べない。どう選んだかは E-13 の「背景」に書かれる。
+  - 反応が使えないとき（`daily-observe-analytics` が 14 日以内に動いていない・比べられるテーマが無い・すべて 0）だけ、公開の新しい順に 1 本選ぶ。支える記事やテーマの無い記事が選ばれるのは、このときだけ。
 - 次のどれかのときは起票しない。理由は実行記録の要約（`SUMMARY:`）に出る。
 
 | 理由 | すること |
@@ -126,7 +150,9 @@ git -C ~/ComeGin/main-checkout checkout --detach origin/main
 
 ### 5.3 初めて動かしたときに見ること
 
-- **`daily-propose` が 900 秒・40 ターンに収まったか。** 配布物とメールの起票が加わって、読むものが増えている。実行記録が時間切れ・ターンの上限で終わっていたら、`ops/schedules/daily-propose.yaml` の `timeout_sec`・`max_turns` を PR で上げる（05:00 の `monthly-analysis` と重ならない範囲で）。
+- **市場調査（`loop-market-research`）の実際の費用。** 見積もりは 1 回 750 クレジット、上限は 900。OpenSEO の画面の残高と比べる。
+- **`daily-propose` が 1200 秒・60 ターンに収まったか。** 市場調査と企画も読むので、読むものが増えている。実行記録が時間切れ・ターンの上限で終わっていたら、`ops/schedules/daily-propose.yaml` の `timeout_sec`・`max_turns` を PR で上げる（05:00 の `monthly-analysis` と重ならない範囲で）。
+- **作成のジョブが 8 時までに終わり、人の確認（PR → 読んで OK・公開 → 配信）が 3〜4 日に収まったか。**
 
 ### 5.4 エージェントの実行をやり直す（項目の行を消す）
 
@@ -175,9 +201,20 @@ sqlite3 "$D/e15.sqlite" "DELETE FROM kv WHERE key = 'campaign-asset-upload:done:
 sudo systemctl start comegin-control
 ```
 
-7. **続けてすぐ** `cycle-distributable` を手で起動し、終わるまで `cycle-collect` を動かさない（毎日 07:00 にも自動で動くので、またがない）。先に `cycle-collect` が動くと、前の成功した実行から項目が作り直され、その E-13 は選び直されない。項目が戻っていたら、6 からやり直す。**`/runs` で、実行の対象がこの PRP であることを確かめる。** 番号の小さい未着手の E-13 があると、そちらが先に選ばれる。その実行が終わってから、もう一度起動する。
+7. **続けてすぐ** `cycle-distributable` を手で起動し、終わるまで `cycle-collect` を動かさない（毎日 07:00 にも自動で動くので、またがない）。先に `cycle-collect` が動くと、前の成功した実行から項目が作り直され、その E-13 は選び直されない。項目が戻っていたら、6 からやり直す。手で起動しなければ、その夜の 01:30 に自動で動く。**`/runs` で、実行の対象がこの PRP であることを確かめる。** 番号の小さい未着手の E-13 があると、そちらが先に選ばれる。その実行が終わってから、もう一度起動する。
 
 ほかの作用のジョブ（`cycle-apply-content` の `article`、`cycle-campaign` の `campaign`、`cycle-apply-code` の `code`）も、`kind` を替えれば同じ形でやり直せる。作業場や Strapi・Mautic に残った下書きは、先に片づける。
+
+**支える記事だけをやり直すとき**は、配布物の行には触らず、支える記事の行だけを消す。支える記事の項目は `kind = 'article'` で、`source_ref` が `<PRP>#<slug>`。Strapi に残った下書きを消してから、6 の 1 つ目の `DELETE` を次に替えて行う（6 の 2 つ目は行わない）。
+
+```bash
+S=<支える記事の slug>
+sqlite3 "$D/e15.sqlite" "DELETE FROM cycle_items WHERE kind = 'article' AND source_ref = '$P#$S' AND state IN ('preparing', 'awaiting_review', 'rejected', 'failed_check'); SELECT changes();"   # 1 が出る
+```
+
+続けて、6 の 3 つ目で監視アプリを起動し、**すぐ** `cycle-support-article` を手で起動する。`/runs` で、実行の対象がこの PRP かを確かめる（まだ支える記事の無い、番号の小さい E-13 があると、そちらが先に選ばれる。そのときは、終わってからもう一度起動する）。**終わるまで `cycle-collect` を動かさない**（毎日 07:00 をまたがない。先に動くと、前の実行から項目が作り直され、この記事は選び直されない）。項目が戻っていたら、消す所からやり直す。手で起動しなければ、その夜の 02:15 に自動で動く。
+
+- 配布物を差し戻しても、支える記事の項目は自動では閉じない。解説記事を作り直さないなら、支える記事も人が差し戻す。
 
 ### 5.5 原稿を直した後に、ファイルを上げ直す（印を消す）
 

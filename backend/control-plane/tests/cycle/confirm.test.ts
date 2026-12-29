@@ -425,33 +425,29 @@ describe("distributable の確かめ（異常系）", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 配信の確認の後の掃除。反映の判定が見る直近 6 周より前の配信の、項目ごとの記事の一覧を消す
+// 配信の確認の後の掃除。反映の判定が見る直近 24 周より前の配信の、項目ごとの記事の一覧を消す
 // ---------------------------------------------------------------------------
 
-/** C-2026-12-21 より前の周（古い順）。C-2026-12-21 と合わせて 7 周になり、最も古い 1 周が直近 6 周から外れる */
-const OLDER_CYCLES: [string, string, string][] = [
-  ["C-2026-09-28", "2026-09-28T00:00:00+09:00", "2026-10-12T00:00:00+09:00"],
-  ["C-2026-10-12", "2026-10-12T00:00:00+09:00", "2026-10-26T00:00:00+09:00"],
-  ["C-2026-10-26", "2026-10-26T00:00:00+09:00", "2026-11-09T00:00:00+09:00"],
-  ["C-2026-11-09", "2026-11-09T00:00:00+09:00", "2026-11-23T00:00:00+09:00"],
-  ["C-2026-11-23", "2026-11-23T00:00:00+09:00", "2026-12-07T00:00:00+09:00"],
-  ["C-2026-12-07", "2026-12-07T00:00:00+09:00", "2026-12-21T00:00:00+09:00"],
-];
+/** C-2026-12-21 より前の周（古い順。14 日ずつ 24 個）。C-2026-12-21 と合わせて 25 周になり、最も古い 1 周が直近 24 周から外れる */
+const OLDER_CYCLES: [string, string, string][] = Array.from({ length: 24 }, (_, i) => {
+  const day = (offset: number) => new Date(Date.UTC(2026, 11, 21) - offset * 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return [`C-${day(24 - i)}`, `${day(24 - i)}T00:00:00+09:00`, `${day(23 - i)}T00:00:00+09:00`];
+});
 
 function setupOldDeploys() {
   const base = setup();
   for (const [cycleId, startsAt, endsAt] of OLDER_CYCLES) base.ctx.cycles.openCycle(cycleId, startsAt, endsAt, false);
   const add = (sourceRef: string, state: "executed" | "confirmed", cycleId: string) =>
     addDeploy(base.ctx, sourceRef, state, PUBLISHED, [ARTICLE], { cycleId });
-  add("deploy:old", "confirmed", "C-2026-09-28");
-  add("deploy:old-unconfirmed", "executed", "C-2026-09-28");
-  add("deploy:window", "confirmed", "C-2026-10-12");
+  add("deploy:old", "confirmed", OLDER_CYCLES[0]![0]);
+  add("deploy:old-unconfirmed", "executed", OLDER_CYCLES[0]![0]);
+  add("deploy:window", "confirmed", OLDER_CYCLES[1]![0]);
   const kept = (sourceRef: string) => base.ctx.kv.get(itemSnapshotKey(sourceRef));
   return { ...base, kept };
 }
 
 describe("配信の確認の後の、古い配信の記事の一覧の掃除（正常系）", () => {
-  it("入力: 直近 6 周より前の確かめ済みの配信の分を消し、6 周の中と確かめていない配信の分は残す", async () => {
+  it("入力: 直近 24 周より前の確かめ済みの配信の分を消し、24 周の中と確かめていない配信の分は残す", async () => {
     const { ctx, deps, item, kept } = setupOldDeploys();
     ctx.kv.set(itemSnapshotKey("source-1"), snapshotOf(PUBLISHED));
     await confirmExecutedItem(ctx, item, deps);

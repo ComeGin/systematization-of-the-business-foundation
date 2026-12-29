@@ -155,3 +155,64 @@ describe("markReflections の distributable（正常系）", () => {
     expect(stuck).toMatchObject({ not_executed: 1, not_deployed: 0 });
   });
 });
+
+/** 配布物と同じ E-13 の支える記事を、確かめ済みで置く（下書きは doc2） */
+function addSupport(s: ReturnType<typeof setup>): () => CycleItem {
+  const created = s.ctx.cycles.upsertItem({
+    cycleId: CYCLE,
+    kind: "article",
+    stage: "draft",
+    sourceRef: "PRP-2026-0010#care-wage",
+    proposalId: "PRP-2026-0010",
+    title: "支える記事",
+    summary: "支える記事",
+    evidence: [],
+    preview: {
+      kind: "article",
+      documentId: "doc2",
+      slug: "care-wage",
+      titleText: "支える記事",
+      description: "説明",
+      coverUrl: "https://cms.example.com/uploads/cover.png",
+      bodyMarkdown: "本文",
+      draftUpdatedAt: DRAFTED,
+    },
+    state: "awaiting_review",
+  });
+  s.ctx.cycles.transition(created.itemId, ["awaiting_review"], "confirmed", "確かめた");
+  return () => s.ctx.cycles.getItem(created.itemId)!;
+}
+
+describe("markReflections の支える記事", () => {
+  const SUPPORT_URL = `${SITE}/blog/care-wage/`;
+  const both = JSON.stringify(
+    [
+      ["doc1", "kiroku"],
+      ["doc2", "care-wage"],
+    ].map(([documentId, slug]) => ({ documentId, slug, publishedAt: PUBLISHED, updatedAt: PUBLISHED })),
+  );
+  const mark = (s: ReturnType<typeof setup>) =>
+    markReflections(s.ctx.cycles, listRecentItems(s.ctx.cycles), { ...s.deps, github: null, issueNumber: null });
+
+  describe("正常系", () => {
+    it("入力: 解説記事と支える記事を含む配信は、両方の reflectedAt を記録し、E-13 は 1 件だけ返す", async () => {
+      const s = setup();
+      const support = addSupport(s);
+      const deploy = addDeploy(s.ctx, "deploy:1", both, [ARTICLE, SUPPORT_URL]);
+      await expect(mark(s)).resolves.toEqual(new Map([[deploy.itemId, ["PRP-2026-0010"]]]));
+      expect(s.item().reflectedAt).toBe(deploy.updatedAt);
+      expect(support().reflectedAt).toBe(deploy.updatedAt);
+      expect(countReflection(listRecentItems(s.ctx.cycles), s.ctx.cycles.getCycle(CYCLE)!).reflectedFromProposals).toBe(1);
+    });
+  });
+
+  describe("異常系", () => {
+    it("入力: 支える記事だけを含む配信は reflectedAt を記録するが、E-13 は返さない（applied_at の案内を出さない）", async () => {
+      const s = setup("executed");
+      const support = addSupport(s);
+      const deploy = addDeploy(s.ctx, "deploy:1", both, [SUPPORT_URL]);
+      await expect(mark(s)).resolves.toEqual(new Map());
+      expect(support().reflectedAt).toBe(deploy.updatedAt);
+    });
+  });
+});

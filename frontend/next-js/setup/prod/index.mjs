@@ -14,7 +14,7 @@
 //   4b. 「設定の状況」(/setup-status) の読み取り専用の主体: IAM ユーザー comegin-prod-status-reader（管理ポリシー comegin-prod-status-reader だけ）と、
 //       そのキーの資格情報ファイル（600）、参照専用の GitHub トークンのファイル（600。fine-grained PAT〈github_pat_〉でリポジトリの読み取りが 200・X-OAuth-Scopes なし。読み取り専用かは機械で確かめられない）。
 //       どちらも作成・発行は人（cloud/README.md の 4.5.3）。ファイルの置き場は ~/.config/comegin/status-reader/
-//   4c. 改善の周（14 日）の設定（2026-11-09。docs/superpowers/specs/2026-11-09-improvement-cycle-design.md の 6 節）。止まる id は次のとおり:
+//   4c. 改善の周（2027-01-11 から週 2 回。それより前は 14 日。ADR-41）の設定（2026-11-09。docs/superpowers/specs/2026-11-09-improvement-cycle-design.md の 6 節）。止まる id は次のとおり:
 //       agent-worktree（エージェント専用の作業場 CONTROL_WORKTREE。開発のリポジトリ・main のチェックアウトと 3 つとも別の場所）・
 //       cycle（CONTROL_CYCLE_ANCHOR が無い・月曜でない）・strapi-tokens（本番の Strapi の URL と読み取りトークン。書き込みトークンは任意）・
 //       deploy-values（配信のコマンドに埋める 3 つ。バケットとディストリビューション ID は prod.conf に無ければスタックの出力から）・
@@ -597,11 +597,12 @@ export const CYCLE_JOB_IDS = [
   "cycle-apply-content",
   "cycle-apply-code",
   "cycle-distributable",
+  "cycle-support-article",
   "cycle-campaign",
   "article-cover",
   "campaign-asset-upload",
   "campaign-send",
-  // campaign-video-render（2026-12-25）は入れない。手動で起動するジョブ（daily_manual）で周のジョブではなく、有効化の検査の対象外
+  // campaign-video-render（2026-12-25。2026-12-29 から毎日 03:30 の自動）は入れない。要る設定（CONTROL_VIDEO_RENDER_*・GEMINI_API_KEY）は、video-render と gemini の検査が別に見る
 ];
 
 /** main のチェックアウトの ops/schedules で enabled: true の周のジョブ（無ければ空） */

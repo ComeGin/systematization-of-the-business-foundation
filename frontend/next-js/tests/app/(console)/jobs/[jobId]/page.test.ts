@@ -56,6 +56,7 @@ function job(id: string): JobStatus {
       io: null,
       cycleDays: null,
       proposalKinds: null,
+      supportArticles: false,
       dailyManual: false,
     },
     nextRunAt: null,

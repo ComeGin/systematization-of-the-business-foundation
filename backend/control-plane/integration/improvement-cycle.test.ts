@@ -37,6 +37,7 @@ import {
   buildEnvRecord,
   commitAll,
   correlationIdOf,
+  currentCycle,
   cycleProposalText,
   distributableDraft,
   itemOf,
@@ -86,7 +87,7 @@ vi.mock("@aws-sdk/client-sns", () => import("./helpers/aws-mock.js").then((m) =>
 vi.mock("@anthropic-ai/claude-agent-sdk", () => import("./helpers/agent-sdk.js").then((m) => m.sdkModule));
 vi.mock("openai", () => import("./helpers/openai-mock.js").then((m) => m.openaiModule));
 
-/** 周の起点（今日を含む週の月曜）。今日は周の 0〜6 日目になる */
+/** 周の起点（今日を含む週の月曜）。今日の周の ID は currentCycle(ANCHOR) で取る（2027-01-11 からは木曜始まりの周がある） */
 const ANCHOR = mondayOfThisWeekJst();
 const YEAR = jstYear();
 /** 承認した人（監視アプリにログインした R2 のメール） */
@@ -97,7 +98,7 @@ const AWS_ENV = { AWS_REGION: "ap-northeast-1", RUNLOG_BUCKET: "it-comegin-runlo
 const DEPLOY_ENV = { CONTROL_DEPLOY_BUCKET: "it-comegin-site", CONTROL_DEPLOY_DISTRIBUTION_ID: "EITCYCLE0001", CONTROL_DEPLOY_AWS_PROFILE: "it-deploy" };
 const ALERT_TOPIC = "arn:aws:sns:ap-northeast-1:000000000000:it-comegin-alert";
 const LINK_BASE = "http://127.0.0.1:3200";
-const ZERO_REFLECTION_SUBJECT = "[ComeGin 改善ループ] この周は反映できなかった";
+const ZERO_REFLECTION_SUBJECT = "[ComeGin 改善ループ] 2 ループ続けて反映できなかった";
 
 let fx: Fixture;
 let site: PublicSite;
@@ -372,7 +373,7 @@ describe("改善ループの 1 周（結合）", () => {
           const opened = await runJob("cycle-open");
           expect(opened).toMatchObject({ outcome: "success", builtin: "cycle-open", trigger: "manual" });
           const cycleId = opened.targetIds[0]!;
-          expect(cycleId).toBe(`C-${ANCHOR}`);
+          expect(cycleId).toBe(currentCycle(ANCHOR).cycleId);
           expect(opened.summary).toContain("作業場の合わせは無効");
 
           // ---- ① データ取得: 観測エージェントがシグナルを E-12 にする（GSC の実績と、Chatwoot の問い合わせ） ----
@@ -778,6 +779,17 @@ describe("改善ループの 1 周（結合）", () => {
       return { cycleId, item: itemOf(await plane.getCycle(cycleId), "manual", `PRP-${YEAR}-0101`) };
     }
 
+    /** 直前の周を、反映 0 件のまま開いておく（知らせは 0 件が 2 周続いたときだけ。閉じるのは、次に動く cycle-collect か cycle-close） */
+    async function openPreviousCycle(): Promise<string> {
+      const { startsAt } = currentCycle(ANCHOR);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(Date.parse(startsAt) - 60 * 60_000));
+      const previous = await plane.startCycle(ACTOR);
+      vi.useRealTimers();
+      expect(previous.cycle).toMatchObject({ endsAt: startsAt, closedAt: null });
+      return previous.cycle!.cycleId;
+    }
+
     /** 承認済み main の E-13（作用のジョブが受け取る） */
     function approvedProposal(id: string, kind: CycleProposalOptions["kind"], identifier = "url_path=/", description = `${kind} の改修`): void {
       writeAt(
@@ -811,7 +823,8 @@ describe("改善ループの 1 周（結合）", () => {
       await expectInputError(plane.startCycle(""), /操作した人が空/);
       expect(await plane.listCycles()).toEqual([]);
       // 開いていない周は、画面に理由だけを出す
-      expect(await plane.getCycle(`C-${ANCHOR}`)).toMatchObject({ cycle: null, reason: `C-${ANCHOR} はまだ開かれていない`, items: [] });
+      const { cycleId } = currentCycle(ANCHOR);
+      expect(await plane.getCycle(cycleId)).toMatchObject({ cycle: null, reason: `${cycleId} はまだ開かれていない`, items: [] });
     });
 
     it("入力: 確認項目の不足・重複・定義に無い id、画面で見た後に更新された項目では OK できず、OK 待ちのまま承認の記録も残らない", async () => {
@@ -1120,12 +1133,17 @@ describe("改善ループの 1 周（結合）", () => {
       }
     });
 
-    it("サーバ: 反映 0 件で期間が終わった周は、cycle-close が止まった場所を SNS で知らせて閉じる（期間の途中では閉じない）", async () => {
+    it("サーバ: 反映 0 件の周が 2 つ続くと、cycle-close が止まった場所を SNS で知らせて閉じる（1 つ目は知らせない。期間の途中では閉じない）", async () => {
       const id = `PRP-${YEAR}-0110`;
       writeAt(fx.worktree, `docs/proposals/${id}.md`, cycleProposalText({ id, kind: "technical_seo", identifier: "url_path=/", description: "canonical を直す", evidence: EVIDENCE }));
       openPlane();
-      const cycleId = (await runJob("cycle-collect")).targetIds[0]!;
+      const previousId = await openPreviousCycle();
+      const collected = await runJob("cycle-collect");
+      const cycleId = collected.targetIds[0]!;
       expect(itemOf(await plane.getCycle(cycleId), "proposal", id).state).toBe("awaiting_review");
+      // 1 つ目の 0 件の周は、cycle-collect が知らせずに閉じる
+      expect((await plane.listCycles()).find((row) => row.cycleId === previousId)!.closedAt).not.toBeNull();
+      expect(snsPublishes()).toEqual([]);
 
       // 期間の途中: 手で起動しても閉じない（閉じると取り消せない）
       expect(await runJob("cycle-close")).toMatchObject({ outcome: "skipped" });
@@ -1159,6 +1177,7 @@ describe("改善ループの 1 周（結合）", () => {
         throw awsError("AuthorizationErrorException", 403);
       });
       openPlane();
+      await openPreviousCycle();
       const view = await plane.startCycle(ACTOR);
       const cycleId = view.cycle!.cycleId;
       vi.useFakeTimers({ toFake: ["Date"] });
@@ -1175,7 +1194,9 @@ describe("改善ループの 1 周（結合）", () => {
   });
 
   describe("配布物（distributable）と、公開済みの記事を紹介するキャンペーン", () => {
-    const THEME = "it-annual-check";
+    /** テーマの slug。新規の紹介記事の slug はこれと同じだけが許される（フック）。開発の Strapi でぶつからないよう、実行ごとに変える */
+    const THEME = `${RUN_ID}-dist`;
+    const SUPPORT = { slug: `${RUN_ID}-support`, query: "年次の点検 記録 項目", question: "年次の点検では何を記録するか" };
     const V1 = `PRP-${YEAR}-0201`;
     const V2 = `PRP-${YEAR}-0202`;
 
@@ -1189,7 +1210,7 @@ describe("改善ループの 1 周（結合）", () => {
     }
 
     /** distributable の E-13 を承認する。description の先頭の 3 行を監視アプリが読む */
-    function approveDistributable(id: string, version: number, edition: "新規" | "改訂", plugin: "あり" | "なし"): void {
+    function approveDistributable(id: string, version: number, edition: "新規" | "改訂", plugin: "あり" | "なし", support?: typeof SUPPORT): void {
       approveInMain(
         {
           id,
@@ -1197,6 +1218,7 @@ describe("改善ループの 1 周（結合）", () => {
           entity: "E-04",
           identifier: `distributable:${THEME}@v${version}`,
           description: `読者: welfare_partner\n版: ${edition}\nPlugin の変更: ${plugin}\n\n年次の点検の Plugin と紹介記事`,
+          support,
           evidence: EVIDENCE,
         },
         200 + version,
@@ -1233,9 +1255,9 @@ describe("改善ループの 1 周（結合）", () => {
     }
 
     /** 版 1 の紹介記事の下書きと、Plugin・表紙の原稿を作る */
-    async function draftV1(local: Cleanup): Promise<DistributableRun & { slug: string }> {
-      const slug = `${RUN_ID}-dist`;
-      approveDistributable(V1, 1, "新規", "あり");
+    async function draftV1(local: Cleanup, support?: typeof SUPPORT): Promise<DistributableRun & { slug: string }> {
+      const slug = THEME;
+      approveDistributable(V1, 1, "新規", "あり", support);
       const drafted = await runDistributable(
         V1,
         async (guard) => {
@@ -1404,6 +1426,81 @@ describe("改善ループの 1 周（結合）", () => {
           expect(Buffer.from(await zip.arrayBuffer()).subarray(0, 2).toString("latin1")).toBe("PK");
           expect(await distLines()).toEqual([distLine(1, V1, slug, "yes")]);
           expect((await collectItem("distributable", V1)).reflectedAt).not.toBeNull();
+        } finally {
+          await local.runAll();
+        }
+      },
+      300_000,
+    );
+
+    it(
+      "正常系: 支える記事は解説記事の下書きができてから 1 本だけ作られ、解説記事を公開するまで OK できない",
+      async () => {
+        const local = new Cleanup();
+        try {
+          openPlane();
+          // 配布物がまだ無い夜は見送り、待っている E-13 を残す
+          approveDistributable(V1, 1, "新規", "あり", SUPPORT);
+          const waiting = await runJob("cycle-support-article");
+          expect(waiting.outcome).toBe("skipped");
+          expect(waiting.skipReason).toContain(`${V1}（配布物の項目がまだ無い）`);
+
+          // 配布物と解説記事の下書き。支える記事が付いた E-13 でも、配布物の作り方は変わらない
+          const explainer = await draftV1(local, SUPPORT);
+          expect(explainer.run.outcome).toBe("success");
+
+          // 同じ夜の続き: 監視アプリが 1 件選んで SUPPORT: の行で渡す。Web は読めて、書けるのは渡した slug の下書きだけ
+          const recorder = stepRecorder();
+          let documentId = "";
+          const article = { title: `${RUN_ID} 年次の点検で記録する項目`, slug: SUPPORT.slug, description: "年次の点検で記録する項目" };
+          script([
+            init(),
+            recorder.step(async (options) => {
+              await recorder.guard(options, "WebSearch", { query: SUPPORT.query });
+              await recorder.guard(options, "mcp__strapi-prod__update_article", { documentId: explainer.documentId, data: { title: "書き換え" } });
+              await recorder.guard(options, "mcp__strapi-prod__create_article", { data: { ...article, slug: `${SUPPORT.slug}-2` } });
+              await recorder.guard(options, "mcp__strapi-prod__create_article", { data: article });
+              documentId = await createDraftArticle({ ...article, body: `## 記録する項目\n\n[点検の Plugin の使い方](/blog/${THEME}/)も参照してください。` });
+              local.add(`記事 ${documentId}`, () => deleteArticle(documentId));
+            }),
+            later(() => result(`SUMMARY: 支える記事の下書きを 1 本作った\nCREATED: article=${documentId}\nTARGET_IDS: ${V1},${documentId}`)),
+          ]);
+          const run = await runJob("cycle-support-article");
+          recorder.assertClean();
+          expect(run).toMatchObject({ outcome: "success", trigger: "proposal", agentName: "content-writer" });
+          expect(run.targetIds.slice(0, 2)).toEqual([V1, `support:${SUPPORT.slug}`]);
+          expect(lastQuery().prompt).toContain(`PRP: ${V1}\nSUPPORT: slug=${SUPPORT.slug} plan_id=none explainer=/blog/${THEME}/`);
+          expect(recorder.guards.map(({ output }) => Object.keys(output))).toEqual([[], ["hookSpecificOutput"], ["hookSpecificOutput"], []]);
+
+          // もう一度動かしても、同じ記事を作らない
+          expect((await runJob("cycle-support-article")).outcome).toBe("skipped");
+
+          // 解説記事が公開される前は OK できない（アイキャッチは先に付けておく）
+          const coverId = await attachTestCover(documentId, writeToken.accessKey);
+          local.add(`メディア ${coverId}`, () => deleteUploadFile(coverId));
+          const supportItem = async (): Promise<ViewItem> => {
+            expect(await runJob("cycle-collect")).toMatchObject({ outcome: "success" });
+            const items = (await plane.getCycle()).items.filter((item) => item.sourceRef === `${V1}#${SUPPORT.slug}`);
+            expect(items).toHaveLength(1);
+            return items[0]!;
+          };
+          const before = await supportItem();
+          expect(before).toMatchObject({
+            kind: "article",
+            state: "awaiting_review",
+            preview: { documentId, explainer: { path: `/blog/${THEME}/`, published: false, linked: true } },
+          });
+          await expectInputError(approve(before), /がまだ公開されていない/);
+
+          // 人が解説記事を公開すると OK でき、支える記事も公開できる
+          await publishArticle(explainer.documentId);
+          const ready = await supportItem();
+          expect(ready.preview).toMatchObject({ explainer: { published: true, linked: true } });
+          await approve(ready);
+          await publishArticle(documentId);
+          await plane.markCycleItemExecuted(ready.itemId, ACTOR);
+          // 記事の項目は、公開を確かめた時点で確かめ済みになる（配信を待つのは配布物の項目だけ）
+          await waitItemState(ready.cycleId, ready.itemId, "confirmed");
         } finally {
           await local.runAll();
         }

@@ -51,7 +51,7 @@ const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX miswrite_found_at ON miswrite_candidates (found_at);
   `,
-  // 改善ループ（14 日の周・周の項目・人の承認の記録）
+  // 改善ループ（周・周の項目・人の承認の記録）
   `
   CREATE TABLE cycles (
     cycle_id TEXT PRIMARY KEY,

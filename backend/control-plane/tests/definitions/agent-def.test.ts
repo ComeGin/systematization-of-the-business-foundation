@@ -178,6 +178,76 @@ describe("実在のエージェント定義（リポジトリ直下の .claude/a
       }
     });
 
+    it.skipIf(!root)("knowledge-scout のツールには、検索数と KD を調べる 2 つがあり、書き込みの MCP は無い", async () => {
+      const scout = await loadAgentDefinition(root!, "knowledge-scout");
+      expect([...scout.tools].sort()).toEqual(
+        [
+          "Read",
+          "Glob",
+          "Grep",
+          "Write",
+          "WebSearch",
+          "WebFetch",
+          "mcp__openseo__whoami",
+          "mcp__openseo__list_projects",
+          "mcp__openseo__get_project_context",
+          "mcp__openseo__research_keywords",
+          "mcp__openseo__get_keyword_metrics",
+          "mcp__openseo__find_serp_competitors",
+          "mcp__openseo__get_domain_overview",
+          "mcp__openseo__get_ranked_keywords",
+          "mcp__openseo__get_backlinks_overview",
+          "mcp__openseo__get_serp_results",
+          "mcp__openseo__list_saved_keywords",
+          "mcp__strapi-prod__list_keyword",
+          "mcp__strapi-prod__get_keyword",
+        ].sort(),
+      );
+    });
+
+    it.skipIf(!root)("content-writer のツールは、読み取り・Web・Strapi の企画と記事だけ（ファイルの書き込みは無い）", async () => {
+      const writer = await loadAgentDefinition(root!, "content-writer");
+      expect([...writer.tools].sort()).toEqual(
+        [
+          "Read",
+          "Glob",
+          "Grep",
+          "WebSearch",
+          "WebFetch",
+          "mcp__strapi-prod__list_content-plan",
+          "mcp__strapi-prod__get_content-plan",
+          "mcp__strapi-prod__update_content-plan",
+          "mcp__strapi-prod__list_keyword",
+          "mcp__strapi-prod__get_keyword",
+          "mcp__strapi-prod__list_article",
+          "mcp__strapi-prod__get_article",
+          "mcp__strapi-prod__create_article",
+          "mcp__strapi-prod__update_article",
+          "mcp__strapi-prod__list_category",
+        ].sort(),
+      );
+    });
+
+    it.skipIf(!root)("content-planner のツールは、読み取り・Web・Strapi の企画の作成だけ（企画の更新は無い。記事とキーワードは参照だけ）", async () => {
+      const planner = await loadAgentDefinition(root!, "content-planner");
+      expect([...planner.tools].sort()).toEqual(
+        [
+          "Read",
+          "Glob",
+          "Grep",
+          "WebSearch",
+          "WebFetch",
+          "mcp__strapi-prod__list_keyword",
+          "mcp__strapi-prod__get_keyword",
+          "mcp__strapi-prod__list_content-plan",
+          "mcp__strapi-prod__get_content-plan",
+          "mcp__strapi-prod__create_content-plan",
+          "mcp__strapi-prod__list_article",
+          "mcp__strapi-prod__get_article",
+        ].sort(),
+      );
+    });
+
     it.skipIf(!root)("入力: distributable-builder のツールは、読み書き・Web・Strapi の記事だけ（Mautic は無い）", async () => {
       const builder = await loadAgentDefinition(root!, "distributable-builder");
       expect([...builder.tools].sort()).toEqual(
@@ -198,16 +268,17 @@ describe("実在のエージェント定義（リポジトリ直下の .claude/a
       );
     });
 
-    it.skipIf(!root)("入力: campaign-planner のツールは、読み取り・Mautic の参照と作成・記事の参照だけ（Web・ファイルの書き込み・記事の作成と更新は無い）", async () => {
+    it.skipIf(!root)("入力: campaign-planner のツールは、読み取り・Web・Mautic の参照と作成・記事の参照だけ（ファイルの書き込み・記事の作成と更新は無い）", async () => {
       const planner = await loadAgentDefinition(root!, "campaign-planner");
       expect([...planner.tools].sort()).toEqual(
         [
           "Read",
           "Glob",
           "Grep",
+          "WebSearch",
+          "WebFetch",
           "mcp__mautic-prod__mautic_list_records",
           "mcp__mautic-prod__mautic_get_record",
-          "mcp__mautic-prod__mautic_list_lookup",
           "mcp__mautic-prod__mautic_create_record",
           "mcp__strapi-prod__list_article",
           "mcp__strapi-prod__get_article",
