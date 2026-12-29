@@ -120,6 +120,7 @@
   | `get_serp_results` 10 語まで | 50 |
 
   `knowledge-scout` の `tools` に `research_keywords`・`get_keyword_metrics` を足す。定期実行では `find_serp_competitors`・`get_domain_overview`・`get_backlinks_overview`・`get_ranked_keywords` を使わない（高い。手で起動したときの手順は変えない）。
+- **1 テーマに 1 ファイルとし、同じテーマの語も残す（2026-12-29 に追加）。** 最初の形は語ごとに別の話題を書いたので、`PRP-2026-0011` では 2 本目の語の観測が無く、支える記事が `[]` になった（調査の応答には同じテーマの語が 51 個あったが、記録していなかった）。代表の語は、道具系で検索数の最も多いものにし、問いの違う語を 5 語まで本文の `(e) 同じテーマの語` に書く。`proposal-writer` は支える記事の語をここから選ぶ。呼び出しは増やさない。
 - **シードの配分は福祉 4・ICP 2。** ICP の語に使えるものが無ければ、福祉だけでもよい。道具を求める語（ひな形・チェックリスト・計算など。一覧の正本は `proposal-writer.md`）を優先する。過去 30 日の `source: market` の `E-12` と、`E-01` にある語は買い直さない。
 - 福祉の語は、公的な出典（省庁・公的研究機関・公益法人）を Web で調べ、URL・発行元・年度を本文に書く（今の月次の手順を引き継ぐ）。支える記事を書く `content-writer` も Web を読めるので（5.6）、ここの出典は出発点で、足りなければ書くときに調べる。
 - 出力は語ごとの `E-12`（`docs/audits/market/`、`target_ref: "market serp=<語句>"`）。`metrics` に `MARKET-search-volume` と `MARKET-kd` を足す（DA-02 の指標の定義にも足す）。本文に `読者:` の行（`midsize_owner` か `welfare_partner`）と上位の顔ぶれを書く。1 回に 6 ファイルまで。

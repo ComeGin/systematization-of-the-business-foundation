@@ -15,7 +15,7 @@
 | 01:00 | `cycle-content-plan` | 承認したテーマの企画（解説記事と支える記事）ができたか。できていれば、その日に承認する（2 の 4） |
 | 01:30             | `cycle-distributable`                    | 企画を承認したテーマの Plugin の原稿と、解説記事の下書きができたか。`skipped` なら理由（企画の承認待ちなど）                                                                      |
 | 02:15             | `cycle-support-article`                  | 支える記事の下書きができたか。`skipped` なら、待っている E-13 の番号と理由                                                          |
-| 02:30（月・木）   | `loop-market-research`                   | 語ごとの E-12 が書かれたか、使ったクレジット                                                                                        |
+| 02:30（月・木）   | `loop-market-research`                   | テーマごとの E-12 が書かれたか、本文の `(e) 同じテーマの語` があるか、使ったクレジット                                                      |
 | 03:00（月曜以外） | `article-cover`                          | アイキャッチの無い下書きに画像が付いたか                                                                                            |
 | 03:30             | `campaign-video-render`                  | 動画が書き出されたか。`skipped` でコマンドが出ていれば、人が端末で書き出す（2 の 6）                                                |
 | 04:00             | `daily-observe-seo`・`daily-observe-ops` | E-12 が書かれたか                                                                                                                   |
