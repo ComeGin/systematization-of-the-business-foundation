@@ -400,7 +400,7 @@ describe("campaignVideoRender", () => {
       expect(pair("--security-opt")).toBe("no-new-privileges");
       expect(pair("--pids-limit")).toBe("4096");
       expect(args).toContain("--read-only");
-      expect(pair("--tmpfs")).toBe("/tmp:rw,noexec,nosuid,nodev,size=1g");
+      expect(pair("--tmpfs")).toBe("/tmp:rw,noexec,nosuid,nodev,size=2g");
       expect(pair("--memory")).toBe("4g");
       expect(pair("--memory-swap")).toBe("4g");
       expect(pair("--user")).toBe(`${process.getuid!()}:${process.getgid!()}`);

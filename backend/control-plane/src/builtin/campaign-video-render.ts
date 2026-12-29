@@ -113,7 +113,9 @@ const RENDER_WORKERS = "2";
 /** コンテナのメモリの上限（スワップなし）。--shm-size の 2 GB と /tmp の tmpfs もこの中に数えられる */
 const CONTAINER_MEMORY = "4g";
 /** 読み取り専用のルートの中で書ける /tmp（Chrome・fontconfig・hyperframes の一時の置き場。exec は許さない） */
-const CONTAINER_TMPFS = "/tmp:rw,noexec,nosuid,nodev,size=1g";
+// hyperframes は書き出す前に /tmp の空きを調べ、足りないと始めずに終了コード 1 で止まる。1g では起動の直後の数 KB で空きが 1 GB を割って止まった（2026-12-29）。
+// size は上限で、予約ではない（実際に使うのは数 MB。CONTAINER_MEMORY の中に数えられる）
+const CONTAINER_TMPFS = "/tmp:rw,noexec,nosuid,nodev,size=2g";
 /** 50 MB（MAX_VIDEO_BYTES）のうち映像に回す割合（コンテナの箱・ビットレートの揺れの余裕） */
 const VIDEO_SIZE_MARGIN = 0.9;
 /** 音声（AAC）に見込むビットレート（kbps。hyperframes の既定より多めに見る） */

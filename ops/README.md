@@ -39,7 +39,7 @@ ops/
 
 ### 一覧（有効かどうかの正本は各 YAML の `enabled`）
 
-無効（`enabled: false`）は 14 本（2026-12-29）。`heartbeat` は有効にしない。ほかは監視アプリから手で起動できる: 日中の手動 5 本（`daily-observe-conversations`・`daily-observe-analytics`・`daily-miswrite-check`・`cycle-campaign`・`campaign-send`）、キーワードの経路 4 本（`weekly-keyword-research`・`monthly-market-research`・`weekly-content-plan`・`weekly-content-draft`）、`cycle-apply-content`・`cycle-apply-code`、`cycle-open`・`cycle-close`（同じことを `cycle-collect` が行う）。
+無効（`enabled: false`）は 12 本（2026-12-29）。`heartbeat` は有効にしない。ほかは監視アプリから手で起動できる: 日中の手動 5 本（`daily-observe-conversations`・`daily-observe-analytics`・`daily-miswrite-check`・`cycle-campaign`・`campaign-send`）、キーワードの経路 4 本（`weekly-keyword-research`・`monthly-market-research`・`weekly-content-plan`・`weekly-content-draft`）、`cycle-open`・`cycle-close`（同じことを `cycle-collect` が行う）。
 
 | id | 種類 | 実行 | 内容 |
 |---|---|---|---|
@@ -70,8 +70,8 @@ ops/
 | `cycle-open` | builtin | 毎週月曜・木曜 00:00（**無効**。周を開くのは `cycle-collect` も行う） | 改善ループの周の始まり。周の 0 日目だけ今日の周を開き、期間が終わった周を閉じる。**0 日目でなければ処理の中で見送る**（builtin に `cycle_days` は使えない）。作業場を `origin/main` に合わせる（作業場が名前のあるブランチにいるときは合わせない） |
 | `cycle-collect` | builtin | 毎日 07:00 | 今日の周を開き、期間の終わった周を閉じてから、周の項目（記事・キャンペーン・コード・配信・提案・手作業）を集めて状態を更新する。作用のジョブの成果物の中身を埋める（作用のジョブが失敗・見送りで終わった項目は「確かめられなかった」にする）。OK 待ちの支える記事は毎回読み直し、解説記事の公開とリンクを確かめる（2026-12-29） |
 | `cycle-close` | builtin | 毎週月曜・木曜 00:05（**無効**。周を閉じるのは `cycle-collect` も行う） | 周の終わり。**期間が終わったのに閉じていない周だけ**を、反映の件数と止まっている場所を数えて閉じる。**反映 0 件の周が 2 つ続いたときだけ SNS で知らせる**（2026-12-29。ADR-41）。閉じる周が無ければ（`cycle-open` が先に閉じたときなど）見送る。閉じる前に今日の周を開く（冪等） |
-| `cycle-apply-content` | agent | **無効。手で起動**（定義の cron は毎日 06:30） | `content-writer`。承認済みの `content_rewrite` の E-13 から記事の下書きを 1 本（`proposal_kinds` で絞る。公開は `R2`）。Web で出典を調べる（2026-12-29） |
-| `cycle-apply-code` | agent | **無効。手で起動**（定義の cron は火〜土 05:00） | `design-implementer`。承認済みの `technical_seo`・`accessibility`・`cta_swap`・`internal_link` の E-13 から、`frontend/verdant-virgo/src/` の差分を作業場に作る（コミットと PR は人）。**作業場の `frontend/verdant-virgo/src` に未コミットの差分があれば見送る**（人がコミットするか、code の項目を差し戻して作業場の差分を捨ててから〈`git -C <作業場> restore --source=HEAD --staged --worktree -- frontend/verdant-virgo/src` と未追跡のファイルの削除。実行は人で、差し戻した code の項目の画面に手順が出る〉、次の E-13 に進む） |
+| `cycle-apply-content` | agent | 毎日 06:30（2026-12-29 に有効にした） | `content-writer`。承認済みの `content_rewrite` の E-13 から記事の下書きを 1 本（`proposal_kinds` で絞る。公開は `R2`）。Web で出典を調べる（2026-12-29） |
+| `cycle-apply-code` | agent | 毎日 05:00（2026-12-29 に有効にした。それまでの定義は火〜土） | `design-implementer`。承認済みの `technical_seo`・`accessibility`・`cta_swap`・`internal_link` の E-13 から、`frontend/verdant-virgo/src/` の差分を作業場に作る（コミットと PR は人）。**作業場の `frontend/verdant-virgo/src` に未コミットの差分があれば見送る**（人がコミットするか、code の項目を差し戻して作業場の差分を捨ててから〈`git -C <作業場> restore --source=HEAD --staged --worktree -- frontend/verdant-virgo/src` と未追跡のファイルの削除。実行は人で、差し戻した code の項目の画面に手順が出る〉、次の E-13 に進む） |
 | `cycle-campaign` | agent | **日中に手動**（毎日の運用。Mautic の 7:50〜24:00。定義の cron は毎週火曜 04:00 で、無効のまま） | `campaign-planner`。承認済みの `email_campaign` の E-13 から、**公開済みの記事を紹介する** Mautic のメール（テンプレートのメール。`template` は `mautic_code_mode`。送信先のセグメントを付けない）とキャンペーンを**未公開で**作る（2026-12-28 に狭めた。ADR-39。2026-12-29 から、公開済みでまだ紹介していない記事を 1 通 1 本で、末尾に停止と再開のリンクを入れる。ADR-40。どの記事を紹介するかは E-13 が決める〈反応が一番良かったテーマ。ADR-41〉。記事・配布ファイルは作らない。それまでは記事と Plugin も作っていた）。紹介する記事が公開されていない E-13 は見送り、次を試す。公開・送信・セグメントの作成はしない。`SITE_URL` が要る。周の何日目でも動く（`cycle_days` は `null`） |
 | `cycle-distributable` | agent | 毎日 01:30（2026-12-29 に日中の手動から変えた。ADR-41） | `distributable-builder`。承認済みの `distributable` の E-13 から、紹介記事の下書き 1 本（新規は作成、改訂は公開済みの記事の下書きを直す）と、作業場の `campaign-assets/<proposal_id>/` の Plugin・動画・PDF の原稿を作る。同じテーマに作業中の配布物（確かめ済み〈`confirmed`〉と差し戻し〈`rejected`〉のほかはすべて。作成中・承認待ち・OK 済み・実行済み・`failed_check`）があれば見送り、次の E-13 を試す。公開・Mautic・画像と動画の書き出し・アップロードはしない。`SITE_URL` が要る |
 | `cycle-support-article` | agent | 毎日 02:15（2026-12-29 に追加。ADR-41） | `content-writer`。承認済みの `distributable` の E-13（新規）の `change.support_articles` から、同じテーマを支える 2 本目の記事の下書きを 1 本作る。どの記事を書くかは監視アプリが 1 件選び、`SUPPORT:` の行で渡す（解説記事の下書きができていて、支える記事の項目がまだ無いもの）。無ければ `skipped`。Web で出典を調べる（公的機関・一次資料） |
@@ -119,11 +119,11 @@ ops/
 | 毎日 04:00 | 観測 2 本（`daily-observe-seo`・`daily-observe-ops`。並列。会話と集計は 2026-11-25 から手動） | 04:15 |
 | 毎週火曜 04:00（**無効**。下の「日中に手動」。定期実行は使わない。有効に戻すなら 7:50 以降にずらす） | `cycle-campaign`（定期実行は使わず、日中に毎日の運用から手動で起動する） | 04:30（有効にしたときだけ） |
 | 毎日 04:30 | `daily-propose`（観測 2 本を `after` で待つ。`timeout_sec` 1200。2026-12-29 に 900 から上げた） | 04:50 |
-| 火〜土 05:00（**無効**。手で起動） | `cycle-apply-code`（`design-implementer`。`daily-i13-file` の前に終わる。毎月 1 日の `monthly-analysis` と時刻が重なる日があるが、書き先が別） | 05:25 |
+| 毎日 05:00 | `cycle-apply-code`（`design-implementer`。`daily-i13-file` の前に終わる。毎月 1 日の `monthly-analysis` と時刻が重なる日があるが、書き先が別） | 05:25 |
 | 毎月 1 日 05:00 | `monthly-analysis`（`daily-propose` と同じ `proposal-writer` なので重ねない。採番の衝突を避ける） | 05:15 |
 | 毎日 05:30〜06:15 | `daily-i13-file` → `daily-silence-check` → `daily-n8n-export`（`daily-miswrite-check` は 2026-11-25 から手動） | 06:25 |
 | 毎日 06:00 | `campaign-asset-upload`（対象が無ければ何もしない。束ね待ち・動画待ち・失敗した分は次の起動で続ける。`daily-silence-check` と同時刻だが、書き先が別） | 06:10 |
-| 毎日 06:30（**無効**。手で起動） | `cycle-apply-content`（`content-writer`。E-13 の経路） | 06:55 |
+| 毎日 06:30 | `cycle-apply-content`（`content-writer`。E-13 の経路） | 06:55 |
 | 毎日 07:00 | `cycle-collect`（作用のジョブが終わった後に項目を集める） | 07:10 |
 | 毎日 07:20 | `nightly-backup`（`cycle-collect` が周の状態を更新した後に、E-15 の SQLite と観測を S3 に置く） | 07:25 |
 | 0〜8 時の 15 分ごと | `runlog-flush`（E-15 の写しの送り直し。最後は 07:45） | 07:50 |
