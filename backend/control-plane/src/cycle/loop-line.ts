@@ -16,8 +16,10 @@ export interface LoopState {
   cycleId: CycleId;
   /** 周の何日目か（0 始まり） */
   day: number;
-  /** 今の周に起票した新規のテーマ（複数あれば番号の最小）。無ければ null */
+  /** 今の周に起票した新規のテーマ（人が捨てたものは除く。複数あれば番号の最小）。無ければ null */
   theme: string | null;
+  /** 今の周に起票した新規のテーマのうち、人が捨てた（却下・差し戻し）もの。番号順。代わりのテーマを同じ周に起票できる */
+  dropped: string[];
   /** まだ公開していない新規のテーマの数 */
   openThemes: number;
   nextReader: Reader;
@@ -51,7 +53,7 @@ export function loopStateOf(input: {
 
   const startsAt = Date.parse(cycle.startsAt);
   const endsAt = Date.parse(cycle.endsAt);
-  const inCycle = themes.find((proposal) => {
+  const inCycle = themes.filter((proposal) => {
     const createdAt = Date.parse(proposal.created_at);
     return createdAt >= startsAt && createdAt < endsAt;
   });
@@ -59,12 +61,11 @@ export function loopStateOf(input: {
   // 画面で差し戻した版。中身ができる前の差し戻しは、E-13 の識別子からテーマと版を引く
   const rejected = rejectedVersions(cycles, new Map(merged.map((proposal) => [proposal.proposal_id, proposal.target.identifier])));
   const sentBack = new Set([...rejected.versions.map((entry) => entry.proposalId), ...rejected.unreadable]);
-  const closed = new Set([
-    ...sentBack,
-    ...publishedVersions(cycles).map((entry) => entry.proposalId),
-    // PR を閉じて却下した E-13（main に入らないので、作業場の写しは draft のまま残る）
-    ...cycles.listItemsByKind("proposal", ["rejected"]).map((item) => item.proposalId ?? item.sourceRef),
-  ]);
+  // PR を閉じて却下した E-13（main に入らないので、作業場の写しは draft のまま残る）
+  const declined = new Set(cycles.listItemsByKind("proposal", ["rejected"]).map((item) => item.proposalId ?? item.sourceRef));
+  const isDropped = ({ proposal_id, approval }: Proposal): boolean =>
+    approval.state === "rejected" || sentBack.has(proposal_id) || declined.has(proposal_id);
+  const closed = new Set([...sentBack, ...declined, ...publishedVersions(cycles).map((entry) => entry.proposalId)]);
   const openThemes = themes.filter((proposal) => OPEN_STATES.includes(proposal.approval.state) && !closed.has(proposal.proposal_id)).length;
 
   // 直近の 2 件がどちらも福祉なら ICP（配分は福祉 2：ICP 1）
@@ -75,9 +76,17 @@ export function loopStateOf(input: {
   const nextReader: Reader =
     recent.length === 2 && recent.every((proposal) => themeReaderOf(proposal) === "welfare_partner") ? "midsize_owner" : "welfare_partner";
 
-  return { cycleId: cycle.cycleId, day: cycle.day, theme: inCycle?.proposal_id ?? null, openThemes, nextReader };
+  return {
+    cycleId: cycle.cycleId,
+    day: cycle.day,
+    theme: inCycle.find((proposal) => !isDropped(proposal))?.proposal_id ?? null,
+    dropped: inCycle.filter(isDropped).map((proposal) => proposal.proposal_id),
+    openThemes,
+    nextReader,
+  };
 }
 
 export function loopLine(state: LoopState): string {
-  return `LOOP: id=${state.cycleId} day=${state.day} theme=${state.theme ?? "none"} open_themes=${state.openThemes} next_reader=${state.nextReader}`;
+  const dropped = state.dropped.length > 0 ? state.dropped.join(",") : "none";
+  return `LOOP: id=${state.cycleId} day=${state.day} theme=${state.theme ?? "none"} dropped=${dropped} open_themes=${state.openThemes} next_reader=${state.nextReader}`;
 }

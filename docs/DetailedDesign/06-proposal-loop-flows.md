@@ -54,7 +54,7 @@ AA-04 の安全装置と暴走条件の歯止めは、この 1 表に集約さ�
 
 **新規のテーマ（新規の配布物。`distributable` の `@v1`）は 1 ループに 1 件まで**（2026-12-29。設計は `docs/superpowers/specs/2026-12-29-theme-loop-design.md` の 5.4・5.5）。16 項目は変えない。候補の順は `LH-seo`、a11y の次で、記事の書き直しより先。
 
-- 監視アプリが `agent/proposal-writer` のプロンプトの末尾に `LOOP: id=<周の ID> day=<日目> theme=<none | PRP-…> open_themes=<件数> next_reader=<読者>` の 1 行を渡す（`backend/control-plane/src/cycle/loop-line.ts`）。`theme` は今の周に起票した新規のテーマ、`open_themes` はまだ公開していない新規のテーマの数（差し戻し・PR を閉じて却下したものは数えない）。
+- 監視アプリが `agent/proposal-writer` のプロンプトの末尾に `LOOP: id=<周の ID> day=<日目> theme=<none | PRP-…> dropped=<none | PRP-…,…> open_themes=<件数> next_reader=<読者>` の 1 行を渡す（`backend/control-plane/src/cycle/loop-line.ts`）。`theme` は今の周に起票した新規のテーマ（人が却下・差し戻しで捨てたものは除き、番号を `dropped` に出す。同じ周に代わりの 1 件を起票できる）、`open_themes` はまだ公開していない新規のテーマの数（差し戻し・PR を閉じて却下したものは数えない）。
 - **起票するのは、行があり、`theme=none` で、`open_themes` が 1 以下のときだけ。** 周の起点が無い・作業場の `E-13` を読めないときは行を出さず、新規のテーマは起票されない。
 - 読者の配分は福祉 2：ICP 1。直近の 2 件（main の `approved`・`applied`）がどちらも `welfare_partner` なら `midsize_owner`、それ以外は `welfare_partner`。監視アプリが数えて `next_reader` で渡し、エージェントは数えない。
 - テーマには支える記事（`change.support_articles`。最大 1 件）を書ける。`plan_id` は承認済みで記事の無い企画（`E-03`）のうち合うもの、無ければ `null`。

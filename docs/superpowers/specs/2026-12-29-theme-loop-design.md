@@ -128,10 +128,10 @@
 - **1 ループに起票する新規のテーマは 1 件まで。** エンジンがプロンプトの末尾に次の行を渡し、`proposal-writer` は `theme=none` のときだけ起票する。
 
   ```
-  LOOP: id=C-2027-01-11 day=0 theme=<none | PRP-YYYY-NNNN> open_themes=<件数> next_reader=<welfare_partner | midsize_owner>
+  LOOP: id=C-2027-01-11 day=0 theme=<none | PRP-YYYY-NNNN> dropped=<none | PRP-YYYY-NNNN,…> open_themes=<件数> next_reader=<welfare_partner | midsize_owner>
   ```
 
-  - `theme` は、作業場の `docs/proposals/` にある新規の `distributable` のうち、`created_at` がこのループの期間に入るもの（状態は問わない）。
+  - `theme` は、作業場の `docs/proposals/` にある新規の `distributable` のうち、`created_at` がこのループの期間に入るもの。**人が捨てたもの（`rejected`・画面で差し戻したもの・PR を閉じて却下したもの）は除き、番号を `dropped` で渡す**（2026-12-29 の夜に改めた。はじめは状態を問わなかったので、捨てると次のループまで代わりを起票できなかった）。
   - `open_themes` は、まだ公開を確かめていない新規の `distributable` の数。`draft`・`review`・`approved` のうち、`DIST:` にも `DIST-REJECTED:` にも無いもの。main に同じ `E-13` があれば main の状態を使う。**PR を閉じて却下したもの**（周の `proposal` の項目が `rejected`）と、`change.kind` が `distributable` でない `PRP-2026-0007` は数えない。
   - **`open_themes` が 2 以上なら起票しない**（`SUMMARY:` に理由を書く）。〔判断〕人の確認が追いつかないときに積み上げないため
   - 1 日目以降の夜でも、このループのテーマがまだ無ければ起票してよい。
