@@ -27,7 +27,7 @@ max_turns: 80
 cycle_days: null
 support_articles: true
 overview: |
-  監視アプリが、承認済みの distributable の E-13（新規）のうち、解説記事の下書きができていて、支える記事をまだ作っていないものを番号の小さい順に 1 件選び、Agent content-writer を起動する。エージェントは E-13 の support_articles の問いに答える記事の下書きを、本番の Strapi に 1 本作る（E-04）。解説記事へのリンクを本文に置き、企画（E-03）の指定があれば結ぶ。出典の確かめに Web を読むのは、この実行だけ。起動すると、周の項目（記事）が配布物とは別に準備中で作られる。対象が無い・CONTROL_CYCLE_ANCHOR が無いときは見送り、待っている E-13 の番号と理由を残す。公開は R2 が管理画面で行う。
+  監視アプリが、承認済みの distributable の E-13（新規）のうち、解説記事の下書きができていて、支える記事をまだ作っていないものを番号の小さい順に 1 件選び、Agent content-writer を起動する。エージェントは E-13 の support_articles の問いに答える記事の下書きを、本番の Strapi に 1 本作る（E-04）。解説記事へのリンクを本文に置き、企画（E-03）の指定があれば結ぶ。出典の確かめに Web を読む。起動すると、周の項目（記事）が配布物とは別に準備中で作られる。対象が無い・CONTROL_CYCLE_ANCHOR が無いときは見送り、待っている E-13 の番号と理由を残す。公開は R2 が管理画面で行う。
 stage: create
 io:
   reads:

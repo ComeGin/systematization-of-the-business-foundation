@@ -129,6 +129,8 @@ const SCHEDULES: Record<string, string> = {
     'enabled: false\ncron: "0 2 * * *"\nkind: agent\nagent: campaign-planner\nprompt: "承認済みの E-13 からメールとキャンペーンを未公開で作る"\ntimeout_sec: 120\nmax_turns: 10\nproposal_kinds:\n  - email_campaign\n',
   "cycle-distributable":
     'enabled: false\ncron: "0 4 * * 2"\nkind: agent\nagent: distributable-builder\nprompt: "承認済みの E-13 から配布物の原稿と紹介記事の下書きを作る"\ntimeout_sec: 120\nmax_turns: 10\nproposal_kinds:\n  - distributable\n',
+  "cycle-support-article":
+    'enabled: false\ncron: "15 2 * * *"\nkind: agent\nagent: content-writer\nprompt: "承認済みの E-13 のテーマを支える記事の下書きを作る"\ntimeout_sec: 120\nmax_turns: 10\nsupport_articles: true\n',
   "campaign-asset-upload": 'enabled: false\ncron: "0 5 * * 2"\nkind: builtin\nbuiltin: campaign-asset-upload\ntimeout_sec: 600\n',
   "cycle-apply-code":
     'enabled: false\ncron: "0 5 * * 2-6"\nkind: agent\nagent: design-implementer\nprompt: "承認済みの E-13 から公開サイトの差分を作る"\ntimeout_sec: 120\nmax_turns: 10\nproposal_kinds:\n  - technical_seo\n  - accessibility\n  - cta_swap\n  - internal_link\n',
@@ -211,6 +213,8 @@ export interface CycleProposalOptions {
   description: string;
   evidence: { auditId: string; source: string; summary: string }[];
   diffRef?: string | null;
+  /** 支える記事（配布物の新規だけ）。省略すると欄ごと書かない */
+  support?: { slug: string; query: string; question: string };
   metric?: string;
   /** state が approved のときの承認の記録（PR の番号） */
   approvedBy?: { prNumber: number; decidedAt: string };
@@ -218,7 +222,7 @@ export interface CycleProposalOptions {
 
 /** docs/proposals のテンプレート（docs/proposals/README.md）に沿った E-13 */
 export function cycleProposalText(options: CycleProposalOptions): string {
-  const { id, kind, state = "draft", entity = "E-05", identifier, description, evidence, diffRef = null, metric = "GSC-ctr", approvedBy } = options;
+  const { id, kind, state = "draft", entity = "E-05", identifier, description, evidence, diffRef = null, support, metric = "GSC-ctr", approvedBy } = options;
   const evidenceYaml = evidence
     .map((e) => `  - audit_id: ${e.auditId}\n    source: ${e.source}\n    ref: docs/audits/${e.source}/${e.auditId}.md\n    summary: ${JSON.stringify(e.summary)}`)
     .join("\n");
@@ -236,7 +240,9 @@ target:
 change:
   kind: ${kind}
   description: ${JSON.stringify(description)}
-  diff_ref: ${diffRef === null ? "null" : JSON.stringify(diffRef)}
+  diff_ref: ${diffRef === null ? "null" : JSON.stringify(diffRef)}${
+    support ? `\n  support_articles:\n    - slug: ${support.slug}\n      query: ${JSON.stringify(support.query)}\n      question: ${JSON.stringify(support.question)}\n      plan_id: null` : ""
+  }
 expectation:
   metric: ${metric}
   baseline: 0.012

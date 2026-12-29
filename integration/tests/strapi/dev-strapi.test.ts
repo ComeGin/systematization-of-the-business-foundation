@@ -328,6 +328,21 @@ describe("I-16 content-plan（E-03）", () => {
       const read = await contentApi<{ data: Doc & { keyword?: { documentId?: string } } }>(`/content-plans/${planId}?populate=keyword`, { token: buildToken() });
       expect(read.json?.data.keyword?.documentId).toBe(keywordId);
     });
+
+    // content-writer が記事を企画に結ぶ形。control-plane のフック（backend/control-plane/src/runner/hooks.ts の checkPlanLinkOnly）が通すのもこの形だけ
+    it("承認済みの企画に、title_draft と plan_state を今の値のまま添えて article を結べる", async () => {
+      const article = await callTool<Doc>(client, "create_article", { data: { title: itName("plan-article"), slug: itName("plan-article") } });
+      const articleId = track(ARTICLE, article.data?.documentId);
+      const plan = { title_draft: itName("link-plan"), plan_state: "approved" };
+      const created = await callTool<Doc>(client, "create_content-plan", { data: plan });
+      const planId = track(CONTENT_PLAN, created.data?.documentId);
+
+      const linked = await callTool<Doc>(client, "update_content-plan", { documentId: planId, data: { ...plan, article: articleId } });
+      expect(linked.isError).toBe(false);
+
+      const read = await callTool<Doc & { article?: { documentId?: string } | null }>(client, "get_content-plan", { documentId: planId, status: "draft" });
+      expect(read.data).toMatchObject({ ...plan, article: { documentId: articleId } });
+    });
   });
 
   describe("異常系", () => {
@@ -336,6 +351,15 @@ describe("I-16 content-plan（E-03）", () => {
 
       expect(res.isError).toBe(true);
       expect(res.text).toMatch(/data\.plan_state/);
+    });
+
+    it("入力: 企画の更新で title_draft と plan_state を省くと弾かれる（article だけでは結べない）", async () => {
+      const created = await callTool<Doc>(client, "create_content-plan", { data: { title_draft: itName("partial-plan"), plan_state: "approved" } });
+      const planId = track(CONTENT_PLAN, created.data?.documentId);
+
+      const res = await callTool(client, "update_content-plan", { documentId: planId, data: { article: "itnotexist0000000000000000" } });
+      expect(res.isError).toBe(true);
+      expect(res.text).toMatch(/data\.title_draft/);
     });
 
     it("空入力: create_content-plan に data {} を渡すと弾かれる", async () => {

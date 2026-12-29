@@ -345,7 +345,7 @@ export class Engine {
           const { theme } = parseDistributableIdentifier(picked.target.identifier)!;
           distributable = { proposalId: picked.proposal_id, resume, revisionDocumentId: revision?.documentId ?? null, themeSlug: theme };
         }
-        // 作ってよい記事の slug と、結ぶ企画。フックがこの slug の下書きの作成とこの企画への結びつけだけを許し、Web のツールもこの起動だけで通す
+        // 作ってよい記事の slug と、結ぶ企画。フックがこの slug の下書きの作成とこの企画への結びつけだけを許す
         const supportArticle = support ? { slug: support.slug, planId: support.plan_id } : undefined;
         const result = await runAgent({
           ctx: this.ctx,

@@ -14,6 +14,9 @@ import {
 } from "../../src/runner/hooks.js";
 import { tempDir, writeAt } from "../helpers/runner.js";
 
+/** 公開サイトのベース URL（config.siteUrl） */
+const SITE = "https://www.example.com";
+
 let root: string;
 let cleanup: () => void;
 let paths: GuardPaths;
@@ -35,6 +38,7 @@ beforeEach(() => {
     agentHome: join(root, "agenthome"),
     agentName: null,
     campaignSegmentId: 3,
+    siteUrl: SITE,
   };
 });
 
@@ -299,6 +303,8 @@ describe("inspectToolCall", () => {
 describe("inspectAgentSpecific（campaign-planner のメールの作成）", () => {
   const TOOL = "mcp__mautic-prod__mautic_create_record";
   const CODE_MODE_ONLY = "メールの template は mautic_code_mode にする（空だと、配信停止の後の再購読の画面がエラーになる）";
+  const OWN_LINKS_ONLY = "メールに書ける URL は、公開サイトの記事（/blog/<slug>/）と {resubscribe_url} だけ";
+  const FOOTER = '<p>{unsubscribe_text}</p><p><a href="{resubscribe_url}">配信を再開する</a></p>';
   const email = (overrides: Record<string, unknown> = {}) => ({
     resource: "emails",
     data: {
@@ -319,6 +325,13 @@ describe("inspectAgentSpecific（campaign-planner のメールの作成）", () 
 
     it("data が JSON の文字列でも、トークンがあれば許す", () => {
       expect(inspectAgentSpecific("campaign-planner", TOOL, { resource: "emails", data: JSON.stringify(email().data) }, paths)).toBeNull();
+    });
+
+    it("入力: 公開サイトの記事へのリンク（UTM つき。& は &amp; でもよい）は、HTML5 の文書の形でも許す", () => {
+      const link = `${SITE}/blog/record-keeping/?utm_source=mautic&amp;utm_medium=email&amp;utm_campaign=PRP-2026-0012`;
+      const head = '<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>題</title></head><body style="margin:0;font-family:Hiragino Sans, sans-serif;color:#333333">\n<table width="100%" cellpadding="0"><tr><td style="padding:16px 8px !important">表<br/></td></tr></table><p>{contactfield=firstname}&nbsp;様。1.5 時間・2026.12 の改定・50%～80%・Q&amp;A・<strong>要点</strong></p>';
+      expect(inspectAgentSpecific("campaign-planner", TOOL, email({ customHtml: `${head}<a href="${link}">記事</a>${FOOTER}` }), paths)).toBeNull();
+      expect(inspectAgentSpecific("campaign-planner", TOOL, email({ customHtml: `<a href='${link}'>${SITE}/blog/record-keeping/</a>${FOOTER}` }), { ...paths, siteUrl: `${SITE}/` })).toBeNull();
     });
 
     it("ほかのエージェントにはこの検査をしない", () => {
@@ -368,6 +381,72 @@ describe("inspectAgentSpecific（campaign-planner のメールの作成）", () 
         expect(inspectAgentSpecific("campaign-planner", TOOL, email({ template }), paths)).toBe(CODE_MODE_ONLY);
       }
     });
+
+    it.each([
+      ["別のサイトへのリンク", '<a href="https://evil.example/">x</a>'],
+      ["ホスト名の前方だけ同じリンク", '<a href="https://www.example.com.evil.example/blog/a/">x</a>'],
+      ["利用者名の形に見せたリンク", '<a href="https://www.example.com@evil.example/blog/a/">x</a>'],
+      ["スキームの無い別のサイト", '<a href="//evil.example/blog/a/">x</a>'],
+      ["mailto", '<a href="mailto:a@example.com">x</a>'],
+      ["記事でない自社のページ", `<a href="${SITE}/contact/">x</a>`],
+      ["記事の一覧", `<a href="${SITE}/blog/">x</a>`],
+      ["決めた UTM でないクエリの付いた記事", `<a href="${SITE}/blog/a/?e=1">x</a>`],
+      ["文字で書いた別のサイトの URL", "<p>https://evil.example/ を開いてください</p>"],
+      ["www で始まる文字", "<p>www.evil.example を開いてください</p>"],
+      ["スキームの無いドメイン", "<p>evil-example.com/a を開いてください</p>"],
+      ["< の後ろに隠したドメイン", "<p>1 < evil-example.com > 0</p>"],
+      ["メールアドレス", "<p>info@evil-example.com へ</p>"],
+      ["タグで分けたドメイン", "<p>evil-example<span>.com</span></p>"],
+      ["名の差し込みで分けたドメイン", "<p>evil-example.{contactfield=firstname}com</p>"],
+      ["名の差し込みで分けたリンク", '<{contactfield=firstname}a h{contactfield=firstname}ref="http{contactfield=firstname}s:/{contactfield=firstname}/evil.{contactfield=firstname}example/e">x</a>'],
+      ["xmlns の形の文字に隠したリンク", "<p> xmlns=\"<a href='https://evil.example/'>x</a>\"</p>"],
+    ])("入力: %s のあるメールは拒否する", (_label, part) => {
+      expect(inspectAgentSpecific("campaign-planner", TOOL, email({ customHtml: `${part}${FOOTER}` }), paths)).toBe(OWN_LINKS_ONLY);
+    });
+
+    it.each([
+      ["数値の文字参照", '<a href="https:&#47;&#47;evil.example/">x</a>', "文字参照 &#47"],
+      ["; の無い数値の文字参照", '<p style="background:url&#40https&#58&#47&#47evil.example/p.gif&#41">x</p>', "文字参照 &#40https"],
+      ["名前の文字参照", "<p>https&colon;&sol;&sol;evil.example/</p>", "文字参照 &colon;"],
+      ["CSS のエスケープ", '<p style="background:u\\72l(h\\74tps\\00003a//evil.example/p.gif)">x</p>', "\\"],
+      ["引用符の無いリンク", "<a href=https://evil.example/>x</a>", "閉じていないタグか、引用符で囲んでいない属性"],
+      ["%XX で書いたタグ", "<p>%3Cimg src=%22https%3A%2F%2Fevil.example%2Fp.gif%22%3E</p>", "%XX の形の文字"],
+      ["%XX で書いた差し込み", "<p>%7Bcontactfield=email%7D</p>", "%XX の形の文字"],
+      ["= の後の NBSP で切れ目をずらした属性", "<table title=\u00a0\"x background='ht\ntps:/\n/evil.example/p.gif'\"></table>", "閉じていないタグか、引用符で囲んでいない属性"],
+      ["= の後の全角の空白で切れ目をずらした属性", "<table title=\u3000\"x background='p.gif'\"></table>", "閉じていないタグか、引用符で囲んでいない属性"],
+      ["既定値の付いた名の差し込み", "<p>{contactfield=firstname|.}</p>", "決めたもののほかの { }"],
+      ["閉じていないタグ", '<a href="https://evil.example/" ', "閉じていないタグか、引用符で囲んでいない属性"],
+      ["DOCTYPE の形の属性に隠したリンク", '<a title="<!doctype" href="https://evil.example/">x</a>', "コメントか宣言（<!DOCTYPE html> のほか）"],
+      ["XHTML の宣言", '<html xmlns="http://www.w3.org/1999/xhtml"></html>', "属性 xmlns"],
+      ["タブで隠した URL", '<p style="background:image-set(\'ht\ttps:/\t/evil.example/p.gif\' 1x)">x</p>', "タブなどの制御文字"],
+      ["改行で隠した URL", '<p style="background:image-set(\'ht\ntps:/\n/evil.example/p.gif\' 1x)">x</p>', "style の中の引用符・かっこ・/"],
+      ["別のサイトの画像", '<img src="https://evil.example/p.gif">', "<img>"],
+      ["スタイルの要素", '<style>@import "https://evil.example/a.css";</style>', "<style>"],
+      ["外の画像を読むスタイル", '<p style="background:url(https://evil.example/p.gif)">x</p>', "style の中の引用符・かっこ・/"],
+      ["外の画像を読む属性", '<table background="p.gif"></table>', "属性 background"],
+      ["別のページへ移る meta", '<meta http-equiv="refresh" content="0">', "属性 http-equiv"],
+      ["コメント", '<!--[if mso]><a href="https://evil.example/">x</a><![endif]-->', "コメントか宣言（<!DOCTYPE html> のほか）"],
+      ["宛先のアドレスの差し込み", "<p>{contactfield=email}</p>", "決めたもののほかの { }"],
+      ["記事の URL に付けた宛先のアドレス", `<a href="${SITE}/blog/a/?e={contactfield=email}">x</a>`, "決めたもののほかの { }"],
+      ["ほかのページの URL の差し込み", '<a href="{pagelink=1}">x</a>', "決めたもののほかの { }"],
+    ])("入力: %s のあるメールは拒否する（使える書き方だけを許す）", (_label, part, what) => {
+      expect(inspectAgentSpecific("campaign-planner", TOOL, email({ customHtml: `${part}${FOOTER}` }), paths)).toBe(`メールに使えない書き方がある: ${what}`);
+    });
+
+    it.each(["https://evil.example/ のご案内", "www.evil.example のご案内", "evil-example.com のご案内", "evil-example.{contactfield=firstname}com のご案内"])("入力: 件名が「%s」のメールは拒否する", (subject) => {
+      expect(inspectAgentSpecific("campaign-planner", TOOL, email({ subject }), paths)).toBe(OWN_LINKS_ONLY);
+    });
+
+    it("空入力: 公開サイトの URL が設定に無ければ、メールを作らせない", () => {
+      expect(inspectAgentSpecific("campaign-planner", TOOL, email(), { ...paths, siteUrl: null })).toBe("公開サイトの URL（SITE_URL）が設定に無い");
+    });
+
+    it.each(["bccAddress", "replyToAddress", "fromAddress", "headers", "plainText", "assetAttachments", "dynamicContent"])(
+      "入力: 決めた欄のほか（%s）を持つメールは拒否する",
+      (key) => {
+        expect(inspectAgentSpecific("campaign-planner", TOOL, email({ [key]: "x" }), paths)).toBe(`Mautic emails must not set ${key}`);
+      },
+    );
 
     it("入力: emailType が template でないときは、トークンより先にその理由で拒否する", () => {
       expect(inspectAgentSpecific("campaign-planner", TOOL, email({ emailType: "list", customHtml: "<p>本文</p>" }), paths)).toBe(
@@ -429,8 +508,18 @@ describe("inspectAgentSpecific（campaign-planner のキャンペーンの送信
   });
 });
 
-describe("inspectAgentSpecific（campaign-planner は記事・原稿を書かず Web を読まない。2026-12-28）", () => {
+describe("inspectAgentSpecific（campaign-planner のキャンペーンの欄）", () => {
+  it.each(["forms", "category", "publishUp", "allowRestart"])("入力: 決めた欄のほか（%s）を持つキャンペーンは拒否する", (key) => {
+    const data = { name: "n", isPublished: false, lists: [{ id: 3 }], events: [], canvasSettings: {} };
+    const check = (value: unknown) => inspectAgentSpecific("campaign-planner", "mcp__mautic-prod__mautic_create_record", { resource: "campaigns", data: value }, paths);
+    expect(check(data)).toBeNull();
+    expect(check({ ...data, [key]: [{ id: 1 }] })).toBe(`Mautic campaigns must not set ${key}`);
+  });
+});
+
+describe("inspectAgentSpecific（campaign-planner は記事・原稿を書かない。Web は読める。2026-12-29）", () => {
   const assetPath = () => join(wt, "campaign-assets/PRP-2026-0007/email.md");
+  const MAUTIC_READS = "this agent can only read emails, campaigns and segments in Mautic";
 
   describe("正常系", () => {
     it("入力: Read・Glob・Grep と Strapi の読み取り（get_article・list_article）は通す", () => {
@@ -454,7 +543,14 @@ describe("inspectAgentSpecific（campaign-planner は記事・原稿を書かず
         },
       };
       expect(inspectAgentSpecific("campaign-planner", "mcp__mautic-prod__mautic_create_record", email, paths)).toBeNull();
-      expect(inspectAgentSpecific("campaign-planner", "mcp__mautic-prod__mautic_list_records", { resource: "emails" }, paths)).toBeNull();
+      for (const resource of ["emails", "campaigns", "segments"]) {
+        expect(inspectAgentSpecific("campaign-planner", "mcp__mautic-prod__mautic_list_records", { resource }, paths)).toBeNull();
+        expect(inspectAgentSpecific("campaign-planner", "mcp__mautic-prod__mautic_get_record", { resource, id: 1 }, paths)).toBeNull();
+      }
+    });
+
+    it.each(["WebSearch", "WebFetch"])("入力: %s は通す（2026-12-29 のユーザーの決定）", (tool) => {
+      expect(inspectAgentSpecific("campaign-planner", tool, { url: "https://example.com/", query: "x" }, paths)).toBeNull();
     });
   });
 
@@ -477,9 +573,18 @@ describe("inspectAgentSpecific（campaign-planner は記事・原稿を書かず
       );
     });
 
-    it.each(["WebSearch", "WebFetch"])("入力: %s は拒否する", (tool) => {
-      expect(inspectAgentSpecific("campaign-planner", tool, { url: "https://example.com/", query: "x" }, paths)).toBe("this agent does not use the web");
+    it.each(["forms", "reports", "users", "webhooks", "notes", "contacts", "", undefined])("入力: Mautic の読み取りで resource が %s のものは拒否する", (resource) => {
+      for (const tool of ["mautic_list_records", "mautic_get_record"]) {
+        expect(inspectAgentSpecific("campaign-planner", `mcp__mautic-prod__${tool}`, { resource, id: 1 }, paths)).toBe(MAUTIC_READS);
+      }
     });
+
+    it.each(["mautic_list_contacts", "mautic_get_contact", "mautic_list_form_submissions", "mautic_run_report", "mautic_list_lookup"])(
+      "入力: Mautic の %s は拒否する（Web を読む実行に、個人の情報を渡さない）",
+      (tool) => {
+        expect(inspectAgentSpecific("campaign-planner", `mcp__mautic-prod__${tool}`, {}, paths)).toBe(MAUTIC_READS);
+      },
+    );
 
     it("入力: Mautic の作成の検査はこれまでどおり（公開・{unsubscribe_text} なし・別のセグメント・セグメントの作成は拒む）", () => {
       const TOOL = "mcp__mautic-prod__mautic_create_record";
@@ -793,6 +898,8 @@ describe("inspectAgentSpecific（content-writer。支える記事。2026-12-29�
   const UPDATE_PLAN = "mcp__strapi-prod__update_content-plan";
   const PLAN = "abcdefghij0123456789";
   const draft = { title: "題", slug: SLUG, blocks: [] };
+  /** 企画に記事を結ぶ更新の形。Strapi の MCP は title_draft と plan_state を必須にしている（integration/tests/strapi/dev-strapi.test.ts で確かめる） */
+  const LINK = { title_draft: "企画の題", plan_state: "approved", article: "a1" };
   const inSupport = (tool: string, input: unknown, planId: string | null = PLAN) =>
     inspectAgentSpecific("content-writer", tool, input, { ...paths, supportArticle: { slug: SLUG, planId } });
   const inOthers = (tool: string, input: unknown) => inspectAgentSpecific("content-writer", tool, input, paths);
@@ -816,13 +923,23 @@ describe("inspectAgentSpecific（content-writer。支える記事。2026-12-29�
 
     it("支える記事の実行では、渡した企画に記事を結ぶ更新だけを許す（data が JSON の文字列でも）", () => {
       expect(inSupport(UPDATE_PLAN, { documentId: PLAN, data: { article: "a1" } })).toBeNull();
-      expect(inSupport(UPDATE_PLAN, { documentId: PLAN, data: JSON.stringify({ article: { connect: ["a1"] } }) })).toBeNull();
+      expect(inSupport(UPDATE_PLAN, { documentId: PLAN, data: JSON.stringify({ article: { documentId: "a1" } }) })).toBeNull();
+      expect(inSupport(UPDATE_PLAN, { documentId: PLAN, data: LINK })).toBeNull();
     });
 
-    it("ほかの実行（企画の経路・記事の書き直し）では、記事の作成と更新を今までどおり通す", () => {
+    it("ほかの実行（企画の経路・記事の書き直し）では、記事の下書きの作成と更新・企画に記事を結ぶ更新・読み取りを通す", () => {
       expect(inOthers(CREATE, { data: { ...draft, slug: "other" } })).toBeNull();
       expect(inOthers(UPDATE, { documentId: "a1", data: { title: "題" } })).toBeNull();
+      expect(inOthers(UPDATE, { documentId: "a1", data: JSON.stringify({ title: "題" }) })).toBeNull();
+      expect(inOthers(UPDATE, { documentId: "a1", data: { title: "題", description: "要約", category: "c1", blocks: [] } })).toBeNull();
       expect(inOthers(UPDATE_PLAN, { documentId: "p1", data: { article: "a1" } })).toBeNull();
+      expect(inOthers(UPDATE_PLAN, { documentId: "p1", data: LINK })).toBeNull();
+      expect(inOthers("mcp__strapi-prod__get_article", { documentId: "a1" })).toBeNull();
+      expect(inOthers("mcp__strapi-prod__list_category", {})).toBeNull();
+    });
+
+    it.each(["WebSearch", "WebFetch"])("ほかの実行（企画の経路・記事の書き直し）でも %s を許す", (tool) => {
+      expect(inOthers(tool, { query: "処遇改善加算", url: "https://www.mhlw.go.jp/" })).toBeNull();
     });
   });
 
@@ -860,12 +977,18 @@ describe("inspectAgentSpecific（content-writer。支える記事。2026-12-29�
     });
 
     it.each([
-      ["plan_state を含む", { article: "a1", plan_state: "approved" }],
+      ["plan_state が approved でない", { ...LINK, plan_state: "drafted" }],
+      ["article の無い承認の", { title_draft: "企画の題", plan_state: "approved" }],
+      ["結びつきを外す", { ...LINK, article: null }],
+      ["article が空の", { ...LINK, article: "" }],
+      ["article が connect の形の", { ...LINK, article: { connect: ["a1"] } }],
+      ["outline も入った", { ...LINK, outline: "書き換え" }],
+      ["title_draft が空の", { ...LINK, title_draft: " " }],
       ["outline だけの", { outline: "書き換え" }],
       ["空の", {}],
       ["読めない形の", "{"],
     ])("入力: 渡した企画でも、%s data の更新は拒否する", (_label, data) => {
-      expect(inSupport(UPDATE_PLAN, { documentId: PLAN, data })).toBe("only the article relation of the content plan can be updated");
+      expect(inSupport(UPDATE_PLAN, { documentId: PLAN, data })).toBe("a content plan can only be linked to its article: send article (documentId) with the current title_draft and plan_state approved, and nothing else");
     });
 
     it.each(["create_content-plan", "update_keyword", "create_keyword", "create_category", "publish_article", "delete_article"])(
@@ -877,14 +1000,98 @@ describe("inspectAgentSpecific（content-writer。支える記事。2026-12-29�
       },
     );
 
-    it.each(["WebSearch", "WebFetch"])("入力: 支える記事でない実行で %s は拒否する", (tool) => {
-      expect(inOthers(tool, { query: "x", url: "https://example.com/" })).toBe("this agent does not use the web");
+    it.each([
+      ["plan_state が approved でない", { ...LINK, plan_state: "drafted" }],
+      ["article の無い承認の", { title_draft: "企画の題", plan_state: "approved" }],
+      ["結びつきを外す", { ...LINK, article: null }],
+      ["article が空の", { ...LINK, article: "" }],
+      ["article が connect の形の", { ...LINK, article: { connect: ["a1"] } }],
+      ["outline も入った", { ...LINK, outline: "書き換え" }],
+      ["title_draft が空の", { ...LINK, title_draft: " " }],
+      ["outline だけの", { outline: "書き換え" }],
+      ["空の", {}],
+      ["読めない形の", "{"],
+      ["data の無い", undefined],
+    ])("入力: ほかの実行でも、%s企画の更新は拒否する", (_label, data) => {
+      expect(inOthers(UPDATE_PLAN, { documentId: "p1", data })).toBe("a content plan can only be linked to its article: send article (documentId) with the current title_draft and plan_state approved, and nothing else");
     });
+
+    it.each([CREATE, UPDATE])("入力: ほかの実行でも、公開を含む %s は拒否する", (tool) => {
+      const data = { title: "題", blocks: [] };
+      expect(inOthers(tool, { documentId: "a1", data: { ...data, publishedAt: "2027-01-12T00:00:00Z" } })).toBe("Strapi articles must be created as drafts (publishedAt)");
+      expect(inOthers(tool, { documentId: "a1", status: "published", data })).toBe("Strapi articles must be created as drafts (status)");
+      expect(inOthers(tool, { documentId: "a1", data: "{" })).toBe("data must be a JSON object");
+    });
+
+    it.each(["slug", "cover", "first_published_at"])("入力: 記事の更新で %s は変えられない（公開したときに URL・表紙・公開日が変わる）", (key) => {
+      expect(inOthers(UPDATE, { documentId: "a1", data: { title: "題", [key]: "x" } })).toBe(`setting the article ${key} is not allowed`);
+    });
+
+    it.each(["cover", "first_published_at"])("入力: 記事の作成で %s は渡せない（どの実行でも）", (key) => {
+      const data = { ...draft, [key]: "x" };
+      expect(inOthers(CREATE, { data })).toBe(`setting the article ${key} is not allowed`);
+      expect(inSupport(CREATE, { data })).toBe(`setting the article ${key} is not allowed`);
+    });
+
+    it.each(["create_content-plan", "update_keyword", "create_keyword", "create_category", "publish_article", "delete_article", "discard_article_draft"])(
+      "入力: ほかの実行でも、記事と企画のほかの Strapi の書き込み（%s）は拒否する",
+      (tool) => {
+        expect(inOthers(`mcp__strapi-prod__${tool}`, { documentId: "a1", data: { article: "a1" } })).toBe(
+          "this agent can only write article drafts and link them to their content plan",
+        );
+      },
+    );
 
     it("入力: ほかのエージェントには supportArticle の指定が効かない", () => {
       const scoped = { ...paths, supportArticle: { slug: SLUG, planId: PLAN } };
-      expect(inspectAgentSpecific("campaign-planner", "WebSearch", {}, scoped)).toBe("this agent does not use the web");
+      expect(inspectAgentSpecific("content-planner", "mcp__strapi-prod__update_content-plan", { documentId: PLAN, data: LINK }, scoped)).toBe(
+        "this agent can only create content plans with plan_state drafted",
+      );
       expect(inspectAgentSpecific("knowledge-scout", "WebSearch", {}, scoped)).toBeNull();
+    });
+  });
+});
+
+describe("inspectAgentSpecific（content-planner は起案だけ。Web は読める。2026-12-29）", () => {
+  const CREATE = "mcp__strapi-prod__create_content-plan";
+  const UPDATE = "mcp__strapi-prod__update_content-plan";
+  const DRAFTED_ONLY = "this agent can only create content plans with plan_state drafted";
+  const plan = { title_draft: "企画の題", outline: "## 見出し", plan_state: "drafted", assignee_role: "R2", keyword: "k1" };
+  const check = (tool: string, input: unknown) => inspectAgentSpecific("content-planner", tool, input, paths);
+
+  describe("正常系", () => {
+    it("入力: Web・ファイルと Strapi の読み取りは通す", () => {
+      expect(check("WebSearch", { query: "x" })).toBeNull();
+      expect(check("WebFetch", { url: "https://www.mhlw.go.jp/" })).toBeNull();
+      expect(check("Read", { file_path: join(wt, "docs/a.md") })).toBeNull();
+      expect(check("mcp__strapi-prod__list_keyword", {})).toBeNull();
+      expect(check("mcp__strapi-prod__get_content-plan", { documentId: "p1" })).toBeNull();
+    });
+
+    it("入力: plan_state が drafted の企画の作成は通す（data は JSON の文字列でもよい）", () => {
+      expect(check(CREATE, { data: plan })).toBeNull();
+      expect(check(CREATE, { data: JSON.stringify(plan) })).toBeNull();
+    });
+  });
+
+  describe("異常系", () => {
+    it.each([
+      ["approved の", { ...plan, plan_state: "approved" }],
+      ["sent_back の", { ...plan, plan_state: "sent_back" }],
+      ["plan_state の無い", { title_draft: "題" }],
+      ["article を結ぶ", { ...plan, article: "a1" }],
+      ["空の", {}],
+      ["JSON でない", "{"],
+    ])("入力: %s企画の作成は拒否する（承認は人の欄）", (_label, data) => {
+      expect(check(CREATE, { data })).toBe(DRAFTED_ONLY);
+    });
+
+    it("入力: 既存の企画の更新は、drafted でも拒否する（人が書き足した素材を消さない）", () => {
+      expect(check(UPDATE, { documentId: "p1", data: plan })).toBe(DRAFTED_ONLY);
+    });
+
+    it.each(["create_article", "update_article", "update_keyword", "publish_article", "delete_content-plan"])("入力: Strapi の %s は拒否する", (tool) => {
+      expect(check(`mcp__strapi-prod__${tool}`, { documentId: "d", data: plan })).toBe(DRAFTED_ONLY);
     });
   });
 });

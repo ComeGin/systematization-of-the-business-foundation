@@ -57,8 +57,8 @@ ops/
 | `weekly-observe-a11y` | agent | 毎週月曜 02:00 | `quality-checker` の項目 6 だけ。検査の完了を `after` で待ち、`QC-a11y-*` を `source: quality` に正規化。**UI を変える提案を自動で起票する前提**（下の注記） |
 | `weekly-observe-serp-audit` | agent | 毎週月曜 02:00 | `seo-auditor`。ランク追跡とサイト監査の保存済みの結果（`serp` `site_audit`） |
 | `weekly-keyword-research` | agent | **2026-12-29 から無効**（手で起動できる。定義の cron は毎週月曜 02:30） | `keyword-researcher`。**費用が発生する**（1 回 1,200 クレジットまで。2026-12-25 に 2,000 から下げた） |
-| `weekly-content-draft` | agent | **2026-12-29 から無効**（手で起動できる。定義の cron は毎週火曜・金曜 02:30） | `content-writer`。承認済みの企画から下書きを 1 回 1 本（公開は `R2`） |
-| `weekly-content-plan` | agent | **2026-12-29 から無効**（手で起動できる。定義の cron は毎週水曜 02:30） | `content-planner`。採用済みのキーワードから企画を起案 |
+| `weekly-content-draft` | agent | **2026-12-29 から無効**（手で起動できる。定義の cron は毎週火曜・金曜 02:30） | `content-writer`。承認済みの企画から下書きを 1 回 1 本（公開は `R2`）。Web で出典を調べる（2026-12-29） |
+| `weekly-content-plan` | agent | **2026-12-29 から無効**（手で起動できる。定義の cron は毎週水曜 02:30） | `content-planner`。採用済みのキーワードから企画を起案。Web で出典を調べる（2026-12-29） |
 | `heartbeat` | builtin | **無効**（有効にしない。監視アプリの本体が 5 分ごとに送る。定義の cron は 5 分ごと） | ハートビート（CloudWatch）。途絶えたら改善ループが止まっている |
 | `runlog-flush` | builtin | 0〜8 時の 15 分ごと（最後は 07:45） | `E-15` の写しを S3 に追記（送れていない分を送り直す） |
 | `nightly-backup` | builtin | 毎日 07:20 | オンプレにしか無いものを S3 に置く（2026-11-12）。E-15 の SQLite（実行の記録・改善の周と承認・実行モデルの選択）の毎晩のスナップショットと、作業場の観測（E-12）の写し。正本はオンプレのまま。戻し方は `backend/control-plane/README.md` の「バックアップ」 |
@@ -70,11 +70,11 @@ ops/
 | `cycle-open` | builtin | 毎週月曜・木曜 00:00（**無効**。周を開くのは `cycle-collect` も行う） | 改善ループの周の始まり。周の 0 日目だけ今日の周を開き、期間が終わった周を閉じる。**0 日目でなければ処理の中で見送る**（builtin に `cycle_days` は使えない）。作業場を `origin/main` に合わせる（作業場が名前のあるブランチにいるときは合わせない） |
 | `cycle-collect` | builtin | 毎日 07:00 | 今日の周を開き、期間の終わった周を閉じてから、周の項目（記事・キャンペーン・コード・配信・提案・手作業）を集めて状態を更新する。作用のジョブの成果物の中身を埋める（作用のジョブが失敗・見送りで終わった項目は「確かめられなかった」にする）。OK 待ちの支える記事は毎回読み直し、解説記事の公開とリンクを確かめる（2026-12-29） |
 | `cycle-close` | builtin | 毎週月曜・木曜 00:05（**無効**。周を閉じるのは `cycle-collect` も行う） | 周の終わり。**期間が終わったのに閉じていない周だけ**を、反映の件数と止まっている場所を数えて閉じる。**反映 0 件の周が 2 つ続いたときだけ SNS で知らせる**（2026-12-29。ADR-41）。閉じる周が無ければ（`cycle-open` が先に閉じたときなど）見送る。閉じる前に今日の周を開く（冪等） |
-| `cycle-apply-content` | agent | **無効。手で起動**（定義の cron は毎日 06:30） | `content-writer`。承認済みの `content_rewrite` の E-13 から記事の下書きを 1 本（`proposal_kinds` で絞る。公開は `R2`） |
+| `cycle-apply-content` | agent | **無効。手で起動**（定義の cron は毎日 06:30） | `content-writer`。承認済みの `content_rewrite` の E-13 から記事の下書きを 1 本（`proposal_kinds` で絞る。公開は `R2`）。Web で出典を調べる（2026-12-29） |
 | `cycle-apply-code` | agent | **無効。手で起動**（定義の cron は火〜土 05:00） | `design-implementer`。承認済みの `technical_seo`・`accessibility`・`cta_swap`・`internal_link` の E-13 から、`frontend/verdant-virgo/src/` の差分を作業場に作る（コミットと PR は人）。**作業場の `frontend/verdant-virgo/src` に未コミットの差分があれば見送る**（人がコミットするか、code の項目を差し戻して作業場の差分を捨ててから〈`git -C <作業場> restore --source=HEAD --staged --worktree -- frontend/verdant-virgo/src` と未追跡のファイルの削除。実行は人で、差し戻した code の項目の画面に手順が出る〉、次の E-13 に進む） |
 | `cycle-campaign` | agent | **日中に手動**（毎日の運用。Mautic の 7:50〜24:00。定義の cron は毎週火曜 04:00 で、無効のまま） | `campaign-planner`。承認済みの `email_campaign` の E-13 から、**公開済みの記事を紹介する** Mautic のメール（テンプレートのメール。`template` は `mautic_code_mode`。送信先のセグメントを付けない）とキャンペーンを**未公開で**作る（2026-12-28 に狭めた。ADR-39。2026-12-29 から、公開済みでまだ紹介していない記事を 1 通 1 本で、末尾に停止と再開のリンクを入れる。ADR-40。どの記事を紹介するかは E-13 が決める〈反応が一番良かったテーマ。ADR-41〉。記事・配布ファイルは作らない。それまでは記事と Plugin も作っていた）。紹介する記事が公開されていない E-13 は見送り、次を試す。公開・送信・セグメントの作成はしない。`SITE_URL` が要る。周の何日目でも動く（`cycle_days` は `null`） |
 | `cycle-distributable` | agent | 毎日 01:30（2026-12-29 に日中の手動から変えた。ADR-41） | `distributable-builder`。承認済みの `distributable` の E-13 から、紹介記事の下書き 1 本（新規は作成、改訂は公開済みの記事の下書きを直す）と、作業場の `campaign-assets/<proposal_id>/` の Plugin・動画・PDF の原稿を作る。同じテーマに作業中の配布物（確かめ済み〈`confirmed`〉と差し戻し〈`rejected`〉のほかはすべて。作成中・承認待ち・OK 済み・実行済み・`failed_check`）があれば見送り、次の E-13 を試す。公開・Mautic・画像と動画の書き出し・アップロードはしない。`SITE_URL` が要る |
-| `cycle-support-article` | agent | 毎日 02:15（2026-12-29 に追加。ADR-41） | `content-writer`。承認済みの `distributable` の E-13（新規）の `change.support_articles` から、同じテーマを支える 2 本目の記事の下書きを 1 本作る。どの記事を書くかは監視アプリが 1 件選び、`SUPPORT:` の行で渡す（解説記事の下書きができていて、支える記事の項目がまだ無いもの）。無ければ `skipped`。**この実行だけ Web を読める**（公的機関・一次資料。フックが守る） |
+| `cycle-support-article` | agent | 毎日 02:15（2026-12-29 に追加。ADR-41） | `content-writer`。承認済みの `distributable` の E-13（新規）の `change.support_articles` から、同じテーマを支える 2 本目の記事の下書きを 1 本作る。どの記事を書くかは監視アプリが 1 件選び、`SUPPORT:` の行で渡す（解説記事の下書きができていて、支える記事の項目がまだ無いもの）。無ければ `skipped`。Web で出典を調べる（公的機関・一次資料） |
 | `campaign-video-render` | builtin | 毎日 03:30（2026-12-29 に日中の手動から変えた。ADR-41。`campaign-asset-upload` の前） | 動画の原稿（`video/`）に Gemini API の Lyria（`lyria-4`）で作った BGM を付け、hyperframes の CLI で**ネットワークを切った環境で** `video.mp4`（H.264/AAC・50 MB まで）と `poster.jpg` に書き出す。対象（`manifest.yaml` に `video` があり、まだ書き出していない一式）が無ければ何もしない。**費用が発生する**（BGM の生成 1 回／一式）。`GEMINI_API_KEY` が要る（無ければ BGM と書き出しを見送る）。BGM の生成に失敗した一式は、kv の印（`campaign-video-render:bgm-attempt:<proposal_id>`。値は指示文のハッシュ）が残り、定期実行ではやり直さない。手で起動するか、指示文を変えるとやり直す（2026-12-29）。docker で書き出すのは `CONTROL_VIDEO_RENDER_DOCKER=true` のときだけで、それ以外や docker・イメージが無いときは、人が端末で実行するコマンドを結果に出して `skipped` で終える。`video.mp4` が `video/` のどのファイルより新しければ作り直さない。アップロードはしない |
 | `campaign-asset-upload` | builtin | 毎日 06:00（2026-12-29 に日中の手動から変えた。ADR-41。Mautic は使わない）。束ねた後は、日中に「手動で起動」する | 配布ファイルの原稿から zip と PDF を作って Strapi にアップロードし、記事の下書きに結ぶ（2026-12-25 から、`manifest.yaml` の `cover` は記事の `cover` に、`video` は `video.mp4`・`poster.jpg`・`transcript.md` を記事の `blocks` の末尾の `shared.video` に結ぶ。動画は `campaign-video-render` が書き出した後に起動する）。対象（まだ結び終えていない原稿）が無ければ何もしない。束ね待ち・動画待ち・失敗した分は、次の起動（翌日の 06:00 か、日中の「手動で起動」）で続きから進む。`CONTROL_STRAPI_WRITE_TOKEN` が要る |
 | `campaign-send` | builtin | **日中に手動**（毎日の運用。Mautic の 7:50〜24:00。定義の cron は形のためだけに置き、使わない。無効のまま） | 承認（OK）済みのキャンペーンを、Mautic のメールとキャンペーンを公開して送る（送信の開始）。送信の時間帯は毎日 8:00〜23:00（JST）。1 回の判定で 1 件まで。同じコンタクトには 14 日に 1 通まで。配信の確認が済んで `confirmed` になった直後にも同じ判定を走らせる。設定が揃っていなければ見送る |
@@ -123,7 +123,7 @@ ops/
 | 毎月 1 日 05:00 | `monthly-analysis`（`daily-propose` と同じ `proposal-writer` なので重ねない。採番の衝突を避ける） | 05:15 |
 | 毎日 05:30〜06:15 | `daily-i13-file` → `daily-silence-check` → `daily-n8n-export`（`daily-miswrite-check` は 2026-11-25 から手動） | 06:25 |
 | 毎日 06:00 | `campaign-asset-upload`（対象が無ければ何もしない。束ね待ち・動画待ち・失敗した分は次の起動で続ける。`daily-silence-check` と同時刻だが、書き先が別） | 06:10 |
-| 毎日 06:30（**無効**。手で起動） | `cycle-apply-content`（`content-writer`。E-13 の経路） | 06:50 |
+| 毎日 06:30（**無効**。手で起動） | `cycle-apply-content`（`content-writer`。E-13 の経路） | 06:55 |
 | 毎日 07:00 | `cycle-collect`（作用のジョブが終わった後に項目を集める） | 07:10 |
 | 毎日 07:20 | `nightly-backup`（`cycle-collect` が周の状態を更新した後に、E-15 の SQLite と観測を S3 に置く） | 07:25 |
 | 0〜8 時の 15 分ごと | `runlog-flush`（E-15 の写しの送り直し。最後は 07:45） | 07:50 |

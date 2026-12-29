@@ -261,18 +261,33 @@ describe("runAgent が SDK に渡す安全設定", () => {
       expect(allowed).toEqual({});
     });
 
-    it("content-writer の Web のツールは、supportArticle を渡した実行だけで通す（プロンプトの中の行では開かない）", async () => {
-      const callWeb = async (overrides: Partial<AgentRunInput>) => {
+    it("campaign-planner のメールの URL は、設定の SITE_URL の記事だけを通す（設定がフックに届く）", async () => {
+      const call = async (siteUrl: string | null) => {
+        ctx = makeCtx({ ...ctx.config, siteUrl });
+        await runAgent(input({ definition: definition({ name: "campaign-planner", tools: ["Read", "WebSearch"] }) }));
+        const hook = lastOptions().hooks!.PreToolUse![0]!.hooks[0] as HookCallback;
+        const customHtml = '<p><a href="https://www.example.com/blog/a/">記事</a></p><p>{unsubscribe_text}</p><p><a href="{resubscribe_url}">配信を再開する</a></p>';
+        const data = { name: "n", subject: "s", emailType: "template", template: "mautic_code_mode", isPublished: false, customHtml };
+        const tool_input = { resource: "emails", data };
+        return hook({ hook_event_name: "PreToolUse", tool_name: "mcp__mautic-prod__mautic_create_record", tool_input } as never, "t", { signal: new AbortController().signal });
+      };
+      expect(await call("https://www.example.com")).toEqual({});
+      expect(await call("https://other.example.com")).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+      expect(await call(null)).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+    });
+
+    it("content-writer の Web はどの実行でも通し、作れる記事の slug は supportArticle を渡した実行だけで絞る", async () => {
+      const call = async (overrides: Partial<AgentRunInput>, tool_name: string, tool_input: unknown) => {
         await runAgent(input({ definition: definition({ name: "content-writer", tools: ["Read", "WebSearch"] }), ...overrides }));
         const hook = lastOptions().hooks!.PreToolUse![0]!.hooks[0] as HookCallback;
-        return hook({ hook_event_name: "PreToolUse", tool_name: "WebSearch", tool_input: { query: "x" } } as never, "t", {
-          signal: new AbortController().signal,
-        });
+        return hook({ hook_event_name: "PreToolUse", tool_name, tool_input } as never, "t", { signal: new AbortController().signal });
       };
-      expect(await callWeb({ supportArticle: { slug: "care-wage", planId: null } })).toEqual({});
-      expect(await callWeb({ prompt: "書く\n\nSUPPORT: slug=care-wage plan_id=none explainer=/blog/care-plan/" })).toMatchObject({
-        hookSpecificOutput: { permissionDecision: "deny" },
-      });
+      const support = { supportArticle: { slug: "care-wage", planId: null } };
+      const other = ["mcp__strapi-prod__create_article", { data: { title: "題", slug: "other" } }] as const;
+      expect(await call(support, "WebSearch", { query: "x" })).toEqual({});
+      expect(await call({}, "WebSearch", { query: "x" })).toEqual({});
+      expect(await call({}, ...other)).toEqual({});
+      expect(await call(support, ...other)).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
     });
   });
 

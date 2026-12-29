@@ -200,7 +200,7 @@ fetch:
 | エージェント | Strapi 側で許可するもの | 禁止するもの |
 |---|---|---|
 | `agent/keyword-researcher` | `api::keyword.keyword` の作成・更新 | 他のコンテンツタイプすべて |
-| `agent/content-planner` | `api::content-plan.content-plan` の作成・更新 | 同上 |
+| `agent/content-planner` | `api::content-plan.content-plan` の作成（2026-12-29 に更新を外した） | 同上 |
 | `agent/content-writer` | `api::article.article` の**下書きの**作成・更新 | **`publishedAt` の設定**／削除／他のコンテンツタイプ |
 
 **`agent/content-writer` から `publishedAt` を設定する権限を外すのが、この 3 本で最も重要な境界である**（AA-03 の 1.1「`agent/content-writer` は公開しない」）。記事の公開は `承認` 分類（`R2`）であり、BA-03 が `R4` をエージェント委任としつつ `A` を `R2` に残した構造が、そのまま権限の境界になる。
