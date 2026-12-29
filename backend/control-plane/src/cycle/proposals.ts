@@ -58,6 +58,21 @@ export function candidateProposals(proposals: Proposal[], kinds: ProposalKind[],
     .sort((a, b) => (a.proposal_id < b.proposal_id ? -1 : a.proposal_id > b.proposal_id ? 1 : 0));
 }
 
+/**
+ * 候補が無いときの見送りの理由。承認の欄が draft・review のまま main に入っている E-13 があれば、その ID を添える
+ * （PR をマージしても approval.state を書き換えていなければ、作用のジョブは拾わない。人が気づけるようにする）
+ */
+export function noCandidateReason(proposals: Proposal[], kinds: ProposalKind[], taken: Set<string>): string {
+  const waiting = proposals
+    .filter((proposal) => kinds.includes(proposal.change.kind) && !taken.has(proposal.proposal_id))
+    .filter((proposal) => proposal.approval.state === "draft" || proposal.approval.state === "review")
+    .map((proposal) => `${proposal.proposal_id}（${proposal.approval.state}）`)
+    .sort();
+  const reason = "承認済みで未着手の E-13 が無い";
+  if (waiting.length === 0) return reason;
+  return `${reason}。main にあるが承認の欄（approval.state）が approved でない E-13: ${waiting.join("・")}`;
+}
+
 /** change.kind から、作る項目の種類と段階を決める。項目を作らない種類（config_change・experiment_start）は null */
 export function itemShapeOf(kind: ProposalKind): { kind: CycleItemKind; stage: CycleStage } | null {
   switch (kind) {

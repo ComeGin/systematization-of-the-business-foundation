@@ -298,7 +298,7 @@ export function ItemPreview({ preview, item }: { preview: CycleItemPreview; item
             ]}
           />
           <Box variant="small" color="text-body-secondary">
-            OK はここでは押さない。GitHub で PR を承認してマージすると、次の段階に進む。
+            OK はここでは押さない。GitHub の PR で E-13 の承認の欄（approval.state）を approved に書き換えてからマージし、main のチェックアウトを更新すると、次の段階に進む。
           </Box>
         </SpaceBetween>
       );

@@ -1,6 +1,7 @@
 // 周の項目を集める（builtin `cycle-collect`。spec 5.2・5.3・5.10）。毎日、今の周に次を行う:
 //   1. 作業場の docs/proposals の draft・review の E-13 を proposal の項目に（PR の状態は GitHub で見る）。
-//      main で承認済みになった・PR がマージされたら confirmed、却下・閉じられたら rejected
+//      main で承認済みになったら confirmed、却下・閉じられたら rejected。PR がマージされただけ（承認の欄が draft・review のまま、
+//      main のチェックアウトが古い）では進めず、承認待ちのまま理由を付ける（作用のジョブは main の approval.state だけを見るため）
 //   2. main の承認済みで未適用（applied_at が null）の config_change を manual の項目に
 //   3. 作用のジョブの E-15（trigger が proposal）の CREATED: と targetIds から、article・campaign・code の中身を埋めて awaiting_review に。
 //      失敗・見送り・成果物の無い partial／success で終わった実行の準備中の項目は failed_check に（差し戻せる。I2）
@@ -119,6 +120,13 @@ class Collector {
   }
 }
 
+/** PR はマージ済みなのに、main の E-13 が承認済みでない理由（人が次に何をするか）。mainState は main に無ければ undefined */
+function mergedButNotApproved(mainState: Proposal["approval"]["state"] | undefined): string {
+  return mainState === undefined
+    ? "PR はマージ済みだが、監視アプリが読む main のチェックアウトにこの E-13 がまだ無い。チェックアウトを更新してから、cycle-collect をもう一度動かす"
+    : `PR はマージ済みだが、main の E-13 の承認の欄（approval.state）が ${mainState} のままなので、作用のジョブは拾わない。approved に書き換える PR をマージし、main のチェックアウトを更新する`;
+}
+
 /** 1. 起票中の E-13 と、その PR の状態 */
 async function collectProposals(
   c: Collector,
@@ -160,10 +168,13 @@ async function collectProposals(
       }
       if (!item || !OPEN_STATES.includes(item.state)) return;
       const mainState = main?.approval.state;
-      if (mainState === "approved" || mainState === "applied" || prState === "merged") {
+      if (mainState === "approved" || mainState === "applied" || mainState === "rolled_back") {
         cycles.transition(item.itemId, [...OPEN_STATES], "confirmed", "PR がマージされた（main で承認済み）");
       } else if (mainState === "rejected" || prState === "closed") {
         cycles.transition(item.itemId, [...OPEN_STATES], "rejected", "PR が閉じられた・E-13 が却下された");
+      } else if (prState === "merged") {
+        cycles.transition(item.itemId, [...OPEN_STATES], "awaiting_review", mergedButNotApproved(mainState));
+        c.notes.push(`${proposalId}: PR はマージ済みだが、main で承認済みになっていない（${mainState ?? "main のチェックアウトに無い"}）`);
       }
     });
   }
