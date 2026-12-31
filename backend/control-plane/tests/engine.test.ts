@@ -110,13 +110,13 @@ const explainerQuery = (id: string) => `解説の語 ${id}`;
 const NEW_DISTRIBUTABLE = { identifier: "distributable:care-plan@v1", description: "読者: midsize_owner\n版: 新規\nPlugin の変更: あり" };
 
 /** 承認済みの E-13 を main に置く。種類・識別子・change.description を差し替える */
-function writeProposal(id: string, kind: ProposalKind, options: { identifier: string; description: string; explainer?: boolean }) {
+function writeProposal(id: string, kind: ProposalKind, options: { identifier: string; description: string; explainer?: boolean; query?: string }) {
   // 新規の配布物には、解説記事の語句と問いを書く（explainer: false なら、企画の経路より前の形）
   const explainer = (options.explainer ?? true) && kind === "distributable" && options.identifier.endsWith("@v1");
   const text = proposalText({ id, state: "approved", identifier: options.identifier })
     .replace("kind: technical_seo", `kind: ${kind}`)
     .replace('description: "変更の説明"', `description: ${JSON.stringify(options.description)}`)
-    .replace("  diff_ref: null", `${explainer ? `  explainer: { query: ${explainerQuery(id)}, question: 何を確かめればよいか }\n` : ""}  diff_ref: null`);
+    .replace("  diff_ref: null", `${explainer ? `  explainer: { query: ${options.query ?? explainerQuery(id)}, question: 何を確かめればよいか }\n` : ""}  diff_ref: null`);
   writeAt(join(root, "main"), `${PROPOSALS}/${id}.md`, text);
 }
 
@@ -1361,6 +1361,14 @@ describe("Engine の記事の企画（ADR-42。2026-12-29）", () => {
       expect(run.targetIds[0]).toBe(NEXT);
       expect(run.summary).toContain(`${PRP}: 解説記事の企画（${explainerQuery(PRP)}）が承認待ち`);
     });
+
+    it("捨てたテーマと同じ語句の新しい E-13 があれば、承認済みの企画で動かすのは新しいほうだけ", async () => {
+      const job = setup("distributable-builder", [PRP]);
+      writeProposal(NEXT, "distributable", { ...NEW_DISTRIBUTABLE, identifier: "distributable:theme-again@v1", query: explainerQuery(PRP) });
+      const run = await startAndFinish(job);
+      expect(run.targetIds[0]).toBe(NEXT);
+      expect(run.summary).toContain(`${PRP}: 同じ語句の新しい E-13（${NEXT}）があるので作らない`);
+    });
   });
 
   describe("異常系", () => {
@@ -1567,7 +1575,7 @@ describe("Engine の起票と観測への DIST: の行（2026-12-28）", () => {
 
 describe("Engine の起票への LOOP: の行（2026-12-29）", () => {
   const NEW_THEME = { identifier: "distributable:care-plan@v1", description: "読者: welfare_partner\n版: 新規\nPlugin の変更: あり" };
-  const LINE = "LOOP: id=C-2026-12-28 day=1 theme=PRP-2026-0009 dropped=none open_themes=1 next_reader=welfare_partner";
+  const LINE = "LOOP: id=C-2026-12-28 day=1 open_themes=1 open=PRP-2026-0009 next_reader=welfare_partner";
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });

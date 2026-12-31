@@ -47,7 +47,7 @@ ops/
 | `daily-observe-analytics` | agent | **2026-11-25 から手動**（8 時以降に「手動で起動」。画面の「毎日の運用」）（定義の cron は 04:00） | `analytics-reporter`。GA4（OpenSEO 経由）・Mautic（参照専用）・PostHog の集計 |
 | `daily-observe-conversations` | agent | **2026-11-25 から手動**（8 時以降に「手動で起動」。画面の「毎日の運用」）（定義の cron は 04:00） | `conversation-triage`。未解決の会話の一次切り分け（社内メモのみ） |
 | `daily-observe-ops` | agent | 毎日 04:00 | `ops-watcher`。直近 24 時間の例外 |
-| `daily-propose` | agent | 毎日 04:30 | `proposal-writer`。**観測 2 本（seo・ops）を `after` で待つ**（2026-11-25 から。会話と集計は手動なので外した）。起票前チェック 16 項目を通したものだけ起票。**新しいテーマ（新規の配布物）は 1 ループに 1 件まで**で、監視アプリが渡す `LOOP:` の行に従う（2026-12-29。ADR-41。DD-06 の 1.2） |
+| `daily-propose` | agent | 毎日 04:30 | `proposal-writer`。**観測 2 本（seo・ops）を `after` で待つ**（2026-11-25 から。会話と集計は手動なので外した）。起票前チェック 16 項目を通したものだけ起票。**新しいテーマ（新規の配布物）は、公開していないものが 2 件たまるまで、1 回に 1 件ずつ起票する**（ループごとの上限は無い。2026-12-30）。監視アプリが渡す `LOOP:` の行に従う（ADR-41。DD-06 の 1.2） |
 | `monthly-analysis` | agent | 毎月 1 日 05:00 | `proposal-writer`。順位・流入・CVR の月次の判断（`after` は `daily-observe-seo` だけ。2026-11-25 から集計は手動なので外した） |
 | `loop-market-research` | agent | 毎週月曜・木曜 02:30 | `knowledge-scout`。ループの最初の市場調査。テーマの候補の語（福祉 4・ICP 2 のシード）の検索数・KD・SERP を、語ごとの `E-12`（`source: market`。1 回 6 ファイルまで）に残し、その日の `daily-propose` が根拠に使う。1 テーマに 1 ファイルで、支える記事に使える同じテーマの語も本文の `(e)` に書く。**費用が発生する**（見積もり 750・上限 900 クレジット。2026-12-29 に追加。ADR-41） |
 | `monthly-market-research` | agent | **2026-12-29 から無効**（手で起動できる。定義の cron は毎月 15 日 03:30） | `knowledge-scout`。競合ドメインと SERP の競合を調べる。`loop-market-research` に置き換えた。**費用が発生する**（見積もり 1,650 クレジット） |
@@ -81,6 +81,7 @@ ops/
 | `campaign-send` | builtin | **日中に手動**（毎日の運用。Mautic の 7:50〜24:00。定義の cron は形のためだけに置き、使わない。無効のまま） | 承認（OK）済みのキャンペーンを、Mautic のメールとキャンペーンを公開して送る（送信の開始）。送信の時間帯は毎日 8:00〜23:00（JST）。1 回の判定で 1 件まで。同じコンタクトには 14 日に 1 通まで。配信の確認が済んで `confirmed` になった直後にも同じ判定を走らせる。設定が揃っていなければ見送る |
 | `article-cover` | builtin | 月曜以外の 03:00 | アイキャッチの無い記事の下書きに、OpenAI の Images API で画像を作って Strapi にアップロードし、`cover` に設定する（公開版に `cover` があり下書きの `cover` だけが空の記事は、画像を作らず公開版の `cover` を結ぶだけで、費用も枚数にも数えない）。**費用が発生する**（1 回の実行で `CONTROL_COVER_MAX_PER_RUN` 枚まで。既定 3）。`OPENAI_API_KEY` と Strapi の書き込みトークンが要る |
 
+- **月曜の Lighthouse・a11y が失敗・見送りになったら、同じ週のうちに手で動かし直す**（記録が 14 日より古くなると、`daily-propose` の検査 8・15 が起票を止める）。手順は `docs/runbooks/03-manual-improvement-cycle.md` の 3.3
 - **`weekly-a11y` を有効にする前に、人が `CONTROL_MAIN_CHECKOUT` の `frontend/verdant-virgo` で `pnpm install` と `pnpm exec playwright install chromium` を済ませておく**（Chromium は実ホームの `~/.cache/ms-playwright` に入り、builtin が `PLAYWRIGHT_BROWSERS_PATH` で渡す。無ければ `skipped`）。**a11y の 2 本（`weekly-a11y`・`weekly-observe-a11y`）を有効にすることが、UI を変える提案（`technical_seo`・`cta_swap`・`experiment_start`）を自動で起票する前提である。** 起票前チェック 15 は、最新の `QC-a11y-serious` が確認できない（`E-12` が無い・`ok` でない・14 日を超えた）ときも 0 ではない扱いにする（検査 8 の `LH-seo` と同じ安全側。AA-04 の 3.8）。有効にした後も、`QC-a11y-serious` が 0 でない間は UI を変える提案が `accessibility` だけになる。有効にする時期は DD-09 の 7 節
 - **観測は並列で走り、`proposal-writer` だけが `after` で待つ**（2026-11-25 から待つのは seo・ops の 2 本。会話と集計は手動）。 並列に走らせると同じ観測から複数の提案が同時に起票されて `proposal_id` の採番が衝突する
 - `seo-auditor` は 3 つの job で動くが、**処理する `source` を job ごとに分けてある**（1 つの `source` のディレクトリに書くエージェントは 1 本だけ。採番が衝突しない）
@@ -89,7 +90,7 @@ ops/
 
 ### 改善の周（1 ループ 1 テーマ・週 2 回。2026-12-29）
 
-シグナルから改修案（E-13）を作り、承認を経て、下書き・差分・配信の手順まで進める流れを**周（ループ）**で数える。**周は月曜 0:00 からの 3 日と、木曜 0:00 からの 4 日**で、周の ID は `C-<始まりの日付>`、周の何日目かは 0〜3。1 つの周に起票する新しいテーマは 1 件まで。設計は `docs/superpowers/specs/2026-12-29-theme-loop-design.md`（ADR-41）、周の仕組みと承認の画面は `docs/superpowers/specs/2026-11-09-improvement-cycle-design.md`。
+シグナルから改修案（E-13）を作り、承認を経て、下書き・差分・配信の手順まで進める流れを**周（ループ）**で数える。**周は月曜 0:00 からの 3 日と、木曜 0:00 からの 4 日**で、周の ID は `C-<始まりの日付>`、周の何日目かは 0〜3。週 2 回は周期の話で、1 つの周に起票する新しいテーマの数に上限は無い（公開していないテーマが 2 件たまると止まる。2026-12-30）。設計は `docs/superpowers/specs/2026-12-29-theme-loop-design.md`（ADR-41）、周の仕組みと承認の画面は `docs/superpowers/specs/2026-11-09-improvement-cycle-design.md`。
 
 - **切り替えは 2027-01-11（月曜）。** それより前の周は、起点（`CONTROL_CYCLE_ANCHOR`。JST の月曜の日付 `YYYY-MM-DD`）から 14 日ごとのまま。切り替えの後は起点の日付を計算に使わないが、**無ければ周のジョブは `skipped`** になるので消さない
 

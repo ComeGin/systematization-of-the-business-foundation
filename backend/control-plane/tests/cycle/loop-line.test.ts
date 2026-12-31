@@ -95,106 +95,52 @@ const stateOf = ({ now = NOW, worktree = [], main = [], items = [] }: StateInput
 
 describe("loopStateOf", () => {
   describe("正常系", () => {
-    it("今の周に起票した新規のテーマ・未公開の数・次の読者を返す", () => {
+    it("周・まだ公開していないテーマの番号・次の読者を返す", () => {
       expect(stateOf({ worktree: [theme(9)], main: [theme(9)] })).toEqual({
         cycleId: "C-2026-12-28",
         day: 1,
-        theme: "PRP-2026-0009",
-        dropped: [],
-        openThemes: 1,
+        openThemes: ["PRP-2026-0009"],
         nextReader: "welfare_partner",
       });
     });
 
-    it("切り替えの後の周では、前の周に起票したテーマは theme にならず、未公開には数える", () => {
+    it("前の周に起票したテーマも、公開するまで未公開に数える", () => {
       const state = stateOf({ now: new Date("2027-01-11T04:30:00+09:00"), main: [theme(9)] });
-      expect(state).toEqual({ cycleId: "C-2027-01-11", day: 0, theme: null, dropped: [], openThemes: 1, nextReader: "welfare_partner" });
+      expect(state).toEqual({ cycleId: "C-2027-01-11", day: 0, openThemes: ["PRP-2026-0009"], nextReader: "welfare_partner" });
     });
 
-    it("作業場にだけある起票も theme と未公開に数え、次の読者には数えない", () => {
-      const state = stateOf({ worktree: [theme(10, { state: "draft" }), theme(11, { state: "draft" })] });
-      expect(state).toMatchObject({ theme: "PRP-2026-0010", openThemes: 2, nextReader: "welfare_partner" });
+    it("作業場にだけある起票も未公開に数え（番号順）、次の読者には数えない", () => {
+      const state = stateOf({ worktree: [theme(11, { state: "draft" }), theme(10, { state: "draft" })] });
+      expect(state).toMatchObject({ openThemes: ["PRP-2026-0010", "PRP-2026-0011"], nextReader: "welfare_partner" });
     });
 
-    it("theme は、今の周の中で番号が最も小さいもの", () => {
-      const main = [theme(12, { state: "draft" }), theme(10), theme(8, { createdAt: "2026-12-27T23:59:59+09:00" })];
-      expect(stateOf({ main })).toMatchObject({ theme: "PRP-2026-0010", dropped: [] });
+    it("同じ周に公開まで終わったテーマは数えない（同じ周に次のテーマを起票できる）", () => {
+      expect(stateOf({ main: [theme(9)], items: [published(9)] }).openThemes).toEqual([]);
     });
 
-    it("画面で差し戻したテーマは theme にせず dropped に出し、未公開・次の読者にも数えない", () => {
-      const items: Item[] = [{ kind: "distributable", state: "rejected", proposalId: "PRP-2026-0009" }];
-      expect(stateOf({ worktree: [theme(9)], main: [theme(9)], items })).toEqual({
-        cycleId: "C-2026-12-28",
-        day: 1,
-        theme: null,
-        dropped: ["PRP-2026-0009"],
-        openThemes: 0,
-        nextReader: "welfare_partner",
-      });
+    it.each([
+      ["画面で差し戻した", "distributable"],
+      ["解説記事の企画が差し戻された", "plan"],
+      ["PR を閉じて却下した（作業場の写しは draft のまま）", "proposal"],
+    ] as const)("%sテーマは未公開に数えない", (_label, kind) => {
+      const items: Item[] = [{ kind, state: "rejected", proposalId: "PRP-2026-0009" }];
+      expect(stateOf({ worktree: [theme(9, { state: "draft" }), theme(10, { state: "draft" })], items }).openThemes).toEqual(["PRP-2026-0010"]);
     });
 
-    it("解説記事の企画が差し戻されたテーマも dropped に出し、未公開に数えない（同じ周に代わりを起票できる）", () => {
-      const items: Item[] = [{ kind: "plan", state: "rejected", proposalId: "PRP-2026-0009" }];
-      expect(stateOf({ main: [theme(9)], items })).toMatchObject({ theme: null, dropped: ["PRP-2026-0009"], openThemes: 0 });
-    });
-
-    it("change.explainer の無い E-13（企画の経路より前の形）は、テーマにも未公開にも次の読者にも数えない", () => {
+    it("change.explainer の無い E-13（企画の経路より前の形）は、未公開にも次の読者にも数えない", () => {
       const main = [theme(8, { explainer: false }), theme(9, { explainer: false })];
-      expect(stateOf({ main })).toMatchObject({ theme: null, dropped: [], openThemes: 0, nextReader: "welfare_partner" });
-    });
-
-    it("main で却下・PR を閉じて却下したテーマも dropped に出す（作業場の写しが draft のままでも）", () => {
-      const items: Item[] = [{ kind: "proposal", state: "rejected", proposalId: "PRP-2026-0010" }];
-      const worktree = [theme(9, { state: "draft" }), theme(10, { state: "draft" })];
-      const state = stateOf({ worktree, main: [theme(9, { state: "rejected" })], items });
-      expect(state).toMatchObject({ theme: null, dropped: ["PRP-2026-0009", "PRP-2026-0010"], openThemes: 0 });
-    });
-
-    it("捨てたテーマの代わりを同じ周に起票したら、その代わりが theme になる", () => {
-      const main = [theme(9, { state: "rejected" }), theme(10, { state: "draft" })];
-      expect(stateOf({ main })).toMatchObject({ theme: "PRP-2026-0010", dropped: ["PRP-2026-0009"], openThemes: 1 });
-    });
-
-    it("確かめ済み（公開済み）のテーマは捨てたことにせず、今の周の theme のまま", () => {
-      expect(stateOf({ main: [theme(9)], items: [published(9)] })).toMatchObject({ theme: "PRP-2026-0009", dropped: [], openThemes: 0 });
-    });
-
-    it("前の周に捨てたテーマは dropped に出さない", () => {
-      const main = [theme(9, { state: "rejected" })];
-      expect(stateOf({ now: new Date("2027-01-11T04:30:00+09:00"), main })).toMatchObject({ theme: null, dropped: [] });
-    });
-
-    it("周の始まりの瞬間は今の周に入り、終わりの瞬間は次の周になる", () => {
-      const main = [theme(9, { createdAt: "2027-01-14T00:00:00+09:00" }), theme(10, { createdAt: "2027-01-11T00:00:00+09:00" })];
-      const state = stateOf({ now: new Date("2027-01-12T04:30:00+09:00"), main });
-      expect(state.theme).toBe("PRP-2026-0010");
+      expect(stateOf({ main })).toMatchObject({ openThemes: [], nextReader: "welfare_partner" });
     });
 
     it("同じ ID は main の状態を使う", () => {
       const state = stateOf({ worktree: [theme(9, { state: "draft" })], main: [theme(9, { state: "rejected" })] });
-      expect(state.openThemes).toBe(0);
+      expect(state.openThemes).toEqual([]);
     });
 
     it("未公開に数えるのは draft・review・approved だけ", () => {
       const states = ["draft", "review", "approved", "rejected", "applied", "rolled_back"];
       const main = states.map((state, index) => theme(index + 1, { state }));
-      expect(stateOf({ main }).openThemes).toBe(3);
-    });
-
-    it.each([
-      ["2027-01-10T14:59:59Z", "C-2026-12-28"],
-      ["2027-01-10T15:00:00Z", "C-2027-01-11"],
-      ["2027-01-11", "C-2027-01-11"],
-      ["2027-01-13T14:59:59Z", "C-2027-01-11"],
-      ["2027-01-13T15:00:00Z", "C-2027-01-14"],
-      ["2027-01-14", "C-2027-01-14"],
-    ])("created_at が %s のテーマは、周 %s のテーマ", (createdAt, cycleId) => {
-      const main = [theme(9, { createdAt })];
-      const found = ["2027-01-05", "2027-01-12", "2027-01-15"]
-        .map((day) => stateOf({ now: new Date(`${day}T04:30:00+09:00`), main }))
-        .filter((state) => state.theme !== null)
-        .map((state) => state.cycleId);
-      expect(found).toEqual([cycleId]);
+      expect(stateOf({ main }).openThemes).toEqual(["PRP-2026-0001", "PRP-2026-0002", "PRP-2026-0003"]);
     });
 
     it("確かめ済み・差し戻し・改修案が却下のテーマは未公開に数えない", () => {
@@ -205,7 +151,7 @@ describe("loopStateOf", () => {
         { kind: "proposal", state: "awaiting_review", proposalId: "PRP-2026-0004" },
       ];
       const main = [theme(1), theme(2), theme(3), theme(4)];
-      expect(stateOf({ main, items }).openThemes).toBe(1);
+      expect(stateOf({ main, items }).openThemes).toEqual(["PRP-2026-0004"]);
     });
 
     it("改訂・email_campaign はテーマに数えない", () => {
@@ -213,7 +159,7 @@ describe("loopStateOf", () => {
         theme(9, { identifier: "distributable:theme-9@v2", edition: "改訂" }),
         theme(10, { kind: "email_campaign", identifier: "segment:email-optin#a", description: "読者: welfare_partner\n紹介する記事: /blog/a/" }),
       ];
-      expect(stateOf({ main })).toMatchObject({ theme: null, openThemes: 0 });
+      expect(stateOf({ main }).openThemes).toEqual([]);
     });
 
     it("直近の 2 件がどちらも福祉なら、次の読者は ICP", () => {
@@ -242,49 +188,47 @@ describe("loopStateOf", () => {
   });
 
   describe("異常系", () => {
-    it("空入力: E-13 が無ければ theme は null・未公開は 0・次の読者は福祉", () => {
-      expect(stateOf({})).toMatchObject({ theme: null, openThemes: 0, nextReader: "welfare_partner" });
+    it("空入力: E-13 が無ければ未公開は 0 件・次の読者は福祉", () => {
+      expect(stateOf({})).toMatchObject({ openThemes: [], nextReader: "welfare_partner" });
     });
 
     it("入力: change.description の先頭の行を読めない配布物はテーマに数えない", () => {
       const main = [theme(9, { description: "配布物を作る" })];
-      expect(stateOf({ main })).toMatchObject({ theme: null, openThemes: 0 });
+      expect(stateOf({ main }).openThemes).toEqual([]);
     });
 
     it("入力: 差し戻しの項目のテーマの形が違って版を読めなくても、その E-13 は未公開に数えない", () => {
       // 項目の中身（preview）が配布物なら、版は E-13 の識別子でなく preview から引くので、ここが崩れると読めない（unreadable）
       const preview = { kind: "distributable", theme: "Theme 99", version: 1 } as CycleItem["preview"];
       const items: Item[] = [{ kind: "distributable", state: "rejected", proposalId: "PRP-2026-0099", preview }];
-      expect(stateOf({ main: [theme(99)] }).openThemes).toBe(1);
-      expect(stateOf({ main: [theme(99)], items }).openThemes).toBe(0);
+      expect(stateOf({ main: [theme(99)] }).openThemes).toEqual(["PRP-2026-0099"]);
+      expect(stateOf({ main: [theme(99)], items }).openThemes).toEqual([]);
     });
 
-    it("入力: created_at が日付として読めないテーマは今の周のテーマにせず、未公開には数える", () => {
-      expect(stateOf({ main: [theme(9, { createdAt: "きょう" })] })).toMatchObject({ theme: null, openThemes: 1 });
+    it("入力: created_at が日付として読めないテーマも、未公開に数える", () => {
+      expect(stateOf({ main: [theme(9, { createdAt: "きょう" })] }).openThemes).toEqual(["PRP-2026-0009"]);
     });
   });
 });
 
 describe("loopLine", () => {
-  const state: LoopState = { cycleId: "C-2026-12-28", day: 1, theme: "PRP-2026-0009", dropped: [], openThemes: 1, nextReader: "welfare_partner" };
+  const state: LoopState = { cycleId: "C-2026-12-28", day: 1, openThemes: ["PRP-2026-0009"], nextReader: "welfare_partner" };
 
   describe("正常系", () => {
     it("1 行に並べる", () => {
-      expect(loopLine(state)).toBe("LOOP: id=C-2026-12-28 day=1 theme=PRP-2026-0009 dropped=none open_themes=1 next_reader=welfare_partner");
+      expect(loopLine(state)).toBe("LOOP: id=C-2026-12-28 day=1 open_themes=1 open=PRP-2026-0009 next_reader=welfare_partner");
     });
 
-    it("捨てたテーマは dropped に「,」でつなぐ", () => {
-      expect(loopLine({ ...state, theme: null, dropped: ["PRP-2026-0009", "PRP-2026-0010"], openThemes: 0 })).toBe(
-        "LOOP: id=C-2026-12-28 day=1 theme=none dropped=PRP-2026-0009,PRP-2026-0010 open_themes=0 next_reader=welfare_partner",
+    it("未公開のテーマが複数あれば、件数と、「,」でつないだ番号を出す", () => {
+      expect(loopLine({ ...state, openThemes: ["PRP-2026-0009", "PRP-2026-0010"] })).toBe(
+        "LOOP: id=C-2026-12-28 day=1 open_themes=2 open=PRP-2026-0009,PRP-2026-0010 next_reader=welfare_partner",
       );
     });
   });
 
   describe("異常系", () => {
-    it("空入力: テーマが無ければ theme=none", () => {
-      expect(loopLine({ ...state, day: 0, theme: null, openThemes: 0 })).toBe(
-        "LOOP: id=C-2026-12-28 day=0 theme=none dropped=none open_themes=0 next_reader=welfare_partner",
-      );
+    it("空入力: 未公開のテーマが無ければ open=none", () => {
+      expect(loopLine({ ...state, day: 0, openThemes: [] })).toBe("LOOP: id=C-2026-12-28 day=0 open_themes=0 open=none next_reader=welfare_partner");
     });
   });
 });

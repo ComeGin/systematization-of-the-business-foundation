@@ -32,7 +32,7 @@ AA-04 の安全装置と暴走条件の歯止めは、この 1 表に集約さ�
 | 1 | `evidence[]` が 1 件以上ある | 起票しない | DA-01 の 6.2（**空の提案は承認しない**） |
 | 2 | すべての `evidence` の `fetch.outcome` が `ok` か `empty_but_ok` | その `evidence` を除外し、1 に戻る | DD-01 の 4.2 ／ 暴走条件 #3 |
 | 3 | すべての `evidence` の `measured_at` が**14 日以内**（暫定。1.3） | 再観測してから起票する | 暴走条件 #5 |
-| 4 | 同じ `target.identifier` かつ同じ `change.kind` の `E-13` が存在しない（**`rejected` と `no_change` も含めて**探す） | 起票しない | AA-04 の 3.7 ／ 暴走条件 #2 |
+| 4 | 同じ `target.identifier` かつ同じ `change.kind` の `E-13` が存在しない（**`rejected` と `no_change` も含めて**探す）。**テーマと記事の書き直しは、本番の Strapi の企画に同じテーマが無ければ通す**（2026-12-30。`.claude/agents/proposal-writer.md` の「検査 4 の読み方」） | 起票しない | AA-04 の 3.7 ／ 暴走条件 #2 |
 | 5 | 当日の起票数が **5 件未満** | **止める**（キューに積まない） | AA-04 の 3.1 |
 | 6 | `approval.state: applied` の `E-13` が **3 件未満**（**新規の配布物〈`distributable` の `@v1`〉は数えない。改訂は数える**。2026-12-28。ADR-39） | 止める | AA-04 の 3.1 |
 | 7 | 同じ `target.identifier` に `applied` の `E-13` が無い | 止める | AA-04 の 3.1（効果の帰属） |
@@ -50,12 +50,13 @@ AA-04 の安全装置と暴走条件の歯止めは、この 1 表に集約さ�
 
 **検査 16 は `change.kind: email_campaign` の提案だけに当てる**（2026-12-24 に追加。ADR-36）。「設計書」は `docs/superpowers/specs/2026-12-24-campaign-auto-send-design.md`。`EMAIL-*` の `E-12` は `source: analytics`・`target_ref: "mautic_email:<id>"` で、セグメントは本文の `segment:` の行で見る。しきい値の根拠と、止めが解ける時期（送信から約 44 日）は DA-02 の 4.2。読み方の細部の正本は `.claude/agents/proposal-writer.md` の「検査 16 の読み方」。**`distributable` には当てない。改訂のお知らせの `email_campaign` には当てる**（止まっている間は SUMMARY に未起票と理由を書き続ける。2026-12-28。ADR-39）。
 
-**配布物（`distributable`）と、記事を紹介するメール（`email_campaign`）の起票の条件**（識別子・版の番号・根拠・順番。改訂のお知らせは 2026-12-29 にやめた。ADR-40）は、`.claude/agents/proposal-writer.md` が正本。検査 4・7 は変えていない。版の番号を `target.identifier` に入れてあるので、同じ版の二重の起票だけが止まる。メールの `target.identifier` には紹介する記事の slug が入り、同じ記事の 2 通目が止まる。
+**配布物（`distributable`）と、記事を紹介するメール（`email_campaign`）の起票の条件**（識別子・版の番号・根拠・順番。改訂のお知らせは 2026-12-29 にやめた。ADR-40）は、`.claude/agents/proposal-writer.md` が正本。検査 7 は変えていない（検査 4 は 2026-12-30 に例外を足した）。版の番号を `target.identifier` に入れてあるので、同じ版の二重の起票だけが止まる。メールの `target.identifier` には紹介する記事の slug が入り、同じ記事の 2 通目が止まる。
 
-**新規のテーマ（新規の配布物。`distributable` の `@v1`）は 1 ループに 1 件まで**（2026-12-29。設計は `docs/superpowers/specs/2026-12-29-theme-loop-design.md` の 5.4・5.5）。16 項目は変えない。候補の順は `LH-seo`、a11y の次で、記事の書き直しより先。
+**新規のテーマ（新規の配布物。`distributable` の `@v1`）は、公開していないものが 2 件たまるまで起票する**（2026-12-30 に改めた。2026-12-29 の「1 ループに 1 件まで」はやめた。週 2 回は周期の話で、本数の上限ではない。設計は `docs/superpowers/specs/2026-12-29-theme-loop-design.md` の 5.4・5.5）。候補の順は `LH-seo`、a11y の次で、記事の書き直しより先。
 
-- 監視アプリが `agent/proposal-writer` のプロンプトの末尾に `LOOP: id=<周の ID> day=<日目> theme=<none | PRP-…> dropped=<none | PRP-…,…> open_themes=<件数> next_reader=<読者>` の 1 行を渡す（`backend/control-plane/src/cycle/loop-line.ts`）。`theme` は今の周に起票した新規のテーマ（人が却下・差し戻しで捨てたものは除き、番号を `dropped` に出す。同じ周に代わりの 1 件を起票できる）、`open_themes` はまだ公開していない新規のテーマの数（差し戻し・PR を閉じて却下したものは数えない）。
-- **起票するのは、行があり、`theme=none` で、`open_themes` が 1 以下のときだけ。** 周の起点が無い・作業場の `E-13` を読めないときは行を出さず、新規のテーマは起票されない。
+- 監視アプリが `agent/proposal-writer` のプロンプトの末尾に `LOOP: id=<周の ID> day=<日目> open_themes=<件数> open=<none | PRP-…,…> next_reader=<読者>` の 1 行を渡す（`backend/control-plane/src/cycle/loop-line.ts`）。`open_themes`・`open` は、まだ公開していない新規のテーマの数と番号（差し戻し・企画の差し戻し・PR を閉じて却下したものは数えない）。
+- **起票するのは、行があり、`open_themes` が 1 以下で、`open` の `E-13` とも本番の Strapi の企画とも同じテーマでないときだけ。1 回の実行で 1 件まで。** 周の起点が無い・作業場の `E-13` を読めないときは行を出さず、新規のテーマは起票されない。
+- 捨てたテーマを提案し直すと、同じ語句の承認済みの `E-13` が 2 件になりうる。企画は語句で引くので、監視アプリは番号の大きいほうだけを動かす（`backend/control-plane/src/cycle/theme-plans.ts` の `supersededBy`）。
 - 読者の配分は福祉 2：ICP 1。直近の 2 件（main の `approved`・`applied`）がどちらも `welfare_partner` なら `midsize_owner`、それ以外は `welfare_partner`。監視アプリが数えて `next_reader` で渡し、エージェントは数えない。
 - テーマには、解説記事の語句と問い（`change.explainer`。新規では必須）と、支える記事（`change.support_articles`。最大 1 件）を書く。企画（`E-03`）は語句で結びつくので、`E-13` に ID は書かない（2026-12-29。ADR-42。`plan_id` は廃止）。`change.explainer` の無い `E-13` は、テーマの数・未公開の数・読者の配分に数えない。
 

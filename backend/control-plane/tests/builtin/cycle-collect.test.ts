@@ -929,6 +929,11 @@ describe("cycle-collect のテーマの記事の企画（ADR-42。2026-12-29）"
       expect((await collect([], "rejected")).after().state).toBe("rejected");
     });
 
+    it("入力: 捨てたテーマと同じ語句の新しい E-13 の企画が承認されても、捨てたほうは閉じたままにする", async () => {
+      const { after } = await collect([explainer("approved"), support("approved")], "rejected", () => writeSupportProposal("PRP-2026-0099", "again"));
+      expect(after().state).toBe("rejected");
+    });
+
     it("サーバ: 企画を読めなければ項目を変えず、要約に残す", async () => {
       const { after, result } = await collect(new IntegrationError("上流 5xx", "upstream_5xx"), "awaiting_review");
       expect(after().state).toBe("awaiting_review");

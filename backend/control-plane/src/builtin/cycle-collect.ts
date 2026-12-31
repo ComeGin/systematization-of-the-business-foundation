@@ -44,7 +44,7 @@ import { evidenceOf, proposalItemInput, titleOf } from "../cycle/proposal-item.j
 import { itemShapeOf, readProposals } from "../cycle/proposals.js";
 import { listRecentItems, markReflections } from "../cycle/reflection.js";
 import { explainerStateOf, isSupportRef, SUPPORT_TARGET_PREFIX, supportRef } from "../cycle/support.js";
-import { planItemStateOf, planNeedsOf, planPreviewOf, planStatusOf, queriesOf } from "../cycle/theme-plans.js";
+import { planItemStateOf, planNeedsOf, planPreviewOf, planStatusOf, queriesOf, supersededBy } from "../cycle/theme-plans.js";
 import type { Proposal } from "../definitions/proposal.js";
 import { GitHubClient } from "../integrations/github.js";
 import { IntegrationError } from "../integrations/http.js";
@@ -439,6 +439,8 @@ async function collectPlans(c: Collector, runs: RunRecord[], src: PreviewSources
       const proposal = mainById.get(item.sourceRef);
       const needs = proposal ? planNeedsOf(proposal) : [];
       if (needs.length === 0 || (running && item.state === "preparing")) continue;
+      // 同じ語句の企画は新しい E-13 のもの。捨てた古いテーマの項目を、それで生き返らせない
+      if (proposal && supersededBy(proposal, [...mainById.values()]) !== null) continue;
       const statuses = needs.map((need) => planStatusOf(need, plans));
       const { state, reason } = planItemStateOf(statuses);
       // 企画が無いまま人が閉じたテーマは、閉じたままにする

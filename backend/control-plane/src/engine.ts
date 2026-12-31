@@ -38,7 +38,7 @@ import { cycleOf } from "./cycle/calendar.js";
 import { candidateProposals, itemShapeOf, noCandidateReason, readProposals, readProposalText } from "./cycle/proposals.js";
 import { sentCampaignLines } from "./cycle/sent-lines.js";
 import { pickSupportArticle, SUPPORT_APPROVAL_STATES, SUPPORT_TARGET_PREFIX, supportRef } from "./cycle/support.js";
-import { pickThemeForPlans, type PlanNeed, planNeedsOf, planStatusOf, planWaitingReason, queriesOf } from "./cycle/theme-plans.js";
+import { pickThemeForPlans, type PlanNeed, planNeedsOf, planStatusOf, planWaitingReason, queriesOf, supersededBy } from "./cycle/theme-plans.js";
 import { jstDayStart, toIsoJst } from "./time.js";
 import { ulid } from "./ulid.js";
 
@@ -264,6 +264,11 @@ export class Engine {
         const text = texts.get(candidate.proposal_id);
         if (text === undefined) {
           passOver(candidate.proposal_id, PROPOSAL_UNREADABLE);
+          continue;
+        }
+        const newer = supersededBy(candidate, proposals);
+        if (newer !== null) {
+          passOver(candidate.proposal_id, `同じ語句の新しい E-13（${newer}）があるので作らない`);
           continue;
         }
         const resolved = this.resolveStart(candidate, published, plans, identifiers);

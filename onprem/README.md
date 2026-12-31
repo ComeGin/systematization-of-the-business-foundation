@@ -656,7 +656,7 @@ sqlite3 "$D/e15.sqlite" "DELETE FROM kv WHERE key = 'campaign-send:inflight:emai
 | 毎日 02:15 | `cycle-support-article`（2026-12-29 に追加） | **本番の Strapi に支える記事の下書きを書く**。作る対象が無ければ `skipped`（待っている E-13 と理由が出る） |
 | 月曜・木曜 02:30 | `loop-market-research`（2026-12-29 に追加） | **OpenSEO の費用が出る**（見積もり 750 クレジット。上限 900）。`docs/audits/market/` に語ごとの E-12 が出たか |
 | 毎日 04:00 | 観測のエージェント 2 本（`daily-observe-seo`・`daily-observe-ops`。会話〈`daily-observe-conversations`〉と集計〈`daily-observe-analytics`〉は 2026-11-25 から手動。本番の Chatwoot・Mautic が 0 時〜7 時 50 分に止まるため、8 時以降に今すぐ実行する） | E-12 が `docs/audits/` に出るか。`success` か `skipped` か |
-| 毎日 04:30 | `daily-propose` | 起票前チェックを通った E-13 が draft で出るか（根拠が少なければ出なくて正常）。新しいテーマは 1 ループに 1 件まで |
+| 毎日 04:30 | `daily-propose` | 起票前チェックを通った E-13 が draft で出るか（根拠が少なければ出なくて正常）。公開していないテーマが 2 件あるあいだは、新しいテーマは出ない |
 | 月曜・木曜 00:00（無効） | `cycle-open` | 周の 0 日目だけ周を開く。それ以外は `skipped`（「周の <n> 日目」）で正常 |
 | 月曜・木曜 00:05（無効） | `cycle-close` | 期間が終わった周だけ閉じる。閉じる周が無ければ `skipped` で正常。閉じる前に今日の周を開く（冪等） |
 | 日・火〜土 03:00 | `article-cover` | **OpenAI の費用が出る**。月曜は動かさない（保守の窓）。cover の無い下書きが無ければ何もしない。公開版に cover があり下書きの cover だけが空の記事は、画像を作らず公開版の cover を結ぶだけ（費用なし） |

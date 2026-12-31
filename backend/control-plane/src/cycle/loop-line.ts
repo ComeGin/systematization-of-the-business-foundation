@@ -1,4 +1,5 @@
-// 起票（proposal-writer）に渡す LOOP: の行。1 ループ 1 テーマ（新しい配布物 = distributable の @v1）の判断に使う値を、監視アプリが数える。
+// 起票（proposal-writer）に渡す LOOP: の行。新しいテーマ（新しい配布物 = distributable の @v1）を起票するかの判断に使う値を、監視アプリが数える。
+// - ループごとの本数の上限は無い（週 2 回は周期の話。2026-12-30）。止めるのは、まだ公開していないテーマがたまっているときと、進行中のテーマと重なるときだけ。
 // - エージェントは周の項目を読めず、作業場の E-13 の写しは承認の状態が古いことがあるので、自分では数えさせない。
 // - E-13 は作業場（起票したばかりのもの）と main（承認の状態）の両方から読み、同じ ID は main を使う（読むのは engine.ts）。
 import type { CycleId } from "../contract.js";
@@ -16,12 +17,8 @@ export interface LoopState {
   cycleId: CycleId;
   /** 周の何日目か（0 始まり） */
   day: number;
-  /** 今の周に起票した新規のテーマ（人が捨てたものは除く。複数あれば番号の最小）。無ければ null */
-  theme: string | null;
-  /** 今の周に起票した新規のテーマのうち、人が捨てた（却下・差し戻し）もの。番号順。代わりのテーマを同じ周に起票できる */
-  dropped: string[];
-  /** まだ公開していない新規のテーマの数 */
-  openThemes: number;
+  /** まだ公開していない新規のテーマの E-13（番号順）。人が捨てたもの（却下・差し戻し・PR を閉じたもの）は入れない */
+  openThemes: string[];
   nextReader: Reader;
 }
 
@@ -51,24 +48,17 @@ export function loopStateOf(input: {
   const merged = [...new Map([...input.worktree, ...main].map((proposal) => [proposal.proposal_id, proposal])).values()];
   const themes = merged.filter((proposal) => themeReaderOf(proposal) !== null).sort(byId);
 
-  const startsAt = Date.parse(cycle.startsAt);
-  const endsAt = Date.parse(cycle.endsAt);
-  const inCycle = themes.filter((proposal) => {
-    const createdAt = Date.parse(proposal.created_at);
-    return createdAt >= startsAt && createdAt < endsAt;
-  });
-
   // 画面で差し戻した版。中身ができる前の差し戻しは、E-13 の識別子からテーマと版を引く
   const rejected = rejectedVersions(cycles, new Map(merged.map((proposal) => [proposal.proposal_id, proposal.target.identifier])));
   // 解説記事の企画を差し戻したテーマも、捨てたテーマに数える
   const plansRejected = cycles.listItemsByKind("plan", ["rejected"]).map((item) => item.proposalId ?? item.sourceRef);
   const sentBack = new Set([...rejected.versions.map((entry) => entry.proposalId), ...rejected.unreadable, ...plansRejected]);
   // PR を閉じて却下した E-13（main に入らないので、作業場の写しは draft のまま残る）
-  const declined = new Set(cycles.listItemsByKind("proposal", ["rejected"]).map((item) => item.proposalId ?? item.sourceRef));
-  const isDropped = ({ proposal_id, approval }: Proposal): boolean =>
-    approval.state === "rejected" || sentBack.has(proposal_id) || declined.has(proposal_id);
+  const declined = cycles.listItemsByKind("proposal", ["rejected"]).map((item) => item.proposalId ?? item.sourceRef);
   const closed = new Set([...sentBack, ...declined, ...publishedVersions(cycles).map((entry) => entry.proposalId)]);
-  const openThemes = themes.filter((proposal) => OPEN_STATES.includes(proposal.approval.state) && !closed.has(proposal.proposal_id)).length;
+  const openThemes = themes
+    .filter((proposal) => OPEN_STATES.includes(proposal.approval.state) && !closed.has(proposal.proposal_id))
+    .map((proposal) => proposal.proposal_id);
 
   // 直近の 2 件がどちらも福祉なら ICP（配分は福祉 2：ICP 1）
   const recent = main
@@ -78,17 +68,10 @@ export function loopStateOf(input: {
   const nextReader: Reader =
     recent.length === 2 && recent.every((proposal) => themeReaderOf(proposal) === "welfare_partner") ? "midsize_owner" : "welfare_partner";
 
-  return {
-    cycleId: cycle.cycleId,
-    day: cycle.day,
-    theme: inCycle.find((proposal) => !isDropped(proposal))?.proposal_id ?? null,
-    dropped: inCycle.filter(isDropped).map((proposal) => proposal.proposal_id),
-    openThemes,
-    nextReader,
-  };
+  return { cycleId: cycle.cycleId, day: cycle.day, openThemes, nextReader };
 }
 
 export function loopLine(state: LoopState): string {
-  const dropped = state.dropped.length > 0 ? state.dropped.join(",") : "none";
-  return `LOOP: id=${state.cycleId} day=${state.day} theme=${state.theme ?? "none"} dropped=${dropped} open_themes=${state.openThemes} next_reader=${state.nextReader}`;
+  const open = state.openThemes.join(",") || "none";
+  return `LOOP: id=${state.cycleId} day=${state.day} open_themes=${state.openThemes.length} open=${open} next_reader=${state.nextReader}`;
 }

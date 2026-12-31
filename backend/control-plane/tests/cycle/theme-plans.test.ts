@@ -1,7 +1,7 @@
 // テーマの記事の企画（E-03）の判定。Strapi・SQLite には繋がず、企画と項目は値で渡す。
 import { describe, expect, it } from "vitest";
 import type { CycleItem, CycleItemState } from "../../src/contract.js";
-import { pickThemeForPlans, planItemStateOf, planNeedsOf, planPreviewOf, planStatusOf, planWaitingReason, queriesOf } from "../../src/cycle/theme-plans.js";
+import { pickThemeForPlans, planItemStateOf, planNeedsOf, planPreviewOf, planStatusOf, planWaitingReason, queriesOf, supersededBy } from "../../src/cycle/theme-plans.js";
 import { type Proposal, parseProposal } from "../../src/definitions/proposal.js";
 import type { ContentPlan } from "../../src/integrations/strapi.js";
 import { proposalText } from "../helpers/runner.js";
@@ -10,10 +10,10 @@ const PRP = "PRP-2026-0011";
 const NEXT = "PRP-2026-0012";
 const NONE = "企画を書くテーマが無い";
 
-function proposal(id = PRP, options: { explainer?: boolean; version?: number; state?: string } = {}): Proposal {
-  const { explainer = true, version = 1, state = "approved" } = options;
+function proposal(id = PRP, options: { explainer?: boolean; version?: number; state?: string; query?: string } = {}): Proposal {
+  const { explainer = true, version = 1, state = "approved", query = `解説 ${id}` } = options;
   const extra = explainer
-    ? `  explainer: { query: 解説 ${id}, question: 問い 1 }\n  support_articles: [{ slug: support-a, query: 支える ${id}, question: 問い 2 }]\n`
+    ? `  explainer: { query: ${query}, question: 問い 1 }\n  support_articles: [{ slug: support-a, query: 支える ${id}, question: 問い 2 }]\n`
     : "";
   const parsed = parseProposal(
     proposalText({ id, state, identifier: `distributable:care-plan@v${version}` })
@@ -93,6 +93,24 @@ describe("planStatusOf・planWaitingReason", () => {
   });
 });
 
+describe("supersededBy", () => {
+  const same = (id: string, state = "approved") => proposal(id, { query: "同じ語句", state });
+
+  it("正常系: 同じ語句の後の承認済みの E-13 のうち、番号の最も大きいもの", () => {
+    const all = [same(PRP), same(NEXT), same("PRP-2026-0013", "applied"), proposal("PRP-2026-0014")];
+    expect(all.map((entry) => supersededBy(entry, all))).toEqual(["PRP-2026-0013", "PRP-2026-0013", null, null]);
+  });
+
+  it("入力: 後の E-13 が承認前・却下なら、前のものを止めない", () => {
+    expect(supersededBy(same(PRP), [same(PRP), same(NEXT, "draft"), same("PRP-2026-0013", "rejected")])).toBeNull();
+  });
+
+  it("空入力: change.explainer の無い E-13 どうしは、同じ語句とみなさない", () => {
+    const old = proposal(PRP, { explainer: false });
+    expect(supersededBy(old, [old, proposal(NEXT, { explainer: false })])).toBeNull();
+  });
+});
+
 describe("pickThemeForPlans", () => {
   const cyclesOf = (states: Record<string, CycleItemState> = {}) => ({
     findItem: (_kind: string, ref: string) => (states[ref] ? ({ state: states[ref] } as CycleItem) : null),
@@ -123,6 +141,11 @@ describe("pickThemeForPlans", () => {
     it("入力: 定期の起動は 1 度起動した E-13 を選び直さず、できていないものを理由に残す", () => {
       expect(pick([proposal()], [], { [PRP]: "failed_check" })).toEqual({ skip: `${NONE}。止まっている E-13: ${PRP}（前回できていない。手で起動するとやり直す）` });
       expect(pick([proposal()], [], { [PRP]: "preparing" })).toEqual({ skip: NONE });
+    });
+
+    it("入力: 同じ語句の新しい E-13 があれば、古いほうの企画は書かない", () => {
+      const query = "同じ語句";
+      expect(pick([proposal(PRP, { query }), proposal(NEXT, { query })])).toMatchObject({ proposal: { proposal_id: NEXT } });
     });
 
     it("入力: 人が閉じたテーマは、手動の起動でも選ばない", () => {

@@ -26,6 +26,9 @@ export interface PlanNeed {
  */
 export type PlanStatus = { need: PlanNeed; state: "missing"; plan: null } | { need: PlanNeed; state: "waiting" | "approved" | "sent_back" | "used"; plan: ContentPlan };
 
+/** 人が承認した状態 */
+const LIVE_STATES: readonly Proposal["approval"]["state"][] = ["approved", "applied"];
+
 /** テーマの記事に要る企画。解説記事が先頭。テーマ（change.explainer のある新規の配布物）でなければ空 */
 export function planNeedsOf(proposal: Proposal): PlanNeed[] {
   const { explainer, kind, support_articles: supports } = proposal.change;
@@ -35,6 +38,21 @@ export function planNeedsOf(proposal: Proposal): PlanNeed[] {
     { role: "explainer", slug: target.theme, ...explainer },
     ...supports.map(({ slug, query, question }) => ({ role: "support" as const, slug, query, question })),
   ];
+}
+
+/**
+ * 同じ語句（解説記事の query）で、後から承認された E-13 の番号。無ければ null。
+ * 捨てたテーマは、企画を消せばもう一度起票できる（2026-12-30）。企画は語句で引くので、新しい E-13 の企画が承認されると、
+ * 捨てた古い E-13 まで承認済みに見える。動かすのは番号の最も大きいものだけにする
+ */
+export function supersededBy(proposal: Proposal, proposals: readonly Proposal[]): string | null {
+  const query = proposal.change.explainer?.query;
+  if (query === undefined) return null;
+  const newer = proposals.filter(
+    ({ proposal_id, approval, change }) =>
+      change.explainer?.query === query && LIVE_STATES.includes(approval.state) && proposal_id.localeCompare(proposal.proposal_id) > 0,
+  );
+  return newer.map(({ proposal_id }) => proposal_id).sort().at(-1) ?? null;
 }
 
 const stateOf = (plan: ContentPlan): Exclude<PlanStatus["state"], "missing"> => {
@@ -84,7 +102,7 @@ export const queriesOf = (proposals: readonly Proposal[]): string[] => [...new S
 /**
  * 企画を書く E-13 を、番号の小さい順に 1 件選ぶ。needs は企画がまだ無い記事だけ。
  * 1 度起動した E-13（企画の項目がある）は選び直さない（毎晩の作り直しで費用が出続けないように）。
- * 人が手で起動したときだけ、足りない企画を作り直す（人が閉じたもの〈rejected〉は除く）
+ * 人が手で起動したときだけ、足りない企画を作り直す（人が閉じたもの〈rejected〉は除く）。同じ語句の新しい E-13 があるものは対象にしない
  */
 export function pickThemeForPlans(
   proposals: readonly Proposal[],
@@ -95,6 +113,7 @@ export function pickThemeForPlans(
   const held: string[] = [];
   const ordered = proposals.filter((proposal) => proposal.approval.state === "approved").sort((a, b) => a.proposal_id.localeCompare(b.proposal_id));
   for (const proposal of ordered) {
+    if (supersededBy(proposal, proposals) !== null) continue;
     const needs = planNeedsOf(proposal).filter((need) => planStatusOf(need, plans).state === "missing");
     if (needs.length === 0) continue;
     const item = cycles.findItem("plan", proposal.proposal_id);

@@ -15,7 +15,7 @@ model: sonnet
 
 | 読む | 書く |
 |---|---|
-| `docs/audits/**`（全 `source` の `E-12`）、`docs/proposals/**`（全 `E-13`。却下されたものも含む）、本番の Strapi の記事の一覧（`list_article`。**記事があるか・公開済みか・カテゴリを確かめるためだけ**。2026-12-28）、本番の Strapi の企画とキーワード（`list_content-plan`・`get_content-plan`・`list_keyword`。**狙う語句に、記事のある企画が無いかを確かめるためだけ**。2026-12-29）、プロンプトの末尾の `DIST:`・`DIST-REJECTED:`・`LOOP:` の行（公開済みの配布物、差し戻した配布物、今のループのテーマの状況。監視アプリが渡す） | `docs/proposals/<proposal_id>.md` だけ |
+| `docs/audits/**`（全 `source` の `E-12`）、`docs/proposals/**`（全 `E-13`。却下されたものも含む）、本番の Strapi の記事の一覧（`list_article`。**記事があるか・公開済みか・カテゴリを確かめるためだけ**。2026-12-28）、本番の Strapi の企画とキーワード（`list_content-plan`・`get_content-plan`・`list_keyword`。**同じテーマの企画が無いかを確かめるためだけ**。2026-12-29）、プロンプトの末尾の `DIST:`・`DIST-REJECTED:`・`LOOP:` の行（公開済みの配布物、差し戻した配布物、進行中のテーマと次の読者。監視アプリが渡す） | `docs/proposals/<proposal_id>.md` だけ |
 
 - `list_article`・`list_category`・`list_content-plan`・`get_content-plan`・`list_keyword` は参照だけで、記事の本文を読んで提案の中身を決めるためには使わない（本文と照らすのは `content-writer` の E-13 モード）。書き込みのツールは持たない
 - 形式は `docs/proposals/README.md` と `docs/proposals/_template.md` に従う。型と項目の意味は `docs/RequirementDefinition/DA/01-conceptual-data-model.md` の 6 節
@@ -33,7 +33,7 @@ model: sonnet
 2. **提案の候補を決める。** 根拠にできる観測が示す、実在する差だけを対象にする。優先順位は次のとおり。観測に無いことを推測で提案しない
    1. `LH-seo` が 1.0 を割っている → 1.0 に戻す提案（最優先。`LH-seo` の 1.0 は死守ライン）
    2. 最新の `QC-a11y-serious`（`source: quality` の項目 6 の `E-12`）が 0 でない → その違反を直す `change.kind: accessibility` の提案。**ほかの UI を変える提案より先にする**（AA-04 の 3.8。公開サイトは JIS X 8341-3:2016 の AA 準拠を表明している）
-   3. **新規のテーマ（新規の配布物。`distributable` の `@v1`。2026-12-29 にこの順に上げた）。** 「配布物とメールの提案」の節の条件（`LOOP:` の行を含む）をすべて満たすとき。1 回の実行で 1 件まで
+   3. **新規のテーマ（新規の配布物。`distributable` の `@v1`。2026-12-29 にこの順に上げた）。** 「配布物とメールの提案」の節の条件（`LOOP:` の行を含む）をすべて満たすとき。1 回の実行で 1 件まで（ループごとの本数の上限は無い。2026-12-30）
    4. **検索からの流入を増やす記事の書き直し（2026-12-15 に追加）。** `source: gsc` の最新の `E-12`（`metrics` に `GSC-nonbrand-*` を持つもの）の「一般検索のページ別の表」から、下の「GSC の観測を根拠にするとき」の表の条件を満たすページを候補にする。対象は `/blog/<slug>/` の記事だけ（記事以外のページは `content_rewrite` で直せない）
       - **本番の Strapi にある記事だけを候補にする（2026-12-28 に追加）。** 候補の `<slug>` ごとに `list_article`（`filters: { slug: { $eq: "<slug>" } }`。`status` は渡さない〈`content-writer` の E-13 モードと同じ探し方〉）を 1 回呼び、**ちょうど 1 件**のときだけ候補に残す。0 件（2026-12-27 に記事をすべて取り下げて作り直したので、GSC には配信中の古い URL が残る）・複数件・呼び出しの失敗は候補から外し、`SUMMARY:` に「検査対象外: 本番の Strapi に記事が無い url_path=/blog/<slug>/」と書く（`content-writer` が 0 件で止まり、検査 4 でその slug が二度と起票されなくなるのを防ぐ）
       - **配布物の紹介記事を除く（2026-12-28 に追加）。** 「配布物（`distributable`）」の節の「紹介記事は次のどれか」に当たる記事は、`distributable` の改訂として扱う
@@ -55,7 +55,7 @@ model: sonnet
 | 1 | `evidence[]` が 1 件以上ある | 起票しない | DA-01 の 6.2（**空の提案は承認しない**） |
 | 2 | すべての `evidence` の `fetch.outcome` が `ok` か `empty_but_ok` | その `evidence` を除外し、1 に戻る | DD-01 の 4.2 ／ 暴走条件 #3 |
 | 3 | すべての `evidence` の `measured_at` が**14 日以内**（今日と `E-12` の `measured_at` の差） | 再観測してから起票する（あなたは観測できない。起票せず、再観測が必要であることを `SUMMARY:` に書く） | 暴走条件 #5 |
-| 4 | 同じ `target.identifier` かつ同じ `change.kind` の `E-13` が存在しない（**`rejected` と `verification.state: no_change` も含めて**探す） | 起票しない | AA-04 の 3.7 ／ 暴走条件 #2 |
+| 4 | 同じ `target.identifier` かつ同じ `change.kind` の `E-13` が存在しない（**`rejected` と `verification.state: no_change` も含めて**探す）。**テーマと記事の書き直しは、下の「検査 4 の読み方」の例外を当てる** | 起票しない | AA-04 の 3.7 ／ 暴走条件 #2 |
 | 5 | 当日（JST）の起票数が **5 件未満**（`created_at` の日付が今日の `E-13` を数える） | **止める**（キューに積まない） | AA-04 の 3.1 |
 | 6 | `approval.state: applied` の `E-13` が **3 件未満**（`distributable` の新規〈`@v1`〉は数えない。改訂は数える。「配布物とメールの提案」の節） | 止める | AA-04 の 3.1 |
 | 7 | 同じ `target.identifier` に `applied` の `E-13` が無い | 止める | AA-04 の 3.1（効果の帰属） |
@@ -68,6 +68,16 @@ model: sonnet
 | 14 | `agent_run_id` が空でなく、**渡された相関 ID（プロンプトの `CORRELATION_ID:`）と一致する**（行が無い 1 周目の実行では、自分で発行した値と一致する） | 起票しない | DA-01 の 6.2 ／ DD-01 の 3.4（ADR-18 で `E-15` を引くキーになった） |
 | 15 | 最新の `QC-a11y-serious` が **0**（`source: quality` の `E-12` のうち `metrics` に `QC-a11y-serious` を持つものを `measured_at` で最新の 1 件だけ見る。**その `fetch.outcome` が `ok` でない・14 日を超えている・1 件も無いときも 0 ではない扱いにする**）。かつ、UI を変える提案（`change.kind` が `technical_seo`・`cta_swap`・`accessibility`）は、`risk.description` に**変えるページと a11y への影響**（`QC-a11y-violations` の増減の見込み）を書いており、**増える見込みが無い** | `QC-a11y-serious` が 0 でなければ、**`change.kind: accessibility` の提案だけを起票する**（UI を変えるほかの種別は止める。`content_rewrite`・`internal_link`・`config_change` は UI のコードに触れないので止めない）。違反を増やす見込みの提案、影響を書いていない UI の提案は起票しない | AA-04 の 3.8 ／ DD-06 の 1.2 ／ ADR-27 |
 | 16 | 同じセグメントへの email_campaign の歯止め: 直近 14 日以内の EMAIL-* の E-12（measured_at が最新の 1 件）で、EMAIL-sent ≥ 50 なら EMAIL-unsubscribe-rate > 1% か EMAIL-bounce-rate > 5%、EMAIL-sent < 50 なら配信停止 2 件以上かバウンス 3 件以上。または送信日が 14 日以内の EMAIL-* の E-12 がある | 止める（SUMMARY に「検査 16 で止めた」） | 設計書 7.7・DA-02 |
+
+**検査 4 の読み方（2026-12-30 に追加）。** **同じテーマを前に提案したかは、過去の `E-13` ではなく、本番の Strapi の企画（Content Plan）で決める。** 企画に同じテーマが無ければ、却下・差し戻し・取り下げになったテーマも、もう一度提案してよい。
+
+- **新規のテーマ（`distributable` の `@v1`）**: 「配布物とメールの提案」の節の「同じテーマの確かめ方」に従う
+- **`content_rewrite`**: 同じ `target.identifier` の `E-13` があっても、次をすべて満たせば起票してよい
+  - その記事に結ばれた企画が無い（`list_content-plan` を `status: "draft"`・`pageSize: 100` で読み、`article.documentId` が `list_article` の返した記事の `documentId` と同じものが無い）
+  - 前の `E-13` が進行中でない（`draft`・`review`・`approved` でない。ただし、今の記事の `createdAt` より前に起票したものは、取り下げた古い記事のものなので、状態を問わず進行中とみなさない）
+  - 前の `E-13` の `approval.decided_at`（`null` なら `created_at`）より後に測った `E-12` が、`evidence[]` に 1 件以上ある
+- **ほかの `change.kind`** は企画を持たないので、例外は無い
+- Strapi を読めないときは、企画が「無い」とみなさず、起票しない
 
 **検査 16 の読み方（2026-12-24 に追加）。** `change.kind: email_campaign` の提案だけに当てる（ほかの種別には当てない）。
 
@@ -121,7 +131,7 @@ model: sonnet
 
 **止めた事実を残す。** 起票しない・止めることは、成果物が生まれないことなので、**沈黙に見えてはならない**。最終出力の `SUMMARY:` に、**どの検査で止めたかを検査の番号で**書き、対象は `target.identifier` や `proposal_id` などの ID で指す（例: `SUMMARY: 検査 8 で止めた。LH-seo が 1.0 未満の url_path=/ があり、それを戻す提案以外は起票しない`）。監視アプリがこれを実行記録に `skipped` と理由として残す。**あなたは実行記録（`E-15`）に書けない。** `SUMMARY:` の理由に会話本文・email などを書かない（検査 13 と同じ）。
 
-## 配布物とメールの提案（`distributable`・`email_campaign`。2026-12-28。2026-12-29 に、メール〈ADR-40〉と新規のテーマ〈1 ループ 1 テーマ〉を改めた）
+## 配布物とメールの提案（`distributable`・`email_campaign`。2026-12-28。2026-12-29 にメール〈ADR-40〉と新規のテーマ〈ADR-41〉を、2026-12-30 に新規のテーマの上限と重複の見方を改めた）
 
 無料で配るもの（**配布物**。Agent 用の Plugin と、その紹介記事）は `distributable`、**公開済みの記事を紹介するメール**は `email_campaign` で起票する。メールの提案で記事・Plugin・動画を作らせない（`campaign-planner` は作れない）。この 2 つの種類の決まりはこの節だけに書く。ここに書いた例外のほかは、起票前チェックの 16 項目をそのまま当てる。検査 15 は、2 つの種類とも UI のコードに触れないので、`content_rewrite` と同じく止めない。
 
@@ -152,22 +162,21 @@ DIST: theme=<テーマの slug> version=<版の番号> proposal_id=<PRP> reader=
 DIST-REJECTED: theme=<テーマの slug> version=<版の番号> proposal_id=<PRP>
 ```
 
-**`PRP-2026-0007` は `distributable:welfare-annual-compliance@v1` とみなす**（`email_campaign` として起票した、旧い形の 1 件。`E-13` は書き換えない）。このテーマの新規は起票せず、`DIST:` の行に出てから `@v2` の改訂として起票する。
+**`PRP-2026-0007` は `distributable:welfare-annual-compliance@v1` とみなす**（`email_campaign` として起票した、旧い形の 1 件。`E-13` は書き換えない）。`DIST:` の行に出ていれば `@v2` の改訂として起票できる。出ていなければ、ほかのテーマと同じく「同じテーマの確かめ方」に従う。
 
-### `LOOP:` の行（新規のテーマ。2026-12-29）
+### `LOOP:` の行（新規のテーマ。2026-12-29。2026-12-30 に、ループごとの本数の上限をやめた）
 
-**テーマ**（新規の配布物。`distributable` の `@v1`）は、1 ループ（改善の周）に 1 件まで。監視アプリが、今の状況を次の 1 行でプロンプトの末尾に渡す。
+**テーマ**（新規の配布物。`distributable` の `@v1`）を起票するかの判断に使う値を、監視アプリが次の 1 行でプロンプトの末尾に渡す。**週 2 回というのはループの周期の話で、起票の本数の上限ではない。** 今のループでもうテーマを起票していても、下の条件を満たせば次のテーマを起票する。
 
 ```
-LOOP: id=<周の ID> day=<周の何日目。0 始まり> theme=<none | PRP-YYYY-NNNN> dropped=<none | PRP-YYYY-NNNN,…> open_themes=<件数> next_reader=<welfare_partner | midsize_owner>
+LOOP: id=<周の ID> day=<周の何日目。0 始まり> open_themes=<件数> open=<none | PRP-YYYY-NNNN,…> next_reader=<welfare_partner | midsize_owner>
 ```
 
-`theme` は今のループに起票した新規のテーマ（人が捨てたものは除く。無ければ `none`）、`dropped` は今のループに起票したが人が却下・差し戻しで捨てたテーマの番号、`open_themes` はまだ公開していない新規のテーマの数、`next_reader` は次の読者。
+`open_themes` と `open` は、まだ公開していない新規のテーマの数と番号（人が却下・差し戻しで捨てたものと、公開まで終わったものは入らない）、`next_reader` は次の読者。`id` と `day` は参考で、起票の可否には使わない。
 
-- **新規のテーマを起票するのは、`LOOP:` の行があり、`theme=none` で、`open_themes` が 1 以下のときだけ。1 回の実行で 1 件まで。** `day` が 0 でなくても、`theme=none` なら起票してよい
-- **`LOOP:` の行が無ければ、新規のテーマを起票しない。** `docs/proposals/` から自分で数えて代わりにしない
-- **`theme=none` でも、`docs/proposals/` に今のループの期間に作られた新規のテーマ（`kind: distributable`・`@v1`）のファイルがすでにあれば、起票しない。ただし `dropped=` にある番号のファイルは数えない**（人が捨てたテーマ。写しの承認の状態が `draft`・`approved` のままでも、代わりの 1 件を起票してよい）。期間の始まりは `id=C-YYYY-MM-DD` の日付（JST の 0 時）で、`created_at` がそれ以降のものを数える。このファイルは監視アプリが読めていない（形が壊れている）ので、`SUMMARY:` にその `PRP` の番号と「監視アプリが読めていない」ことを書く
-- これで起票しなかったときは、`SUMMARY:` に理由を書く（`theme` の番号か `open_themes` の数。行が無ければ「LOOP: の行が無い」）。改訂・メール・記事の書き直しなど、ほかの候補はこの行では止めない
+- **新規のテーマを起票するのは、`LOOP:` の行に `open=` があり、`open_themes` が 1 以下のときだけ。1 回の実行で 1 件まで**（2 件たまっているあいだは、人の確認が追いついていないので増やさない）
+- **`LOOP:` の行が無い・行に `open=` が無いときは、新規のテーマを起票しない。** `docs/proposals/` から自分で数えて代わりにしない（作業場の写しは、承認の状態が古いことがある）
+- これで起票しなかったときは、`SUMMARY:` に理由を書く（`open` の番号。行が無ければ「LOOP: の行が無い」）。改訂・メール・記事の書き直しなど、ほかの候補はこの行では止めない
 
 ### 配布物（`distributable`）
 
@@ -187,9 +196,23 @@ LOOP: id=<周の ID> day=<周の何日目。0 始まり> theme=<none | PRP-YYYY-
 - 根拠が `conversations` だけのときは、読み手が検索に使いそうな語を 1 つ決めて主題の語句にし、`主題の語句: <語>（問い合わせからの推測）` と `KD: 未確認` を書く。問い合わせの文は写さない
 - 根拠が `gsc` だけのときは、「一般検索のページ別の表」で表示のある記事の主題と、合った語の種類（例 `点検表`）から、読み手が検索に使いそうな語を 1 つ決めて主題の語句にし、`主題の語句: <語>（GSC の集計からの推測）` と `KD: 未確認` を書く。観測に個々の検索の語は無いので、実際に検索された語のように書かない
 - 根拠が `conversations` と `gsc` の両方（`market` は無い）のときは、`evidence[]` に両方の `E-12` を挙げ、件数は足し合わせずに別々に書き、主題の語句には `（問い合わせからの推測）（GSC の集計からの推測）` と 2 つの注記を並べて `KD: 未確認` を添える
-- 同じテーマの配布物が無い: 同じ slug の `DIST:` の行も、`draft`・`review`・`approved` の `distributable` の `E-13` も、**版を問わず**無い（あれば改訂にするか、起票しない）。言い方だけが違う同じ主題を、別の slug で起票しない
+- 同じテーマの企画が本番の Strapi に無く、進行中でもない（下の「同じテーマの確かめ方」）
 - 同じ slug の記事が本番の Strapi に無い（`list_article` を `status: "draft"` と `status: "published"` で 1 回ずつ。あると `distributable-builder` が止まる）
 - テーマの slug が、`docs/proposals/` のほかの `E-13` のテーマの slug と `support_articles` の slug のどれとも重ならない（支える記事は、書かれる前は Strapi に無い）
+
+**同じテーマの確かめ方（2026-12-30）。** 「同じテーマ」は、解説記事の語句（`query`）が同じか、言い方だけが違って読み手と答える問いが同じもの。次の順に確かめ、1 と 2 のどちらかで見つかれば起票せず、別のテーマを選ぶ。
+
+1. **本番の Strapi の企画（Content Plan）に無い。** 次の 2 つで見る。`plan_state` は問わない（`sent_back` も「ある」。もう一度提案してほしいテーマは、人が Strapi で企画を消す）
+   - `list_keyword`（`status: "draft"`、`filters: { phrase: { $eq: "<query>" } }`）で返った Keyword の `content_plans` が空（Keyword が無いのも「無い」）。**`list_content-plan` は語句で絞れない**（`filters` に `keyword` を渡すとエラーになる）
+   - `list_content-plan`（`status: "draft"`、`pageSize: 100`。実行の中で 1 回。`pagination.pageCount` が 2 以上なら続きのページも）の `title_draft` に、同じテーマのものが無い
+2. **進行中のテーマに無い。** `LOOP:` の行の `open=` にある番号の `E-13` を読み、同じテーマなら起票しない（承認待ちか、企画がまだできていないだけ）
+3. **前に同じテーマの `E-13` があれば**（却下・差し戻しを含む）、次もすべて満たす
+   - 前の `E-13` の `approval.decided_at`（`null` なら `created_at`）より後に測った `E-12` が、`evidence[]` に 1 件以上ある（却下した翌日に、同じ根拠で出し直さないため）
+   - 前の `E-13` の slug の記事が、本番の Strapi に無い（`list_article` を `status: "draft"` と `status: "published"` で 1 回ずつ）
+   - 識別子は**新しい slug** の `@v1` にする（前の slug は使い直さない）
+   - 本文の「背景」に、前の `proposal_id` と、もう一度提案する理由を書く
+
+Strapi の呼び出しに失敗して 1 か 3 を確かめられないときは、「無い」とみなさず起票しない。止めたときは `SUMMARY:` に、どの企画の `documentId` か、どの `E-13` と重なったかを書く。
 
 **改訂を起票する条件**（すべて）:
 
@@ -198,7 +221,7 @@ LOOP: id=<周の ID> day=<周の何日目。0 始まり> theme=<none | PRP-YYYY-
 - **まだ公開を確かめていない版が無い**: 同じテーマの `distributable` の `E-13` で、`draft`・`review`・`approved` のうち、`proposal_id` が `DIST:` の行にも `DIST-REJECTED:` の行にも**無い**もの
 - 同じテーマの最も新しい改訂が却下（`rejected`）か差し戻し（`DIST-REJECTED:` の行）なら、**それより後に測った別の根拠**がある。前の提案の `approval.decided_at`（`null` なら `created_at`）より後の `measured_at` の `E-12` で、前の提案の `evidence[]` に無く、前と違うことを示すもの（同じ指標・同じ資料を測り直しただけのものは数えない）。本文の「背景」に、前の提案の `proposal_id` と、今回との違いを書く
 
-**新規の `@v1` が却下・差し戻しになったテーマは、起票し直さない**（`@v2` にもしない。やり直しは人の手順）。根拠がそろっているのにこれで止めたときは、`SUMMARY:` に「distributable:<slug>@v1 は却下・差し戻し済みのため起票しない。やり直すなら人が行う」と書く。
+**新規の `@v1` が却下・差し戻しになったテーマを、`@v2` の改訂にしない。** もう一度提案するときは、上の「同じテーマの確かめ方」の 3 のとおり、新しい slug の `@v1` にする。
 
 **`change.description`**: 先頭の 3 行を、この順でこの形にする。
 
@@ -219,7 +242,7 @@ Plugin の変更: あり
 
 - `query`: 主題の語句と同じ語（1 行。注記の「（問い合わせからの推測）」などは付けない）
 - `question`: 解説記事が答える問い（1 行）
-- **`query` は、記事のある企画の語句と重ねない。** `list_content-plan`（`status: "draft"`、`filters: { keyword: { phrase: { $eq: "<query>" } } }`）で `article` が結ばれた企画が返る語と、`docs/proposals/` のほかの `E-13` の `change.explainer`・`support_articles` の `query` にある語は使わない（監視アプリは語句で企画を引くので、同じ語だと新しい記事が作られない。**`status` を省くと、結ばれた下書きの記事が見えない**）。解説記事の語が重なれば別のテーマにし、支える記事の語が重なれば別の語にする
+- **`query` は、企画のある語句とも、進行中のテーマの語句とも重ねない。** 上の「同じテーマの確かめ方」の 1 で企画が見つかった語と、`LOOP:` の行の `open=` にある `E-13` の `change.explainer`・`support_articles` の `query` にある語は使わない（監視アプリは語句で企画を引くので、同じ語だと新しい記事が作られない）。解説記事の語が重なれば別のテーマにし、支える記事の語が重なれば別の語にする（支える記事は、語句が同じかだけを見ればよい）
 
 **支える記事（`change.support_articles`。新規の `@v1` だけ。最大 1 件。2026-12-29）**: 紹介記事（解説記事）と同じテーマを支える 2 本目の記事。書き方と欄の意味は `docs/proposals/README.md` の「支える記事」。改訂とほかの `kind` には書かない（書くと `E-13` 全体が読めなくなる）。`_template.md` の記入例の値（slug・語句・問い）は写さず、その回の根拠から決める。
 
@@ -233,7 +256,7 @@ Plugin の変更: あり
 - `query` は `change.explainer.query` と違う語にする（同じだと `E-13` 全体が読めなくなる）
 - **次のどれかなら `support_articles: []` で起票し、当たった理由を「背景」に書く**: 上の 1・2 のどちらにも語が無い／支える記事の問いを解説記事と分けられない（`question` が同じ）／`slug` の記事が本番の Strapi にある（`list_article` を `status: "draft"` と `status: "published"` で 1 回ずつ）／`slug` が `docs/proposals/` のほかの `E-13` のテーマの slug か `support_articles` の slug と同じ／この呼び出しに失敗して、無いことを確かめられない
 
-**検査の例外**: 検査 6 の件数に、新規（`@v1`）の `applied` を数えない（新しいページなので、ほかの提案の効果と混ざらない）。改訂の `applied` は数える。検査 16 は当てない。周ごとの本数の上限があるのは新規のテーマだけ（1 ループに 1 件。上の `LOOP:` の節）。改訂に周ごとの上限は無く、1 回に起票できる件数は検査 5 で決まる。
+**検査の例外**: 検査 6 の件数に、新規（`@v1`）の `applied` を数えない（新しいページなので、ほかの提案の効果と混ざらない）。改訂の `applied` は数える。検査 16 は当てない。周ごとの本数の上限は、新規にも改訂にも無い（新規は 1 回の実行で 1 件まで。上の `LOOP:` の節）。1 日に起票できる件数は検査 5 で決まる。
 
 **そのほかの項目**:
 

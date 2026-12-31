@@ -103,7 +103,7 @@ change:
 | `query` | 狙う語句 | 空でない 1 行。`explainer.query` と違うもの |
 | `question` | この記事だけが答える問い | 空でない 1 行 |
 
-- 起票する側の条件: `question` が解説記事の答える問いと違うこと、`slug` が本番の Strapi に無いこと（`draft`・`published`）、テーマの slug と支える記事の slug が、ほかの `E-13` のテーマの slug と `support_articles` の slug に重ならないこと。`query` は、根拠の市場調査の `E-12` の `(e) 同じテーマの語` から先に選ぶ。支える記事が作れないテーマは、理由を「背景」に書いて `support_articles: []` で起票してよい
+- 起票する側の条件: `question` が解説記事の答える問いと違うこと、`slug` が本番の Strapi に無いこと（`draft`・`published`）、テーマの slug と支える記事の slug が、ほかの `E-13` のテーマの slug と `support_articles` の slug に重ならないこと（前に却下・差し戻しになったテーマを提案し直すときも、新しい slug にする。同じテーマかどうかは本番の Strapi の企画で見る。2026-12-30）。`query` は、根拠の市場調査の `E-12` の `(e) 同じテーマの語` から先に選ぶ。支える記事が作れないテーマは、理由を「背景」に書いて `support_articles: []` で起票してよい
 - 件数の上限は監視アプリの定数 `SUPPORT_ARTICLES_MAX`（1）
 - **形が違う・`distributable` の `@v1` でない・上限を超える・slug がテーマの slug と同じ、のどれかに当たる `E-13` は、全体が読めないものとして扱う**（frontmatter のほかの項目の不備と同じ）
 
